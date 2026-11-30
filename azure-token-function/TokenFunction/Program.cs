@@ -8,8 +8,7 @@ using Microsoft.Extensions.Logging;
 // Settings: TENANT_ID, D365_URLS (comma-separated D365FO URLs this service serves),
 // APP_REGISTRATIONS (JSON ["client-id", ...], 1-10 - no secrets: each registration trusts this
 // Function App's managed identity), AzureWebJobsStorage (the replay check's table),
-// SESSION_KEY (base64, 32+ random bytes: signs the gateway's device sessions - setup.ps1 makes it),
-// PUSH_KEY (what D365FO sends with its user pushes - setup.ps1 makes it and prints it once).
+// SESSION_KEY (base64, 32+ random bytes: signs the gateway's device sessions - setup.ps1 makes it).
 var builder = FunctionsApplication.CreateBuilder(args);
 
 builder.Services
@@ -87,7 +86,6 @@ static HsMobileOps.TokenFunction.Portal.HubAdmin Hub(IServiceProvider sp)
     var d365 = sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.ID365Hub>>().Value;
     // PUBLIC_BASE_URL (optional): the address devices reach this middleware at, when not the Function App's own (a custom domain).
     return new HsMobileOps.TokenFunction.Portal.HubAdmin(stores, users, registry, d365,
-        new HsMobileOps.TokenFunction.Hub.Importer(stores, users, d365, registry),
         () => sp.GetRequiredService<Lazy<TokenService>>().Value.DefaultResource, () => Environment.GetEnvironmentVariable("PUBLIC_BASE_URL"));
 }
 

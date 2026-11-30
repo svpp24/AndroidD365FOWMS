@@ -13,13 +13,13 @@
   Afterwards, in D365FO:
     1. System administration > Setup > Microsoft Entra applications: add each client ID printed
        at the end, with the user the handhelds' integration already uses.
-    2. Mobile devices > Device setup codes > New device setup code: Token service = the URL printed.
+  Then, in the Inventory hub portal (<url>/api/portal), make device setup codes; handhelds scan them.
 
   Re-running is safe: existing resources are kept; -AppCount above the current number adds
   registrations. -RemoveSecrets deletes client secrets an older version of this script made.
 
   Free-grant settings: on-demand only (no always-ready instances - those are billed), 512 MB
-  instances, at most -MaxInstances instances. Each token request costs about 0.1 GB-s; 100
+  instances, at most -MaxInstances instances. Each session request costs about 0.1 GB-s; 100
   handhelds use about 7,000 GB-s and 75,000 executions a month of the 100,000 GB-s and 250,000
   executions free per subscription. The storage account costs cents a month.
 
@@ -109,19 +109,6 @@ if ($hasKey -ne '1') {
     Az functionapp config appsettings set -n $Name -g $ResourceGroup -o none --settings "SESSION_KEY=$([Convert]::ToBase64String($bytes))"
 }
 
-# The key D365FO sends with its Hub user pushes (HSMobileOps middleware setup). Made once and shown
-# here once: paste it into D365FO, where it is kept encrypted and can't be read back.
-$hasPush = Az functionapp config appsettings list -n $Name -g $ResourceGroup --query "[?name=='PUSH_KEY'] | length(@)" -o tsv
-if ($hasPush -ne '1') {
-    $bytes = New-Object byte[] 32
-    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
-    $pushKey = [Convert]::ToBase64String($bytes)
-    Az functionapp config appsettings set -n $Name -g $ResourceGroup -o none --settings "PUSH_KEY=$pushKey"
-    Write-Host ""
-    Write-Host "Push key for D365FO (HSMobileOps > Setup > Middleware setup) - shown once:" -ForegroundColor Yellow
-    Write-Host $pushKey
-}
-
 # Deploy the built code (token-function.zip, or publish it now).
 $zip = Join-Path $PSScriptRoot 'token-function.zip'
 if (-not (Test-Path $zip)) { & (Join-Path $PSScriptRoot 'publish.ps1') }
@@ -129,8 +116,8 @@ Az functionapp deployment source config-zip -n $Name -g $ResourceGroup --src $zi
 
 $url = "https://" + (Az functionapp show -n $Name -g $ResourceGroup --query defaultHostName -o tsv)
 Write-Host ""
-Write-Host "Token service: $url" -ForegroundColor Green
-Write-Host "  - use it as 'Token service' in D365FO > Mobile devices > Device setup codes > New device setup code"
+Write-Host "Middleware: $url" -ForegroundColor Green
+Write-Host "  - make device setup codes in the portal: $url/api/portal"
 Write-Host "App registrations to add in D365FO > System administration > Microsoft Entra applications:"
 $apps | ForEach-Object { Write-Host "  $_" }
-Write-Host "Check: POST $url/api/token with {} should answer 400 INVALID_REQUEST."
+Write-Host "Check: POST $url/api/session with {} should answer 400 INVALID_REQUEST."

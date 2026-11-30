@@ -2,9 +2,10 @@
 // Contract: ../../docs/device-setup.md.
 //
 // A handheld set up with a device setup code holds no client secret. It holds an EC P-256 key in
-// its Keystore; D365FO holds the public key (HSMobileOpsDeviceSetupSvc). This service holds the
-// customer's app registrations and hands out D365FO access tokens to devices that prove they hold
-// their key and that the middleware's device registry (Hub/DeviceRegistry.cs) lists as active.
+// its Keystore; the middleware's device registry (Hub/DeviceRegistry.cs) holds the public key. This
+// service holds the customer's app registrations; devices that prove they hold their key and are
+// active get a middleware session, and the gateway forwards their calls with the app token. A
+// device never sees a D365FO token.
 //
 // No secrets: each app registration trusts this Function App's managed identity (a federated
 // credential). The function gets its identity's token for api://AzureADTokenExchange and hands it
@@ -76,8 +77,6 @@ public static class Protocol
     public const int DeviceKeyCacheSeconds = 300;
     public const string TokenExchangeAudience = "api://AzureADTokenExchange";
     public const string AssertionType = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
-    public const string ServicePath = "/api/services/HSMobileOpsServiceGroup/HSMobileOpsDeviceSetupSvc/";
-    public const string WorkServicePath = "/api/services/HSMobileOpsServiceGroup/HSMobileOpsDeviceWorkSvc/";
     /// <summary>A final backup carries at most this much work (characters of ItemsJson).</summary>
     public const int MaxBackupChars = 4_000_000;
 
@@ -85,9 +84,6 @@ public static class Protocol
 
     public static string RegisterText(string code, string deviceId, string publicKey) =>
         $"HSMODEV1-REGISTER\n{code.Trim().ToUpperInvariant()}\n{deviceId}\n{publicKey}";
-
-    public static string TokenText(string deviceId, string resource, long timestamp, string nonce) =>
-        $"HSMODEV1-TOKEN\n{deviceId}\n{resource}\n{timestamp}\n{nonce}";
 
     /// <summary>What a device signs for a middleware session (the gateway).</summary>
     public static string SessionText(string deviceId, string resource, long timestamp, string nonce) =>
@@ -205,7 +201,7 @@ public sealed class TokenService(
     // -- D365FO ----------------------------------------------------------------------------
 
     private async Task<JsonObject> D365Async(string resource, string deviceId, string operation, JsonObject request, CancellationToken ct,
-        string servicePath = Protocol.ServicePath)
+        string servicePath)
     {
         var (token, _) = await TokenForAsync(deviceId, resource, ct);
         using var message = new HttpRequestMessage(HttpMethod.Post, resource + servicePath + operation)
@@ -262,8 +258,8 @@ public sealed class TokenService(
     }
 
     /// <summary>
-    /// The checks every signed device request passes (token, session): the fields, the
-    /// environment, the clock, the device's key and state in D365FO, the signature over
+    /// The checks a signed session request passes: the fields, the environment, the clock, the
+    /// device's key and state in the middleware's registry, the signature over
     /// <paramref name="signedText"/>(deviceId, signedResource, timestamp, nonce), and replay.
     /// Answers the refusal, or null and the device and environment.
     /// </summary>
@@ -307,33 +303,10 @@ public sealed class TokenService(
         return (null, deviceId, resource);
     }
 
-    public async Task<Result> TokenAsync(JsonObject body, CancellationToken ct = default)
-    {
-        var (refusal, deviceId, resource) = await CheckDeviceAsync(body, Protocol.TokenText, ct);
-        if (refusal is not null) return refusal;
-        try
-        {
-            var (token, expires) = await TokenForAsync(deviceId, resource, ct);
-            return new Result(200, new JsonObject
-            {
-                ["access_token"] = token,
-                ["expires_in"] = Math.Max(0, (long)(expires - _clock()).TotalSeconds),
-            });
-        }
-        catch (ThrottledException e)
-        {
-            return Busy("Entra ID is busy.", e);
-        }
-        catch (UnavailableException e)
-        {
-            return Fail(503, "AAD_UNAVAILABLE", e.Message);
-        }
-    }
-
     /// <summary>
-    /// A middleware session for a set-up device (the gateway, ../../docs/middleware-spec.md): the same
-    /// checks as a token, but the answer is this service's own short-lived session token, which the
-    /// gateway accepts instead of a D365FO token. The device never sees the D365FO token it forwards with.
+    /// A middleware session for a set-up device (the gateway, ../../docs/middleware-spec.md): this
+    /// service's own short-lived session token, which the gateway accepts. The device never sees the
+    /// D365FO token the gateway forwards with.
     /// </summary>
     public async Task<Result> SessionAsync(JsonObject body, SessionTokens sessions, CancellationToken ct = default)
     {
@@ -383,8 +356,8 @@ public sealed class TokenService(
         (await TokenForAsync(deviceId, resource, ct)).Token;
 
     /// <summary>
-    /// A device's last copy of its unsent work, sent here because it can no longer get a D365FO
-    /// token - it was deactivated while it held work D365FO had not seen (e.g. offline for hours).
+    /// A device's last copy of its unsent work, sent here because it can no longer get a middleware
+    /// session - it was deactivated while it held work D365FO had not seen (e.g. offline for hours).
     /// Signed with the device key, so only that device can send it; saved under its own backup
     /// ID (deviceId or deviceId~n) and only ever added or updated, never deleted (Complete=false).
     /// Active and inactive devices both may: the point is that no captured work is lost.

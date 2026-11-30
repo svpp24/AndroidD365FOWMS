@@ -2,6 +2,8 @@
 
 Decided by the user on 30 Nov 2026. The plan is in `C:\Users\Pradeep\.claude\plans\nested-splashing-fern.md`, under "Architecture change". This document holds the contracts the parallel work builds against.
 
+**1 Dec 2026: hard stop, no compatibility paths.** The app is in testing, so old app versions simply stop working. The middleware is the master of everything except business data, postings and the licence. D365FO's tables for Hub users, devices, setup codes, menus, switches, feedback, the sign-in log and device work are deleted. The one-time import from D365FO has run; the import code (`/admin/import`, `exportTable` calls) is gone, and so are `/api/token` and `/api/sync/users`.
+
 ## Who owns what
 
 | Thing | Master | Notes |
@@ -9,8 +11,8 @@ Decided by the user on 30 Nov 2026. The plan is in `C:\Users\Pradeep\.claude\pla
 | Items, barcodes, variants, on-hand, orders, transfers, counting journals | D365FO | Data. The middleware reads it, and caches item sync (Phase 4a). |
 | Postings: receipts, shipments, orders, returns, counting journals, the post queue | D365FO | The middleware passes postings through. |
 | Licence: licence file, expiry, device limit | D365FO | The middleware asks `licenceStatus` and caches it for 5 minutes. |
-| Hub users: PIN hash, flags, warehouses, menu access, lockout | **Middleware** | Imported once from D365FO, then edited in the portal. |
-| Devices and device keys | **Middleware** | `/api/register`, `/api/session` and `/api/token` use the middleware registry. |
+| Hub users: PIN hash, flags, warehouses, menu access, lockout | **Middleware** | Edited in the portal. D365FO learns who a call is for only from `CallerJson` (section 2a). |
+| Devices and device keys | **Middleware** | `/api/register` and `/api/session` use the middleware registry. There is no `/api/token`: a device never holds a D365FO token. |
 | Device setup codes | **Middleware** | The code is never stored, only its hash. |
 | Menus (`HSMobileOpsMenu`, `MenuLine`) and module switches | **Middleware** | |
 | Feedback (with pictures and logs), sign-in log, device work backups, worker sessions, sync health | **Middleware** | |
@@ -20,7 +22,7 @@ The following are **scrapped**:
 - Freeze wall-to-wall (the posting freeze).
 - Dual counting.
 
-**Old app versions** (they call D365FO directly) are stopped at sign-in: D365FO's `signIn` answers `UPDATE_REQUIRED` once **Middleware mode** is on.
+**Old app versions** are not supported (1 Dec 2026): no compatibility paths in the middleware.
 
 ## 1. D365FO side (X++, model HSMobileOps)
 
@@ -40,7 +42,9 @@ The following are **scrapped**:
 
 **New service `HSMobileOpsMiddlewareSvc`** (integration role only):
 - `licenceStatus({DataAreaId})` returns `{Success, Valid (bool), ExpiresUtc, MaxDevices (int), Customer, Message, ErrorCode}`. It uses the same checks the sign-in licence hook uses.
-- `exportTable({Table, AfterRecId (int64), PageSize})` returns `{Success, RowsJson, NextRecId, HasMore}`.
+- `exportTable(...)`: was used by the one-time import, which has run. The middleware no longer calls it.
+- Every request contract of the services the gateway forwards (section 2a) gets a `CallerJson` (str) data member. The X++ trusts only it for who the caller is and what they may do; `UserName` / `UserId` in the request are not trusted.
+- (Historical) `exportTable({Table, AfterRecId (int64), PageSize})` returned `{Success, RowsJson, NextRecId, HasMore}`.
   - Only these tables are allowed: HSMobileOpsUser, HSMobileOpsUserWarehouse, HSMobileOpsUserModulePermission, HSMobileOpsMenu, HSMobileOpsMenuLine, HSMobileOpsModuleSwitch, HSMobileOpsDevice, HSMobileOpsDeviceSetupCode, HSMobileOpsFeedback, HSMobileOpsFeedbackPicture, HSMobileOpsSignInLog, HSMobileOpsDeviceWork, plus the worker-session table the session service uses.
   - Each row is an object with every table field by its AOT name, plus `RecId` and `DataAreaId`.
   - Containers and blobs are base64; utcdatetime is ISO; enums are symbol names.
@@ -64,13 +68,34 @@ The middleware answers these itself, **with the exact paths and JSON shapes the 
 | `HSMobileOpsDeviceWorkSvc/syncWork`, `listWork`, `getAppControl` | the device work and app-control services. Module switches come from the middleware. |
 | `HSMobileOpsSignInLogSvc/logSession` | the sign-in log |
 | `HSMobileOpsFeedbackSvc/submitFeedback`, `updateFeedback`, `listMyFeedback` | the feedback service. Pictures go in Blob storage. |
+| `HSMobileOpsOrderCreateSvc/getModulePermissions` | the order service's getModulePermissions: `{Success, ErrorCode, Message, Permissions:[{Module, IsAllowed}], ...}` (the whole OrderServiceResponse shape) from the hub user's menu access. `USER_NOT_FOUND` for an unknown user. |
 
 **Device registry:**
 - `/api/register` checks the setup code hash in the middleware, the licence room (`licenceStatus.MaxDevices` against the active devices in the middleware), and the code's uses. It then stores the device with its public key.
-- `/api/session` and `/api/token` check the device in the middleware registry, not D365FO's `getDeviceKey`.
+- `/api/session` checks the device in the middleware registry.
 - A deactivated device gets `DEVICE_INACTIVE`, as today.
 
-**Import:** `POST /api/portal-api/admin/import` (portal admin) pulls every table through `exportTable`, maps it into the middleware stores, and reports counts per table. Running it again updates rows by key and never duplicates them.
+## 2a. The gateway: allow-list and CallerJson
+
+**Allow-list** (`Gateway.Allowed`). A service path is `HSMobileOpsServiceGroup/{Service}/{operation}`, letters and digits only. The gateway takes:
+- the hub's own operations (the table above, `AppApi.Operations`) and bin counts (`HSMobileOpsCountBinSvc`, `CountBinApi`), answered by the middleware;
+- every operation of these D365FO services, passed on: `HSMobileOpsCountControlSvc`, `HSMobileOpsCountStageSvc`, `HSMobileOpsCountSupervisorSvc`, `HSMobileOpsCountTaskSvc`, `HSMobileOpsCountingSvc`, `HSMobileOpsDmfSvc`, `HSMobileOpsInquirySvc`, `HSMobileOpsItemSvc`, `HSMobileOpsOrderCreateSvc`, `HSMobileOpsPostingSvc`, `HSMobileOpsPriceCheckSvc`, `HSMobileOpsPurchListSvc`, `HSMobileOpsReceivingSvc`, `HSMobileOpsSearchSvc`, `HSMobileOpsSkuPageSvc`, `HSMobileOpsTransferListSvc`, `HSMobileOpsTransferSvc`, `HSMobileOpsUnitSvc`;
+- these single operations, passed on: `HSMobileOpsCountRequestSvc/listCounts`, `listCategories`, `getCountItems`, `getCountResults`, `createCount`, and `HSMobileOpsLicenseSvc/getLicense` (answered by the hub in practice).
+
+Anything else answers `404 NOT_ALLOWED`. In particular `HSMobileOpsMiddlewareSvc`, `HSMobileOpsCountJournalSvc`, `HSMobileOpsDeviceSetupSvc` and the hazard operations (`createHazardCount`, `cancelHazardCount`, `getHazardCountStatus`) are never reachable from a device. The OData entities are a separate list (`Gateway.Entities`).
+
+**CallerJson.** Every service call the gateway passes on to D365FO must be `{"_request": {...}}` (otherwise `400 INVALID_REQUEST`). The gateway sets `_request.CallerJson` to a JSON **string**, always overwriting whatever the device sent (any spelling of the name is dropped first):
+
+```json
+{"UserId":"002","DisplayName":"Sara Ahmed","Active":true,"IsSupervisor":false,"CycleCountSupervisor":false,
+ "ExternalCounter":false,"CounterTeam":"","DefaultWarehouse":"S0104","Warehouses":["S0104","S0117"],
+ "Modules":[{"Module":"PO_CREATE","Allowed":false}],"MaxOverPercent":5,"MaxOverQty":0,"DeviceId":"<session device>"}
+```
+
+- The user is the request's `UserName`, else `UserId`, else `WorkerId` (the first that is not blank), in its `DataAreaId`. The app sends `UserName` to CountControl, CountRequest, CountStage, OrderCreate and Posting (`post*`); `UserId` to CountSupervisor, CountTask and Counting (`listOpenJournals`, `importCounts`). Inquiry, Item, PriceCheck, PurchList, Receiving, Search, SkuPage, Transfer, TransferList, Unit, Dmf, Posting's queue calls and Counting's `exportOpenJournals` carry no user.
+- The fields come from the middleware's hub user. `DefaultWarehouse` is the marked one, or the only one; `Warehouses` sorted. `Active` is the hub user's (a deactivated user gets `false`). `DeviceId` is always the gateway session's device.
+- The caller is filled in only when **this device** holds that user's live worker session (`HSMobileOpsSessionSvc` start/check, `stores.Sessions`, same company, same device, not expired, not ended). Otherwise - no session, an ended or expired one, the worker now signed in on another device, another company, an unknown user - it is the empty caller `{"UserId":"","Active":false,"DeviceId":"<session device>"}`, which D365FO refuses as "not signed in" wherever it needs a worker.
+- A call that names no user at all (item lookups and the like) is not blocked: it gets the empty caller with the DeviceId.
 
 **Storage:** Table Storage (one table per kind, partitioned by company) and Blob storage (feedback pictures and logs, device work payloads over 32 KB).
 
@@ -117,9 +142,6 @@ All of these are **admin only**, except the two Feedback calls marked (any porta
 - `GET /admin/item-sync` returns `{snapshots:[{company, scope, builtUtc, takenUtc, parts, bytes, items, barcodes, servedToday}], changesLastUtc, devicesUpToDate, devicesBehind}`.
 - `POST /admin/item-sync/refresh`.
 - `GET /admin/item-sync/settings` and `POST` with the same: `{snapshotHourUtc, changesEveryMinutes, keepDays}`.
-
-**Import**
-- `POST /admin/import` returns `{tables:[{table, read, stored}]}`.
 
 ## 4. Phase 4a: the item sync cache
 

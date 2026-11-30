@@ -55,18 +55,16 @@ public class TableCountStoreTests
         var co = "U" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
         var id = "T" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         const string salt = "AAECAwQFBgcICQoLDA0ODw==";
-        var user = new System.Text.Json.Nodes.JsonObject
+        await dir.SaveAsync(new HsMobileOps.TokenFunction.Users.HubUser
         {
-            ["UserId"] = id, ["Name"] = "Test", ["PasswordHash"] = HsMobileOps.TokenFunction.Users.UserDirectory.Hash("1234", salt, 1000),
-            ["PasswordSalt"] = salt, ["HashIterations"] = 1000, ["Active"] = true, ["PortalAccess"] = true, ["Warehouses"] = new System.Text.Json.Nodes.JsonArray("S0104"),
-        };
-        await dir.SyncAsync(new System.Text.Json.Nodes.JsonObject { ["Company"] = co, ["AllUserIds"] = new System.Text.Json.Nodes.JsonArray(id, "OTHER"), ["Users"] = new System.Text.Json.Nodes.JsonArray(user) }, default);
+            Company = co, UserId = id, Name = "Test", PasswordHash = HsMobileOps.TokenFunction.Users.UserDirectory.Hash("1234", salt, 1000),
+            PasswordSalt = salt, HashIterations = 1000, Active = true, PortalAccess = true, Warehouses = ["S0104"],
+        }, default);
         Assert.Equal("", (await dir.SignInAsync(id, "1234", default)).ErrorCode);
         for (var i = 0; i < 5; i++) await dir.SignInAsync(id, "0000", default);
         Assert.Equal("LOCKED_OUT", (await dir.SignInAsync(id, "1234", default)).ErrorCode);
         await dir.UnlockAsync(id, default);
         Assert.Equal("", (await dir.SignInAsync(id, "1234", default)).ErrorCode);
-        await dir.SyncAsync(new System.Text.Json.Nodes.JsonObject { ["Company"] = co, ["AllUserIds"] = new System.Text.Json.Nodes.JsonArray("OTHER"), ["Users"] = new System.Text.Json.Nodes.JsonArray() }, default);
-        Assert.Empty(await dir.ListAsync(co, default));
+        Assert.Single(await dir.ListAsync(co, default));
     }
 }

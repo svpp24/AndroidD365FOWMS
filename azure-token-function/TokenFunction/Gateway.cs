@@ -1,9 +1,13 @@
 // The gateway: every call the handheld makes to D365FO, except item/barcode/variant sync, comes
-// here and is passed on unchanged (docs/middleware-spec.md, phase 1) - except what the middleware
-// answers itself: bin counts (Counting/CountBinApi.cs) and the hub's own services (Hub/AppApi.cs).
+// here and is passed on (docs/middleware-spec.md, phase 1) - except what the middleware answers
+// itself: bin counts (Counting/CountBinApi.cs) and the hub's own services (Hub/AppApi.cs).
 //
-//   /api/services/{path}  ->  {D365FO}/api/services/{path}   HSMobileOps custom services only
+//   /api/services/{path}  ->  {D365FO}/api/services/{path}   only the services in ForwardServices
 //   /api/data/{path}      ->  {D365FO}/data/{path}           the OData entities the app reads
+//
+// Every service call passed on carries _request.CallerJson: who the middleware vouches the call is
+// for (Hub/AppApi.cs CallerJsonAsync, docs/middleware-v2.md). Whatever the device put there is
+// overwritten; D365FO trusts only this.
 //
 // The device shows a middleware session (Session.cs), never a D365FO token; the gateway forwards
 // with the app registration's token. The answer - status, body, the headers the app reads - goes
@@ -34,6 +38,30 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
         "ItemSerialNumbers", "Companies",
     };
 
+    /// <summary>
+    /// The D365FO services the app still calls through the gateway, every operation. Nothing else is
+    /// passed on: HSMobileOpsMiddlewareSvc, HSMobileOpsCountJournalSvc and HSMobileOpsDeviceSetupSvc are
+    /// the middleware's own and never reachable from a device.
+    /// </summary>
+    public static readonly HashSet<string> ForwardServices = new(StringComparer.Ordinal)
+    {
+        "HSMobileOpsCountControlSvc", "HSMobileOpsCountStageSvc", "HSMobileOpsCountSupervisorSvc", "HSMobileOpsCountTaskSvc",
+        "HSMobileOpsCountingSvc", "HSMobileOpsDmfSvc", "HSMobileOpsInquirySvc", "HSMobileOpsItemSvc", "HSMobileOpsOrderCreateSvc",
+        "HSMobileOpsPostingSvc", "HSMobileOpsPriceCheckSvc", "HSMobileOpsPurchListSvc", "HSMobileOpsReceivingSvc", "HSMobileOpsSearchSvc",
+        "HSMobileOpsSkuPageSvc", "HSMobileOpsTransferListSvc", "HSMobileOpsTransferSvc", "HSMobileOpsUnitSvc",
+    };
+
+    /// <summary>
+    /// Single operations passed on, of services that are not all reachable: the count request's list,
+    /// get and create (never the hazard ones - those are the middleware's), and the licence file.
+    /// </summary>
+    public static readonly HashSet<string> ForwardOperations = new(StringComparer.Ordinal)
+    {
+        "HSMobileOpsCountRequestSvc/listCounts", "HSMobileOpsCountRequestSvc/listCategories", "HSMobileOpsCountRequestSvc/getCountItems",
+        "HSMobileOpsCountRequestSvc/getCountResults", "HSMobileOpsCountRequestSvc/createCount",
+        "HSMobileOpsLicenseSvc/getLicense",
+    };
+
     /// <summary>Request headers passed on to D365FO (never Authorization or Host).</summary>
     private static readonly string[] ForwardRequestHeaders = ["Accept", "Prefer", "OData-Version", "OData-MaxVersion", "If-Match", "X-Company"];
 
@@ -42,12 +70,21 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
 
     private readonly Func<DateTimeOffset> _clock = clock ?? (() => DateTimeOffset.UtcNow);
 
-    /// <summary>Is this path one the gateway passes on?</summary>
+    /// <summary>
+    /// Is this path one the gateway takes? Services: the hub's own (AppApi), bin counts (CountBinApi),
+    /// and the D365FO services in ForwardServices / ForwardOperations. Anything else is NOT_ALLOWED.
+    /// </summary>
     public static bool Allowed(string kind, string path)
     {
         if (string.IsNullOrEmpty(path) || path.Contains("..") || path.Contains('\\') || path.Contains("//")) return false;
         if (kind == "services")
-            return path.StartsWith(ServicesPrefix, StringComparison.Ordinal) && path.Count(c => c == '/') == 2;
+        {
+            if (!path.StartsWith(ServicesPrefix, StringComparison.Ordinal)) return false;
+            var parts = path[ServicesPrefix.Length..].Split('/');
+            if (parts.Length != 2 || !parts.All(p => p.Length > 0 && p.All(char.IsAsciiLetterOrDigit))) return false;
+            return Hub.AppApi.Handles(path) || path.StartsWith(Counting.CountBinApi.Prefix, StringComparison.Ordinal)
+                || ForwardServices.Contains(parts[0]) || ForwardOperations.Contains(parts[0] + "/" + parts[1]);
+        }
         if (kind == "data")
         {
             var end = path.IndexOfAny(['(', '/', '?']);
@@ -72,6 +109,7 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
             return Error(403, "UNKNOWN_ENVIRONMENT", "This middleware does not serve that D365FO environment.");
 
         string token;
+        byte[]? serviceBody = null;
         try
         {
             var device = await tokens.DeviceStateAsync(session.DeviceId, ct);
@@ -83,6 +121,13 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
             // Users, sessions, menus, licence, device work, sign-in log, feedback: the hub is their master.
             if (app is not null && req.Kind == "services" && Hub.AppApi.Handles(req.Path))
                 return await app.HandleAsync(session, req.Path, await Read(req.Body, ct), ct);
+            // Who the call is for: the middleware says, never the device.
+            if (req.Kind == "services")
+            {
+                serviceBody = await WithCallerAsync(await Read(req.Body, ct), session, ct);
+                if (serviceBody is null)
+                    return Error(400, "INVALID_REQUEST", "The body must be {\"_request\": {...}}.");
+            }
             token = await tokens.ForwardTokenAsync(session.DeviceId, session.Resource, ct);
         }
         catch (ThrottledException e)
@@ -96,7 +141,12 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
 
         var target = session.Resource + (req.Kind == "services" ? "/api/services/" : "/data/") + req.Path + req.Query;
         using var message = new HttpRequestMessage(new HttpMethod(req.Method), target);
-        if (req.Body is not null && req.Method is not ("GET" or "HEAD" or "DELETE"))
+        if (serviceBody is not null)
+        {
+            message.Content = new ByteArrayContent(serviceBody);
+            message.Content.Headers.TryAddWithoutValidation("Content-Type", "application/json");
+        }
+        else if (req.Body is not null && req.Method is not ("GET" or "HEAD" or "DELETE"))
         {
             message.Content = new StreamContent(req.Body);
             message.Content.Headers.TryAddWithoutValidation("Content-Type", req.Headers.GetValueOrDefault("Content-Type") ?? "application/json");
@@ -131,6 +181,32 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
                 logger.LogWarning("gateway {Path} device={Device}: D365FO answered {Status}", req.Path, session.DeviceId, (int)response.StatusCode);
             return new GatewayAnswer((int)response.StatusCode, headers, body);
         }
+    }
+
+    /// <summary>The empty caller: no worker. D365FO answers "not signed in" wherever it needs one.</summary>
+    public static string EmptyCaller(string deviceId) =>
+        new System.Text.Json.Nodes.JsonObject { ["UserId"] = "", ["Active"] = false, ["DeviceId"] = deviceId }.ToJsonString();
+
+    /// <summary>
+    /// The body with _request.CallerJson set by the middleware (any CallerJson the device sent, in any
+    /// letter case, is dropped first). Null when the body is not {"_request": {...}}.
+    /// </summary>
+    private async Task<byte[]?> WithCallerAsync(byte[] body, Session session, CancellationToken ct)
+    {
+        System.Text.Json.Nodes.JsonObject? root;
+        try
+        {
+            root = System.Text.Json.Nodes.JsonNode.Parse(body) as System.Text.Json.Nodes.JsonObject;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+        if (root?["_request"] is not System.Text.Json.Nodes.JsonObject request) return null;
+        foreach (var name in request.Select(p => p.Key).Where(k => k.Equals("CallerJson", StringComparison.OrdinalIgnoreCase)).ToList())
+            request.Remove(name);
+        request["CallerJson"] = app is null ? EmptyCaller(session.DeviceId) : await app.CallerJsonAsync(session, request, ct);
+        return Encoding.UTF8.GetBytes(root.ToJsonString());
     }
 
     private static async Task<byte[]> Read(Stream? body, CancellationToken ct)

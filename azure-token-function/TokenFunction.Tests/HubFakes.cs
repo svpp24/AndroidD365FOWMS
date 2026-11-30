@@ -1,4 +1,4 @@
-// The hub's test world: memory stores, a fake D365FO (licence, export, post queue, warehouses) and a
+// The hub's test world: memory stores, a fake D365FO (licence, post queue, warehouses) and a
 // device registry with the setup code GOODCODE (one use) ready, as FakeCloud's D365FO used to have.
 using System.Text.Json.Nodes;
 using HsMobileOps.TokenFunction.Hub;
@@ -10,7 +10,6 @@ internal sealed class FakeD365Hub : ID365Hub
     public Licence Licence { get; set; } = new(true, DateTimeOffset.FromUnixTimeSeconds(Fixture.Now).AddDays(200), 100, "Contoso", "", "");
     public bool Down { get; set; }
     public int LicenceCalls { get; private set; }
-    public Dictionary<string, List<JsonObject>> Tables { get; } = [];
     public List<QueuedPosting> Queue { get; } = [];
     public List<(string Id, bool Retry, string Reason)> Actions { get; } = [];
     public Dictionary<string, Warehouse> Warehouses { get; } = new(StringComparer.OrdinalIgnoreCase)
@@ -23,15 +22,6 @@ internal sealed class FakeD365Hub : ID365Hub
         LicenceCalls++;
         if (Down) throw new UnavailableException("down");
         return Task.FromResult(Licence);
-    }
-
-    /// <summary>Pages of 2 rows, by RecId.</summary>
-    public Task<ExportPage> ExportAsync(string table, long afterRecId, int pageSize, CancellationToken ct)
-    {
-        if (!Tables.TryGetValue(table, out var rows)) throw new UnavailableException($"TABLE_NOT_ALLOWED: {table}");
-        var page = rows.Where(r => r["RecId"]!.GetValue<long>() > afterRecId).OrderBy(r => r["RecId"]!.GetValue<long>()).Take(2).ToList();
-        var more = rows.Count(r => r["RecId"]!.GetValue<long>() > afterRecId) > page.Count;
-        return Task.FromResult(new ExportPage(page.Select(r => r.DeepClone().AsObject()).ToList(), page.Count > 0 ? page[^1]["RecId"]!.GetValue<long>() : afterRecId, more));
     }
 
     public Task<IReadOnlyList<QueuedPosting>> PostQueueAsync(string company, string state, int top, CancellationToken ct) =>

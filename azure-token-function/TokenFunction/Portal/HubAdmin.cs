@@ -1,6 +1,6 @@
 // The portal's pages for what the hub is the master of (docs/middleware-v2.md section 3): devices,
-// licence, setup codes, users, menus, module switches, feedback, failed postings, device health and
-// the import. Admin only, except feedback (any portal user, their stores). PortalApi has already
+// licence, setup codes, users, menus, module switches, feedback, failed postings and device health.
+// Admin only, except feedback (any portal user, their stores). PortalApi has already
 // checked the cookie and the company; each method answers null for a path it doesn't know.
 using System.Globalization;
 using System.Text.Json;
@@ -12,7 +12,7 @@ namespace HsMobileOps.TokenFunction.Portal;
 
 public sealed record PortalCaller(string UserId, string Company, bool Admin, IReadOnlyList<string> Stores, string PublicBase);
 
-public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegistry registry, ID365Hub d365, Importer importer,
+public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegistry registry, ID365Hub d365,
     Func<string> d365Url, Func<string?> publicBaseSetting, Func<DateTimeOffset>? clock = null)
 {
     /// <summary>HSMobileOpsModule, in the enum's order.</summary>
@@ -134,7 +134,6 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
                 ("failed-postings", "GET") => await FailedPostingsAsync(c, query.GetValueOrDefault("state"), ct),
                 ("failed-postings", "POST") when At(3) is "retry" or "cancel" => await PostingActionAsync(c, At(2), At(3) == "retry", ct),
                 ("device-health", "GET") => await HealthAsync(c, ct),
-                ("import", "POST") => Ok(new { tables = (await importer.RunAsync(ct)).Select(t => new { table = t.Table, read = t.Read, stored = t.Stored, error = t.Error }).ToList() }),
                 _ => null,
             };
         }

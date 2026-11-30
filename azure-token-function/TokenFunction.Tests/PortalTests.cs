@@ -45,15 +45,11 @@ public class PortalTests
             return (a.Status, s.StartsWith('{') || s.StartsWith('[') ? JsonNode.Parse(s) : JsonValue.Create(s));
         }
 
-        public async Task Push(string company, string id, bool admin, params string[] stores) => await Users.SyncAsync(new JsonObject
+        /// <summary>A portal user, saved as the portal's Users page saves one.</summary>
+        public Task Push(string company, string id, bool admin, params string[] stores) => Users.SaveAsync(new HubUser
         {
-            ["Company"] = company,
-            ["AllUserIds"] = new JsonArray((await Users.ListAsync(company, default)).Select(u => u.UserId).Append(id).Distinct().Select(x => (JsonNode)x).ToArray()),
-            ["Users"] = new JsonArray(new JsonObject
-            {
-                ["UserId"] = id, ["Name"] = id, ["PasswordHash"] = UserDirectory.Hash("1234", Salt, 1000), ["PasswordSalt"] = Salt, ["HashIterations"] = 1000,
-                ["Active"] = true, ["PortalAccess"] = true, ["PortalAdmin"] = admin, ["Warehouses"] = new JsonArray(stores.Select(s => (JsonNode)s).ToArray()),
-            }),
+            Company = company, UserId = id, Name = id, PasswordHash = UserDirectory.Hash("1234", Salt, 1000), PasswordSalt = Salt, HashIterations = 1000,
+            Active = true, PortalAccess = true, PortalAdmin = admin, Warehouses = stores.ToList(),
         }, default);
     }
 
@@ -99,8 +95,10 @@ public class PortalTests
         await w.Counts.CreateAsync("r", "BSP", "S0117", CountTypes.Blind, "", "", null, [new BinInput("X1")], true, new Actor("HO", "Portal"), default);
         Assert.Single((await w.Call("GET", "counts")).Body!.AsArray());
         Assert.Equal(404, (await w.Call("GET", "counts/S0117-C-0001")).Status);
-        // Portal access taken away in D365FO: the next call is refused.
-        await w.Users.SyncAsync(new JsonObject { ["Company"] = "BSP", ["AllUserIds"] = new JsonArray(), ["Users"] = new JsonArray() }, default);
+        // Portal access taken away: the next call is refused.
+        var u = (await w.Users.GetAsync("BSP", "SAHMED", default))!;
+        u.PortalAccess = false;
+        await w.Users.SaveAsync(u, default);
         Assert.Equal(401, (await w.Call("GET", "counts")).Status);
     }
 

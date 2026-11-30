@@ -62,13 +62,13 @@ Sign-in error codes: `INVALID_CREDENTIALS`, `LOCKED_OUT`, `NO_PORTAL_ACCESS`, `M
 - `JOURNAL_NOT_WRITTEN`. The count is then JournalWaiting and is sent again by the timer.
 
 ## Admin
-These need `admin` in the company; otherwise 403.
+These need `admin` in the company; otherwise 403. The hub's admin pages (devices, setup codes, users, menus, switches, feedback, failed postings, device health, item sync) are in `docs/middleware-v2.md` section 3. Hub users are kept by the middleware and edited here; they are not pushed from or imported from D365FO any more (no `/admin/import`, no `/api/sync/users`).
 
 | Call | Body | Answer |
 |---|---|---|
 | `GET /admin/users?company=` | | `[{userId, name, active, portalAccess, portalAdmin, warehouses, lockedUntil, lastSignIn}]` |
 | `POST /admin/users/{userId}/unlock?company=` | | `{}` |
-| `GET /admin/status?company=` | | `{usersLastReceived, countsOpen, journalsWaiting: [CountSummary], journalsFailed: [{countId, error}], postedLast7Days}` |
+| `GET /admin/status?company=` | | `{usersLastReceived, countsOpen, journalsWaiting: [CountSummary], journalsFailed: [{countId, error}], postedLast7Days}`. `usersLastReceived` is now only when a hub user was last added in the portal. |
 | `GET /admin/setup?company=` | | `{autoPost: {Blind: bool, Hazard: bool, WallToWall: bool}, autoPostHourUtc: int}` |
 | `POST /admin/setup?company=` | the same object | `{}` |
 

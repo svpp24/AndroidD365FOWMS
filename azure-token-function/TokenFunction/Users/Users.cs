@@ -1,8 +1,7 @@
 // Hub users in the middleware. Since middleware v2 (docs/middleware-v2.md, 30 Nov 2026) the
-// middleware is their master: imported once from D365FO (/admin/import), then edited in the portal
-// (Portal/HubAdmin.cs). Handhelds (Hub/AppApi.cs) and the portal sign in with the same user ID and
-// PIN; wrong PINs lock the user ID for both (5 wrong, 15 minutes). SyncAsync, D365FO's old push,
-// is kept only for tests and tools - /api/sync/users refuses pushes now.
+// middleware is their master: edited in the portal (Portal/HubAdmin.cs). Handhelds (Hub/AppApi.cs)
+// and the portal sign in with the same user ID and PIN; wrong PINs lock the user ID for both
+// (5 wrong, 15 minutes).
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -108,32 +107,6 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
         return CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(candidate), Encoding.ASCII.GetBytes(u.PasswordHash));
     }
 
-    /// <summary>
-    /// A push from D365FO. Answers (stored, removed). Users in AllUserIds but not in Users are left as
-    /// they are (they didn't change); users missing from AllUserIds are dropped.
-    /// </summary>
-    public async Task<(int Stored, int Removed)> SyncAsync(JsonObject body, CancellationToken ct)
-    {
-        var company = (body["Company"]?.ToString() ?? "").Trim().ToUpperInvariant();
-        if (company.Length == 0) throw new ArgumentException("Company is required.");
-        var users = (body["Users"] as JsonArray ?? []).Select(n =>
-        {
-            var u = n.Deserialize<HubUser>(new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? throw new ArgumentException("Bad user.");
-            u.Company = company;
-            u.UserId = u.UserId.Trim();
-            u.Warehouses = u.Warehouses.Select(w => w.Trim().ToUpperInvariant()).Where(w => w.Length > 0).Distinct().ToList();
-            u.DefaultWarehouse = u.DefaultWarehouse.Trim().ToUpperInvariant();
-            if (u.PortalAdmin) u.PortalAccess = true;
-            u.Received = _clock();
-            return u;
-        }).Where(u => u.UserId.Length > 0).ToList();
-        await store.UpsertAsync(users, ct);
-        var removed = 0;
-        if (body["AllUserIds"] is JsonArray all)
-            removed = await store.RemoveMissingAsync(company, all.Select(x => x!.ToString().Trim().ToUpperInvariant()).ToHashSet(), ct);
-        return (users.Count, removed);
-    }
-
     public sealed record SignInResult(PortalUser? User, string ErrorCode, string Message);
 
     /// <summary>
@@ -183,7 +156,7 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
 
     /// <summary>
     /// A signed-in portal user as they are now (re-read on every portal call): Portal access taken
-    /// away, a deactivation or a forced PIN change in D365FO ends the portal session at the next push.
+    /// away, a deactivation or a forced PIN change ends the portal session at once.
     /// </summary>
     public async Task<PortalUser?> CurrentAsync(string userId, CancellationToken ct)
     {
@@ -244,11 +217,6 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
     public Task<IReadOnlyList<HubUser>> ListAsync(string company, CancellationToken ct) => store.ListAsync(company.ToUpperInvariant(), ct);
     public Task<SignInState> StateAsync(string userId, CancellationToken ct) => store.GetStateAsync(userId.Trim(), ct);
     public Task<DateTimeOffset?> LastReceivedAsync(CancellationToken ct) => store.LastReceivedAsync(ct);
-
-    /// <summary>The push key D365FO sends (X-HSMO-Push-Key) against PUSH_KEY, in constant time.</summary>
-    public static bool PushKeyMatches(string? sent, string? expected) =>
-        !string.IsNullOrEmpty(expected) && !string.IsNullOrEmpty(sent)
-        && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(sent), Encoding.UTF8.GetBytes(expected));
 }
 
 public sealed class MemoryUserStore : IUserStore

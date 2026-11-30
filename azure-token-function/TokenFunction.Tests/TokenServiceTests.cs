@@ -42,24 +42,17 @@ internal sealed class Device(string id)
         ["deviceId"] = Id, ["resource"] = Fixture.D365, ["timestamp"] = timestamp, ["nonce"] = nonce,
         ["signature"] = Sign(Protocol.SessionText(Id, Fixture.D365, timestamp, nonce)),
     };
-
-    public JsonObject TokenBody(string nonce = "n1", long timestamp = Fixture.Now) => new()
-    {
-        ["deviceId"] = Id, ["resource"] = Fixture.D365, ["timestamp"] = timestamp, ["nonce"] = nonce,
-        ["signature"] = Sign(Protocol.TokenText(Id, Fixture.D365, timestamp, nonce)),
-    };
 }
 
-/// <summary>Entra ID (client credentials) and the D365FO setup service, as far as the service uses them.</summary>
+/// <summary>Entra ID (client credentials) and D365FO's services, as far as the middleware uses them.</summary>
 internal sealed class FakeCloud : HttpMessageHandler
 {
-    public Dictionary<string, int> Codes { get; } = new() { ["GOODCODE"] = 1 };
-    public Dictionary<string, (string PublicKey, bool IsActive)> Devices { get; } = new();
     public List<string> AadCalls { get; } = [];
     public List<string> D365Calls { get; } = [];
     public HashSet<string> ThrottledApps { get; set; } = [];
-    public List<JsonObject> SavedWork { get; } = [];
     public List<string> GatewayCalls { get; } = [];
+    /// <summary>The _request of each service call the gateway passed on, in order.</summary>
+    public List<JsonObject> GatewayRequests { get; } = [];
     /// <summary>The middleware's own registry and D365FO licence (since v2 devices are the hub's, not D365FO's).</summary>
     public HubWorld Hub { get; } = new();
 
@@ -76,10 +69,11 @@ internal sealed class FakeCloud : HttpMessageHandler
             });
         }
         var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
-        if (url.Contains("/HSMobileOpsInquirySvc/"))
+        if (request.Headers.Contains("X-HSMO-Device"))
         {
+            // A device's call the gateway passed on: echoed back.
             GatewayCalls.Add(request.Method + " " + url);
-            Assert.Equal("dev-1", request.Headers.GetValues("X-HSMO-Device").Single());
+            GatewayRequests.Add(JsonNode.Parse(body)!["_request"]!.AsObject());
             var r = Json(HttpStatusCode.OK, new JsonObject { ["Success"] = true, ["Echo"] = JsonNode.Parse(body)!["_request"]!.DeepClone() });
             if (url.EndsWith("/busy")) { r.StatusCode = HttpStatusCode.TooManyRequests; r.Headers.Add("Retry-After", "7"); }
             return r;
@@ -103,37 +97,10 @@ internal sealed class FakeCloud : HttpMessageHandler
             }
             return Json(HttpStatusCode.OK, new JsonObject { ["access_token"] = "tok-" + app, ["expires_in"] = 3600 });
         }
+        // A call the middleware makes itself: nothing in these tests expects one.
         Assert.StartsWith("tok-", request.Headers.Authorization!.Parameter);
-        var op = url[(url.LastIndexOf('/') + 1)..];
-        var req = JsonNode.Parse(body)!["_request"]!.AsObject();
-        D365Calls.Add(op);
-        if (op == "syncWork")
-        {
-            Assert.Contains("/HSMobileOpsDeviceWorkSvc/", url);
-            SavedWork.Add(req);
-            var items = JsonNode.Parse(req["ItemsJson"]!.GetValue<string>())!.AsArray().Count;
-            return Json(HttpStatusCode.OK, new JsonObject { ["Success"] = true, ["Stored"] = items });
-        }
-        if (op == "registerDeviceKey")
-        {
-            var code = req["Code"]!.GetValue<string>();
-            if (Codes.GetValueOrDefault(code) < 1)
-                return Json(HttpStatusCode.OK, new JsonObject { ["Success"] = false, ["ErrorCode"] = "CODE_USED_UP", ["Message"] = "used" });
-            Codes[code]--;
-            Devices[req["DeviceId"]!.GetValue<string>()] = (req["PublicKey"]!.GetValue<string>(), true);
-            return Json(HttpStatusCode.OK, new JsonObject
-            {
-                ["Success"] = true, ["Company"] = "BSP", ["DeviceName"] = "Zebra TC22",
-                ["ActiveDevices"] = 7, ["MaxDevices"] = 100, ["Message"] = "Device ready - 7 of 100 devices.",
-            });
-        }
-        if (!Devices.TryGetValue(req["DeviceId"]!.GetValue<string>(), out var device))
-            return Json(HttpStatusCode.OK, new JsonObject { ["Success"] = false, ["ErrorCode"] = "DEVICE_UNKNOWN" });
-        return Json(HttpStatusCode.OK, new JsonObject
-        {
-            ["Success"] = true, ["PublicKey"] = device.PublicKey, ["IsActive"] = device.IsActive,
-            ["LicenseValid"] = true, ["ErrorCode"] = device.IsActive ? "" : "DEVICE_INACTIVE",
-        });
+        D365Calls.Add(url[(url.LastIndexOf('/') + 1)..]);
+        return Json(HttpStatusCode.OK, new JsonObject { ["Success"] = false, ["ErrorCode"] = "NOT_FAKED" });
     }
 
     private static HttpResponseMessage Json(HttpStatusCode status, JsonObject body) =>
@@ -172,8 +139,11 @@ internal static class Fixture
 
 public class TokenServiceTests
 {
+    private static readonly string SessionKey = Convert.ToBase64String(Enumerable.Range(1, 32).Select(i => (byte)(i * 3)).ToArray());
+    private static readonly SessionTokens Sessions = new(SessionKey);
+
     [Fact]
-    public async Task Setup_then_token()
+    public async Task Setup_then_session()
     {
         var (cloud, device) = (new FakeCloud(), new Device("dev-1"));
         var svc = Fixture.Service(cloud);
@@ -184,10 +154,11 @@ public class TokenServiceTests
         Assert.Equal(1, r.Body["activeDevices"]!.GetValue<int>());
         Assert.Equal(100, r.Body["maxDevices"]!.GetValue<int>());
         Assert.Empty(cloud.D365Calls); // the registry is the middleware's own
-        r = await svc.TokenAsync(device.TokenBody());
+        r = await svc.SessionAsync(device.SessionBody(), new SessionTokens(SessionKey));
         Assert.Equal(200, r.HttpStatus);
-        Assert.StartsWith("tok-app", r.Body["access_token"]!.GetValue<string>());
+        Assert.False(string.IsNullOrEmpty(r.Body["session"]!.GetValue<string>()));
         Assert.Equal(3600, r.Body["expires_in"]!.GetValue<long>());
+        Assert.Empty(cloud.AadCalls); // a session needs no D365FO token
     }
 
     [Fact]
@@ -215,20 +186,20 @@ public class TokenServiceTests
     }
 
     [Fact]
-    public async Task Token_refusals()
+    public async Task Session_refusals()
     {
         var (cloud, device, stranger) = (new FakeCloud(), new Device("dev-1"), new Device("dev-2"));
         var svc = Fixture.Service(cloud);
         await svc.RegisterAsync(device.RegisterBody("GOODCODE"));
-        var r = await svc.TokenAsync(stranger.TokenBody());
+        var r = await svc.SessionAsync(stranger.SessionBody(), Sessions);
         Assert.Equal((403, "DEVICE_UNKNOWN"), (r.HttpStatus, r.Body["errorCode"]!.GetValue<string>()));
-        Assert.Equal("CLOCK_SKEW", (await svc.TokenAsync(device.TokenBody(timestamp: Fixture.Now - 900))).Body["errorCode"]!.GetValue<string>());
-        var forged = device.TokenBody();
-        forged["signature"] = stranger.Sign(Protocol.TokenText("dev-1", Fixture.D365, Fixture.Now, "n1"));
-        Assert.Equal("BAD_SIGNATURE", (await svc.TokenAsync(forged)).Body["errorCode"]!.GetValue<string>());
-        Assert.Equal(200, (await svc.TokenAsync(device.TokenBody("n9"))).HttpStatus);
-        Assert.Equal("REPLAY", (await svc.TokenAsync(device.TokenBody("n9"))).Body["errorCode"]!.GetValue<string>());
-        Assert.Equal("INVALID_REQUEST", (await svc.TokenAsync(new JsonObject())).Body["errorCode"]!.GetValue<string>());
+        Assert.Equal("CLOCK_SKEW", (await svc.SessionAsync(device.SessionBody(timestamp: Fixture.Now - 900), Sessions)).Body["errorCode"]!.GetValue<string>());
+        var forged = device.SessionBody();
+        forged["signature"] = stranger.Sign(Protocol.SessionText("dev-1", Fixture.D365, Fixture.Now, "s1"));
+        Assert.Equal("BAD_SIGNATURE", (await svc.SessionAsync(forged, Sessions)).Body["errorCode"]!.GetValue<string>());
+        Assert.Equal(200, (await svc.SessionAsync(device.SessionBody("n9"), Sessions)).HttpStatus);
+        Assert.Equal("REPLAY", (await svc.SessionAsync(device.SessionBody("n9"), Sessions)).Body["errorCode"]!.GetValue<string>());
+        Assert.Equal("INVALID_REQUEST", (await svc.SessionAsync(new JsonObject(), Sessions)).Body["errorCode"]!.GetValue<string>());
     }
 
     [Fact]
@@ -238,10 +209,10 @@ public class TokenServiceTests
         var now = Fixture.Now;
         var svc = Fixture.Service(cloud, clock: () => DateTimeOffset.FromUnixTimeSeconds(now));
         await svc.RegisterAsync(device.RegisterBody("GOODCODE"));
-        Assert.Equal(200, (await svc.TokenAsync(device.TokenBody("a"))).HttpStatus);
+        Assert.Equal(200, (await svc.SessionAsync(device.SessionBody("a"), Sessions)).HttpStatus);
         cloud.Hub.Deactivate("dev-1");
         now += 1;
-        var r = await svc.TokenAsync(device.TokenBody("b", now));
+        var r = await svc.SessionAsync(device.SessionBody("b", now), Sessions);
         Assert.Equal((403, "DEVICE_INACTIVE"), (r.HttpStatus, r.Body["errorCode"]!.GetValue<string>()));
     }
 
@@ -250,23 +221,22 @@ public class TokenServiceTests
     {
         var cloud = new FakeCloud();
         var svc = Fixture.Service(cloud, apps: 3);
-        var devices = Enumerable.Range(0, 6).Select(i => new Device($"d{i}")).ToList();
-        cloud.Hub.SetCode("GOODCODE", 6);
-        foreach (var d in devices) await svc.RegisterAsync(d.RegisterBody("GOODCODE"));
-        for (var i = 0; i < devices.Count; i++) await svc.TokenAsync(devices[i].TokenBody($"w{i}")); // one app token per registration
+        var devices = Enumerable.Range(0, 6).Select(i => $"d{i}").ToList();
+        // The token the gateway forwards each device's calls with.
+        foreach (var d in devices) await svc.ForwardTokenAsync(d, Fixture.D365, default); // one app token per registration
         var calls = cloud.AadCalls.Count;
         Assert.Equal(3, calls);
-        for (var i = 0; i < devices.Count; i++)
-            Assert.Equal(200, (await svc.TokenAsync(devices[i].TokenBody($"t{i}"))).HttpStatus);
+        foreach (var d in devices)
+            Assert.StartsWith("tok-app", await svc.ForwardTokenAsync(d, Fixture.D365, default));
         Assert.Equal(calls, cloud.AadCalls.Count); // app tokens come from the cache
         cloud.ThrottledApps = ["app0", "app1"];
         svc.ClearTokenCache();
-        for (var i = 0; i < devices.Count; i++)
-            Assert.Equal("tok-app2", (await svc.TokenAsync(devices[i].TokenBody($"u{i}"))).Body["access_token"]!.GetValue<string>());
+        foreach (var d in devices)
+            Assert.Equal("tok-app2", await svc.ForwardTokenAsync(d, Fixture.D365, default));
         cloud.ThrottledApps = ["app0", "app1", "app2"];
         svc.ClearTokenCache();
-        var r = await svc.TokenAsync(devices[0].TokenBody("v"));
-        Assert.Equal((429, "20"), (r.HttpStatus, r.Headers!["Retry-After"]));
+        var e = await Assert.ThrowsAsync<ThrottledException>(() => svc.ForwardTokenAsync(devices[0], Fixture.D365, default));
+        Assert.Equal(20, e.RetryAfter);
     }
 
     [Fact]
@@ -274,19 +244,17 @@ public class TokenServiceTests
     {
         var (cloud, identity) = (new FakeCloud(), new FakeIdentity());
         var svc = Fixture.Service(cloud, apps: 1, identity: identity);
-        var device = new Device("dev-1");
-        await svc.RegisterAsync(device.RegisterBody("GOODCODE"));
-        Assert.Equal(200, (await svc.TokenAsync(device.TokenBody())).HttpStatus);
+        Assert.Equal("tok-app0", await svc.ForwardTokenAsync("dev-1", Fixture.D365, default));
+        Assert.Equal("tok-app0", await svc.ForwardTokenAsync("dev-2", Fixture.D365, default));
         Assert.Equal(1, identity.Calls); // one app token, cached afterwards; FakeCloud checked the assertion
     }
 
     [Fact]
     public async Task A_registration_with_a_secret_still_works()
     {
-        var (cloud, device, identity) = (new FakeCloud(), new Device("dev-1"), new FakeIdentity());
+        var (cloud, identity) = (new FakeCloud(), new FakeIdentity());
         var svc = Fixture.Service(cloud, registrations: """[{"id": "app0", "secret": "s0"}]""", identity: identity);
-        await svc.RegisterAsync(device.RegisterBody("GOODCODE"));
-        Assert.Equal(200, (await svc.TokenAsync(device.TokenBody())).HttpStatus);
+        Assert.Equal("tok-app0", await svc.ForwardTokenAsync("dev-1", Fixture.D365, default));
         Assert.Equal(0, identity.Calls);
     }
 
@@ -297,7 +265,7 @@ public class TokenServiceTests
         var svc = Fixture.Service(cloud);
         await svc.RegisterAsync(device.RegisterBody("GOODCODE"));
         cloud.Hub.Deactivate("dev-1");
-        Assert.Equal((403, "DEVICE_INACTIVE"), (await svc.TokenAsync(device.TokenBody())) is var t ? (t.HttpStatus, t.Body["errorCode"]!.GetValue<string>()) : default);
+        Assert.Equal((403, "DEVICE_INACTIVE"), (await svc.SessionAsync(device.SessionBody(), Sessions)) is var t ? (t.HttpStatus, t.Body["errorCode"]!.GetValue<string>()) : default);
 
         var r = await svc.BackupAsync(device.BackupBody("""[{"Key":"a"},{"Key":"b"}]""", "dev-1~2"));
         Assert.Equal((200, true, 2L), (r.HttpStatus, r.Body["success"]!.GetValue<bool>(), r.Body["stored"]!.GetValue<long>()));
@@ -305,7 +273,6 @@ public class TokenServiceTests
         var saved = await cloud.Hub.Stores.Work.ListAsync("dev-1~2", default);
         Assert.Equal(["a", "b"], saved.Select(x => x.Rk).Order().ToArray());
         Assert.Equal("BSP", saved[0].Value.Company);
-        Assert.Empty(cloud.SavedWork);
         Assert.Equal("REPLAY", (await svc.BackupAsync(device.BackupBody("""[{"Key":"a"}]""", "dev-1~2"))).Body["errorCode"]!.GetValue<string>());
     }
 

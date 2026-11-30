@@ -34,8 +34,7 @@ public class HubTests
             var app = new AppApi(new AppUserServices(Users, Hub.Registry, Hub.D365, Hub.Stores, () => Hub.Now),
                 new AppDeviceServices(Hub.Stores, Hub.Registry, Hub.D365, Hub.Work, () => Hub.Now));
             Gateway = new Gateway(Tokens, Sessions, new HttpClient(Cloud), NullLogger.Instance, () => Hub.Now, app: app);
-            var admin = new HubAdmin(Hub.Stores, Users, Hub.Registry, Hub.D365, new Importer(Hub.Stores, Users, Hub.D365, Hub.Registry, () => Hub.Now),
-                () => Fixture.D365, () => null, () => Hub.Now);
+            var admin = new HubAdmin(Hub.Stores, Users, Hub.Registry, Hub.D365, () => Fixture.D365, () => null, () => Hub.Now);
             Portal = new PortalApi(Users, new Counting.CountService(new Counting.MemoryCountStore(), new FakeD365Counting(), NullLogger.Instance),
                 new Counting.MemoryCountStore(), new SessionTokens(Key), () => Fixture.D365, () => Hub.Now, admin);
         }
@@ -125,7 +124,7 @@ public class HubTests
         w.Hub.D365.Licence = w.Hub.D365.Licence with { Valid = false, ErrorCode = "LICENSE_EXPIRED", Message = "expired" };
         w.Hub.SetCode("NEW", 1);
         Assert.Equal("LICENSE_EXPIRED", (await w.Tokens.RegisterAsync(new Device("e").RegisterBody("NEW"))).Body["errorCode"]!.ToString());
-        Assert.Equal((403, "LICENSE_EXPIRED"), await w.Tokens.TokenAsync(b.TokenBody("x", w.Hub.Now.ToUnixTimeSeconds())) is var t
+        Assert.Equal((403, "LICENSE_EXPIRED"), await w.Tokens.SessionAsync(b.SessionBody("x", w.Hub.Now.ToUnixTimeSeconds()), w.Sessions) is var t
             ? (t.HttpStatus, t.Body["errorCode"]!.ToString()) : default);
         var dev = (await w.Hub.Registry.GetAsync("b", default))!;
         Assert.Equal(("Zebra TC22", "Handhelds (BSP)", "BSP"), (dev.Name, dev.SetUpWith, dev.LastCompany));
@@ -352,6 +351,140 @@ public class HubTests
         Assert.Single(w.Cloud.GatewayCalls);
     }
 
+    [Fact]
+    public async Task Module_permissions_are_the_hub_users_own()
+    {
+        var w = new World();
+        var s = await w.Device("dev-1");
+        await w.User("002");
+        await Tweak(w, "002", u => u.Modules.Add(new ModuleRight { Module = "PO_RECEIVING", Allowed = true }));
+        var (status, body) = await w.Call(s, "HSMobileOpsOrderCreateSvc/getModulePermissions", new { DataAreaId = "bsp", UserName = "002" });
+        Assert.Equal(200, status);
+        Assert.True(body["Success"]!.GetValue<bool>());
+        Assert.Equal("""[{"Module":"PO_CREATE","IsAllowed":false},{"Module":"PO_RECEIVING","IsAllowed":true}]""", body["Permissions"]!.ToJsonString());
+        foreach (var field in new[] { "ErrorCode", "Message", "DocumentNumber", "Vendors", "Lines", "Orders", "Reasons", "Actions", "HasMore" })
+            Assert.True(body.ContainsKey(field), field);
+        Assert.Equal("USER_NOT_FOUND", Code((await w.Call(s, "HSMobileOpsOrderCreateSvc/getModulePermissions", new { DataAreaId = "bsp", UserName = "nobody" })).Body));
+        Assert.Equal("INVALID_REQUEST", Code((await w.Call(s, "HSMobileOpsOrderCreateSvc/getModulePermissions", new { DataAreaId = "bsp" })).Body));
+        Assert.Empty(w.Cloud.GatewayCalls); // not passed on
+    }
+
+    // ---------- CallerJson: who a forwarded call is for ----------
+
+    private static async Task Tweak(World w, string id, Action<HubUser> change)
+    {
+        var u = (await w.Users.GetAsync("BSP", id, default))!;
+        change(u);
+        await w.Users.SaveAsync(u, default);
+    }
+
+    private static JsonObject Caller(World w) => JsonNode.Parse(w.Cloud.GatewayRequests[^1]["CallerJson"]!.GetValue<string>())!.AsObject();
+
+    [Fact]
+    public async Task A_forwarded_call_carries_the_signed_in_worker_and_overwrites_what_the_device_sent()
+    {
+        var w = new World();
+        var s = await w.Device("dev-1");
+        await w.User("002", supervisor: true);
+        await Tweak(w, "002", u => { u.CycleCountSupervisor = true; u.MaxOverPercent = 5.5m; u.MaxOverQty = 2; u.Modules.Add(new ModuleRight { Module = "PO_RECEIVING", Allowed = true }); });
+        await w.Call(s, "HSMobileOpsSessionSvc/startSession", new { DataAreaId = "bsp", UserName = "002" });
+        var forged = """{"UserId":"002","Active":true,"IsSupervisor":true,"DeviceId":"dev-1"}""";
+        var (status, _) = await w.Call(s, "HSMobileOpsCountSupervisorSvc/postJournal",
+            new Dictionary<string, object> { ["DataAreaId"] = "bsp", ["UserId"] = "002", ["JournalId"] = "J1", ["CallerJson"] = forged, ["callerjson"] = "x" });
+        Assert.Equal(200, status);
+        var sent = w.Cloud.GatewayRequests[^1];
+        Assert.Equal(("J1", "002"), (sent["JournalId"]!.GetValue<string>(), sent["UserId"]!.GetValue<string>()));
+        Assert.False(sent.ContainsKey("callerjson"));                          // any other spelling is dropped
+        Assert.Equal(
+            """{"UserId":"002","DisplayName":"002 name","Active":true,"IsSupervisor":true,"CycleCountSupervisor":true,"ExternalCounter":false,"CounterTeam":"","DefaultWarehouse":"S0117","Warehouses":["S0104","S0117"],"Modules":[{"Module":"PO_CREATE","Allowed":false},{"Module":"PO_RECEIVING","Allowed":true}],"MaxOverPercent":5.5,"MaxOverQty":2,"DeviceId":"dev-1"}""",
+            sent["CallerJson"]!.GetValue<string>());
+
+        // UserName, as most services send it; a worker who is not a supervisor.
+        await w.User("003");
+        await Tweak(w, "003", u => { u.ExternalCounter = true; u.CounterTeam = "TEAM-A"; });
+        await w.Call(s, "HSMobileOpsSessionSvc/startSession", new { DataAreaId = "bsp", UserName = "003" });
+        await w.Call(s, "HSMobileOpsOrderCreateSvc/createPurchaseOrder", new { DataAreaId = "BSP", UserName = "003", CallerJson = forged });
+        var c = Caller(w);
+        Assert.Equal(("003", false, true, "TEAM-A", 2), (c["UserId"]!.GetValue<string>(), c["IsSupervisor"]!.GetValue<bool>(),
+            c["ExternalCounter"]!.GetValue<bool>(), c["CounterTeam"]!.GetValue<string>(), c["Warehouses"]!.AsArray().Count));
+        // A deactivated hub user still gets Active false, so D365FO refuses.
+        await Tweak(w, "003", u => u.Active = false);
+        await w.Call(s, "HSMobileOpsOrderCreateSvc/createPurchaseOrder", new { DataAreaId = "BSP", UserName = "003" });
+        Assert.False(Caller(w)["Active"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task Without_a_live_worker_session_the_caller_is_empty()
+    {
+        var w = new World();
+        var s = await w.Device("dev-1");
+        await w.User("002");
+        var empty = """{"UserId":"","Active":false,"DeviceId":"dev-1"}""";
+        // Signed in on no device: the device's claim is overwritten with the empty caller.
+        await w.Call(s, "HSMobileOpsPostingSvc/postProductReceipt",
+            new { DataAreaId = "bsp", UserName = "002", CallerJson = """{"UserId":"002","Active":true,"DeviceId":"dev-1"}""" });
+        Assert.Equal(empty, w.Cloud.GatewayRequests[^1]["CallerJson"]!.GetValue<string>());
+        // A session that ended, and one that ran out.
+        await w.Call(s, "HSMobileOpsSessionSvc/startSession", new { DataAreaId = "bsp", UserName = "002" });
+        await w.Call(s, "HSMobileOpsSessionSvc/endSession", new { DataAreaId = "bsp", UserName = "002" });
+        await w.Call(s, "HSMobileOpsPostingSvc/postProductReceipt", new { DataAreaId = "bsp", UserName = "002" });
+        Assert.Equal(empty, w.Cloud.GatewayRequests[^1]["CallerJson"]!.GetValue<string>());
+        await w.Call(s, "HSMobileOpsSessionSvc/startSession", new { DataAreaId = "bsp", UserName = "002" });
+        await w.Call(s, "HSMobileOpsPostingSvc/postProductReceipt", new { DataAreaId = "bsp", UserName = "002" });
+        Assert.Equal("002", Caller(w)["UserId"]!.GetValue<string>());
+        var row = (await w.Hub.Stores.Sessions.GetAsync("BSP", "002", default))!.Value;
+        row.ExpiresUtc = w.Hub.Now.AddSeconds(-1);
+        await w.Hub.Stores.Sessions.SaveAsync("BSP", "002", row, default);
+        await w.Call(s, "HSMobileOpsPostingSvc/postProductReceipt", new { DataAreaId = "bsp", UserName = "002" });
+        Assert.Equal(empty, w.Cloud.GatewayRequests[^1]["CallerJson"]!.GetValue<string>());
+        // The session is in another company; an unknown user; no user at all (an item lookup) - empty, never refused.
+        await w.Call(s, "HSMobileOpsSessionSvc/startSession", new { DataAreaId = "bsp", UserName = "002" });
+        await w.Call(s, "HSMobileOpsPostingSvc/postProductReceipt", new { DataAreaId = "bsr", UserName = "002" });
+        Assert.Equal(empty, w.Cloud.GatewayRequests[^1]["CallerJson"]!.GetValue<string>());
+        await w.Call(s, "HSMobileOpsSessionSvc/startSession", new { DataAreaId = "bsp", UserName = "ghost" });
+        await w.Call(s, "HSMobileOpsPostingSvc/postProductReceipt", new { DataAreaId = "bsp", UserName = "ghost" });
+        Assert.Equal(empty, w.Cloud.GatewayRequests[^1]["CallerJson"]!.GetValue<string>());
+        var (status, _) = await w.Call(s, "HSMobileOpsItemSvc/getItem", new { DataAreaId = "bsp", ItemId = "40115" });
+        Assert.Equal(200, status);
+        Assert.Equal(empty, w.Cloud.GatewayRequests[^1]["CallerJson"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Another_devices_session_does_not_count()
+    {
+        var w = new World();
+        w.Hub.SetCode("TWO", 2);
+        var a = await w.Device("dev-a", "TWO");
+        var b = await w.Device("dev-b", "TWO");
+        await w.User("002");
+        await w.Call(a, "HSMobileOpsSessionSvc/startSession", new { DataAreaId = "bsp", UserName = "002" });
+        // dev-b names the worker signed in on dev-a: not vouched for.
+        await w.Call(b, "HSMobileOpsCountTaskSvc/submitCounts", new { DataAreaId = "bsp", UserId = "002", DeviceId = "dev-a" });
+        Assert.Equal("""{"UserId":"","Active":false,"DeviceId":"dev-b"}""", w.Cloud.GatewayRequests[^1]["CallerJson"]!.GetValue<string>());
+        await w.Call(a, "HSMobileOpsCountTaskSvc/submitCounts", new { DataAreaId = "bsp", UserId = "002" });
+        Assert.Equal(("002", "dev-a"), (Caller(w)["UserId"]!.GetValue<string>(), Caller(w)["DeviceId"]!.GetValue<string>()));
+        // The worker moves to dev-b: dev-a loses them.
+        await w.Call(b, "HSMobileOpsSessionSvc/startSession", new { DataAreaId = "bsp", UserName = "002" });
+        await w.Call(a, "HSMobileOpsCountTaskSvc/submitCounts", new { DataAreaId = "bsp", UserId = "002" });
+        Assert.Equal(("", "dev-a"), (Caller(w)["UserId"]!.GetValue<string>(), Caller(w)["DeviceId"]!.GetValue<string>()));
+        await w.Call(b, "HSMobileOpsCountTaskSvc/submitCounts", new { DataAreaId = "bsp", WorkerId = "002" });
+        Assert.Equal(("002", "dev-b"), (Caller(w)["UserId"]!.GetValue<string>(), Caller(w)["DeviceId"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task A_forwarded_service_call_needs_a_request_body()
+    {
+        var w = new World();
+        var s = await w.Device("dev-1");
+        foreach (var body in new[] { "", "[]", "not json", """{"ItemId":"1"}""", """{"_request":"x"}""" })
+        {
+            var a = await w.Gateway.ForwardAsync(new GatewayRequest("POST", "services", "HSMobileOpsServiceGroup/HSMobileOpsItemSvc/getItem", "", "Bearer " + s,
+                new Dictionary<string, string>(), new MemoryStream(Encoding.UTF8.GetBytes(body)), "https://hsmo.azurewebsites.net"), default);
+            Assert.Equal(400, a.Status);
+        }
+        Assert.Empty(w.Cloud.GatewayCalls);
+    }
+
     // ---------- the portal ----------
 
     [Fact]
@@ -482,63 +615,6 @@ public class HubTests
         await w.Call(s, "HSMobileOpsSessionSvc/startSession", new { DataAreaId = "bsp", UserName = "002", PendingJobs = 4, AppVersion = "1.6.0" });
         var health = (await w.Portal_("GET", "admin/device-health")).Body!.AsArray();
         Assert.Equal(("dev-1", 4, "Zebra TC22"), (health.Single()!["deviceId"]!.ToString(), health.Single()!["queuePending"]!.GetValue<int>(), health.Single()!["name"]!.ToString()));
-    }
-
-    [Fact]
-    public async Task The_import_reads_every_table_and_running_it_again_changes_nothing()
-    {
-        var w = new World();
-        await w.User("ADMIN", admin: true);
-        await w.SignInPortal("ADMIN");
-        var hash = UserDirectory.Hash("2468", Salt, 1000);
-        JsonObject R(long recId, object fields)
-        {
-            var o = System.Text.Json.JsonSerializer.SerializeToNode(fields)!.AsObject();
-            o["RecId"] = recId;
-            return o;
-        }
-        var t = w.Hub.D365.Tables;
-        t["HSMobileOpsUser"] = [R(11, new { DataAreaId = "bsp", UserName = "020", DisplayName = "Imported", PasswordHash = hash, PasswordSalt = Salt, HashIterations = 1000, IsActive = "Yes", IsSupervisor = "No", MustChangePassword = "No", MenuId = "MAIN", LastSignInUtc = (string?)null }),
-            R(12, new { DataAreaId = "bsp", UserName = "021", IsActive = "No" }), R(13, new { DataAreaId = "bsr", UserName = "020", IsActive = "Yes" })];
-        t["HSMobileOpsUserWarehouse"] = [R(21, new { UserRecId = 11, WarehouseId = "S0104", SiteId = "SITE1", IsDefault = "Yes" }), R(22, new { UserRecId = 11, WarehouseId = "S0117", IsDefault = "No" })];
-        t["HSMobileOpsUserModulePermission"] = [R(31, new { UserRecId = 11, Module = "PO_CREATE", IsAllowed = "No" })];
-        t["HSMobileOpsMenu"] = [R(41, new { DataAreaId = "bsp", MenuId = "MAIN", Name = "Main", IsDefault = "Yes" })];
-        t["HSMobileOpsMenuLine"] = [R(51, new { MenuRecId = 41, LineNum = 10, LineType = "Module", Module = "PO_RECEIVING", Opens = "PO receiving" })];
-        t["HSMobileOpsModuleSwitch"] = [R(61, new { DataAreaId = "", Module = "PRICE_CHECK", Disabled = "Yes", AppVersions = "", Message = "Off" })];
-        t["HSMobileOpsDevice"] = [R(71, new { DeviceId = "old-1", FriendlyName = "Zebra TC21", IsActive = "Yes", PublicKey = "", AppVersionName = "1.5.30" })];
-        t["HSMobileOpsDeviceSetupCode"] = [R(81, new { CodeHash = DeviceRegistry.HashOf("IMPORTED"), Label = "Old", Company = "bsp", ExpiresUtc = "2099-01-01T00:00:00Z", MaxUses = 5, Uses = 1 })];
-        var wrapped = Convert.ToBase64String(new byte[] { 7, 0, 1, 0xFF, 0xD8, 0xFF, 0xE0, 9 });
-        t["HSMobileOpsFeedback"] = [R(91, new { FeedbackId = "OLD1", FeedbackType = "Question", Message = "Why?", Status = "Done", UserName = "020", WarehouseId = "S0104", SubmittedUtc = "2026-10-01T08:00:00Z", Screenshot = wrapped, Logs = "old logs" })];
-        t["HSMobileOpsFeedbackPicture"] = [R(92, new { FeedbackId = "OLD1", PictureNum = 2, Picture = wrapped })];
-        t["HSMobileOpsSignInLog"] = [R(101, new { SessionId = "SS1", CompanyId = "bsp", UserName = "020", DeviceId = "old-1", SignInUtc = "2026-11-01T08:00:00Z" })];
-        t["HSMobileOpsDeviceWork"] = [R(111, new { DeviceId = "old-1", WorkKey = "w1", CompanyId = "bsp", UserName = "020", Kind = "PO", PayloadJson = "{}", Archived = "No" })];
-        t[Importer.SessionTable] = [R(121, new { DataAreaId = "bsp", ProcessType = "SESSION", SourceId = "020", LineNumber = 0, DeviceId = "old-1", ClaimedByDisplayName = "2;1", ClaimedAtUtc = "2026-11-30T07:00:00Z" }),
-            R(122, new { DataAreaId = "bsp", ProcessType = "COUNT", SourceId = "J1", LineNumber = 1 })];
-
-        var first = (await w.Portal_("POST", "admin/import")).Body!["tables"]!.AsArray();
-        Assert.Equal(13, first.Count);
-        Assert.Equal((3, 3), (first[0]!["read"]!.GetValue<int>(), first[0]!["stored"]!.GetValue<int>()));
-        Assert.Equal(1, first.Single(x => x!["table"]!.ToString() == Importer.SessionTable)!["stored"]!.GetValue<int>());
-        var second = (await w.Portal_("POST", "admin/import")).Body!["tables"]!.ToJsonString();
-        Assert.Equal(first.ToJsonString(), second);
-
-        var u = (await w.Users.GetAsync("BSP", "020", default))!;
-        Assert.True(UserDirectory.Verify("2468", u));
-        Assert.Equal(("S0104", "SITE1", false, "MAIN"), (u.DefaultWarehouse, u.Sites["S0104"], u.Modules.Single().Allowed, u.MenuId));
-        Assert.Equal(3, (await w.Users.ListAsync("BSP", default)).Count); // ADMIN, 020, 021: no duplicates after the second run
-        Assert.Single(await w.Hub.Stores.Menus.ListAsync("BSP", default));
-        Assert.Single((await w.Hub.Stores.Menus.GetAsync("BSP", "MAIN", default))!.Value.Lines);
-        var fb = (await w.Hub.Stores.Feedback.GetAsync(HubStores.FeedbackPk, "OLD1", default))!.Value;
-        Assert.Equal([1, 2], fb.Pictures.ToArray());
-        Assert.Equal(0xFF, (await w.Hub.Stores.Blobs.GetAsync(AppDeviceServices.PicturePath("OLD1", 1), default))!.Value.Data[0]);
-        Assert.Equal(1, (await w.Hub.Registry.GetAsync("old-1", default))!.WaitingWork);
-        Assert.Equal((2, 1), ((await w.Hub.Stores.Sessions.GetAsync("BSP", "020", default))!.Value.PendingJobs, (await w.Hub.Stores.Sessions.GetAsync("BSP", "020", default))!.Value.PendingCounts));
-        // An imported setup code still sets devices up.
-        Assert.True((await w.Tokens.RegisterAsync(new Device("new-1").RegisterBody("imported"))).Body["success"]!.GetValue<bool>());
-        // A table D365FO refuses is reported, the rest still imported.
-        t.Remove("HSMobileOpsSignInLog");
-        var third = (await w.Portal_("POST", "admin/import")).Body!["tables"]!.AsArray();
-        Assert.Contains("TABLE_NOT_ALLOWED", third.Single(x => x!["table"]!.ToString() == "HSMobileOpsSignInLog")!["error"]!.ToString());
     }
 
     [Fact]

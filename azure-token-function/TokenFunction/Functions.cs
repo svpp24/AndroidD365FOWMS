@@ -1,20 +1,19 @@
-// Token service - runs in the CUSTOMER's Azure tenant (../README.md). Handhelds set up with a
-// device setup code get their D365FO access tokens here instead of holding a client secret.
+// The middleware - runs in the CUSTOMER's Azure tenant (../README.md). Handhelds set up with a
+// device setup code never hold a D365FO token or a client secret: they get a middleware session
+// and every call goes through the gateway.
 //
-//   POST /api/register  - a new device: setup code + its public key (passed on to D365FO)
-//   POST /api/token     - a signed request from a set-up device -> {"access_token", "expires_in"}
-//   POST /api/backup    - a deactivated device's signed, last copy of its unsent work (to D365FO)
+//   POST /api/register  - a new device: setup code + its public key (the middleware's device registry)
+//   POST /api/backup    - a deactivated device's signed, last copy of its unsent work (the hub's device work)
 //   POST /api/session   - a signed request from a set-up device -> {"session", "expires_in"} for the gateway
-//   GET  /api/portal/*      - the count control portal (React, from wwwroot/portal)
+//   GET  /api/portal/*      - the portal (React, from wwwroot/portal)
 //   *    /api/portal-api/*  - its API (Portal/PortalApi.cs, docs/portal-api.md)
-//   POST /api/sync/users - refused since v2 (410): the hub is the master of users
 //   The hub's own services (users, sessions, menus, licence, device work, sign-in log, feedback)
 //   are answered through the gateway (Hub/AppApi.cs); its portal pages are Portal/HubAdmin.cs.
 //   *    /api/services/*, /api/data/*  - the gateway: the app's D365FO calls, passed on (Gateway.cs)
 //   timer nonceCleanup  - hourly, drops replay-check rows older than an hour
 //
 // Anonymous on purpose: devices have no secret to send. register needs a valid one-off setup
-// code; token needs a request signed with a key D365FO holds for an active device.
+// code; session needs a request signed with the key the middleware holds for an active device.
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -31,11 +30,6 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
     public Task<HttpResponseData> Register(
         [HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "register")] HttpRequestData req, CancellationToken ct) =>
         HandleAsync(req, "register", ct);
-
-    [Function("token")]
-    public Task<HttpResponseData> Token(
-        [HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "token")] HttpRequestData req, CancellationToken ct) =>
-        HandleAsync(req, "token", ct);
 
     /// <summary>A deactivated device's last copy of its unsent work (TokenService.BackupAsync).</summary>
     [Function("backup")]
@@ -80,26 +74,6 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
         foreach (var (name, value) in answer.Headers) response.Headers.TryAddWithoutValidation(name, value);
         await response.Body.WriteAsync(answer.Body, ct);
         return response;
-    }
-
-    /// <summary>
-    /// Hub users used to be pushed by D365FO (HSMobileOpsMiddlewareSyncBatch). Since middleware v2 the
-    /// hub is their master (edited in the portal, imported once with /admin/import): a push would
-    /// overwrite those edits, so it is refused. The push key is still checked first.
-    /// </summary>
-    [Function("syncUsers")]
-    public async Task<HttpResponseData> SyncUsers(
-        [HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "sync/users")] HttpRequestData req, CancellationToken ct)
-    {
-        var sent = req.Headers.TryGetValues("X-HSMO-Push-Key", out var v) ? v.FirstOrDefault() : null;
-        if (!Users.UserDirectory.PushKeyMatches(sent, Environment.GetEnvironmentVariable("PUSH_KEY")))
-            return await WriteAsync(req, new Result(401, new JsonObject { ["success"] = false, ["errorCode"] = "BAD_PUSH_KEY", ["message"] = "The push key is not this middleware's." }));
-        logger.LogWarning("a D365FO user push was refused: the middleware is the master of users");
-        return await WriteAsync(req, new Result(410, new JsonObject
-        {
-            ["success"] = false, ["errorCode"] = "MIDDLEWARE_IS_MASTER",
-            ["message"] = "Hub users are kept in the middleware now. Turn off the user push batch in D365FO; edit users in the portal.",
-        }));
     }
 
     [Function("portalApi")]
@@ -241,7 +215,7 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
             "register" => await svc.RegisterAsync(body, ct),
             "backup" => await svc.BackupAsync(body, ct),
             "session" => await svc.SessionAsync(body, sessionTokens!, ct),
-            _ => await svc.TokenAsync(body, ct),
+            _ => throw new ArgumentOutOfRangeException(nameof(endpoint), endpoint),
         };
         var device = body["deviceId"]?.ToString() ?? "";
         logger.LogInformation("{Endpoint} device={Device} -> {Status} {Error}", endpoint,

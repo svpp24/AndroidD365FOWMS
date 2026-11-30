@@ -1,8 +1,6 @@
 // The device registry (docs/middleware-v2.md section 2): which handhelds exist, their keys, which
-// are active, and the setup codes they join with. Ported from HSMobileOpsDeviceSetupService
-// (registerDeviceKey, getDeviceKey), HSMobileOpsDevice (registerSignIn, checkDeviceLimit) and the
-// setup code classes (HSMobileOpsDeviceSetupCodeNew / ShowQr / Revoke). The licence - how many
-// devices may be active - stays D365FO's (licenceStatus).
+// are active, and the setup codes they join with. The middleware is their only master. The
+// licence - how many devices may be active - stays D365FO's (licenceStatus).
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
@@ -49,7 +47,7 @@ public sealed class DeviceRegistry(HubStores stores, ID365Hub d365, Func<DateTim
     // ---------- devices ----------
 
     /// <summary>
-    /// A device joining with a setup code (registerDeviceKey): the code must be known, open and not
+    /// A device joining with a setup code: the code must be known, open and not
     /// used up; the licence valid; and a new or deactivated device needs a free licence slot - an
     /// active one keeps its own. Answers the /api/register body (success false with a code when refused).
     /// </summary>
@@ -126,7 +124,7 @@ public sealed class DeviceRegistry(HubStores stores, ID365Hub d365, Func<DateTim
     private static string Clip(string s, int max) => s.Length <= max ? s : s[..max];
 
     /// <summary>
-    /// The device as a signed request or the gateway sees it (getDeviceKey): known with a key,
+    /// The device as a signed request or the gateway sees it: known with a key,
     /// active, and the licence valid. Cached for <see cref="CheckCache"/> when <paramref name="cached"/>.
     /// </summary>
     public async Task<DeviceState> CheckAsync(string deviceId, CancellationToken ct, bool cached = false)

@@ -1,8 +1,8 @@
-// What the hub asks D365FO (docs/middleware-v2.md section 1): the licence, the post queue, the
-// one-off import, warehouse names, and the licence file the app checks itself. D365FO stays the
-// master of all of these; the hub keeps short-lived copies.
+// What the hub asks D365FO (docs/middleware-v2.md section 1): the licence, the post queue, warehouse
+// names, and the licence file the app checks itself. D365FO stays the master of all of these; the
+// hub keeps short-lived copies.
 //
-//   HSMobileOpsMiddlewareSvc  licenceStatus, exportTable, postQueue, retryPosting, cancelPosting
+//   HSMobileOpsMiddlewareSvc  licenceStatus, postQueue, retryPosting, cancelPosting
 //   HSMobileOpsLicenseSvc     getLicense (the licence key and certificate, passed to the app as they are)
 //   /data/Warehouses          warehouse names for the warehouse switcher
 using System.Collections.Concurrent;
@@ -13,8 +13,6 @@ namespace HsMobileOps.TokenFunction.Hub;
 
 public sealed record Licence(bool Valid, DateTimeOffset? ExpiresUtc, int MaxDevices, string Customer, string Message, string ErrorCode);
 
-public sealed record ExportPage(IReadOnlyList<JsonObject> Rows, long NextRecId, bool HasMore);
-
 public sealed record QueuedPosting(string Id, string Kind, string Reference, string WarehouseId, string UserName, string DeviceId,
     string QueuedUtc, string Error, string State);
 
@@ -24,7 +22,6 @@ public interface ID365Hub
 {
     /// <summary>The licence, at most 5 minutes old. Throws UnavailableException when D365FO can't say and nothing recent is known.</summary>
     Task<Licence> LicenceAsync(string company, CancellationToken ct);
-    Task<ExportPage> ExportAsync(string table, long afterRecId, int pageSize, CancellationToken ct);
     Task<IReadOnlyList<QueuedPosting>> PostQueueAsync(string company, string state, int top, CancellationToken ct);
     /// <summary>retryPosting / cancelPosting. Answers blank, or D365FO's refusal as "CODE: message".</summary>
     Task<string> PostingActionAsync(string company, string id, bool retry, string reason, CancellationToken ct);
@@ -89,14 +86,6 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
             if (_licence is { } old && now - old.At < LicenceStale) return old.Value;
             throw new UnavailableException("the licence could not be read from D365FO: " + x.Message);
         }
-    }
-
-    public async Task<ExportPage> ExportAsync(string table, long afterRecId, int pageSize, CancellationToken ct)
-    {
-        var a = await Call("exportTable", new JsonObject { ["Table"] = table, ["AfterRecId"] = afterRecId, ["PageSize"] = pageSize }, ct);
-        var refusal = Refusal(a);
-        if (refusal.Length > 0) throw new UnavailableException(refusal);
-        return new ExportPage(Rows(a).OfType<JsonObject>().ToList(), long.TryParse(S(a, "NextRecId"), out var next) ? next : 0, B(a, "HasMore"));
     }
 
     public async Task<IReadOnlyList<QueuedPosting>> PostQueueAsync(string company, string state, int top, CancellationToken ct)

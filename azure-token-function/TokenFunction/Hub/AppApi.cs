@@ -5,7 +5,9 @@
 //
 // The answer is the D365FO service contract's JSON - every field, blank strings for unset ones -
 // with HTTP 200, refusals included (Success false, ErrorCode, Message), as AIF answered. The device
-// is the gateway session's, never the body's. Operations not listed here still go to D365FO.
+// is the gateway session's, never the body's. Operations not listed here go to D365FO if the
+// gateway's allow-list has them (Gateway.Allowed), with the caller the middleware vouches for
+// (CallerJson, AppUserServices.CallerAsync).
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -41,6 +43,7 @@ public sealed class AppApi(AppUserServices users, AppDeviceServices devices)
         "HSMobileOpsDeviceWorkSvc/syncWork", "HSMobileOpsDeviceWorkSvc/listWork", "HSMobileOpsDeviceWorkSvc/getAppControl",
         "HSMobileOpsSignInLogSvc/logSession",
         "HSMobileOpsFeedbackSvc/submitFeedback", "HSMobileOpsFeedbackSvc/updateFeedback", "HSMobileOpsFeedbackSvc/listMyFeedback",
+        "HSMobileOpsOrderCreateSvc/getModulePermissions",
     };
 
     public static bool Handles(string path) =>
@@ -81,10 +84,15 @@ public sealed class AppApi(AppUserServices users, AppDeviceServices devices)
             "HSMobileOpsFeedbackSvc/submitFeedback" => await devices.SubmitFeedbackAsync(r, d, ct),
             "HSMobileOpsFeedbackSvc/updateFeedback" => await devices.UpdateFeedbackAsync(r, ct),
             "HSMobileOpsFeedbackSvc/listMyFeedback" => await devices.ListFeedbackAsync(r, ct),
+            "HSMobileOpsOrderCreateSvc/getModulePermissions" => await users.ModulePermissionsAsync(r, ct),
             _ => new JsonObject { ["Success"] = false, ["ErrorCode"] = "NO_OPERATION", ["Message"] = "The middleware has no such operation." },
         };
         return Answer(200, answer);
     }
+
+    /// <summary>The CallerJson the gateway puts into a request it forwards to D365FO (AppUserServices.CallerAsync).</summary>
+    public async Task<string> CallerJsonAsync(Session session, JsonObject request, CancellationToken ct) =>
+        (await users.CallerAsync(new Req(request), session.DeviceId, ct)).ToJsonString();
 
     private static GatewayAnswer Answer(int status, JsonObject body) =>
         new(status, new Dictionary<string, string> { ["Content-Type"] = "application/json" }, Encoding.UTF8.GetBytes(body.ToJsonString()));
@@ -322,6 +330,67 @@ public sealed class AppUserServices(UserDirectory users, DeviceRegistry registry
         }
         response["Success"] = true;
         return response;
+    }
+
+    /// <summary>
+    /// HSMobileOpsOrderCreateService.getModulePermissions: the worker's menu access rows, so the app
+    /// picks up a change without a new sign-in. The whole OrderServiceResponse shape, as D365FO sent it.
+    /// </summary>
+    public async Task<JsonObject> ModulePermissionsAsync(Req r, CancellationToken ct)
+    {
+        var response = new JsonObject
+        {
+            ["Success"] = false, ["ErrorCode"] = "", ["Message"] = "", ["DocumentNumber"] = "", ["AlreadyCreated"] = false,
+            ["TransitWarehouseId"] = "", ["CurrencyCode"] = "", ["OrderTotal"] = 0, ["HasMore"] = false, ["Vendors"] = new JsonArray(),
+            ["Lines"] = new JsonArray(), ["Permissions"] = new JsonArray(), ["ConfirmationNumber"] = "", ["Orders"] = new JsonArray(),
+            ["PackingSlipId"] = "", ["Reasons"] = new JsonArray(), ["Actions"] = new JsonArray(),
+        };
+        if (r.Company.Length == 0 || r.S("UserName").Length == 0)
+        {
+            response["ErrorCode"] = "INVALID_REQUEST";
+            return response;
+        }
+        var user = await users.GetAsync(r.Company, r.S("UserName"), ct);
+        if (user is null)
+        {
+            response["ErrorCode"] = "USER_NOT_FOUND";
+            return response;
+        }
+        response["Permissions"] = new JsonArray(user.Modules.Where(m => m.Module.Length > 0)
+            .Select(m => (JsonNode)new JsonObject { ["Module"] = m.Module, ["IsAllowed"] = m.Allowed }).ToArray());
+        response["Success"] = true;
+        return response;
+    }
+
+    /// <summary>
+    /// Who a call the gateway forwards to D365FO is for (docs/middleware-v2.md, "CallerJson"). The user
+    /// is the request's UserName, else UserId, else WorkerId, in its DataAreaId. Only when this device
+    /// holds that user's live worker session (startSession/checkSession, not expired, not ended) is the
+    /// hub user described; otherwise - no user named, no session, another device's session, an unknown
+    /// user - the empty caller {"UserId":"","Active":false,"DeviceId"}, which D365FO refuses as not
+    /// signed in wherever it needs a worker.
+    /// </summary>
+    public async Task<JsonObject> CallerAsync(Req r, string deviceId, CancellationToken ct)
+    {
+        var empty = new JsonObject { ["UserId"] = "", ["Active"] = false, ["DeviceId"] = deviceId };
+        var name = new[] { r.S("UserName"), r.S("UserId"), r.S("WorkerId") }.FirstOrDefault(s => s.Length > 0) ?? "";
+        var company = r.Company;
+        if (name.Length == 0 || company.Length == 0 || deviceId.Length == 0) return empty;
+        var session = (await stores.Sessions.GetAsync(company, name.ToUpperInvariant(), ct))?.Value;
+        if (session is null || session.DeviceId != deviceId || session.ExpiresUtc <= _clock()) return empty;
+        var user = await users.GetAsync(company, name, ct);
+        if (user is null) return empty;
+        var ids = user.Warehouses.Order(StringComparer.Ordinal).ToList();
+        var def = ids.Contains(user.DefaultWarehouse) ? user.DefaultWarehouse : ids.Count == 1 ? ids[0] : "";
+        return new JsonObject
+        {
+            ["UserId"] = user.UserId, ["DisplayName"] = user.Name, ["Active"] = user.Active, ["IsSupervisor"] = user.IsSupervisor,
+            ["CycleCountSupervisor"] = user.CycleCountSupervisor, ["ExternalCounter"] = user.ExternalCounter, ["CounterTeam"] = user.CounterTeam,
+            ["DefaultWarehouse"] = def, ["Warehouses"] = new JsonArray(ids.Select(w => (JsonNode)JsonValue.Create(w)!).ToArray()),
+            ["Modules"] = new JsonArray(user.Modules.Where(m => m.Module.Length > 0)
+                .Select(m => (JsonNode)new JsonObject { ["Module"] = m.Module, ["Allowed"] = m.Allowed }).ToArray()),
+            ["MaxOverPercent"] = user.MaxOverPercent, ["MaxOverQty"] = user.MaxOverQty, ["DeviceId"] = deviceId,
+        };
     }
 
     /// <summary>

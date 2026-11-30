@@ -60,8 +60,9 @@ public class GatewayTests
         var sessions = new SessionTokens(Key);
         var stranger = new Device("dev-1"); // same ID, other key
         Assert.Equal("BAD_SIGNATURE", (await tokens.SessionAsync(stranger.SessionBody(), sessions)).Body["errorCode"]!.GetValue<string>());
-        // A token signature is not a session signature.
-        var wrongText = device.TokenBody("t9");
+        // A signature over other text (a backup's) is not a session signature.
+        var wrongText = device.SessionBody("t9");
+        wrongText["signature"] = device.Sign(Protocol.BackupText("dev-1", Fixture.D365, Fixture.Now, "t9", "dev-1", "bsp", "[]"));
         Assert.Equal("BAD_SIGNATURE", (await tokens.SessionAsync(wrongText, sessions)).Body["errorCode"]!.GetValue<string>());
         Assert.Equal(200, (await tokens.SessionAsync(device.SessionBody("s2"), sessions)).HttpStatus);
         Assert.Equal("REPLAY", (await tokens.SessionAsync(device.SessionBody("s2"), sessions)).Body["errorCode"]!.GetValue<string>());
@@ -73,7 +74,10 @@ public class GatewayTests
         var (cloud, tokens, sessions, session) = await SetUp();
         var answer = await Gw(cloud, tokens, sessions).ForwardAsync(Post(session, "HSMobileOpsServiceGroup/HSMobileOpsInquirySvc/getOnHand"), default);
         Assert.Equal(200, answer.Status);
-        Assert.Equal("40115", JsonNode.Parse(answer.Body)!["Echo"]!["ItemId"]!.GetValue<string>());
+        var echo = JsonNode.Parse(answer.Body)!["Echo"]!;
+        Assert.Equal("40115", echo["ItemId"]!.GetValue<string>());
+        // No worker named: the empty caller, with the device.
+        Assert.Equal("""{"UserId":"","Active":false,"DeviceId":"dev-1"}""", echo["CallerJson"]!.GetValue<string>());
         Assert.Equal("POST " + Fixture.D365 + "/api/services/HSMobileOpsServiceGroup/HSMobileOpsInquirySvc/getOnHand", cloud.GatewayCalls.Single());
         Assert.StartsWith("application/json", answer.Headers["Content-Type"]);
     }
@@ -91,12 +95,74 @@ public class GatewayTests
         Assert.Empty(cloud.GatewayCalls);
     }
 
+    [Theory]
+    // What the app calls (its Retrofit @POST paths) and the hub's own operations.
+    [InlineData("HSMobileOpsCountControlSvc/getCountControl", true)]
+    [InlineData("HSMobileOpsCountStageSvc/submitLines", true)]
+    [InlineData("HSMobileOpsCountSupervisorSvc/postJournal", true)]
+    [InlineData("HSMobileOpsCountTaskSvc/claimJournal", true)]
+    [InlineData("HSMobileOpsCountingSvc/importCounts", true)]
+    [InlineData("HSMobileOpsDmfSvc/exportToPackage", true)]
+    [InlineData("HSMobileOpsInquirySvc/getOnHand", true)]
+    [InlineData("HSMobileOpsItemSvc/getItem", true)]
+    [InlineData("HSMobileOpsOrderCreateSvc/createPurchaseOrder", true)]
+    [InlineData("HSMobileOpsPostingSvc/postProductReceipt", true)]
+    [InlineData("HSMobileOpsPriceCheckSvc/checkPrice", true)]
+    [InlineData("HSMobileOpsPurchListSvc/getOpenOrders", true)]
+    [InlineData("HSMobileOpsReceivingSvc/getPurchaseOrder", true)]
+    [InlineData("HSMobileOpsSearchSvc/search", true)]
+    [InlineData("HSMobileOpsSkuPageSvc/getSkuPage", true)]
+    [InlineData("HSMobileOpsTransferListSvc/listTransferOrders", true)]
+    [InlineData("HSMobileOpsTransferSvc/getTransferOrder", true)]
+    [InlineData("HSMobileOpsUnitSvc/getItemUnits", true)]
+    [InlineData("HSMobileOpsCountRequestSvc/listCounts", true)]
+    [InlineData("HSMobileOpsCountRequestSvc/listCategories", true)]
+    [InlineData("HSMobileOpsCountRequestSvc/getCountItems", true)]
+    [InlineData("HSMobileOpsCountRequestSvc/getCountResults", true)]
+    [InlineData("HSMobileOpsCountRequestSvc/createCount", true)]
+    [InlineData("HSMobileOpsLicenseSvc/getLicense", true)]
+    [InlineData("HSMobileOpsLicenseSvc/registerDevice", true)]   // answered by the hub
+    [InlineData("HSMobileOpsUserSvc/signIn", true)]              // answered by the hub
+    [InlineData("HSMobileOpsSessionSvc/checkSession", true)]     // answered by the hub
+    [InlineData("HSMobileOpsOrderCreateSvc/getModulePermissions", true)] // answered by the hub
+    [InlineData("HSMobileOpsCountBinSvc/listCounts", true)]      // bin counts, answered by the middleware
+    // The middleware's own services and the hazard operations: never from a device.
+    [InlineData("HSMobileOpsMiddlewareSvc/licenceStatus", false)]
+    [InlineData("HSMobileOpsMiddlewareSvc/exportTable", false)]
+    [InlineData("HSMobileOpsCountJournalSvc/createJournal", false)]
+    [InlineData("HSMobileOpsDeviceSetupSvc/registerDeviceKey", false)]
+    [InlineData("HSMobileOpsDeviceSetupSvc/getDeviceKey", false)]
+    [InlineData("HSMobileOpsCountRequestSvc/createHazardCount", false)]
+    [InlineData("HSMobileOpsCountRequestSvc/cancelHazardCount", false)]
+    [InlineData("HSMobileOpsCountRequestSvc/getHazardCountStatus", false)]
+    [InlineData("HSMobileOpsUserSvc/somethingNew", false)]
+    [InlineData("HSMobileOpsSomeNewSvc/op", false)]
+    [InlineData("HSMobileOpsInquirySvc/", false)]
+    [InlineData("HSMobileOpsInquirySvc/get%2FOnHand", false)]
+    public void The_service_allow_list(string path, bool allowed) =>
+        Assert.Equal(allowed, Gateway.Allowed("services", "HSMobileOpsServiceGroup/" + path));
+
+    [Fact]
+    public async Task Services_off_the_list_never_reach_D365FO()
+    {
+        var (cloud, tokens, sessions, session) = await SetUp();
+        var gw = Gw(cloud, tokens, sessions);
+        foreach (var path in new[] { "HSMobileOpsMiddlewareSvc/licenceStatus", "HSMobileOpsCountJournalSvc/createJournal",
+                     "HSMobileOpsDeviceSetupSvc/registerDeviceKey", "HSMobileOpsCountRequestSvc/createHazardCount" })
+        {
+            var answer = await gw.ForwardAsync(Post(session, "HSMobileOpsServiceGroup/" + path), default);
+            Assert.Equal((404, "NOT_ALLOWED"), (answer.Status, JsonNode.Parse(answer.Body)!["ErrorCode"]!.GetValue<string>()));
+        }
+        Assert.Empty(cloud.GatewayCalls);
+    }
+
     [Fact]
     public void The_allow_list()
     {
         Assert.True(Gateway.Allowed("services", "HSMobileOpsServiceGroup/HSMobileOpsUserSvc/signIn"));
         Assert.False(Gateway.Allowed("services", "HSMobileOpsServiceGroup/HSMobileOpsUserSvc"));
         Assert.False(Gateway.Allowed("services", "HSMobileOpsServiceGroup/A/b/c"));
+        Assert.False(Gateway.Allowed("services", "OtherGroup/HSMobileOpsInquirySvc/getOnHand"));
         Assert.True(Gateway.Allowed("data", "Warehouses"));
         Assert.True(Gateway.Allowed("data", "PurchaseOrderHeadersV2(dataAreaId='bsp',PurchaseOrderNumber='1')"));
         Assert.False(Gateway.Allowed("data", "CustomersV3"));
