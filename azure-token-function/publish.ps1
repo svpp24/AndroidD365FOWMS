@@ -12,12 +12,14 @@ Remove-Item $out, $zip -Recurse -Force -ErrorAction SilentlyContinue
 $portal = Join-Path $PSScriptRoot '..\portal'
 if (Test-Path (Join-Path $portal 'package.json')) {
     Push-Location $portal
+    # npm prints warnings on stderr; Windows PowerShell would stop on them. The exit codes decide.
+    $ErrorActionPreference = 'Continue'
     try {
         npm ci --no-fund --no-audit
         if ($LASTEXITCODE -ne 0) { throw 'portal: npm ci failed' }
         npm run build
         if ($LASTEXITCODE -ne 0) { throw 'portal: build failed' }
-    } finally { Pop-Location }
+    } finally { Pop-Location; $ErrorActionPreference = 'Stop' }
 }
 dotnet test (Join-Path $PSScriptRoot 'TokenFunction.Tests') --nologo
 if ($LASTEXITCODE -ne 0) { throw 'tests failed - nothing published' }
