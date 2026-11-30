@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Splash icon on white. Logo option 7 "Shelf and tick" (30 Nov 2026), counting app only. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.66" android:scaleY="0.66" android:translateX="20.01" android:translateY="21.99">
+        <path android:strokeColor="#FF00203E" android:strokeWidth="3.5" android:pathData="M20,34h48M20,56h48M20,78h48M22,30v50M66,30v50" />
+        <path android:fillColor="#FFFF6800" android:pathData="M26,40h10v14h-10zM38,44h10v10h-10zM28,62h14v14h-14z" />
+        <path android:fillColor="#FF00A5A4" android:pathData="M57,30a13,13 0,1 0,26 0a13,13 0,1 0,-26 0z" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="3.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M64,30l4,4l8,-8" />
+    </group>
+</vector>
