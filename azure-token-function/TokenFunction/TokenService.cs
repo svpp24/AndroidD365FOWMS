@@ -384,6 +384,13 @@ public sealed class TokenService(
         return Bool(device, "IsActive") && Bool(device, "LicenseValid");
     }
 
+    /// <summary>
+    /// A D365FO service call the middleware makes itself (counts: HSMobileOpsCountJournalSvc), with the
+    /// app registration of the "middleware" key. Throws Unavailable/Throttled like the device calls.
+    /// </summary>
+    public Task<JsonObject> CallAsync(string resource, string servicePath, string operation, JsonObject request, CancellationToken ct) =>
+        D365Async(resource, "middleware", operation, request, ct, servicePath);
+
     /// <summary>The D365FO token the gateway forwards a device's calls with.</summary>
     public async Task<string> ForwardTokenAsync(string deviceId, string resource, CancellationToken ct) =>
         (await TokenForAsync(deviceId, resource, ct)).Token;

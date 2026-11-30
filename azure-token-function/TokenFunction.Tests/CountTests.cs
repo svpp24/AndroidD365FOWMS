@@ -1,0 +1,212 @@
+// Bin counts in the middleware (Counting/*). Storage in memory, D365FO a fake.
+using HsMobileOps.TokenFunction.Counting;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace HsMobileOps.TokenFunction.Tests;
+
+internal sealed class FakeD365Counting : ID365Counting
+{
+    public bool Down { get; set; }
+    public List<(string JournalId, string Reference, List<(CountLine Key, decimal Counted)> Lines)> Written { get; } = [];
+    public HashSet<string> Posted { get; } = [];
+    private int _next = 610300;
+
+    public Task<IReadOnlyList<decimal>?> OnHandAsync(string resource, string company, string store, IReadOnlyList<CountLine> lines, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<decimal>?>(Down ? null : lines.Select(l => 10m).ToList());
+
+    public Task<(string JournalId, string Error)> WriteJournalAsync(string resource, string company, string store, string journalId, string reference,
+        IReadOnlyList<(CountLine Key, decimal Counted)> lines, CancellationToken ct)
+    {
+        if (Down) throw new UnavailableException("down");
+        var id = journalId.Length > 0 ? journalId : $"JN-{++_next}";
+        Written.RemoveAll(w => w.JournalId == id);
+        Written.Add((id, reference, lines.ToList()));
+        return Task.FromResult((id, ""));
+    }
+
+    public Task<string> PostAsync(string resource, string company, string journalId, CancellationToken ct)
+    {
+        if (Down) throw new UnavailableException("down");
+        Posted.Add(journalId);
+        return Task.FromResult("");
+    }
+
+    public Task<IReadOnlyList<JournalStatus>> StatusAsync(string resource, string company, IReadOnlyList<string> ids, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<JournalStatus>>(ids.Select(i => new JournalStatus(i, true, Posted.Contains(i), null, 1)).ToList());
+}
+
+public class CountTests
+{
+    private const string Co = "bsp", D365 = "https://contoso.operations.dynamics.com";
+    private static readonly Actor Sup = new("SAHMED", "Portal");
+    private static Actor Worker(string w = "Aisha") => new(w, "Handheld TC52-0193");
+    private static CountLine L(string item, decimal q, string batch = "") => new() { ItemId = item, Quantity = q, InventBatchId = batch };
+
+    private static (CountService Svc, FakeD365Counting D365, MemoryCountStore Store) New()
+    {
+        var store = new MemoryCountStore();
+        var d365 = new FakeD365Counting();
+        return (new CountService(store, d365, NullLogger.Instance, () => DateTimeOffset.FromUnixTimeSeconds(1_800_000_000)), d365, store);
+    }
+
+    private static async Task<string> Released(CountService svc, params string[] bins)
+    {
+        var r = await svc.CreateAsync(D365, Co, "S0104", CountTypes.Blind, "", "test", null, bins.Select(b => new BinInput(b)).ToList(), true, Sup, default);
+        Assert.True(r.Success, r.Message);
+        return (string)r.Payload!.GetType().GetProperty("CountId")!.GetValue(r.Payload)!;
+    }
+
+    [Fact]
+    public void Bins_are_generated_padded_and_bad_names_are_reported_by_row()
+    {
+        Assert.Equal(["F01", "F02", "F03"], CountRules.Generate("f", 1, 2, 3));
+        Assert.Equal("F012", CountRules.Generate("F", 12, 3, 1)[0]);
+        Assert.Throws<ArgumentException>(() => CountRules.Generate("F", 1, 2, 0));
+        var rows = CountRules.ParseCsv("Bin,Location,Description\r\nF01,A-01,Front\r\nf01,,dup\r\nBAD BIN,,\r\n\r\n\"CHILL,1\",B-02,x\r\nCHILLER-1,B-02,\"Cold, top\"\r\n");
+        var r = CountRules.Add([new CountBin { BinId = "F02" }], rows, firstRow: 2);
+        Assert.Equal(["F01", "CHILLER-1"], r.Added.Select(b => b.BinId));
+        Assert.Equal("Cold, top", r.Added[1].Description);
+        Assert.Equal(1, r.Duplicates);
+        Assert.Equal(2, r.Errors.Count);
+        Assert.StartsWith("row 4:", r.Errors[0]);
+        Assert.Throws<ArgumentException>(() => CountRules.ParseCsv("Item,Qty\r\nx,1"));
+    }
+
+    [Fact]
+    public async Task A_count_runs_from_release_through_recount_to_the_journal()
+    {
+        var (svc, d365, store) = New();
+        var id = await Released(svc, "F01", "F02", "F03");
+        Assert.Equal("S0104-C-0001", id);
+        Assert.Equal(CountStates.Counting, (await svc.ViewAsync(Co, id, default))!.State);
+
+        Assert.True((await svc.SubmitBinAsync(Co, id, "F01", "s1", false, [L("40115", 11), L("40388", 8)], "TC52-0193", Worker(), default)).Success);
+        Assert.True((await svc.SubmitBinAsync(Co, id, "F02", "s2", true, [], "TC52-0207", Worker("Lena"), default)).Success);
+        Assert.Equal(CountStates.Counting, (await svc.ViewAsync(Co, id, default))!.State);
+        Assert.True((await svc.SubmitBinAsync(Co, id, "f03", "s3", false, [L("41020", 30)], "TC52-0193", Worker(), default)).Success);
+        Assert.Equal(CountStates.Review, (await svc.ViewAsync(Co, id, default))!.State);
+        Assert.Equal(10m, (await store.GetLinesAsync(Co, id, "F01", 1, default))[0].OnHand);
+
+        // Recount F01: blind, saved as v2; v1 kept.
+        Assert.True((await svc.RecountAsync(Co, id, ["F01"], Sup, default)).Success);
+        Assert.Equal(CountStates.Recounts, (await svc.ViewAsync(Co, id, default))!.State);
+        Assert.Equal("NOT_ACCEPTED", (await svc.CreateJournalAsync(Co, id, Sup, default)).ErrorCode);
+        var v2 = await svc.SubmitBinAsync(Co, id, "F01", "s4", false, [L("40115", 11), L("40388", 12)], "TC52-0207", Worker("Ravi"), default);
+        Assert.Equal(2, (int)v2.Payload!.GetType().GetProperty("Version")!.GetValue(v2.Payload)!);
+        var f01 = (await svc.ViewAsync(Co, id, default))!.Bins.Single(b => b.BinId == "F01");
+        Assert.Equal([1, 2], f01.Versions.Select(v => v.Number));
+        Assert.True(f01.Versions[1].IsRecount);
+
+        Assert.True((await svc.AcceptAsync(Co, id, "F01", 2, Sup, default)).Success);
+        Assert.True((await svc.AcceptAllAsync(Co, id, Sup, default)).Success);
+        Assert.Equal(CountStates.Accepted, (await svc.ViewAsync(Co, id, default))!.State);
+        var j = await svc.CreateJournalAsync(Co, id, Sup, default);
+        Assert.True(j.Success, j.Message);
+        var written = d365.Written.Single();
+        Assert.Equal(id, written.Reference);
+        Assert.Equal(12m, written.Lines.Single(l => l.Key.ItemId == "40388").Counted); // v2, not v1
+        Assert.Equal(3, written.Lines.Count);                                          // empty F02 adds nothing
+        Assert.Equal(CountStates.JournalCreated, (await svc.ViewAsync(Co, id, default))!.State);
+
+        Assert.True((await svc.PostAsync(Co, id, Sup, default)).Success);
+        Assert.Equal(CountStates.Posted, (await svc.ViewAsync(Co, id, default))!.State);
+        Assert.Contains((await store.GetLogAsync(Co, id, default)), e => e.What.Contains("F01 v2 counted"));
+    }
+
+    [Fact]
+    public async Task A_resend_changes_nothing_and_two_offline_counts_of_one_bin_both_stay()
+    {
+        var (svc, _, _) = New();
+        var id = await Released(svc, "F01");
+        await svc.SubmitBinAsync(Co, id, "F01", "same", false, [L("40115", 11)], "d1", Worker(), default);
+        var again = await svc.SubmitBinAsync(Co, id, "F01", "same", false, [L("40115", 11)], "d1", Worker(), default);
+        Assert.True((bool)again.Payload!.GetType().GetProperty("Existing")!.GetValue(again.Payload)!);
+        await svc.SubmitBinAsync(Co, id, "F01", "other-device", false, [L("40115", 9)], "d2", Worker("Omar"), default);
+        var bin = (await svc.ViewAsync(Co, id, default))!.Bins.Single();
+        Assert.Equal(2, bin.Versions.Count);
+        Assert.Equal(BinStates.Counted, bin.State);
+    }
+
+    [Fact]
+    public async Task Deleting_a_bin_removes_it_or_marks_it_and_restore_takes_the_mark_off()
+    {
+        var (svc, _, _) = New();
+        var id = await Released(svc, "F01", "F02");
+        Assert.True((await svc.DeleteBinAsync(Co, id, "F02", Sup, default)).Success);           // not started: gone
+        Assert.DoesNotContain((await svc.ViewAsync(Co, id, default))!.Bins, b => b.BinId == "F02");
+        await svc.SubmitBinAsync(Co, id, "F01", "s1", false, [L("40115", 1)], "d1", Worker(), default);
+        await svc.AddBinsAsync(Co, id, [new BinInput("F03")], 1, Sup, default);
+        await svc.DeleteBinAsync(Co, id, "F01", Sup, default);                                 // counted: marker
+        var v = (await svc.ViewAsync(Co, id, default))!;
+        Assert.Equal(BinStates.Deleted, v.Bins.Single(b => b.BinId == "F01").State);
+        Assert.Single(v.Bins.Single(b => b.BinId == "F01").Versions);
+        Assert.Equal("BIN_DELETED", (await svc.SubmitBinAsync(Co, id, "F01", "s9", false, [L("1", 1)], "d1", Worker(), default)).ErrorCode);
+        Assert.Equal(CountStates.Counting, v.State);                                           // F03 still to count
+        await svc.RestoreBinAsync(Co, id, "F01", Sup, default);
+        Assert.Equal(BinStates.Counted, (await svc.ViewAsync(Co, id, default))!.Bins.Single(b => b.BinId == "F01").State);
+    }
+
+    [Fact]
+    public async Task The_journal_is_blocked_until_items_shared_with_another_open_count_are_decided()
+    {
+        var (svc, d365, _) = New();
+        var a = await Released(svc, "F01");
+        var b = await Released(svc, "B01");
+        await svc.SubmitBinAsync(Co, a, "F01", "a1", false, [L("40115", 11), L("40388", 5)], "d1", Worker(), default);
+        await svc.SubmitBinAsync(Co, b, "B01", "b1", false, [L("40115", 4)], "d2", Worker(), default);
+        await svc.AcceptAllAsync(Co, a, Sup, default);
+
+        var blocked = await svc.CreateJournalAsync(Co, a, Sup, default);
+        Assert.Equal("OVERLAPS_UNDECIDED", blocked.ErrorCode);
+        var (_, overlaps, _) = await svc.OverlapsAsync(Co, a, default);
+        var o = Assert.Single(overlaps);
+        Assert.Equal((11m, 4m, false), (o.ThisQuantity, o.OtherQuantity, o.OtherAccepted));
+        // The other count isn't accepted: its figure can't be used, and adding waits for it.
+        Assert.Equal("OTHER_NOT_ACCEPTED", (await svc.DecideOverlapAsync(Co, a, o.StockKey, b, "Other", Sup, default)).ErrorCode);
+        await svc.DecideOverlapAsync(Co, a, o.StockKey, b, "Sum", Sup, default);
+        Assert.Equal("WAITING_FOR_OTHER", (await svc.CreateJournalAsync(Co, a, Sup, default)).ErrorCode);
+        await svc.AcceptAllAsync(Co, b, Sup, default);
+
+        var j = await svc.CreateJournalAsync(Co, a, Sup, default);
+        Assert.True(j.Success, j.Message);
+        Assert.Equal(15m, d365.Written.Single(w => w.Reference == a).Lines.Single(l => l.Key.ItemId == "40115").Counted);
+        // B's journal leaves 40115 to A's journal, so the stock isn't set twice.
+        var jb = await svc.CreateJournalAsync(Co, b, Sup, default);
+        Assert.True(jb.Success, jb.Message);
+        Assert.Empty(d365.Written.Single(w => w.Reference == b).Lines);
+    }
+
+    [Fact]
+    public async Task A_journal_D365FO_could_not_take_waits_and_the_sweep_sends_it()
+    {
+        var (svc, d365, _) = New();
+        var id = await Released(svc, "F01");
+        await svc.SubmitBinAsync(Co, id, "F01", "s1", false, [L("40115", 3)], "d1", Worker(), default);
+        await svc.AcceptAllAsync(Co, id, Sup, default);
+        d365.Down = true;
+        Assert.Equal("JOURNAL_NOT_WRITTEN", (await svc.CreateJournalAsync(Co, id, Sup, default)).ErrorCode);
+        Assert.Equal(CountStates.JournalWaiting, (await svc.ViewAsync(Co, id, default))!.State);
+        d365.Down = false;
+        Assert.Equal(1, await svc.SweepAsync(Co, default));
+        Assert.Equal(CountStates.JournalCreated, (await svc.ViewAsync(Co, id, default))!.State);
+        d365.Posted.Add(d365.Written.Single().JournalId);                                       // posted in D365FO
+        await svc.SweepAsync(Co, default);
+        Assert.Equal(CountStates.Posted, (await svc.ViewAsync(Co, id, default))!.State);
+    }
+
+    [Fact]
+    public async Task Hold_keeps_a_journal_from_auto_post()
+    {
+        var (svc, d365, _) = New();
+        var id = await Released(svc, "F01");
+        await svc.SubmitBinAsync(Co, id, "F01", "s1", false, [L("40115", 3)], "d1", Worker(), default);
+        await svc.AcceptAllAsync(Co, id, Sup, default);
+        await svc.CreateJournalAsync(Co, id, Sup, default);
+        await svc.HoldAsync(Co, id, true, Sup, default);
+        Assert.Equal(0, await svc.AutoPostAsync(Co, _ => true, default));
+        await svc.HoldAsync(Co, id, false, Sup, default);
+        Assert.Equal(1, await svc.AutoPostAsync(Co, _ => true, default));
+        Assert.Single(d365.Posted);
+    }
+}

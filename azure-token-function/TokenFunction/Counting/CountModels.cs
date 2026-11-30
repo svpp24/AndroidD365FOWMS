@@ -1,0 +1,132 @@
+// Bin counts held by the middleware (docs/middleware-spec.md, phase 2).
+//
+// A count belongs to one store in one legal entity. It has bins (typed, generated or uploaded by the
+// supervisor); a handheld counts a bin or marks it empty, which makes version 1 of that bin; every
+// recount makes the next version. Earlier versions are never changed or removed. The supervisor
+// accepts one version per bin; when every bin is accepted the totals go to D365FO as a counting
+// journal. Bins are not D365FO dimensions: they only exist here.
+namespace HsMobileOps.TokenFunction.Counting;
+
+public static class CountTypes
+{
+    public const string Blind = "Blind", Hazard = "Hazard", WallToWall = "WallToWall";
+    public static readonly string[] All = [Blind, Hazard, WallToWall];
+}
+
+/// <summary>What a count's state is, worked out from its bins (CountRules.Status).</summary>
+public static class CountStates
+{
+    public const string Draft = "Draft", Counting = "Counting", Recounts = "WaitingForRecounts", Review = "ToReview",
+        Accepted = "Accepted", JournalWaiting = "JournalWaiting", JournalCreated = "JournalCreated", Posted = "Posted", Cancelled = "Cancelled";
+}
+
+public static class BinStates
+{
+    public const string NotStarted = "NotStarted", Counting = "Counting", Counted = "Counted", Empty = "Empty",
+        RecountRequested = "RecountRequested", Accepted = "Accepted", Deleted = "Deleted";
+}
+
+public sealed class CountHeader
+{
+    /// <summary>The D365FO environment (URL) the count's journal goes to.</summary>
+    public string Resource { get; set; } = "";
+    public string Company { get; set; } = "";
+    public string Store { get; set; } = "";
+    public string CountId { get; set; } = "";
+    public string Type { get; set; } = CountTypes.Blind;
+    public string Location { get; set; } = "";
+    public string Description { get; set; } = "";
+    public DateTimeOffset? Due { get; set; }
+    public string CreatedBy { get; set; } = "";
+    public DateTimeOffset Created { get; set; }
+    public bool Released { get; set; }
+    public bool Cancelled { get; set; }
+    public string ExternalRef { get; set; } = "";
+    /// <summary>Create journal was asked for: the totals are sent to D365FO (now, or by the timer).</summary>
+    public bool JournalRequested { get; set; }
+    public string JournalId { get; set; } = "";
+    public string JournalError { get; set; } = "";
+    public bool Hold { get; set; }
+    public DateTimeOffset? Posted { get; set; }
+    /// <summary>Decisions for items also counted in another open count of the store (CountRules.Overlaps).</summary>
+    public List<OverlapDecision> Overlaps { get; set; } = [];
+    public string ETag { get; set; } = "";
+}
+
+public sealed class OverlapDecision
+{
+    public string StockKey { get; set; } = "";
+    public string OtherCountId { get; set; } = "";
+    /// <summary>Sum (add together), This (use this count), Other (use the other count).</summary>
+    public string Decision { get; set; } = "";
+    public string DecidedBy { get; set; } = "";
+    public DateTimeOffset? Decided { get; set; }
+}
+
+public sealed class CountBin
+{
+    public string BinId { get; set; } = "";
+    public string Location { get; set; } = "";
+    public string Description { get; set; } = "";
+    public string State { get; set; } = BinStates.NotStarted;
+    /// <summary>The state before the deleted marker went on, so Restore can put it back.</summary>
+    public string StateBeforeDelete { get; set; } = "";
+    public string DeletedBy { get; set; } = "";
+    public string ClaimedBy { get; set; } = "";
+    public DateTimeOffset? ClaimedAt { get; set; }
+    public int AcceptedVersion { get; set; }
+    public string RecountAskedBy { get; set; } = "";
+    public List<BinVersion> Versions { get; set; } = [];
+    public string ETag { get; set; } = "";
+
+    public BinVersion? Latest => Versions.Count == 0 ? null : Versions[^1];
+    public BinVersion? Accepted => AcceptedVersion > 0 ? Versions.FirstOrDefault(v => v.Number == AcceptedVersion) : null;
+    public bool IsDeleted => State == BinStates.Deleted;
+}
+
+/// <summary>One count of one bin. The lines are kept apart (they can be many); this is the summary.</summary>
+public sealed class BinVersion
+{
+    public int Number { get; set; }
+    public string CountedBy { get; set; } = "";
+    public string DeviceId { get; set; } = "";
+    public string SubmissionId { get; set; } = "";
+    public DateTimeOffset Submitted { get; set; }
+    public bool Empty { get; set; }
+    public int LineCount { get; set; }
+    public decimal Quantity { get; set; }
+    public bool IsRecount { get; set; }
+}
+
+/// <summary>A counted item in a bin version. The stock key is what D365FO knows; the bin is not part of it.</summary>
+public sealed class CountLine
+{
+    public string LineId { get; set; } = "";
+    public string ItemId { get; set; } = "";
+    public string ConfigId { get; set; } = "";
+    public string InventSizeId { get; set; } = "";
+    public string InventColorId { get; set; } = "";
+    public string InventStyleId { get; set; } = "";
+    public string InventBatchId { get; set; } = "";
+    public string InventSerialId { get; set; } = "";
+    public string WMSLocationId { get; set; } = "";
+    public decimal Quantity { get; set; }
+    public string UnitId { get; set; } = "";
+    public DateTimeOffset? CountedAt { get; set; }
+    /// <summary>D365FO physical on-hand for the stock key when the version arrived; null when D365FO could not be asked.</summary>
+    public decimal? OnHand { get; set; }
+
+    public string StockKey => string.Join("|", ItemId, ConfigId, InventSizeId, InventColorId, InventStyleId, InventBatchId, InventSerialId, WMSLocationId).ToUpperInvariant();
+}
+
+public sealed class LogEntry
+{
+    public DateTimeOffset At { get; set; }
+    public string Who { get; set; } = "";
+    /// <summary>Portal, Handheld (with the device), Middleware (timers) or the outside system.</summary>
+    public string Where { get; set; } = "";
+    public string What { get; set; } = "";
+}
+
+/// <summary>A count with everything the screens need: header, bins and the state worked out from them.</summary>
+public sealed record CountView(CountHeader Header, IReadOnlyList<CountBin> Bins, string State);

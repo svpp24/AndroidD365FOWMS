@@ -1,0 +1,462 @@
+// What the handhelds and the portal do with counts. Storage: ICountStore; D365FO: ID365Counting.
+//
+// Every answer is a CountResult: OK with a payload, or refused with an error code and a message for
+// the person (the app and the portal show the message as it is).
+using Microsoft.Extensions.Logging;
+
+namespace HsMobileOps.TokenFunction.Counting;
+
+public sealed record CountResult(bool Success, string ErrorCode = "", string Message = "", object? Payload = null)
+{
+    public static CountResult Ok(object? payload = null) => new(true, Payload: payload);
+    public static CountResult No(string code, string message, object? payload = null) => new(false, code, message, payload);
+}
+
+/// <summary>Who did it, and from where - for the count log.</summary>
+public sealed record Actor(string User, string Where);
+
+public sealed class CountService(ICountStore store, ID365Counting d365, ILogger logger, Func<DateTimeOffset>? clock = null)
+{
+    private readonly Func<DateTimeOffset> _clock = clock ?? (() => DateTimeOffset.UtcNow);
+    private DateTimeOffset Now => _clock();
+
+    // ---------- reading ----------
+
+    public static string StoreOf(string countId) => countId.Contains("-C-") ? countId[..countId.LastIndexOf("-C-", StringComparison.Ordinal)] : "";
+
+    public async Task<CountView?> ViewAsync(string company, string countId, CancellationToken ct)
+    {
+        var h = await store.GetCountAsync(company, StoreOf(countId), countId, ct);
+        if (h is null) return null;
+        var bins = await store.GetBinsAsync(company, countId, ct);
+        return new CountView(h, bins, CountRules.State(h, bins));
+    }
+
+    public async Task<IReadOnlyList<CountView>> ListAsync(string company, string? storeId, CancellationToken ct)
+    {
+        var list = new List<CountView>();
+        foreach (var h in await store.ListCountsAsync(company, storeId, ct))
+        {
+            var bins = await store.GetBinsAsync(company, h.CountId, ct);
+            list.Add(new CountView(h, bins, CountRules.State(h, bins)));
+        }
+        return list.OrderByDescending(v => v.Header.Created).ToList();
+    }
+
+    /// <summary>Every legal entity that has counts (for the timers).</summary>
+    public async Task<IReadOnlyList<string>> CompaniesAsync(CancellationToken ct) =>
+        (await store.ListCountsAsync("*", null, ct)).Select(c => c.Company).Distinct().ToList();
+
+    private Task Log(string company, string countId, Actor who, string what, CancellationToken ct) =>
+        store.AddLogAsync(company, countId, new LogEntry { At = Now, Who = who.User, Where = who.Where, What = what }, ct);
+
+    // ---------- supervisor: set up ----------
+
+    public async Task<CountResult> CreateAsync(string resource, string company, string storeId, string type, string location, string description,
+        DateTimeOffset? due, IReadOnlyList<BinInput> bins, bool release, Actor who, CancellationToken ct, string externalRef = "")
+    {
+        if (!CountTypes.All.Contains(type)) return CountResult.No("BAD_TYPE", "Count type must be Blind, Hazard or Wall to wall.");
+        if (string.IsNullOrWhiteSpace(storeId)) return CountResult.No("NO_STORE", "Choose a store.");
+        var add = CountRules.Add([], bins);
+        if (release && add.Added.Count == 0) return CountResult.No("NO_BINS", "Add at least one bin before releasing the count.");
+        var n = await store.NextNumberAsync(company, storeId, ct);
+        var h = new CountHeader
+        {
+            Resource = resource, Company = company, Store = storeId, CountId = $"{storeId}-C-{n:0000}", Type = type, Location = location,
+            Description = description, Due = due, CreatedBy = who.User, Created = Now, Released = release, ExternalRef = externalRef,
+        };
+        await store.SaveCountAsync(h, ct);
+        foreach (var b in add.Added)
+            await store.SaveBinAsync(company, h.CountId, new CountBin { BinId = b.BinId, Location = b.Location, Description = b.Description }, ct);
+        await Log(company, h.CountId, who, $"Created with {add.Added.Count} bins{(release ? "; released" : " (draft)")}", ct);
+        return CountResult.Ok(new { h.CountId, Added = add.Added.Count, add.Duplicates, add.Errors });
+    }
+
+    public async Task<CountResult> AddBinsAsync(string company, string countId, IReadOnlyList<BinInput> rows, int firstRow, Actor who, CancellationToken ct)
+    {
+        var v = await ViewAsync(company, countId, ct);
+        if (v is null) return NotFound(countId);
+        if (!Editable(v.State)) return Closed(v);
+        var add = CountRules.Add(v.Bins, rows, firstRow);
+        foreach (var b in add.Added)
+            await store.SaveBinAsync(company, countId, new CountBin { BinId = b.BinId, Location = b.Location, Description = b.Description }, ct);
+        if (add.Added.Count > 0) await Log(company, countId, who, $"{add.Added.Count} bins added ({string.Join(", ", add.Added.Take(5).Select(b => b.BinId))}{(add.Added.Count > 5 ? ", ..." : "")})", ct);
+        return CountResult.Ok(new { Added = add.Added.Count, add.Duplicates, add.Errors });
+    }
+
+    public async Task<CountResult> ReleaseAsync(string company, string countId, Actor who, CancellationToken ct) =>
+        await UpdateHeader(company, countId, who, ct, (v, h) =>
+        {
+            if (h.Released) return CountResult.Ok();
+            if (v.Bins.All(b => b.IsDeleted)) return CountResult.No("NO_BINS", "Add at least one bin before releasing the count.");
+            h.Released = true;
+            return null;
+        }, "Released");
+
+    public async Task<CountResult> CancelAsync(string company, string countId, Actor who, CancellationToken ct) =>
+        await UpdateHeader(company, countId, who, ct, (v, h) =>
+        {
+            if (v.State is CountStates.JournalCreated or CountStates.Posted) return CountResult.No("JOURNAL_EXISTS", "The journal is made; cancel it in D365FO.");
+            h.Cancelled = true;
+            return null;
+        }, "Cancelled");
+
+    /// <summary>× on a bin: nobody started it - removed; otherwise a deleted marker, its versions kept.</summary>
+    public async Task<CountResult> DeleteBinAsync(string company, string countId, string binId, Actor who, CancellationToken ct)
+    {
+        var v = await ViewAsync(company, countId, ct);
+        if (v is null) return NotFound(countId);
+        if (!Editable(v.State)) return Closed(v);
+        var b = v.Bins.FirstOrDefault(x => x.BinId == CountRules.NormalizeBin(binId));
+        if (b is null || b.IsDeleted) return CountResult.No("NO_BIN", $"Bin {binId} is not in this count.");
+        if (b.State == BinStates.NotStarted && b.Versions.Count == 0)
+        {
+            await store.DeleteBinAsync(company, countId, b.BinId, ct);
+            await Log(company, countId, who, $"Bin {b.BinId} deleted (not started)", ct);
+            return CountResult.Ok(new { Removed = true });
+        }
+        b.StateBeforeDelete = b.State;
+        b.State = BinStates.Deleted;
+        b.DeletedBy = who.User;
+        b.ClaimedBy = "";
+        await store.SaveBinAsync(company, countId, b, ct);
+        await Log(company, countId, who, $"Bin {b.BinId} marked deleted", ct);
+        return CountResult.Ok(new { Removed = false });
+    }
+
+    public async Task<CountResult> RestoreBinAsync(string company, string countId, string binId, Actor who, CancellationToken ct)
+    {
+        var v = await ViewAsync(company, countId, ct);
+        if (v is null) return NotFound(countId);
+        if (!Editable(v.State)) return Closed(v);
+        var b = v.Bins.FirstOrDefault(x => x.BinId == CountRules.NormalizeBin(binId));
+        if (b is null || !b.IsDeleted) return CountResult.No("NOT_DELETED", $"Bin {binId} is not deleted.");
+        b.State = b.StateBeforeDelete.Length > 0 ? b.StateBeforeDelete : BinStates.NotStarted;
+        b.StateBeforeDelete = "";
+        b.DeletedBy = "";
+        await store.SaveBinAsync(company, countId, b, ct);
+        await Log(company, countId, who, $"Bin {b.BinId} restored", ct);
+        return CountResult.Ok();
+    }
+
+    // ---------- handheld ----------
+
+    /// <summary>Released counts of a store with bins to count or recount: the handheld's Count list.</summary>
+    public async Task<IReadOnlyList<CountView>> WorkAsync(string company, string storeId, CancellationToken ct) =>
+        (await ListAsync(company, storeId, ct)).Where(v => v.State is CountStates.Counting or CountStates.Recounts or CountStates.Review).ToList();
+
+    public async Task<CountResult> ClaimBinAsync(string company, string countId, string binId, Actor who, CancellationToken ct)
+    {
+        var v = await ViewAsync(company, countId, ct);
+        if (v is null) return NotFound(countId);
+        var b = v.Bins.FirstOrDefault(x => x.BinId == CountRules.NormalizeBin(binId));
+        if (b is null || b.IsDeleted) return CountResult.No("BIN_DELETED", $"Bin {binId} was removed from this count.");
+        if (b.State is BinStates.NotStarted or BinStates.RecountRequested or BinStates.Counting)
+        {
+            b.ClaimedBy = who.User;
+            b.ClaimedAt = Now;
+            if (b.State == BinStates.NotStarted) b.State = BinStates.Counting;
+            try { await store.SaveBinAsync(company, countId, b, ct); } catch (ConcurrencyException) { /* someone else touched it: the claim is only a hint */ }
+        }
+        return CountResult.Ok(new { b.BinId, b.State, b.ClaimedBy });
+    }
+
+    /// <summary>
+    /// A bin counted (or marked empty) on a handheld - first count or recount, possibly sent hours
+    /// later from an offline device. Always kept as a new version (never lost); sending the same
+    /// submission again changes nothing. A bin already accepted keeps its accepted version: the late
+    /// count is kept for the supervisor to see. On-hand for the variance is read from D365FO when it
+    /// can be; if it can't, the version is kept without it.
+    /// </summary>
+    public async Task<CountResult> SubmitBinAsync(string company, string countId, string binId, string submissionId, bool empty,
+        IReadOnlyList<CountLine> lines, string deviceId, Actor who, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(submissionId)) return CountResult.No("INVALID_REQUEST", "SubmissionId is required.");
+        if (!empty && lines.Count == 0) return CountResult.No("NO_LINES", "Nothing was counted. Count the items, or mark the bin empty.");
+        if (empty && lines.Count > 0) return CountResult.No("EMPTY_WITH_LINES", "An empty bin can't have items.");
+        if (lines.Any(l => string.IsNullOrWhiteSpace(l.ItemId) || l.Quantity < 0)) return CountResult.No("BAD_LINE", "Every line needs an item and a quantity of 0 or more.");
+        for (var attempt = 0; ; attempt++)
+        {
+            var v = await ViewAsync(company, countId, ct);
+            if (v is null) return NotFound(countId);
+            if (v.State is CountStates.Cancelled) return CountResult.No("COUNT_CANCELLED", "This count was cancelled.");
+            var b = v.Bins.FirstOrDefault(x => x.BinId == CountRules.NormalizeBin(binId));
+            if (b is null) return CountResult.No("BIN_DELETED", $"Bin {binId} was removed from this count.");
+            var same = b.Versions.FirstOrDefault(x => x.SubmissionId == submissionId);
+            if (same is not null) return CountResult.Ok(new { b.BinId, Version = same.Number, Existing = true });
+            if (b.IsDeleted)
+                return CountResult.No("BIN_DELETED", $"Bin {binId} was removed from this count. Your count was not needed.");
+
+            var number = b.Versions.Count + 1;
+            var recount = b.State == BinStates.RecountRequested || b.Versions.Count > 0;
+            var keep = lines.Select((l, i) => { l.LineId = string.IsNullOrEmpty(l.LineId) ? $"{i + 1:00000}" : l.LineId; return l; }).ToList();
+            var onHand = await d365.OnHandAsync(v.Header.Resource, company, v.Header.Store, keep, ct);
+            if (onHand is not null) for (var i = 0; i < keep.Count; i++) keep[i].OnHand = onHand[i];
+            b.Versions.Add(new BinVersion
+            {
+                Number = number, CountedBy = who.User, DeviceId = deviceId, SubmissionId = submissionId, Submitted = Now, Empty = empty,
+                LineCount = keep.Count, Quantity = keep.Sum(l => l.Quantity), IsRecount = recount,
+            });
+            var late = b.State == BinStates.Accepted || v.Header.JournalRequested;
+            if (!late) b.State = empty ? BinStates.Empty : BinStates.Counted;
+            b.ClaimedBy = "";
+            try
+            {
+                await store.SaveLinesAsync(company, countId, b.BinId, number, keep, ct);
+                await store.SaveBinAsync(company, countId, b, ct);
+            }
+            catch (ConcurrencyException) when (attempt < 4)
+            {
+                continue; // two handhelds sent the same bin at once: read again, the other one is kept too
+            }
+            await Log(company, countId, who, $"{b.BinId} v{number} {(empty ? "marked empty" : $"counted ({keep.Count} lines)")}{(recount ? " - recount" : "")}{(late ? " - arrived after the bin was closed, kept for reference" : "")}", ct);
+            return CountResult.Ok(new { b.BinId, Version = number, Existing = false, Late = late });
+        }
+    }
+
+    // ---------- supervisor: review ----------
+
+    public async Task<CountResult> RecountAsync(string company, string countId, IReadOnlyList<string>? binIds, Actor who, CancellationToken ct)
+    {
+        var v = await ViewAsync(company, countId, ct);
+        if (v is null) return NotFound(countId);
+        if (!Editable(v.State)) return Closed(v);
+        var ids = binIds?.Select(CountRules.NormalizeBin).ToHashSet();
+        var picked = v.Bins.Where(b => !b.IsDeleted && (ids is null || ids.Contains(b.BinId))
+            && b.State is BinStates.Counted or BinStates.Empty or BinStates.Accepted).ToList();
+        if (picked.Count == 0) return CountResult.No("NOTHING_TO_RECOUNT", "Pick bins that have been counted.");
+        foreach (var b in picked)
+        {
+            b.State = BinStates.RecountRequested;
+            b.AcceptedVersion = 0;
+            b.RecountAskedBy = who.User;
+            await store.SaveBinAsync(company, countId, b, ct);
+        }
+        await Log(company, countId, who, $"Recount asked: {string.Join(", ", picked.Select(b => b.BinId))}", ct);
+        return CountResult.Ok(new { Bins = picked.Select(b => b.BinId).ToList() });
+    }
+
+    public async Task<CountResult> AcceptAsync(string company, string countId, string binId, int version, Actor who, CancellationToken ct)
+    {
+        var v = await ViewAsync(company, countId, ct);
+        if (v is null) return NotFound(countId);
+        if (!Editable(v.State)) return Closed(v);
+        var b = v.Bins.FirstOrDefault(x => x.BinId == CountRules.NormalizeBin(binId));
+        if (b is null || b.IsDeleted) return CountResult.No("NO_BIN", $"Bin {binId} is not in this count.");
+        if (b.Versions.All(x => x.Number != version)) return CountResult.No("NO_VERSION", $"Bin {binId} has no version {version}.");
+        b.AcceptedVersion = version;
+        b.State = BinStates.Accepted;
+        await store.SaveBinAsync(company, countId, b, ct);
+        await Log(company, countId, who, $"Bin {b.BinId}: v{version} accepted", ct);
+        return CountResult.Ok();
+    }
+
+    /// <summary>Accept the latest version of every counted or empty bin (recounts out stay out).</summary>
+    public async Task<CountResult> AcceptAllAsync(string company, string countId, Actor who, CancellationToken ct)
+    {
+        var v = await ViewAsync(company, countId, ct);
+        if (v is null) return NotFound(countId);
+        if (!Editable(v.State)) return Closed(v);
+        var picked = v.Bins.Where(b => b.State is BinStates.Counted or BinStates.Empty).ToList();
+        foreach (var b in picked)
+        {
+            b.AcceptedVersion = b.Latest!.Number;
+            b.State = BinStates.Accepted;
+            await store.SaveBinAsync(company, countId, b, ct);
+        }
+        if (picked.Count > 0) await Log(company, countId, who, $"Accepted {picked.Count} bins", ct);
+        return CountResult.Ok(new { Accepted = picked.Count });
+    }
+
+    // ---------- journal ----------
+
+    private Func<CountBin, BinVersion, IReadOnlyList<CountLine>> LinesOf(string company, string countId, CancellationToken ct) =>
+        (b, v) => store.GetLinesAsync(company, countId, b.BinId, v.Number, ct).GetAwaiter().GetResult();
+
+    /// <summary>Items this count shares with other open counts of the store, with any decisions made.</summary>
+    public async Task<(CountView? View, List<Overlap> Overlaps, Dictionary<string, (CountLine Key, decimal Quantity, List<string> Bins)> Totals)> OverlapsAsync(
+        string company, string countId, CancellationToken ct)
+    {
+        var v = await ViewAsync(company, countId, ct);
+        if (v is null) return (null, [], []);
+        var totals = CountRules.Totals(v.Bins, LinesOf(company, countId, ct));
+        // Keys another count's journal already carries (decided there) are not this journal's.
+        foreach (var d in v.Header.Overlaps.Where(d => d.Decision == "InOther")) totals.Remove(d.StockKey);
+        var others = (await ListAsync(company, v.Header.Store, ct)).Where(o => o.Header.CountId != countId)
+            .Select(o => (o, LinesOf(company, o.Header.CountId, ct)));
+        var overlaps = CountRules.Overlaps(v.Header, totals, others)
+            .Where(o => !v.Header.Overlaps.Any(d => d.Decision == "InOther" && d.StockKey == o.StockKey)).ToList();
+        return (v, overlaps, totals);
+    }
+
+    public async Task<CountResult> DecideOverlapAsync(string company, string countId, string stockKey, string otherCountId, string decision, Actor who, CancellationToken ct)
+    {
+        if (decision is not ("Sum" or "This" or "Other")) return CountResult.No("BAD_DECISION", "Decision must be Sum, This or Other.");
+        var (v, overlaps, _) = await OverlapsAsync(company, countId, ct);
+        if (v is null) return NotFound(countId);
+        var o = overlaps.FirstOrDefault(x => x.StockKey == stockKey && x.OtherCountId == otherCountId);
+        if (o is null) return CountResult.No("NO_OVERLAP", "That item is not in another open count any more.");
+        if (decision == "Other" && !o.OtherAccepted) return CountResult.No("OTHER_NOT_ACCEPTED", $"{otherCountId} isn't accepted yet, so its count can't be used.");
+        return await UpdateHeader(company, countId, who, ct, (_, h) =>
+        {
+            h.Overlaps.RemoveAll(d => d.StockKey == stockKey && d.OtherCountId == otherCountId);
+            h.Overlaps.Add(new OverlapDecision { StockKey = stockKey, OtherCountId = otherCountId, Decision = decision, DecidedBy = who.User, Decided = Now });
+            return null;
+        }, $"Item {o.ItemId} (also in {otherCountId}): {decision switch { "Sum" => "add together", "This" => "use this count", _ => "use " + otherCountId }}");
+    }
+
+    /// <summary>
+    /// Create journal: every bin accepted and every shared item decided, then the totals go to
+    /// D365FO. If D365FO can't be reached it is marked waiting and the timer sends it.
+    /// </summary>
+    public async Task<CountResult> CreateJournalAsync(string company, string countId, Actor who, CancellationToken ct)
+    {
+        var (v, overlaps, totals) = await OverlapsAsync(company, countId, ct);
+        if (v is null) return NotFound(countId);
+        if (v.State != CountStates.Accepted) return CountResult.No("NOT_ACCEPTED", "Every bin must have an accepted version first.");
+        var open = overlaps.Where(o => o.Decision.Length == 0).ToList();
+        if (open.Count > 0) return CountResult.No("OVERLAPS_UNDECIDED", $"{open.Count} item(s) were also counted in another open count. Decide each one first.", open);
+        var waiting = overlaps.Where(o => o.Decision == "Sum" && !o.OtherAccepted).ToList();
+        if (waiting.Count > 0) return CountResult.No("WAITING_FOR_OTHER", $"Add together waits for {string.Join(", ", waiting.Select(o => o.OtherCountId).Distinct())} to be accepted.", waiting);
+
+        var h = v.Header;
+        h.JournalRequested = true;
+        await store.SaveCountAsync(h, ct);
+        // The other counts leave these items to this journal.
+        foreach (var g in overlaps.GroupBy(o => o.OtherCountId))
+        {
+            var other = await store.GetCountAsync(company, StoreOf(g.Key), g.Key, ct);
+            if (other is null) continue;
+            foreach (var o in g)
+            {
+                other.Overlaps.RemoveAll(d => d.StockKey == o.StockKey && d.OtherCountId == countId);
+                other.Overlaps.Add(new OverlapDecision { StockKey = o.StockKey, OtherCountId = countId, Decision = "InOther", DecidedBy = who.User, Decided = Now });
+            }
+            await store.SaveCountAsync(other, ct);
+            await Log(company, g.Key, who, $"{g.Count()} item(s) go in {countId}'s journal (decided there)", ct);
+        }
+        await Log(company, countId, who, "Create journal asked", ct);
+        return await WriteJournalAsync(company, countId, new Actor(who.User, who.Where), ct, totals, overlaps);
+    }
+
+    private async Task<CountResult> WriteJournalAsync(string company, string countId, Actor who, CancellationToken ct,
+        Dictionary<string, (CountLine Key, decimal Quantity, List<string> Bins)>? totals = null, List<Overlap>? overlaps = null)
+    {
+        if (totals is null) (_, overlaps, totals) = await OverlapsAsync(company, countId, ct);
+        var h = await store.GetCountAsync(company, StoreOf(countId), countId, ct);
+        if (h is null) return NotFound(countId);
+        var lines = totals.Select(t => (t.Value.Key, CountRules.Decide(t.Value.Quantity, overlaps!.Where(o => o.StockKey == t.Key)))).ToList();
+        string journalId, error;
+        try
+        {
+            (journalId, error) = await d365.WriteJournalAsync(h.Resource, company, h.Store, h.JournalId, countId, lines, ct);
+        }
+        catch (Exception e) when (e is UnavailableException or ThrottledException)
+        {
+            (journalId, error) = ("", "D365FO could not be reached; the journal is sent again in a few minutes.");
+        }
+        h.JournalError = error;
+        if (journalId.Length > 0) h.JournalId = journalId;
+        await store.SaveCountAsync(h, ct);
+        await Log(company, countId, who, journalId.Length > 0 ? $"Journal {journalId} written to D365FO ({lines.Count} lines)" : $"Journal not written: {error}", ct);
+        return journalId.Length > 0
+            ? CountResult.Ok(new { JournalId = journalId, Lines = lines.Count })
+            : CountResult.No("JOURNAL_NOT_WRITTEN", error);
+    }
+
+    public async Task<CountResult> PostAsync(string company, string countId, Actor who, CancellationToken ct)
+    {
+        var h = await store.GetCountAsync(company, StoreOf(countId), countId, ct);
+        if (h is null) return NotFound(countId);
+        if (h.JournalId.Length == 0) return CountResult.No("NO_JOURNAL", "There is no journal yet.");
+        if (h.Posted is not null) return CountResult.Ok();
+        if (h.Hold) return CountResult.No("ON_HOLD", "The journal is on hold. Release it first.");
+        string error;
+        try
+        {
+            error = await d365.PostAsync(h.Resource, company, h.JournalId, ct);
+        }
+        catch (Exception e) when (e is UnavailableException or ThrottledException)
+        {
+            error = "D365FO could not be reached.";
+        }
+        if (error.Length > 0)
+        {
+            await Log(company, countId, who, $"Posting {h.JournalId} failed: {error}", ct);
+            return CountResult.No("POST_FAILED", error);
+        }
+        h.Posted = Now;
+        await store.SaveCountAsync(h, ct);
+        await Log(company, countId, who, $"Journal {h.JournalId} posted", ct);
+        return CountResult.Ok();
+    }
+
+    public Task<CountResult> HoldAsync(string company, string countId, bool hold, Actor who, CancellationToken ct) =>
+        UpdateHeader(company, countId, who, ct, (_, h) => { h.Hold = hold; return null; }, hold ? "Journal held: auto-post skips it" : "Journal released");
+
+    // ---------- timers ----------
+
+    /// <summary>Every few minutes: send journals still waiting; notice journals posted in D365FO.</summary>
+    public async Task<int> SweepAsync(string company, CancellationToken ct)
+    {
+        var done = 0;
+        var timer = new Actor("Middleware", "Middleware");
+        foreach (var v in await ListAsync(company, null, ct))
+        {
+            if (v.State == CountStates.JournalWaiting) { if ((await WriteJournalAsync(company, v.Header.CountId, timer, ct)).Success) done++; }
+        }
+        foreach (var g in (await ListAsync(company, null, ct)).Where(v => v.State == CountStates.JournalCreated).GroupBy(v => v.Header.Resource))
+        {
+            IReadOnlyList<JournalStatus> status;
+            try { status = await d365.StatusAsync(g.Key, company, g.Select(v => v.Header.JournalId).ToList(), ct); }
+            catch (Exception e) when (e is UnavailableException or ThrottledException) { continue; }
+            foreach (var s in status.Where(s => s.Posted))
+            {
+                var v = g.First(x => x.Header.JournalId == s.JournalId);
+                v.Header.Posted = s.PostedAt ?? Now;
+                await store.SaveCountAsync(v.Header, ct);
+                await Log(company, v.Header.CountId, timer, $"Journal {s.JournalId} posted in D365FO", ct);
+                done++;
+            }
+        }
+        return done;
+    }
+
+    /// <summary>Nightly: post every created journal that isn't on hold.</summary>
+    public async Task<int> AutoPostAsync(string company, Func<string, bool> autoPostType, CancellationToken ct)
+    {
+        var posted = 0;
+        foreach (var v in (await ListAsync(company, null, ct)).Where(v => v.State == CountStates.JournalCreated && !v.Header.Hold && autoPostType(v.Header.Type)))
+            if ((await PostAsync(company, v.Header.CountId, new Actor("Auto-post", "Middleware"), ct)).Success) posted++;
+        return posted;
+    }
+
+    // ---------- helpers ----------
+
+    private static bool Editable(string state) => state is CountStates.Draft or CountStates.Counting or CountStates.Recounts or CountStates.Review or CountStates.Accepted;
+    private static CountResult NotFound(string countId) => CountResult.No("NO_COUNT", $"Count {countId} was not found.");
+    private static CountResult Closed(CountView v) => CountResult.No("COUNT_CLOSED", $"{v.Header.CountId} can't be changed any more ({v.State}).");
+
+    private async Task<CountResult> UpdateHeader(string company, string countId, Actor who, CancellationToken ct,
+        Func<CountView, CountHeader, CountResult?> change, string what)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            var v = await ViewAsync(company, countId, ct);
+            if (v is null) return NotFound(countId);
+            var refused = change(v, v.Header);
+            if (refused is not null) return refused;
+            try
+            {
+                await store.SaveCountAsync(v.Header, ct);
+            }
+            catch (ConcurrencyException) when (attempt < 4)
+            {
+                continue;
+            }
+            await Log(company, countId, who, what, ct);
+            logger.LogInformation("{Count}: {What} by {User}", countId, what, who.User);
+            return CountResult.Ok();
+        }
+    }
+}

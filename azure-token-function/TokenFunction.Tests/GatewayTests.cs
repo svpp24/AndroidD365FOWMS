@@ -132,4 +132,28 @@ public class GatewayTests
         Assert.Equal(403, refused.Status);
         Assert.Equal("DEVICE_INACTIVE", JsonNode.Parse(refused.Body)!["ErrorCode"]!.GetValue<string>());
     }
+
+    [Fact]
+    public async Task Bin_counts_are_answered_by_the_middleware_not_passed_on()
+    {
+        var (cloud, tokens, sessions, session) = await SetUp();
+        var store = new Counting.MemoryCountStore();
+        var svc = new Counting.CountService(store, new FakeD365Counting(), NullLogger.Instance);
+        await svc.CreateAsync(Fixture.D365, "BSP", "S0104", Counting.CountTypes.Blind, "", "test", null, [new Counting.BinInput("F01")], true, new Counting.Actor("SAHMED", "Portal"), default);
+        var gw = new Gateway(tokens, sessions, new HttpClient(cloud), NullLogger.Instance, () => At(Fixture.Now), new Counting.CountBinApi(svc));
+        var list = await gw.ForwardAsync(Post(session, Counting.CountBinApi.Prefix + "listCounts", """{"_request":{"DataAreaId":"bsp","UserName":"002","WarehouseId":"S0104"}}"""), default);
+        Assert.Equal(200, list.Status);
+        var payload = JsonNode.Parse(JsonNode.Parse(list.Body)!["PayloadJson"]!.GetValue<string>())!.AsArray();
+        Assert.Equal("S0104-C-0001", payload.Single()!["CountId"]!.GetValue<string>());
+        var submitBody = new JsonObject { ["_request"] = new JsonObject
+        {
+            ["DataAreaId"] = "bsp", ["UserName"] = "002", ["CountId"] = "S0104-C-0001", ["BinId"] = "F01", ["SubmissionId"] = "x1",
+            ["Empty"] = false, ["LinesJson"] = """[{"ItemId":"40115","Quantity":11}]""",
+        } }.ToJsonString();
+        var submit = await gw.ForwardAsync(Post(session, Counting.CountBinApi.Prefix + "submitBin", submitBody), default);
+        Assert.True(JsonNode.Parse(submit.Body)!["Success"]!.GetValue<bool>(), Encoding.UTF8.GetString(submit.Body));
+        var bin = (await svc.ViewAsync("BSP", "S0104-C-0001", default))!.Bins.Single();
+        Assert.Equal("dev-1", bin.Versions.Single().DeviceId);      // from the session, not the body
+        Assert.Empty(cloud.GatewayCalls);                             // nothing went to D365FO
+    }
 }

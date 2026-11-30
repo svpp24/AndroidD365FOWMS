@@ -19,7 +19,8 @@ using Microsoft.Extensions.Logging;
 
 namespace HsMobileOps.TokenFunction;
 
-public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonces, Lazy<SessionTokens> sessions, Lazy<Gateway> gateway, ILogger<Functions> logger)
+public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonces, Lazy<SessionTokens> sessions, Lazy<Gateway> gateway,
+    Lazy<Counting.CountService> counts, ILogger<Functions> logger)
 {
     [Function("register")]
     public Task<HttpResponseData> Register(
@@ -74,6 +75,33 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
         foreach (var (name, value) in answer.Headers) response.Headers.TryAddWithoutValidation(name, value);
         await response.Body.WriteAsync(answer.Body, ct);
         return response;
+    }
+
+    /// <summary>Every 5 minutes: journals still waiting go to D365FO; journals posted there are noticed.</summary>
+    [Function("countSweep")]
+    public async Task CountSweep([TimerTrigger("0 */5 * * * *")] TimerInfo timer, CancellationToken ct)
+    {
+        foreach (var company in await counts.Value.CompaniesAsync(ct))
+        {
+            var done = await counts.Value.SweepAsync(company, ct);
+            if (done > 0) logger.LogInformation("count sweep {Company}: {Done} journal(s) written or seen posted", company, done);
+        }
+    }
+
+    /// <summary>
+    /// Hourly; posts in the hour AUTO_POST_HOUR_UTC (default 20 = 23:00 in UTC+3) every journal not on
+    /// hold. The per-company time and per-type switches come with the portal's Setup page (phase 3).
+    /// </summary>
+    [Function("countAutoPost")]
+    public async Task CountAutoPost([TimerTrigger("0 7 * * * *")] TimerInfo timer, CancellationToken ct)
+    {
+        var hour = int.TryParse(Environment.GetEnvironmentVariable("AUTO_POST_HOUR_UTC"), out var h) ? h : 20;
+        if (DateTimeOffset.UtcNow.Hour != hour) return;
+        foreach (var company in await counts.Value.CompaniesAsync(ct))
+        {
+            var posted = await counts.Value.AutoPostAsync(company, _ => true, ct);
+            logger.LogInformation("auto-post {Company}: {Posted} journal(s)", company, posted);
+        }
     }
 
     [Function("nonceCleanup")]

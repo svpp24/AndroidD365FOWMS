@@ -20,7 +20,8 @@ public sealed record GatewayRequest(
 
 public sealed record GatewayAnswer(int Status, IReadOnlyDictionary<string, string> Headers, byte[] Body);
 
-public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpClient http, ILogger logger, Func<DateTimeOffset>? clock = null)
+public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpClient http, ILogger logger, Func<DateTimeOffset>? clock = null,
+    Counting.CountBinApi? countBins = null)
 {
     public const string ServicesPrefix = "HSMobileOpsServiceGroup/";
 
@@ -74,6 +75,13 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
         {
             if (!await tokens.DeviceActiveAsync(session.DeviceId, session.Resource, ct))
                 return Error(403, "DEVICE_INACTIVE", "This device has been deactivated in D365FO.");
+            // Bin counts live in the middleware: answered here, not passed on.
+            if (countBins is not null && req.Kind == "services" && req.Path.StartsWith(Counting.CountBinApi.Prefix, StringComparison.Ordinal))
+            {
+                using var buffer = new MemoryStream();
+                if (req.Body is not null) await req.Body.CopyToAsync(buffer, ct);
+                return await countBins.HandleAsync(session, req.Path[Counting.CountBinApi.Prefix.Length..], buffer.ToArray(), ct);
+            }
             token = await tokens.ForwardTokenAsync(session.DeviceId, session.Resource, ct);
         }
         catch (ThrottledException e)

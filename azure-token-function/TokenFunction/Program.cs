@@ -33,10 +33,16 @@ builder.Services.AddSingleton(sp => new Lazy<TokenService>(() => new TokenServic
     sp.GetRequiredService<ILoggerFactory>().CreateLogger<TokenService>())));
 
 builder.Services.AddSingleton(sp => new Lazy<SessionTokens>(() => new SessionTokens(Environment.GetEnvironmentVariable("SESSION_KEY"))));
+// Bin counts (phase 2): Table Storage in the same account as the replay check.
+builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.CountService>(() => new HsMobileOps.TokenFunction.Counting.CountService(
+    new HsMobileOps.TokenFunction.Counting.TableCountStore(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)),
+    new HsMobileOps.TokenFunction.Counting.D365Counting(sp.GetRequiredService<Lazy<TokenService>>().Value),
+    sp.GetRequiredService<ILoggerFactory>().CreateLogger("Counts"))));
 builder.Services.AddSingleton(sp => new Lazy<Gateway>(() => new Gateway(
     sp.GetRequiredService<Lazy<TokenService>>().Value,
     sp.GetRequiredService<Lazy<SessionTokens>>().Value,
     sp.GetRequiredService<IHttpClientFactory>().CreateClient("gateway"),
-    sp.GetRequiredService<ILoggerFactory>().CreateLogger<Gateway>())));
+    sp.GetRequiredService<ILoggerFactory>().CreateLogger<Gateway>(),
+    countBins: new HsMobileOps.TokenFunction.Counting.CountBinApi(sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountService>>().Value))));
 
 builder.Build().Run();

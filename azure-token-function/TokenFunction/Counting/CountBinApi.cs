@@ -1,0 +1,103 @@
+// The handheld's bin-count calls, answered by the middleware itself (not passed on to D365FO):
+//   POST /api/services/HSMobileOpsServiceGroup/HSMobileOpsCountBinSvc/{operation}
+// Same shape as every HSMobileOps service the app calls: {"_request": {...}} in,
+// {"Success", "ErrorCode", "Message", "PayloadJson"} out (PayloadJson a JSON string, as the app's
+// other count services send it). The device comes from the gateway session, never the body.
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace HsMobileOps.TokenFunction.Counting;
+
+public sealed class CountBinApi(CountService counts)
+{
+    public const string Prefix = "HSMobileOpsServiceGroup/HSMobileOpsCountBinSvc/";
+    private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = null };
+
+    public async Task<GatewayAnswer> HandleAsync(Session session, string operation, byte[] body, CancellationToken ct)
+    {
+        JsonObject req;
+        try
+        {
+            req = JsonNode.Parse(Encoding.UTF8.GetString(body))?["_request"]?.AsObject() ?? throw new JsonException();
+        }
+        catch (JsonException)
+        {
+            return Answer(400, CountResult.No("INVALID_REQUEST", "The body must be {\"_request\": {...}}."));
+        }
+        string S(string name) => req[name] is JsonValue v && v.TryGetValue<string>(out var s) ? s.Trim() : req[name]?.ToString() ?? "";
+        var company = S("DataAreaId").ToUpperInvariant();
+        if (company.Length == 0) return Answer(400, CountResult.No("INVALID_REQUEST", "DataAreaId is required."));
+        var who = new Actor(S("UserName").Length > 0 ? S("UserName") : "unknown", "Handheld " + session.DeviceId);
+
+        var result = operation switch
+        {
+            "listCounts" => CountResult.Ok((await counts.WorkAsync(company, S("WarehouseId"), ct)).Select(Summary).ToList()),
+            "getCount" => await GetCount(company, S("CountId"), ct),
+            "listRecounts" => CountResult.Ok((await counts.WorkAsync(company, S("WarehouseId"), ct))
+                .SelectMany(v => v.Bins.Where(b => b.State == BinStates.RecountRequested).Select(b => new
+                {
+                    v.Header.CountId, b.BinId, b.Location, b.Description, b.RecountAskedBy, Recount = b.Versions.Count,
+                })).ToList()),
+            "claimBin" => await counts.ClaimBinAsync(company, S("CountId"), S("BinId"), who, ct),
+            "submitBin" => await Submit(company, S("CountId"), S("BinId"), S("SubmissionId"), S("Empty").Equals("true", StringComparison.OrdinalIgnoreCase),
+                S("LinesJson"), session.DeviceId, who, ct),
+            // Notifications come with the handheld screens (phase 4); accepted now so the app can call it.
+            "registerDevice" => CountResult.Ok(),
+            _ => null,
+        };
+        return result is null
+            ? Answer(404, CountResult.No("NO_OPERATION", $"The middleware has no operation {operation}."))
+            : Answer(200, result);
+    }
+
+    private static object Summary(CountView v) => new
+    {
+        v.Header.CountId, v.Header.Store, v.Header.Type, v.Header.Description, v.Header.Location,
+        Due = v.Header.Due?.ToString("o", CultureInfo.InvariantCulture) ?? "", v.State,
+        Bins = v.Bins.Count(b => !b.IsDeleted),
+        ToCount = v.Bins.Count(b => b.State is BinStates.NotStarted or BinStates.Counting),
+        ToRecount = v.Bins.Count(b => b.State == BinStates.RecountRequested),
+    };
+
+    private async Task<CountResult> GetCount(string company, string countId, CancellationToken ct)
+    {
+        var v = await counts.ViewAsync(company, countId, ct);
+        if (v is null) return CountResult.No("NO_COUNT", $"Count {countId} was not found.");
+        return CountResult.Ok(new
+        {
+            Count = Summary(v),
+            // Blind: the handheld gets the bins and their state, never quantities or on-hand.
+            BinList = v.Bins.Where(b => !b.IsDeleted).Select(b => new
+            {
+                b.BinId, b.Location, b.Description, b.State, b.ClaimedBy, b.RecountAskedBy, Versions = b.Versions.Count,
+            }).ToList(),
+        });
+    }
+
+    private async Task<CountResult> Submit(string company, string countId, string binId, string submissionId, bool empty, string linesJson,
+        string deviceId, Actor who, CancellationToken ct)
+    {
+        List<CountLine> lines;
+        try
+        {
+            lines = string.IsNullOrWhiteSpace(linesJson) ? [] : JsonSerializer.Deserialize<List<CountLine>>(linesJson, Json) ?? [];
+        }
+        catch (JsonException)
+        {
+            return CountResult.No("INVALID_REQUEST", "LinesJson must be a JSON array of lines.");
+        }
+        return await counts.SubmitBinAsync(company, countId, binId, submissionId, empty, lines, deviceId, who, ct);
+    }
+
+    private static GatewayAnswer Answer(int status, CountResult r)
+    {
+        var body = new JsonObject
+        {
+            ["Success"] = r.Success, ["ErrorCode"] = r.ErrorCode, ["Message"] = r.Message,
+            ["PayloadJson"] = r.Payload is null ? "" : JsonSerializer.Serialize(r.Payload, Json),
+        };
+        return new GatewayAnswer(status, new Dictionary<string, string> { ["Content-Type"] = "application/json" }, Encoding.UTF8.GetBytes(body.ToJsonString()));
+    }
+}
