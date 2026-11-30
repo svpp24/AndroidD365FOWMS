@@ -70,12 +70,47 @@ export const api = {
   hold: (company, id, hold) => call('POST', `${cp(id)}/hold`, { company, body: { hold } }),
   log: (company) => call('GET', '/log', { company }),
 
-  // admin
+  // admin: Hub users (the middleware is the master; docs/middleware-v2.md section 3)
   users: (company) => call('GET', '/admin/users', { company }),
+  saveUser: (company, user) => call('POST', '/admin/users', { company, body: user }),
+  setPin: (company, userId, pin, mustChange) => call('POST', `/admin/users/${enc(userId)}/pin`, { company, body: { pin, mustChange } }),
   unlock: (company, userId) => call('POST', `/admin/users/${enc(userId)}/unlock`, { company }),
+  userModules: (company, userId) => call('GET', `/admin/users/${enc(userId)}/modules`, { company }),
+  saveUserModules: (company, userId, list) => call('POST', `/admin/users/${enc(userId)}/modules`, { company, body: list }),
+
+  // admin: devices, licence, setup codes
+  devices: (company) => call('GET', '/admin/devices', { company }),
+  device: (company, id) => call('GET', `/admin/devices/${enc(id)}`, { company }),
+  renameDevice: (company, id, name) => call('POST', `/admin/devices/${enc(id)}/rename`, { company, body: { name } }),
+  setDeviceActive: (company, id, active) => call('POST', `/admin/devices/${enc(id)}/active`, { company, body: { active } }),
+  licence: (company) => call('GET', '/admin/licence', { company }),
+  setupCodes: (company) => call('GET', '/admin/setup-codes', { company }),
+  newSetupCode: (company, label, uses, days) => call('POST', '/admin/setup-codes', { company, body: { label, uses, days } }),
+  regenerateSetupCode: (company, id) => call('POST', `/admin/setup-codes/${enc(id)}/regenerate`, { company }),
+  closeSetupCode: (company, id) => call('POST', `/admin/setup-codes/${enc(id)}/close`, { company }),
+
+  // admin: menus and module switches
+  menus: (company) => call('GET', '/admin/menus', { company }),
+  saveMenu: (company, menu) => call('POST', '/admin/menus', { company, body: menu }),
+  switches: (company) => call('GET', '/admin/switches', { company }),
+  saveSwitches: (company, list) => call('POST', '/admin/switches', { company, body: list }),
+
+  // feedback (any portal user, their stores)
+  feedback: (company) => call('GET', '/feedback', { company }),
+  answerFeedback: (company, id, status, response) => call('POST', `/feedback/${enc(id)}`, { company, body: { status, response } }),
+
+  // admin: operations, health, sync, import
+  failedPostings: (company) => call('GET', '/admin/failed-postings', { company }),
+  retryPosting: (company, id) => call('POST', `/admin/failed-postings/${enc(id)}/retry`, { company }),
+  cancelPosting: (company, id) => call('POST', `/admin/failed-postings/${enc(id)}/cancel`, { company }),
+  deviceHealth: (company) => call('GET', '/admin/device-health', { company }),
+  itemSync: (company) => call('GET', '/admin/item-sync', { company }),
+  importFromD365: (company) => call('POST', '/admin/import', { company }),
   status: (company) => call('GET', '/admin/status', { company }),
   setup: (company) => call('GET', '/admin/setup', { company }),
   saveSetup: (company, body) => call('POST', '/admin/setup', { company, body }),
 }
 
 export const templateUrl = `${BASE}/bins-template`
+/** The picture of a feedback, as an <img> source (same origin, the cookie goes with it). */
+export const feedbackPictureUrl = (company, id) => `${BASE}/feedback/${enc(id)}/picture?company=${enc(company)}`

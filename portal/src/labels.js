@@ -124,3 +124,41 @@ export function csvToBins(csv) {
     rows: rows.map((r) => ({ binId: (r[ib] || '').trim(), location: (r[il] || '').trim(), description: (r[id] || '').trim() })),
   }
 }
+
+// ---------- admin areas (middleware v2) ----------
+// HSMobileOpsModule symbol -> label (the enum's labels in D365FO). Unknown modules show their symbol.
+export const MODULES = {
+  PO_RECEIVING: 'PO receiving', TRANSFER_SHIP: 'Transfer - ship', TRANSFER_RECEIVE: 'Transfer - receive', INVENTORY_COUNT: 'Inventory count',
+  LOCATION_INQUIRY: 'Location inquiry', PO_OF_TODAY: 'Purchase orders', PO_LINES: 'PO lines', TRANSFER_ORDERS: 'Transfer orders',
+  TRANSFERS_BY_STORE: "TO's by store", PICKED_SERIALS: 'Picked serials', PO_CREATE: 'PO creation', TO_CREATE: 'TO creation',
+  PO_CONFIRM: 'PO confirmation', PURCHASE_RETURN: 'Purchase return', ITEMS_BY_CATEGORY: 'Items by category', PRICE_CHECK: 'Price check',
+}
+export const moduleLabel = (m) => MODULES[m] || m || '—'
+
+// HSMobileOpsFeedbackStatus -> [label, pill colour]
+export const FEEDBACK_STATUS = { New: ['New', 'amber'], InProgress: ['In progress', 'teal'], Done: ['Done', 'green'], WontDo: ["Won't do", 'grey'] }
+export const FEEDBACK_TYPE = { Problem: 'Problem', Idea: 'Idea', Question: 'Question' }
+
+// Setup code state -> [label, pill colour]
+export const CODE_STATE = { Open: ['Open', 'green'], UsedUp: ['Used up', 'grey'], Expired: ['Expired', 'grey'], Closed: ['Closed', 'grey'] }
+
+/** Compares app versions like 1.5.30 and 1.6.2 numerically. */
+export function compareVersions(a, b) {
+  const pa = String(a || '').split(/[.-]/).map((x) => parseInt(x, 10) || 0)
+  const pb = String(b || '').split(/[.-]/).map((x) => parseInt(x, 10) || 0)
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) { const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d < 0 ? -1 : 1 }
+  return 0
+}
+export function bytes(n) {
+  if (n === undefined || n === null) return '—'
+  if (n < 1024) return `${n} B`
+  if (n < 1048576) return `${Math.round(n / 1024)} KB`
+  return `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB`
+}
+export function duration(sec) {
+  if (sec === undefined || sec === null || sec <= 0) return ''
+  if (sec < 90) return `${Math.round(sec)} s`
+  if (sec < 5400) return `${Math.round(sec / 60)} min`
+  if (sec < 129600) return `${Math.round(sec / 3600)} hours`
+  return `${Math.round(sec / 86400)} days`
+}

@@ -7,9 +7,8 @@ export function Pill({ s, map = COUNT_STATE }) {
 }
 export const Chip = ({ children }) => <span className="chip o">{children}</span>
 
-export function Mark() {
-  return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M9 4h6v3H9zM6 6h12v15H6zM9 14l2 2 4-4" /></svg>
-}
+/** The Inventory hub logo square: navy with a teal bottom stripe. */
+export const Logo = () => <span className="logo" aria-hidden="true"><b>IH</b></span>
 
 /** Line icons in the app's style (stroke, round caps). */
 export const ICONS = {
@@ -23,21 +22,31 @@ export const ICONS = {
   book: 'M4 19.5A2.5 2.5 0 016.5 17H20V3H6.5A2.5 2.5 0 004 5.5v14zM20 17v4H6.5', check: 'M20 6L9 17l-5-5',
   journal: 'M4 4h16v16H4zM8 9h8M8 13h8M8 17h5', plus: 'M12 5v14M5 12h14', out: 'M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9',
   chev: 'M9 18l6-6-6-6',
+  phone: 'M7 2h10a2 2 0 012 2v16a2 2 0 01-2 2H7a2 2 0 01-2-2V4a2 2 0 012-2zM11 18h2',
+  qr: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM20 14v.01M14 20h.01M17 17h4v4',
+  sync: 'M21 12a9 9 0 01-15 6.7L3 16M3 12a9 9 0 0115-6.7L21 8M21 3v5h-5M3 21v-5h5',
+  menu: 'M3 6h18M3 12h18M3 18h18', msg: 'M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z',
+  alert: 'M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z',
+  key: 'M21 2l-2 2m-7.61 7.61a5.5 5.5 0 11-7.78 7.78 5.5 5.5 0 017.78-7.78zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4',
+  power: 'M18.36 6.64a9 9 0 11-12.73 0M12 2v10', print: 'M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6z',
+  x: 'M18 6L6 18M6 6l12 12', download: 'M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3',
+  lock: 'M5 11h14v10H5zM8 11V7a4 4 0 018 0v4', copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
 }
 export function Icon({ name, size = 22 }) {
   return <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[name] || ''} /></svg>
 }
 
-/** KPI tiles (G1): a coloured icon badge, a big Barlow number, the label. Colour by class: teal, amber, violet, green, red, navy. */
-const TILE_ICON = { amber: 'review', violet: 'redo', green: 'book', red: 'pulse', navy: 'journal', '': 'count' }
-export function Tiles({ items }) {
+/** KPI tiles (Carbon): a flat grid of white tiles, the label on top and a light number below.
+ *  items: [label, number, colour, onClick]. Colour (amber, red, violet) tints the number. */
+export function Tiles({ items, children }) {
   return (
     <div className="tiles">
-      {items.map(([l, n, c, onClick, icon]) => {
-        const body = <><span className="tic"><Icon name={icon || TILE_ICON[c || ''] || 'count'} /></span><span className="tbody"><b className="code">{n}</b><span>{l}</span></span></>
+      {children}
+      {items.map(([l, n, c, onClick]) => {
+        const body = <span className="tbody"><span>{l}</span><b>{n}</b></span>
         return onClick
-          ? <button key={l} className={`tile ${c || 'teal'}`} onClick={onClick}>{body}</button>
-          : <div key={l} className={`tile ${c || 'teal'}`}>{body}</div>
+          ? <button key={l} className={`tile ${c || ''}`} onClick={onClick}>{body}</button>
+          : <div key={l} className={`tile ${c || ''}`}>{body}</div>
       })}
     </div>
   )
@@ -97,7 +106,7 @@ export function CompanyPicker({ user, company, onPick }) {
   const list = Object.keys(user.companies || {})
   return (
     <div className="le" ref={ref}>
-      <button className="lebtn" onClick={() => setOpen(!open)} aria-expanded={open}>{company} ▾</button>
+      <button className="lebtn" onClick={() => setOpen(!open)} aria-expanded={open}><span className="lelbl">Company</span><b>{company}</b> ▾</button>
       {open && (
         <div className="lemenu">
           <div className="lehead">Legal entity</div>
@@ -106,7 +115,7 @@ export function CompanyPicker({ user, company, onPick }) {
             const all = a.stores?.includes('*')
             return (
               <button key={c} className={c === company ? 'on' : ''} onClick={() => { setOpen(false); if (c !== company) onPick(c) }}>
-                <span className="chip" style={{ background: c === company ? 'var(--navy)' : '#5B6878', color: '#fff' }}>{c}</span>
+                <span className={`lechip ${c === company ? 'on' : ''}`}>{c}</span>
                 <span><b>{c}</b><small>{c === user.defaultCompany ? 'Default · ' : ''}{a.admin ? 'Admin · ' : ''}{all ? 'all stores' : `${a.stores?.length || 0} store(s)`}</small></span>
               </button>
             )
@@ -116,4 +125,66 @@ export function CompanyPicker({ user, company, onPick }) {
       )}
     </div>
   )
+}
+
+/** A dialog over the page. Escape or the backdrop closes it, unless `busy`. */
+export function Modal({ title, onClose, children, actions, wide, busy, className = '' }) {
+  useEffect(() => {
+    const k = (e) => { if (e.key === 'Escape' && !busy) onClose() }
+    document.addEventListener('keydown', k)
+    return () => document.removeEventListener('keydown', k)
+  }, [onClose, busy])
+  return (
+    <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose() }}>
+      <div className={`modal ${wide ? 'wide' : ''} ${className}`} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined}>
+        <div className="mhead"><h2>{title}</h2><button className="btn sm icononly noprint" onClick={onClose} disabled={busy} aria-label="Close"><Icon name="x" size={18} /></button></div>
+        <div className="mbody">{children}</div>
+        {actions && <div className="mfoot noprint">{actions}</div>}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Asks before a destructive action. `ask` = {title, text, warn, yes, no, danger, run}: `run` is awaited
+ * while the dialog shows "Working…"; the dialog closes afterwards whatever the answer.
+ */
+export function Confirm({ ask, onClose }) {
+  const [busy, setBusy] = useState(false)
+  if (!ask) return null
+  const yes = async () => { setBusy(true); try { await ask.run() } finally { setBusy(false); onClose() } }
+  return (
+    <Modal title={ask.title} onClose={onClose} busy={busy} actions={<>
+      <button className="btn" onClick={onClose} disabled={busy}>{ask.no || 'Cancel'}</button>
+      <button className={`btn ${ask.danger === false ? 'p' : 'd solid'}`} onClick={yes} disabled={busy}>{busy ? 'Working…' : ask.yes || 'Yes'}</button>
+    </>}>
+      {ask.text && <p className="mtext">{ask.text}</p>}
+      {ask.warn && <div className="warn">{ask.warn}</div>}
+    </Modal>
+  )
+}
+
+/** An on/off switch like the app's. */
+export function Switch({ on, onChange, label, note, disabled }) {
+  return (
+    <label className={`tog ${disabled ? 'dis' : ''}`}>
+      <input type="checkbox" checked={!!on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <span className={`sw ${on ? 'on' : ''}`} aria-hidden="true" />
+      <span className="toglbl">{label}{note && <span className="note">{note}</span>}</span>
+    </label>
+  )
+}
+
+/** Filter chips: [[key, label, count]]. */
+export function Filters({ items, value, onChange }) {
+  return (
+    <div className="filters" role="group">
+      {items.map(([k, l, n]) => <button key={k} className={`f ${value === k ? 'on' : ''}`} aria-pressed={value === k} onClick={() => onChange(k)}>{l}{n !== undefined && <b className="code">{n}</b>}</button>)}
+    </div>
+  )
+}
+
+/** Page title with a small caption above it and actions on the right. */
+export function PageHead({ caption, title, children }) {
+  return <div className="pagehead"><div className="ph"><div className="caption">{caption}</div><h1>{title}</h1></div>{children && <div className="acts phacts">{children}</div>}</div>
 }

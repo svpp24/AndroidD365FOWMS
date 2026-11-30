@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { api, setOnSignedOut } from './api.js'
 import { CompanyPicker, Icon, Loading } from './components.jsx'
 import { store, useLoad } from './hooks.js'
@@ -13,14 +13,28 @@ import Overlap from './pages/Overlap.jsx'
 import Journal from './pages/Journal.jsx'
 import Counters from './pages/Counters.jsx'
 import LogPage from './pages/LogPage.jsx'
-import { Setup, StoresPage, UsersPage, StatusPage } from './pages/Admin.jsx'
+import { Setup, StoresPage, StatusPage } from './pages/Admin.jsx'
+import { DevicesPage, DevicePage, SetupCodesPage, LicencePage } from './pages/Devices.jsx'
+import { HubUsersPage } from './pages/HubUsers.jsx'
+import { MenusPage } from './pages/Menus.jsx'
+import { FeedbackPage, FailedPostingsPage, DeviceHealthPage, ItemSyncPage, ImportPage } from './pages/Operations.jsx'
 
 const PAGES = {
   overview: Overview, counts: CountsPage, new: NewCount, count: CountPage, queue: Queue, review: Review, bin: BinVersions,
-  overlap: Overlap, journal: Journal, counters: Counters, log: LogPage, setup: Setup, stores: StoresPage, users: UsersPage, status: StatusPage,
+  overlap: Overlap, journal: Journal, counters: Counters, log: LogPage, setup: Setup, stores: StoresPage, users: HubUsersPage, status: StatusPage,
+  devices: DevicesPage, device: DevicePage, codes: SetupCodesPage, licence: LicencePage, menus: MenusPage,
+  feedback: FeedbackPage, failed: FailedPostingsPage, health: DeviceHealthPage, itemsync: ItemSyncPage, import: ImportPage,
 }
-const SUB_PAGES = { new: 'New count', count: 'Count', review: 'Review', bin: 'Bin versions', overlap: 'Items in another count', journal: 'Journal' }
-const ADMIN_PAGES = ['setup', 'stores', 'users', 'status']
+const ADMIN_PAGES = ['setup', 'stores', 'users', 'status', 'devices', 'device', 'codes', 'licence', 'menus', 'failed', 'health', 'itemsync', 'import']
+// Home-row menu, grouped as in the portal mock: [caption, [[page, label, icon, badge key, admin only]]].
+const NAV = [
+  ['Counting', [['overview', 'Overview', 'home'], ['counts', 'Counts', 'count', 'open'], ['queue', 'To review', 'review', 'toReview'], ['counters', 'Counters', 'users'], ['log', 'Count log', 'log']]],
+  ['Operations', [['failed', 'Failed postings', 'alert', 'failed', true], ['feedback', 'Feedback', 'msg', 'feedback']]],
+  ['Devices', [['devices', 'Devices', 'phone', 'devices', true], ['codes', 'Setup codes', 'qr', 'codes', true], ['health', 'Device health', 'pulse', null, true], ['itemsync', 'Item sync', 'sync', null, true]]],
+  ['People', [['users', 'Hub users', 'users', 'users', true], ['menus', 'Menus and switches', 'menu', null, true]]],
+  ['Admin', [['setup', 'Count setup', 'gear', null, true], ['stores', 'Stores', 'store', null, true], ['licence', 'Licence', 'key', null, true], ['status', 'System status', 'pulse', null, true], ['import', 'Import from D365FO', 'download', null, true]]],
+]
+const count = (p, f) => p.then((r) => (Array.isArray(r) ? r.filter(f).length : undefined)).catch(() => undefined)
 const COMPANY_KEY = 'countControl.company'
 
 // Route lives in the hash (#count?id=S0104-C-0008) so reload and the back button work.
@@ -88,8 +102,28 @@ export default function App() {
   }, [say])
 
   const user = session.user
+  const adminHere = !!user?.companies?.[company]?.admin
+  // Menu badges for the admin areas (and new feedback for everyone). Each call may fail on its own.
+  const badges = useLoad(async () => {
+    if (!user || !company) return {}
+    const [feedback, failed, devices, codes, users] = await Promise.all([
+      count(api.feedback(company), (f) => f.status === 'New'),
+      adminHere ? count(api.failedPostings(company), () => true) : undefined,
+      adminHere ? count(api.devices(company), (d) => d.active) : undefined,
+      adminHere ? count(api.setupCodes(company), (c) => c.state === 'Open') : undefined,
+      adminHere ? count(api.users(company), (u) => u.active !== false) : undefined,
+    ])
+    return { feedback, failed, devices, codes, users }
+  }, [user?.userId, company, adminHere], { refreshMs: 120000 })
   // The company's counts: the nav badge, overview and queue. Refreshed every 20 s while visible.
   const counts = useLoad(() => (user && company ? api.counts(company) : Promise.resolve([])), [user?.userId, company], { refreshMs: 20000 })
+
+  // Tablet and phone: the nav is a scrolling tab strip; keep the current page's tab in view.
+  useEffect(() => {
+    const el = document.querySelector('.side button.on')
+    const strip = el?.parentElement
+    if (el && strip && strip.scrollWidth > strip.clientWidth) strip.scrollLeft = el.offsetLeft - (strip.clientWidth - el.offsetWidth) / 2
+  }, [route.page, session.user])
 
   if (!session.checked) return <div className="signin"><div className="box"><Loading /></div></div>
   if (!user) return <SignIn onSignIn={signedIn} />
@@ -109,49 +143,34 @@ export default function App() {
   }
 
   const ctx = { user, company, isAdmin, access, counts, go, say, run, route }
-  const on = (p) => page === p || (p === 'counts' && ['count', 'new', 'journal'].includes(page)) || (p === 'queue' && ['review', 'bin', 'overlap'].includes(page))
-  // Home rows, as on the handheld: icon, bold label, a big number (or a chevron).
-  const navItem = (p, label, icon, n) => (
-    <button className={on(p) ? 'on' : ''} onClick={() => go(p)}>
-      <Icon name={icon} /><span className="lbl">{label}</span>
-      {n ? <span className="n code">{n}</span> : <span className="chev"><Icon name="chev" size={18} /></span>}
+  const on = (p) => page === p || (p === 'counts' && ['count', 'new', 'journal'].includes(page)) || (p === 'queue' && ['review', 'bin', 'overlap'].includes(page)) || (p === 'devices' && page === 'device')
+  // Left nav links (Carbon): icon, label, the count on the right in Plex Mono; an urgent count is a red pill.
+  const HOT = ['toReview', 'failed']
+  const navItem = (p, label, icon, n, hot) => (
+    <button className={on(p) ? 'on' : ''} onClick={() => go(p)} aria-current={on(p) ? 'page' : undefined}>
+      <Icon name={icon} size={16} /><span className="lbl">{label}</span>
+      {n ? <em className={hot ? 'hot' : ''}>{n}</em> : null}
     </button>
   )
   const open = list.filter((c) => !['Posted', 'Cancelled'].includes(c.state)).length
-  const recounts = list.filter((c) => c.state === 'WaitingForRecounts').length
+  const nums = { open, toReview, ...(badges.data || {}) }
+  const groups = NAV.map(([cap, items]) => [cap, items.filter((it) => !it[4] || isAdmin)]).filter(([, items]) => items.length)
 
   return (
-    <div>
-      <header className="top">
+    <div className="app">
+      <header className="hdr">
+        <span className="prod">Inventory hub <span>Control center</span></span>
         <CompanyPicker user={user} company={company} onPick={setCompany} />
-        <b className="brand">Count control</b>
-        <div className="who">
-          <b>{user.name} · {user.userId}</b>
-          <small>{isAdmin ? 'Admin · ' : ''}{allStores ? 'all stores' : (access.stores || []).join(', ') || 'no stores'}</small>
+        <div className="user">
+          <div className="who"><b>{user.name} · {user.userId}</b><small>{isAdmin ? 'Admin · ' : ''}{allStores ? 'all stores' : (access.stores || []).join(', ') || 'no stores'}</small></div>
+          <button className="signout" onClick={signOut} title="Sign out"><span className="lbl">Sign out</span><Icon name="out" size={16} /></button>
         </div>
       </header>
-      <div className="tline" />
       <div className="shell">
-        <nav>
-          {navItem('overview', 'Overview', 'home')}
-          {navItem('counts', 'Counts', 'count', open)}
-          {navItem('queue', 'To review', 'review', toReview)}
-          {navItem('counters', 'Counters', 'users')}
-          {navItem('log', 'Count log', 'log')}
-          {isAdmin && <><h6>Admin</h6>{navItem('setup', 'Setup', 'gear')}{navItem('stores', 'Stores', 'store')}{navItem('users', 'Portal users', 'users')}{navItem('status', 'System status', 'pulse')}</>}
-          <h6>{user.userId}</h6>
-          <button onClick={signOut}><Icon name="out" /><span className="lbl">Sign out</span></button>
+        <nav className="side" aria-label="Pages">
+          {groups.map(([cap, items]) => <Fragment key={cap}><h6>{cap}</h6>{items.map(([p, label, icon, b]) => <Fragment key={p}>{navItem(p, label, icon, b ? nums[b] : 0, HOT.includes(b))}</Fragment>)}</Fragment>)}
         </nav>
-        <main>
-          <div className="mobilenav">
-            <select value={page} onChange={(e) => go(e.target.value)} aria-label="Page">
-              <option value="overview">Overview</option><option value="counts">Counts</option>
-              <option value="queue">To review{toReview ? ` (${toReview})` : ''}</option><option value="counters">Counters</option><option value="log">Count log</option>
-              {isAdmin && <><option value="setup">Setup</option><option value="stores">Stores</option><option value="users">Portal users</option><option value="status">System status</option></>}
-              {SUB_PAGES[page] && <option value={page} disabled>{SUB_PAGES[page]}{route.id ? ` · ${route.id}` : ''}</option>}
-            </select>
-            <button className="btn" onClick={signOut}>Sign out</button>
-          </div>
+        <main className="page">
           <Page key={`${company}|${page}|${route.id || ''}|${route.bin || ''}`} {...ctx} />
         </main>
       </div>

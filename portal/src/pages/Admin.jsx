@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react'
 import { api } from '../api.js'
 import { Chip, Loaded, Tiles } from '../components.jsx'
 import { useLoad } from '../hooks.js'
-import { COUNT_TYPE, ago, when } from '../labels.js'
+import { COUNT_TYPE, ago } from '../labels.js'
 
 const pad = (n) => String(n).padStart(2, '0')
 const localHour = (utcHour) => { const d = new Date(); d.setUTCHours(utcHour, 0, 0, 0); return `${pad(d.getHours())}:${pad(d.getMinutes())}` }
 
 export function Setup({ company, run }) {
   const q = useLoad(() => api.setup(company), [company])
-  return (<><h1>Setup · {company}</h1><p className="sub">Admin only. Settings for this legal entity.</p>
+  return (<><h1>Count setup · {company}</h1><p className="sub">Admin only. Settings for this legal entity.</p>
     <Loaded q={q}>{(s) => <SetupForm company={company} initial={s} run={run} reload={q.reload} />}</Loaded></>)
 }
 
@@ -40,32 +40,10 @@ export function StoresPage({ company }) {
     <Loaded q={q}>{({ stores, users }) => (
       <div className="card scroll"><table><thead><tr><th>Store</th><th>Portal users</th></tr></thead><tbody>
         {stores.map((s) => {
-          const who = users.filter((u) => u.active !== false && u.portalAccess && !u.portalAdmin && (u.warehouses || []).includes(s.id)).map((u) => u.userId)
+          const who = users.filter((u) => u.active !== false && u.portalAccess && !u.portalAdmin && (u.warehouses || []).some((w) => (typeof w === 'string' ? w : w.id) === s.id)).map((u) => u.userId)
           return <tr key={s.id}><td><Chip>{s.id}</Chip></td><td>{who.join(', ') || <span className="note">Admins only</span>}</td></tr>
         })}
         {!stores.length && <tr><td colSpan="2" className="empty">No stores yet.</td></tr>}
-      </tbody></table></div>
-    )}</Loaded></>)
-}
-
-export function UsersPage({ company, run }) {
-  const q = useLoad(() => api.users(company), [company])
-  const [busy, setBusy] = useState('')
-  const locked = (u) => u.lockedUntil && new Date(u.lockedUntil).getTime() > Date.now()
-  return (<><h1>Portal users · {company}</h1><p className="sub">Hub users from D365FO. Change them in D365FO.</p>
-    <Loaded q={q}>{(users) => (
-      <div className="card scroll"><table><thead><tr><th>User ID</th><th>Name</th><th>Access</th><th>Stores</th><th>Last sign-in</th><th>State</th><th /></tr></thead><tbody>
-        {users.map((u) => (
-          <tr key={u.userId} className={u.active === false ? 'muted' : ''}>
-            <td>{u.userId}</td><td>{u.name}</td>
-            <td><span className={`st ${u.portalAdmin ? 'teal' : u.portalAccess ? 'grey' : 'grey'}`}>{u.portalAdmin ? 'Admin' : u.portalAccess ? 'Portal' : 'Handheld only'}</span></td>
-            <td>{u.portalAdmin ? 'All' : (u.warehouses || []).join(', ') || '—'}</td>
-            <td>{u.lastSignIn ? when(u.lastSignIn) : 'never'}</td>
-            <td>{u.active === false ? <span className="st grey">Inactive</span> : locked(u) ? <span className="st red">Locked until {when(u.lockedUntil)}: wrong PINs</span> : <span className="st green">Active</span>}</td>
-            <td>{locked(u) && <button className="btn" disabled={busy === u.userId} onClick={async () => { setBusy(u.userId); await run(() => api.unlock(company, u.userId), `${u.userId} unlocked.`); setBusy(''); q.reload() }}>Unlock</button>}</td>
-          </tr>
-        ))}
-        {!users.length && <tr><td colSpan="7" className="empty">No users received from D365FO yet.</td></tr>}
       </tbody></table></div>
     )}</Loaded></>)
 }
