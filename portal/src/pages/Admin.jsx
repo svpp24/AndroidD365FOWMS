@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react'
 import { api } from '../api.js'
 import { Chip, Loaded, Tiles } from '../components.jsx'
 import { useLoad } from '../hooks.js'
-import { COUNT_TYPE, ago } from '../labels.js'
+import { COUNT_TYPE } from '../labels.js'
 
 const pad = (n) => String(n).padStart(2, '0')
 const localHour = (utcHour) => { const d = new Date(); d.setUTCHours(utcHour, 0, 0, 0); return `${pad(d.getHours())}:${pad(d.getMinutes())}` }
 
 export function Setup({ company, run }) {
   const q = useLoad(() => api.setup(company), [company])
-  return (<><h1>Count setup · {company}</h1><p className="sub">Admin only. Settings for this legal entity.</p>
+  return (<><h1>Count setup · {company}</h1>
     <Loaded q={q}>{(s) => <SetupForm company={company} initial={s} run={run} reload={q.reload} />}</Loaded></>)
 }
 
@@ -26,7 +26,6 @@ function SetupForm({ company, initial, run, reload }) {
     <div className="card pad form">
       <label>Auto-post time (UTC)<select value={hour} onChange={(e) => setS({ ...s, autoPostHourUtc: +e.target.value })}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{pad(h)}:00 UTC ({localHour(h)} your time)</option>)}</select></label>
     </div>
-    <p className="note">Journals on hold are skipped by auto-post until released.</p>
     <button className="btn p" disabled={busy} onClick={save}>Save</button>
   </>)
 }
@@ -36,7 +35,7 @@ export function StoresPage({ company }) {
     const [stores, users] = await Promise.all([api.stores(company), api.users(company).catch(() => [])])
     return { stores, users }
   }, [company])
-  return (<><h1>Stores · {company}</h1><p className="sub">Every store seen in this legal entity's users and counts. Stores are set up in D365FO.</p>
+  return (<><h1>Stores · {company}</h1>
     <Loaded q={q}>{({ stores, users }) => (
       <div className="card scroll"><table><thead><tr><th>Store</th><th>Portal users</th></tr></thead><tbody>
         {stores.map((s) => {
@@ -50,14 +49,12 @@ export function StoresPage({ company }) {
 
 export function StatusPage({ company, go }) {
   const q = useLoad(() => api.status(company), [company], { refreshMs: 60000 })
-  return (<><h1>System status · {company}</h1><p className="sub">Is the middleware healthy?</p>
+  return (<><h1>System status · {company}</h1>
     <Loaded q={q}>{(s) => {
-      const fresh = s.usersLastReceived && Date.now() - new Date(s.usersLastReceived).getTime() < 24 * 3600 * 1000
       const waiting = s.journalsWaiting || []
       const failed = s.journalsFailed || []
       return (<>
         <Tiles items={[
-          ['Users last received', ago(s.usersLastReceived), fresh ? 'green' : 'amber'],
           ['Counts open', s.countsOpen ?? 0],
           ['Journals waiting to write', waiting.length, waiting.length ? 'amber' : ''],
           ['Failed to write', failed.length, failed.length ? 'red' : 'green'],
@@ -69,7 +66,7 @@ export function StatusPage({ company, go }) {
         </tbody></table></div></div>
         <div className="card"><header><h2>Journals waiting to write</h2></header><div className="scroll"><table><thead><tr><th>Count</th><th>Store</th><th>Last error</th><th /></tr></thead><tbody>
           {waiting.map((c) => <tr key={c.countId}><td>{c.countId}<div className="note">{c.description}</div></td><td><Chip>{c.store}</Chip></td><td>{c.journalError || '—'}</td><td><button className="btn" onClick={() => go('journal', { id: c.countId })}>Open</button></td></tr>)}
-          {!waiting.length && <tr><td colSpan="4" className="empty">None. Waiting journals are sent again automatically.</td></tr>}
+          {!waiting.length && <tr><td colSpan="4" className="empty">None.</td></tr>}
         </tbody></table></div></div>
       </>)
     }}</Loaded></>)

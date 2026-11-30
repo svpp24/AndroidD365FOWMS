@@ -94,10 +94,10 @@ export function DevicesPage({ company, go, run }) {
                 <td><span className={`st ${st[2]}`}>{st[1]}</span>{d.waitingWork > 0 && <div className="note">{d.waitingWork} unsent</div>}</td>
               </tr>
             ))}
-            {!shown.length && <tr><td colSpan="6" className="empty">{devices.length ? 'No devices match.' : 'No devices yet. Make a setup code and scan it on a handheld.'}</td></tr>}
+            {!shown.length && <tr><td colSpan="6" className="empty">{devices.length ? 'No devices match.' : 'No devices yet.'}</td></tr>}
           </tbody></table></div>
         </div>
-        {newest && <p className="note">Newest app version on a device: {newest}. Devices below it count as "old app".</p>}
+        {newest && <p className="note">Newest app version: {newest}</p>}
         {newCode && <NewCodeFlow company={company} run={run} lic={lic} devices={devices} onClose={() => setNewCode(false)} onMade={() => {}} />}
       </>)
     }}</Loaded>
@@ -118,12 +118,12 @@ export function DevicePage({ company, route, go, run }) {
       const save = async () => { if (await run(() => api.renameDevice(company, d.deviceId, name.trim()), 'Name saved.')) q.reload() }
       const toggle = () => setAsk(d.active ? {
         title: `Deactivate ${devName(d)}?`,
-        text: 'The handheld stops getting tokens and signs out. Its licence slot is freed. To use it again, activate it here or set it up with a new setup code.',
+        text: 'The handheld signs out and its licence slot is freed.',
         warn: d.lastSignIn ? `Last used by ${d.lastUser || 'someone'} ${when(d.lastSignIn)}${d.lastWarehouse ? ` in ${d.lastWarehouse}` : ''}.${d.waitingWork ? ` It has ${d.waitingWork} unsent work item(s).` : ''}` : null,
         yes: 'Deactivate',
         run: async () => { if (await run(() => api.setDeviceActive(company, d.deviceId, false), `${devName(d)} deactivated.`)) q.reload() },
       } : {
-        title: `Activate ${devName(d)}?`, text: 'It takes a licence slot again and can sign in.', yes: 'Activate', danger: false,
+        title: `Activate ${devName(d)}?`, yes: 'Activate', danger: false,
         run: async () => { if (await run(() => api.setDeviceActive(company, d.deviceId, true), `${devName(d)} activated.`)) q.reload() },
       })
       return (<>
@@ -154,7 +154,6 @@ export function DevicePage({ company, route, go, run }) {
                 ? <button className="btn d" onClick={toggle}><Icon name="power" size={18} /> Deactivate</button>
                 : <button className="btn" onClick={toggle}><Icon name="power" size={18} /> Activate</button>}
             </div>
-            <p className="note">Deactivating frees its licence slot. The handheld gets "device inactive" on its next call.</p>
           </div>
         </div>
       </>)
@@ -184,7 +183,7 @@ export function SetupCodesPage({ company, run }) {
       const list = codes.filter((c) => filter === 'all' || c.state === filter)
       const regenerate = (c) => setAsk({
         title: `Show a new QR for "${c.label}"?`,
-        text: 'A new code value is made and shown once. The old QR stops working. Devices already set up keep working.',
+        text: 'The old QR stops working.',
         yes: 'Make a new QR', danger: false,
         run: async () => {
           const r = await run(() => api.regenerateSetupCode(company, c.id))
@@ -193,9 +192,9 @@ export function SetupCodesPage({ company, run }) {
       })
       const close = (c) => setAsk({
         title: `Close "${c.label}"?`,
-        text: 'No more devices can be set up with this code. Devices already set up keep working.',
+        text: 'No more devices can be set up with it.',
         yes: 'Close code', no: 'Keep it open',
-        run: async () => { if (await run(() => api.closeSetupCode(company, c.id), 'Code closed. Devices already set up keep working.')) q.reload() },
+        run: async () => { if (await run(() => api.closeSetupCode(company, c.id), 'Code closed.')) q.reload() },
       })
       return (<>
         <div className="card">
@@ -218,7 +217,6 @@ export function SetupCodesPage({ company, run }) {
             {!list.length && <tr><td colSpan="7" className="empty">{codes.length ? 'No codes in this list.' : 'No setup codes yet.'}</td></tr>}
           </tbody></table></div>
         </div>
-        <p className="note">A code's QR is shown once, when it is made. "Show QR" makes a new code value and the old QR stops working: only a hash of the code is kept.</p>
         {newCode && <NewCodeFlow company={company} run={run} lic={lic} devices={devices} onClose={() => setNewCode(false)} onMade={() => q.reload()} />}
       </>)
     }}</Loaded>
@@ -250,7 +248,6 @@ function NewCodeFlow({ company, run, lic, devices, onClose, onMade }) {
       <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
       <button className="btn o" onClick={make} disabled={busy || !ok}>{busy ? 'Making…' : 'Make code'}</button>
     </>}>
-      <p className="mtext note">Scan it on a handheld's first start to connect it through the middleware. No client secret on the device.</p>
       <div className="form two">
         <label className="span2">What it is for<input value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} placeholder="AAC handhelds" maxLength={60} autoFocus /></label>
         <label>Legal entity<input value={company} disabled /></label>
@@ -258,15 +255,15 @@ function NewCodeFlow({ company, run, lic, devices, onClose, onMade }) {
         <label>Valid for<select value={f.days} onChange={(e) => setF({ ...f, days: +e.target.value })}>{[1, 3, 7, 14, 30].map((d) => <option key={d} value={d}>{d} day{d > 1 ? 's' : ''}</option>)}</select></label>
       </div>
       {room === null
-        ? <div className="warn mt">{lic ? 'The licence sets no device limit.' : 'The licence could not be read. The server checks the room when a device registers.'}</div>
+        ? <div className="warn mt">{lic ? 'The licence sets no device limit.' : 'The licence could not be read.'}</div>
         : room === 0
-          ? <div className="err">{used} of {lic.maxDevices} devices in use: no room. Deactivate a device first, or devices set up with this code will be refused.</div>
+          ? <div className="err">{used} of {lic.maxDevices} devices in use: no room.</div>
           : <div className={`${f.uses > room ? 'warn' : 'ok'} mt`}>{used} of {lic.maxDevices} devices in use: room for {room} more.{f.uses > room ? ` Only ${room} of the ${f.uses} devices can register now.` : ''}</div>}
     </Modal>
   )
 }
 
-/** The QR of a code, shown once: print view, copy text, steps. */
+/** The QR of a code, shown once: print view, copy text. */
 function QrShown({ code, company, onClose, run }) {
   const [img, setImg] = useState('')
   const [err, setErr] = useState('')
@@ -290,12 +287,7 @@ function QrShown({ code, company, onClose, run }) {
       <div className="qrwrap">
         <div className="qrbox">{img ? <img src={img} alt={`Setup QR code for ${code.label}`} /> : err ? <div className="err">{err}</div> : <Loading />}</div>
         <div className="qrside">
-          <div className="warn noprint">This is the only time the code is shown. Print it, or keep this window open while setting up the handhelds.</div>
-          <ol className="steps">
-            <li>Install Inventory hub on the handheld.</li>
-            <li>On "This device is not configured yet", tap <b>Scan connection QR</b>.</li>
-            <li>Scan this code. The handheld registers its own key and is ready.</li>
-          </ol>
+          <div className="warn noprint">Shown once. Print it or keep this window open.</div>
           <div className="caption">Or type it</div>
           <div className="mono">{code.qrText}</div>
         </div>
@@ -330,7 +322,6 @@ export function LicencePage({ company }) {
           </dl>
           {lic.message && <div className={lic.valid ? 'ok mt' : 'err'}>{lic.message}</div>}
         </div>
-        <p className="note">The licence file is kept in D365FO. The middleware reads it and keeps it for 5 minutes.</p>
       </>)
     }}</Loaded>
   </>)

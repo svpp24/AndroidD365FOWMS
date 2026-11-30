@@ -23,11 +23,11 @@ export default function Counters({ company }) {
     return { rows, more: all.length - open.length }
   }, [company], { refreshMs: 20000 })
 
-  return (<><h1>Counters</h1><p className="sub">Who counted what, in the counts that are open. Refreshes every 20 seconds.</p>
+  return (<><h1>Counters</h1>
     <Loaded q={q}>{({ rows, more }) => (<>
       <div className="card scroll"><table><thead><tr><th>Counter</th><th>Count</th><th>Bin</th><th>Handheld</th><th>When</th><th>State</th></tr></thead><tbody>
         {rows.map((r) => <tr key={r.key}><td>{r.who}</td><td>{r.count}</td><td>{r.bin}{r.n > 1 ? ` (v${r.n})` : ''}</td><td>{r.device || '—'}</td><td>{r.now ? 'now' : when(r.at)}</td><td>{r.now ? <span className="st teal">Counting</span> : <span className="st green">Submitted</span>}</td></tr>)}
-        {!rows.length && <tr><td colSpan="6" className="empty">Nobody has counted in the open counts yet.</td></tr>}
+        {!rows.length && <tr><td colSpan="6" className="empty">Nobody yet.</td></tr>}
       </tbody></table></div>
       {more > 0 && <p className="note">Showing the newest {MAX_COUNTS} open counts; {more} more are not shown.</p>}
     </>)}</Loaded></>)

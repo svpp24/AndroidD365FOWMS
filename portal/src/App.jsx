@@ -17,22 +17,22 @@ import { Setup, StoresPage, StatusPage } from './pages/Admin.jsx'
 import { DevicesPage, DevicePage, SetupCodesPage, LicencePage } from './pages/Devices.jsx'
 import { HubUsersPage } from './pages/HubUsers.jsx'
 import { MenusPage } from './pages/Menus.jsx'
-import { FeedbackPage, FailedPostingsPage, DeviceHealthPage, ItemSyncPage, ImportPage } from './pages/Operations.jsx'
+import { FeedbackPage, FailedPostingsPage, DeviceHealthPage, ItemSyncPage } from './pages/Operations.jsx'
 
 const PAGES = {
   overview: Overview, counts: CountsPage, new: NewCount, count: CountPage, queue: Queue, review: Review, bin: BinVersions,
   overlap: Overlap, journal: Journal, counters: Counters, log: LogPage, setup: Setup, stores: StoresPage, users: HubUsersPage, status: StatusPage,
   devices: DevicesPage, device: DevicePage, codes: SetupCodesPage, licence: LicencePage, menus: MenusPage,
-  feedback: FeedbackPage, failed: FailedPostingsPage, health: DeviceHealthPage, itemsync: ItemSyncPage, import: ImportPage,
+  feedback: FeedbackPage, failed: FailedPostingsPage, health: DeviceHealthPage, itemsync: ItemSyncPage,
 }
-const ADMIN_PAGES = ['setup', 'stores', 'users', 'status', 'devices', 'device', 'codes', 'licence', 'menus', 'failed', 'health', 'itemsync', 'import']
+const ADMIN_PAGES = ['setup', 'stores', 'users', 'status', 'devices', 'device', 'codes', 'licence', 'menus', 'failed', 'health', 'itemsync']
 // Home-row menu, grouped as in the portal mock: [caption, [[page, label, icon, badge key, admin only]]].
 const NAV = [
   ['Counting', [['overview', 'Overview', 'home'], ['counts', 'Counts', 'count', 'open'], ['queue', 'To review', 'review', 'toReview'], ['counters', 'Counters', 'users'], ['log', 'Count log', 'log']]],
   ['Operations', [['failed', 'Failed postings', 'alert', 'failed', true], ['feedback', 'Feedback', 'msg', 'feedback']]],
   ['Devices', [['devices', 'Devices', 'phone', 'devices', true], ['codes', 'Setup codes', 'qr', 'codes', true], ['health', 'Device health', 'pulse', null, true], ['itemsync', 'Item sync', 'sync', null, true]]],
   ['People', [['users', 'Hub users', 'users', 'users', true], ['menus', 'Menus and switches', 'menu', null, true]]],
-  ['Admin', [['setup', 'Count setup', 'gear', null, true], ['stores', 'Stores', 'store', null, true], ['licence', 'Licence', 'key', null, true], ['status', 'System status', 'pulse', null, true], ['import', 'Import from D365FO', 'download', null, true]]],
+  ['Admin', [['setup', 'Count setup', 'gear', null, true], ['stores', 'Stores', 'store', null, true], ['licence', 'Licence', 'key', null, true], ['status', 'System status', 'pulse', null, true]]],
 ]
 const count = (p, f) => p.then((r) => (Array.isArray(r) ? r.filter(f).length : undefined)).catch(() => undefined)
 const COMPANY_KEY = 'countControl.company'

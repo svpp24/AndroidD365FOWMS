@@ -11,7 +11,7 @@ export default function Queue({ counts, go, route }) {
   const [store, setStore] = useState('all')
   const inTab = (c, k) => (k === 'all' ? OPEN(c) : c.state === k)
   return (<>
-    <h1>To review</h1><p className="sub">Counts run in parallel; each one is reviewed on its own. Refreshes every 20 seconds.</p>
+    <h1>To review</h1>
     {counts.error && counts.data !== undefined && <LoadError error={counts.error} />}
     <Loaded q={counts}>{(all) => {
       const list = all.filter((c) => inTab(c, tab) && (store === 'all' || c.store === store))

@@ -68,7 +68,7 @@ These need `admin` in the company; otherwise 403. The hub's admin pages (devices
 |---|---|---|
 | `GET /admin/users?company=` | | `[{userId, name, active, portalAccess, portalAdmin, warehouses, lockedUntil, lastSignIn}]` |
 | `POST /admin/users/{userId}/unlock?company=` | | `{}` |
-| `GET /admin/status?company=` | | `{usersLastReceived, countsOpen, journalsWaiting: [CountSummary], journalsFailed: [{countId, error}], postedLast7Days}`. `usersLastReceived` is now only when a hub user was last added in the portal. |
+| `GET /admin/status?company=` | | `{countsOpen, journalsWaiting: [CountSummary], journalsFailed: [{countId, error}], postedLast7Days}`. |
 | `GET /admin/setup?company=` | | `{autoPost: {Blind: bool, Hazard: bool, WallToWall: bool}, autoPostHourUtc: int}` |
 | `POST /admin/setup?company=` | the same object | `{}` |
 

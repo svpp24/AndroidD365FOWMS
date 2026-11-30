@@ -233,7 +233,6 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 var all = await counts.ListAsync(c.Company, null, ct);
                 return Ok(new
                 {
-                    usersLastReceived = await users.LastReceivedAsync(ct),
                     countsOpen = all.Count(v => CountRules.IsOpen(v.State)),
                     journalsWaiting = all.Where(v => v.State == CountStates.JournalWaiting).Select(Summary).ToList(),
                     journalsFailed = all.Where(v => v.Header.JournalError.Length > 0).Select(v => new { countId = v.Header.CountId, error = v.Header.JournalError }).ToList(),

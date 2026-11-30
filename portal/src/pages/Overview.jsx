@@ -27,7 +27,7 @@ export function Overview({ counts, go, company, access }) {
 export function CountsPage({ counts, go }) {
   const [store, setStore] = useState('all')
   const [closed, setClosed] = useState(true)
-  return (<><h1>Counts</h1><p className="sub">Every count in your stores.</p>
+  return (<><h1>Counts</h1>
     <Loaded q={counts}>{(list) => {
       const shown = list.filter((c) => (store === 'all' || c.store === store) && (closed || !['Posted', 'Cancelled'].includes(c.state)))
       return (

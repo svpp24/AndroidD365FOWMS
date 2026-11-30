@@ -45,7 +45,7 @@ export default function Review({ company, route, go, say, run }) {
         <p className="sub">{[c.description, typeLabel(c.type)].filter(Boolean).join(' · ')}</p>
         {q.error && <LoadError error={q.error} />}
         {st === 'WaitingForRecounts' && <div className="warn mb">Waiting for recounts: {(c.recountBins?.length ? c.recountBins : live.filter((b) => b.state === 'RecountRequested').map((b) => b.binId)).join(', ')}. The rest can be accepted meanwhile.</div>}
-        {st === 'Counting' && <div className="warn mb">Still counting: review opens when every bin is counted or marked empty.</div>}
+        {st === 'Counting' && <div className="warn mb">Still counting.</div>}
         <div className="card"><header><h2>Bins</h2><span className="grow" />
           <button className="btn v" disabled={busy || !picked.length} onClick={() => recount(picked)}>Recount selected ({picked.length})</button>
           <button className="btn v" disabled={busy || !live.some((b) => CAN_PICK.includes(b.state))} onClick={() => { if (confirm(`Ask for a recount of every bin in ${c.countId}?`)) recount(null) }}>Recount all bins</button>

@@ -52,7 +52,6 @@ export default function BinVersions({ company, route, go, run, say }) {
       }
       return (<>
         <h1>Bin {b.binId} · {c.countId}</h1>
-        <p className="sub">Every count of this bin is kept. Accept one version, or ask for another recount.</p>
         {!versions.length && <div className="warn">Nobody has counted this bin yet.</div>}
         <div className="ver">
           {versions.map((v) => {
@@ -72,7 +71,7 @@ export default function BinVersions({ company, route, go, run, say }) {
             )
           })}
           {rows.size > 0 && (
-            <div className="vcard"><h4>D365FO on-hand</h4><div className="note">Read when the version arrived</div>
+            <div className="vcard"><h4>D365FO on-hand</h4>
               <table><tbody>{[...rows.entries()].map(([k, row]) => { const oh = onHand(k); return <tr key={k}><td>{row.itemId}{dimsText(row) && <div className="note">{dimsText(row)}</div>}</td><td className="num">{oh === null ? <span className="note">not read yet</span> : oh}</td></tr> })}</tbody></table></div>
           )}
         </div>
@@ -82,7 +81,7 @@ export default function BinVersions({ company, route, go, run, say }) {
             <button className="btn v" disabled={busy || b.state === 'RecountRequested'} onClick={recount}>Recount again</button>
           </div>
         )}
-        {b.state === 'RecountRequested' && <p className="note mt">A recount is out for this bin; it arrives here as v{latest + 1}.</p>}
+        {b.state === 'RecountRequested' && <p className="note mt">Recount out: v{latest + 1}.</p>}
         <div className="card mt"><header><h2>History</h2></header>
           <Loaded q={log}>{(rowsLog) => <LogTable rows={rowsLog.filter((r) => new RegExp(`(^|[^A-Z0-9._-])${b.binId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^A-Z0-9._-]|$)`).test(r.what || ''))} />}</Loaded></div>
       </>)

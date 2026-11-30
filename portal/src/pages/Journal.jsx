@@ -23,10 +23,10 @@ export default function Journal({ company, route, go, run }) {
       return (<>
         {q.error && <LoadError error={q.error} />}
         {c.state === 'JournalCreated' && <div className="ok mb">Journal {c.journalId} created in D365FO.</div>}
-        {c.state === 'JournalWaiting' && <div className="warn mb">The journal is not in D365FO yet; it is sent again automatically.{c.journalError ? ` D365FO said: ${c.journalError}` : ''}</div>}
+        {c.state === 'JournalWaiting' && <div className="warn mb">Not in D365FO yet.{c.journalError ? ` D365FO said: ${c.journalError}` : ''}</div>}
         {c.state !== 'JournalWaiting' && c.journalError && <div className="err mb">D365FO said: {c.journalError}</div>}
         <div className="titlerow"><h1>{c.countId}{c.journalId ? ` · ${c.journalId}` : ''}</h1><Pill s={c.state} />{c.hold && <span className="st grey">On hold</span>}</div>
-        <p className="sub">{posted ? `Posted ${when(c.posted)}` : c.hold ? 'On hold: auto-post skips it until released' : 'Posts at the next auto-post, if auto-post is on for this count type'}</p>
+        <p className="sub">{posted ? `Posted ${when(c.posted)}` : c.hold ? 'On hold' : 'Not posted'}</p>
         <div className="card"><header><h2>Variance</h2><span className="grow" />
           {!posted && written && <>
             <button className="btn" disabled={busy} onClick={() => act(() => api.hold(company, c.countId, !c.hold), c.hold ? 'Released for posting.' : 'On hold.')}>{c.hold ? 'Release' : 'Hold'}</button>
@@ -41,7 +41,7 @@ export default function Journal({ company, route, go, run }) {
                 {variance.map((l) => { const d = l.counted - l.onHand; return <tr key={keyOf(l)}><td>{l.itemId}{dimsOf(l) && <div className="note">{dimsOf(l)}</div>}{bins(l.bins) && <div className="note">bins {bins(l.bins)}</div>}</td><td className="num">{l.counted}</td><td className="num">{l.onHand}</td><td className={`num ${d < 0 ? 'diff' : 'pos'}`}>{d > 0 ? '+' : ''}{d}</td></tr> })}
                 {!variance.length && <tr><td colSpan="4" className="empty">No variance.</td></tr>}
               </tbody></table></div>
-              <p className="note pad">Showing {variance.length} line(s) with variance of {ls.length}{notRead ? `; ${notRead} line(s) have no on-hand read yet` : ''}. D365FO may still spread a line over batches.</p>
+              <p className="note pad">Showing {variance.length} line(s) with variance of {ls.length}{notRead ? ` · ${notRead} without on-hand` : ''}</p>
             </>)
           }}</Loaded></div>
       </>)

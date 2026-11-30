@@ -120,7 +120,6 @@ export function CompanyPicker({ user, company, onPick }) {
               </button>
             )
           })}
-          <div className="note pad">Only companies where {user.userId} has Portal access.</div>
         </div>
       )}
     </div>

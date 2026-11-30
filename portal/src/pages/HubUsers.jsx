@@ -7,12 +7,12 @@ import { moduleLabel, when } from '../labels.js'
 const isLocked = (u) => !!u.locked || (u.lockedUntil && new Date(u.lockedUntil).getTime() > Date.now())
 const BLANK = { userId: '', name: '', personnelNumber: '', active: true, portalAccess: false, portalAdmin: false, cycleCountSupervisor: false, supervisor: false, externalCounter: false, menuId: '', warehouses: [] }
 const FLAGS = [
-  ['active', 'Active', 'Can sign in on a handheld.'],
+  ['active', 'Active', null],
   ['cycleCountSupervisor', 'Cycle count supervisor', null],
   ['supervisor', 'Supervisor', null],
-  ['externalCounter', 'External counter', 'Counts only; blind counts.'],
-  ['portalAccess', 'Portal access', 'Can sign in to this portal for their stores.'],
-  ['portalAdmin', 'Portal admin', 'All stores and the admin pages.'],
+  ['externalCounter', 'External counter', null],
+  ['portalAccess', 'Portal access', null],
+  ['portalAdmin', 'Portal admin', null],
 ]
 /** The warehouses list, whether the server sends [{id, default}] or plain ids. */
 const whs = (u) => (u.warehouses || []).map((w) => (typeof w === 'string' ? { id: w, default: false } : w))
@@ -67,13 +67,13 @@ export function HubUsersPage({ company, run }) {
                     <div className="note">{u.lastSignIn ? `Signed in ${when(u.lastSignIn)}` : 'Never signed in'}</div></td>
                 </tr>
               ))}
-              {!list.length && <tr><td colSpan="4" className="empty">{users.length ? 'No users match.' : 'No Hub users yet. Import them from D365FO, or add one.'}</td></tr>}
+              {!list.length && <tr><td colSpan="4" className="empty">{users.length ? 'No users match.' : 'No Hub users yet.'}</td></tr>}
             </tbody></table></div>
           </div>
           <div ref={panel}>
             {current
               ? <UserPanel key={sel} company={company} run={run} user={current} isNew={sel === ''} menus={menus} stores={stores} onSaved={(id) => { setSel(id); q.reload() }} onClose={() => setSel(null)} reload={q.reload} />
-              : <div className="card pad"><p className="note">Pick a user to change their details, PIN, stores and module access.</p></div>}
+              : <div className="card pad"><p className="note">Pick a user.</p></div>}
           </div>
         </div>
       )
@@ -140,7 +140,6 @@ function UserPanel({ company, run, user, isNew, menus, stores, onSaved, onClose,
           </>}
         </div>
         {isNew && pin.again && pin.pin !== pin.again && <div className="err">The two PINs are not the same.</div>}
-        {isNew && <p className="note">A new user must change the PIN at the first sign-in.</p>}
 
         <div className="caption mt">Flags</div>
         <div className="flags">{FLAGS.map(([k, l, note]) => <Switch key={k} on={u[k]} label={l} note={note} onChange={(v) => set(k, v)} />)}</div>

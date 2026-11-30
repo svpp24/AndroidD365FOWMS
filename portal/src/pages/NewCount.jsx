@@ -90,10 +90,10 @@ function Wizard({ company, stores, go, say, run }) {
         <label>Location<input value={f.location} placeholder="All locations" onChange={(e) => setF({ ...f, location: e.target.value })} /></label>
         <label>Due<input type="datetime-local" value={f.due} onChange={(e) => setF({ ...f, due: e.target.value })} /></label>
         <label>Description<input value={f.desc} placeholder="e.g. December front-shop count" onChange={(e) => setF({ ...f, desc: e.target.value })} /></label>
-      </div><p className="note">Leave Location empty to count all locations. Wall to wall: every item in the store.</p>
+      </div>
         <div className="acts"><button className="btn" onClick={() => go('counts')}>Cancel</button><button className="btn p" onClick={() => setStep(2)}>Next: bins</button></div></div></>)}
 
-    {step === 2 && (<><h1>Bins</h1><p className="sub">Step 2 of 3 · {f.store} · generate, type or upload. × removes a bin.</p>
+    {step === 2 && (<><h1>Bins</h1><p className="sub">Step 2 of 3 · {f.store}</p>
       <div className="card pad">
         <div className="seg">{[['gen', 'Generate'], ['type', 'Type'], ['up', 'Upload file']].map(([k, l]) => <button key={k} className={mode === k ? 'on' : ''} onClick={() => setMode(k)}>{l}</button>)}</div>
         {mode === 'gen' && (<><div className="form mt">
@@ -103,14 +103,14 @@ function Wizard({ company, stores, go, say, run }) {
           <label>Number of bins<input type="number" min="1" max="500" value={g.n} onChange={(e) => setG({ ...g, n: Math.min(500, Math.max(1, +e.target.value || 1)) })} /></label></div>
           <p className="note">Preview: {binId(g.prefix, g.start, g.digits)} … {binId(g.prefix, g.start + g.n - 1, g.digits)}</p>
           <button className="btn p" onClick={() => say(addResultText(add(Array.from({ length: g.n }, (_, i) => ({ binId: binId(g.prefix, g.start + i, g.digits) })))))}>Add these bins</button></>)}
-        {mode === 'type' && (<><label className="mt block">One bin per line (or paste from Excel: Bin, Location, Description)<textarea rows="5" value={typed} onChange={(e) => setTyped(e.target.value)} /></label>
+        {mode === 'type' && (<><label className="mt block">Bins, one per line<textarea rows="5" value={typed} onChange={(e) => setTyped(e.target.value)} /></label>
           <button className="btn p" onClick={() => {
             const rows = typed.split(/\r?\n/).map((l) => { const c = l.split(/\t|,/); return { binId: c[0], location: (c[1] || '').trim(), description: (c[2] || '').trim() } })
             const r = add(rows); say(addResultText(r), r.errors.length > 0); if (!r.errors.length) setTyped('')
           }}>Add these bins</button></>)}
         {mode === 'up' && (<><div className="acts mt"><a className="btn" href={templateUrl} download>Download template</a>
           <label className="btn p">Upload file<input type="file" accept=".csv,.xlsx" hidden onChange={(e) => { const file = e.target.files[0]; e.target.value = ''; if (file) upload(file) }} /></label></div>
-          <p className="note">Columns: <b>Bin</b> (required; letters, digits, - _ . up to 20), <b>Location</b>, <b>Description</b>. CSV or Excel (first sheet). Bins already in the list are skipped; rows with errors are listed and not loaded.</p>
+          <p className="note">Columns: <b>Bin</b>, <b>Location</b>, <b>Description</b></p>
           {msg && <div className={msg[0]}>{msg[1]}</div>}</>)}
         <h3>Bins in this count: {bins.length}</h3>
         <div className="bins">{bins.length
@@ -126,7 +126,6 @@ function Wizard({ company, stores, go, say, run }) {
         <tr><td>Description</td><td>{f.desc.trim() || '—'}</td></tr>
         <tr><td>Bins</td><td>{bins.length} ({bins.slice(0, 4).map((b) => b.binId).join(', ')}{bins.length > 4 ? ' …' : ''})</td></tr>
         <tr><td>Due</td><td>{f.due ? f.due.replace('T', ' ') : 'No due date'}</td></tr>
-        <tr><td>Handhelds</td><td>The handhelds signed in to {f.store} are notified when you release.</td></tr>
       </tbody></table></div>
         <div className="pad acts"><button className="btn" onClick={() => setStep(2)} disabled={busy}>Back</button><button className="btn" disabled={busy} onClick={() => create(false)}>Save as draft</button><button className="btn o" disabled={busy} onClick={() => create(true)}>Release to store</button></div></div></>)}
   </>)

@@ -99,13 +99,12 @@ export const api = {
   feedback: (company) => call('GET', '/feedback', { company }),
   answerFeedback: (company, id, status, response) => call('POST', `/feedback/${enc(id)}`, { company, body: { status, response } }),
 
-  // admin: operations, health, sync, import
+  // admin: operations, health, sync
   failedPostings: (company) => call('GET', '/admin/failed-postings', { company }),
   retryPosting: (company, id) => call('POST', `/admin/failed-postings/${enc(id)}/retry`, { company }),
   cancelPosting: (company, id) => call('POST', `/admin/failed-postings/${enc(id)}/cancel`, { company }),
   deviceHealth: (company) => call('GET', '/admin/device-health', { company }),
   itemSync: (company) => call('GET', '/admin/item-sync', { company }),
-  importFromD365: (company) => call('POST', '/admin/import', { company }),
   status: (company) => call('GET', '/admin/status', { company }),
   setup: (company) => call('GET', '/admin/setup', { company }),
   saveSetup: (company, body) => call('POST', '/admin/setup', { company, body }),

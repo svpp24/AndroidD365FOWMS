@@ -42,7 +42,7 @@ export function FeedbackPage({ company, run }) {
           </div>
           <div ref={panel}>
             {cur ? <FeedbackDetail key={cur.feedbackId} company={company} run={run} f={cur} reload={q.reload} onClose={() => setSel(null)} />
-              : <div className="card pad"><p className="note">Pick a feedback to read it and answer. The answer is shown in the app.</p></div>}
+              : <div className="card pad"><p className="note">Pick a feedback.</p></div>}
           </div>
         </div>
       )
@@ -90,7 +90,7 @@ export function FailedPostingsPage({ company, run }) {
   const retry = async (p) => { setBusy(p.id); if (await run(() => api.retryPosting(company, p.id), `${p.reference || p.id} sent to D365FO again.`)) q.reload(); setBusy('') }
   const cancel = (p) => setAsk({
     title: `Cancel the posting of ${p.reference || p.id}?`,
-    text: 'D365FO stops trying to post it. The work on the handheld is not posted; it has to be done again in D365FO or on the handheld.',
+    text: 'The work is not posted and must be done again.',
     warn: p.error ? `D365FO said: ${p.error}` : null,
     yes: 'Cancel posting', no: 'Keep it',
     run: async () => { if (await run(() => api.cancelPosting(company, p.id), `${p.reference || p.id} cancelled.`)) q.reload() },
@@ -173,7 +173,7 @@ export function ItemSyncPage({ company }) {
   return (<>
     <PageHead caption={`${company} · devices`} title="Item sync" />
     <Loaded q={q}>{(s) => {
-      if (!s) return <div className="card pad"><p className="mtext"><b>Not available yet.</b></p><p className="note">The middleware's item sync cache is not switched on on this server. Handhelds sync items as before.</p></div>
+      if (!s) return <div className="card pad"><p className="mtext"><b>Not available yet.</b></p></div>
       const snaps = s.snapshots || []
       return (<>
         <Tiles items={[
@@ -188,39 +188,5 @@ export function ItemSyncPage({ company }) {
         </tbody></table></div></div>
       </>)
     }}</Loaded>
-  </>)
-}
-
-// ---------------- Import from D365FO ----------------
-
-export function ImportPage({ company, run }) {
-  const [ask, setAsk] = useState(null)
-  const [result, setResult] = useState(null)
-  const [busy, setBusy] = useState(false)
-  useEffect(() => { setResult(null) }, [company])
-  const start = () => setAsk({
-    title: 'Import from D365FO?',
-    text: 'Reads Hub users, their stores and module access, menus, module switches, devices, setup codes, feedback, the sign-in log and device work from D365FO into the middleware. Rows already here are updated by their key, never duplicated. It can take a few minutes.',
-    warn: 'Changes made in the portal since the last import are overwritten by what D365FO holds for the same rows.',
-    yes: 'Import', danger: false,
-    run: async () => { setBusy(true); const r = await run(() => api.importFromD365(company), 'Import finished.'); setBusy(false); if (r) setResult({ at: new Date().toISOString(), tables: r.tables || [] }) },
-  })
-  const tables = result?.tables || []
-  return (<>
-    <PageHead caption={`${company} · admin`} title="Import from D365FO">
-      <button className="btn o" onClick={start} disabled={busy}><Icon name="download" size={18} /> {busy ? 'Importing…' : 'Import now'}</button>
-    </PageHead>
-    <p className="sub">The middleware is the master for Hub users, devices, menus and feedback. This takes them over once from D365FO; run it again to bring D365FO's rows in again.</p>
-    {busy && <div className="warn mb">Importing. Keep this page open.</div>}
-    {result && (
-      <div className="card">
-        <header><h2>Result</h2><span className="note">{when(result.at)}</span></header>
-        <div className="scroll"><table><thead><tr><th>Table</th><th className="num">Read from D365FO</th><th className="num">Stored</th><th /></tr></thead><tbody>
-          {tables.map((t) => <tr key={t.table}><td><b>{t.table}</b></td><td className="num code num20">{t.read ?? 0}</td><td className="num code num20">{t.stored ?? 0}</td><td>{(t.stored ?? 0) < (t.read ?? 0) ? <span className="st amber">{(t.read ?? 0) - (t.stored ?? 0)} not stored</span> : <span className="st green">All stored</span>}</td></tr>)}
-          {!tables.length && <tr><td colSpan="4" className="empty">No tables reported.</td></tr>}
-        </tbody></table></div>
-      </div>
-    )}
-    <Confirm ask={ask} onClose={() => setAsk(null)} />
   </>)
 }

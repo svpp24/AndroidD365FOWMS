@@ -72,7 +72,6 @@ public interface IUserStore
     Task<IReadOnlyList<HubUser>> ListAsync(string company, CancellationToken ct);
     Task<SignInState> GetStateAsync(string userId, CancellationToken ct);
     Task SaveStateAsync(string userId, SignInState state, CancellationToken ct);
-    Task<DateTimeOffset?> LastReceivedAsync(CancellationToken ct);
 }
 
 public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock = null)
@@ -216,7 +215,6 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
 
     public Task<IReadOnlyList<HubUser>> ListAsync(string company, CancellationToken ct) => store.ListAsync(company.ToUpperInvariant(), ct);
     public Task<SignInState> StateAsync(string userId, CancellationToken ct) => store.GetStateAsync(userId.Trim(), ct);
-    public Task<DateTimeOffset?> LastReceivedAsync(CancellationToken ct) => store.LastReceivedAsync(ct);
 }
 
 public sealed class MemoryUserStore : IUserStore
@@ -245,7 +243,6 @@ public sealed class MemoryUserStore : IUserStore
 
     public Task<SignInState> GetStateAsync(string userId, CancellationToken ct) => Task.FromResult(_state.GetValueOrDefault(userId) ?? new SignInState());
     public Task SaveStateAsync(string userId, SignInState state, CancellationToken ct) { _state[userId] = state; return Task.CompletedTask; }
-    public Task<DateTimeOffset?> LastReceivedAsync(CancellationToken ct) => Task.FromResult(_users.Count == 0 ? (DateTimeOffset?)null : _users.Values.Max(u => u.Received));
 }
 
 /// <summary>
@@ -307,12 +304,4 @@ public sealed class TableUserStore : IUserStore
 
     public async Task SaveStateAsync(string userId, SignInState state, CancellationToken ct) =>
         await _state.UpsertEntityAsync(new TableEntity("S", userId.ToUpperInvariant()) { ["Json"] = JsonSerializer.Serialize(state, Json) }, TableUpdateMode.Replace, ct);
-
-    public async Task<DateTimeOffset?> LastReceivedAsync(CancellationToken ct)
-    {
-        DateTimeOffset? last = null;
-        await foreach (var e in _users.QueryAsync<TableEntity>(select: ["Received"], cancellationToken: ct))
-            if (e.GetDateTimeOffset("Received") is { } r && (last is null || r > last)) last = r;
-        return last;
-    }
 }

@@ -26,7 +26,6 @@ export default function Overlap({ company, route, go, say, run }) {
         {done < ov.length && <div className="err mb">Create journal is blocked: {ov.length} item(s) were also counted in another open count of the same store. Decide each one.</div>}
         {!ov.length && <div className="ok mb">No items of this count are in another open count.</div>}
         <h1>{route.id} · items in another open count</h1>
-        <p className="sub">Bins are not D365FO dimensions: a journal sets the whole location, so the two counts must be combined or one chosen.</p>
         <div className="card scroll"><table><thead><tr><th>Item</th><th>This count</th><th>Other count</th><th>Decision</th></tr></thead><tbody>
           {ov.map((o) => {
             const name = `ov-${o.stockKey}-${o.otherCountId}`
@@ -46,7 +45,7 @@ export default function Overlap({ company, route, go, say, run }) {
           })}
           {!ov.length && <tr><td colSpan="4" className="empty">Nothing to decide.</td></tr>}
         </tbody></table>
-          <div className="pad acts"><span className="note grow">{done} of {ov.length} decided. Decisions are logged with your user ID; the other count's journal follows them.</span>
+          <div className="pad acts"><span className="note grow">{done} of {ov.length} decided</span>
             <button className="btn" onClick={() => go('review', { id: route.id })}>Back</button>
             <button className="btn o" disabled={busy || done < ov.length} onClick={journal}>Create journal</button></div></div>
       </>)

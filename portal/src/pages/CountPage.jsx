@@ -26,8 +26,8 @@ export default function CountPage({ company, route, go, say, run }) {
 
       const del = (b) => {
         if (b.state === 'NotStarted' && !b.versions?.length) {
-          if (confirm(`Delete bin ${b.binId}? Nobody has counted it yet.`)) act(() => api.deleteBin(company, c.countId, b.binId), (r) => r.removed ? `${b.binId} deleted. Removed from the handhelds.` : `${b.binId} marked deleted.`)
-        } else if (confirm(`Mark bin ${b.binId} as deleted? Its counts stay in the history but leave the review and the journal.`)) {
+          if (confirm(`Delete bin ${b.binId}?`)) act(() => api.deleteBin(company, c.countId, b.binId), (r) => r.removed ? `${b.binId} deleted.` : `${b.binId} marked deleted.`)
+        } else if (confirm(`Mark bin ${b.binId} as deleted?`)) {
           act(() => api.deleteBin(company, c.countId, b.binId), (r) => r.removed ? `${b.binId} deleted.` : `${b.binId} marked deleted.`)
         }
       }
@@ -47,8 +47,8 @@ export default function CountPage({ company, route, go, say, run }) {
         <div className="titlerow"><Chip>{c.store}</Chip><h1><span className="code cid">{c.countId}</span> · {typeLabel(c.type)}</h1><Pill s={st} />{c.hold && <span className="st grey">On hold</span>}</div>
         <p className="sub">{[c.description, c.due && `due ${when(c.due)}`, c.location || 'All locations', c.createdBy && `created by ${c.createdBy} ${when(c.created)}`].filter(Boolean).join(' · ')}</p>
         {q.error && <LoadError error={q.error} />}
-        {st === 'Draft' && <div className="warn mb acts"><span className="grow">Draft: the handhelds can't see it yet.</span><button className="btn o" disabled={busy || !live.length} onClick={() => act(() => api.release(company, c.countId), 'Released. Handhelds notified.')}>Release to store</button></div>}
-        {st === 'JournalWaiting' && <div className="warn mb">The journal is waiting to be written to D365FO; it is sent again automatically.{c.journalError ? ` D365FO said: ${c.journalError}` : ''}</div>}
+        {st === 'Draft' && <div className="warn mb acts"><span className="grow">Draft: not on the handhelds yet.</span><button className="btn o" disabled={busy || !live.length} onClick={() => act(() => api.release(company, c.countId), 'Released. Handhelds notified.')}>Release to store</button></div>}
+        {st === 'JournalWaiting' && <div className="warn mb">Journal waiting to be written to D365FO.{c.journalError ? ` D365FO said: ${c.journalError}` : ''}</div>}
         <Tiles items={[['Bins', live.length], ['Counted', n('Counted', 'Accepted'), 'green'], ['Empty', n('Empty')], ['Counting now', n('Counting')], ['Not started', n('NotStarted')], ['Recount out', n('RecountRequested'), 'violet'], ['Deleted', bins.length - live.length]]} />
         <div className="card"><header><h2>Bins</h2><span className="grow" />
           {!closed && <>
@@ -74,9 +74,8 @@ export default function CountPage({ company, route, go, say, run }) {
                 {!closed && <button className="x" title="Delete bin" aria-label={`Delete ${b.binId}`} disabled={busy} onClick={() => del(b)}>×</button>}
               </div>
             )
-          })}{!bins.length && <span className="note">No bins yet. Add one above.</span>}</div>
-            {st === 'Counting' && <p className="warn mt">Review opens when every bin is counted or marked empty. Deleted bins don't count.</p>}
-            <p className="note mt">× on a bin nobody has started deletes it. On a counted bin it puts a deleted marker on it: its counts stay in the history but leave the review and the journal. This page refreshes every 20 seconds.</p>
+          })}{!bins.length && <span className="note">No bins yet.</span>}</div>
+            {st === 'Counting' && <p className="warn mt">Review opens when every bin is counted or empty.</p>}
             {!closed && <div className="acts mt"><span className="grow" /><button className="btn d" disabled={busy} onClick={() => { if (confirm(`Cancel count ${c.countId}? The handhelds stop counting it and no journal is made.`)) act(() => api.cancel(company, c.countId), `${c.countId} cancelled.`) }}>Cancel count</button></div>}
           </div></div>
       </>)

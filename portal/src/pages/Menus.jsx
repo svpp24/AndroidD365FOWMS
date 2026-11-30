@@ -30,7 +30,7 @@ function SwitchesCard({ company, run, initial, reload }) {
   const save = async () => { setBusy(true); if (await run(() => api.saveSwitches(company, list), 'Module switches saved.')) reload(); setBusy(false) }
   return (
     <div className="card">
-      <header><h2>Module switches</h2><span className="note">For everyone in {company}</span></header>
+      <header><h2>Module switches</h2></header>
       <div className="pad">
         {list.map((s, i) => (
           <div key={s.module} className="swrow">
@@ -41,7 +41,7 @@ function SwitchesCard({ company, run, initial, reload }) {
             </div>}
           </div>
         ))}
-        {!list.length && <p className="note">No switches: every module is on.</p>}
+        {!list.length && <p className="note">No switches.</p>}
         {missing.length > 0 && <div className="acts mt">
           <select value={add} onChange={(e) => setAdd(e.target.value)} aria-label="Module to add"><option value="">Add a module…</option>{missing.map((m) => <option key={m} value={m}>{moduleLabel(m)}</option>)}</select>
           <button className="btn" disabled={!add} onClick={() => { setList([...list, { module: add, disabled: true, appVersions: '', message: '' }]); setAdd('') }}>Add switch</button>
@@ -50,7 +50,6 @@ function SwitchesCard({ company, run, initial, reload }) {
           <button className="btn p" onClick={save} disabled={busy || !dirty}>{busy ? 'Saving…' : 'Save switches'}</button>
           {dirty && <button className="btn" onClick={() => setList(initial.map((s) => ({ ...s })))} disabled={busy}>Undo changes</button>}
         </div>
-        <p className="note">A switched-off module is hidden on the handhelds (only for the listed app versions, when given), with the message shown.</p>
       </div>
     </div>
   )
@@ -88,7 +87,7 @@ function MenusCard({ company, run, menus, reload }) {
         </select>
         <button className="btn sm" onClick={() => setSel('')}><Icon name="plus" size={16} /> New menu</button>
       </header>
-      {!m ? <div className="empty">{menus.length ? 'Pick a menu.' : 'No menus yet. Make one.'}</div> : (
+      {!m ? <div className="empty">{menus.length ? 'Pick a menu.' : 'No menus yet.'}</div> : (
         <div className="pad">
           <div className="form two">
             <label>Menu ID<input value={m.menuId} onChange={(e) => setM({ ...m, menuId: e.target.value })} disabled={!isNew} maxLength={20} /></label>
