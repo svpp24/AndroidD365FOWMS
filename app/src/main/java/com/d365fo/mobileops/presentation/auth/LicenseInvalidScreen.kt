@@ -54,7 +54,7 @@ fun LicenseInvalidScreen(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp),
         ) {
-            Text("Inventory hub", style = FocusType.rowTitle, color = FocusColors.ink, modifier = Modifier.weight(1f))
+            Text(androidx.compose.ui.res.stringResource(com.d365fo.mobileops.R.string.app_name), style = FocusType.rowTitle, color = FocusColors.ink, modifier = Modifier.weight(1f))
             com.d365fo.mobileops.presentation.common.focus.HamburgerButton(open = menuOpen, onClick = { menuOpen = !menuOpen })
         }
         com.d365fo.mobileops.presentation.common.focus.FocusMenu(

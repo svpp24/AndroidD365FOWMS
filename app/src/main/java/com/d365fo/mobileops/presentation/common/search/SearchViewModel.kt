@@ -88,7 +88,7 @@ class SearchViewModel @Inject constructor(
             com.d365fo.mobileops.domain.model.blockedWorkflows(
                 allowed = permissions.filter { it.allowed }.map { it.workflow }.toSet(),
                 hasRows = permissions.isNotEmpty(),
-            ) + switchedOff.keys
+            ) + switchedOff.keys + com.d365fo.mobileops.domain.model.appHiddenWorkflows
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 

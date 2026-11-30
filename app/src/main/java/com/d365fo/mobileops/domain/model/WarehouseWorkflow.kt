@@ -49,3 +49,18 @@ fun blockedWorkflows(allowed: Set<WarehouseWorkflow>, hasRows: Boolean): Set<War
     WarehouseWorkflow.entries.filter { workflow ->
         workflow !in allowed && (hasRows || workflow.requiresExplicitAllow)
     }.toSet()
+
+/**
+ * Modules this build doesn't offer, whatever Menu access says. The counting app (the "count"
+ * flavor) leaves out receiving, shipping and order creation; Inventory hub hides nothing.
+ */
+val appHiddenWorkflows: Set<WarehouseWorkflow> =
+    if (com.d365fo.mobileops.BuildConfig.COUNT_ONLY) {
+        setOf(
+            WarehouseWorkflow.PO_RECEIVING, WarehouseWorkflow.TRANSFER_RECEIVE, WarehouseWorkflow.TRANSFER_SHIP,
+            WarehouseWorkflow.PO_CREATE, WarehouseWorkflow.TO_CREATE, WarehouseWorkflow.PO_CONFIRM,
+            WarehouseWorkflow.PURCHASE_RETURN,
+        )
+    } else {
+        emptySet()
+    }

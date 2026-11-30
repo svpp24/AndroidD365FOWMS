@@ -119,7 +119,7 @@ fun NotConfiguredScreen(
                 .width(120.dp),
         )
         Text(
-            text = "Inventory hub",
+            text = stringResource(com.d365fo.mobileops.R.string.app_name),
             style = FocusType.panelTitle,
             color = FocusColors.ink,
             modifier = Modifier.padding(top = 12.dp, bottom = 20.dp),
