@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxSecurityPrivilege xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsCountJournalApi</Name>
+	<Description>For the inventory hub (Azure middleware): read on-hand, write, post and check counting journals through HSMobileOpsCountJournalSvc.</Description>
+	<Label>Write counting journals (integration)</Label>
+	<DirectAccessPermissions />
+	<EntryPoints>
+		<AxSecurityEntryPointReference>
+			<Name>getOnHand</Name>
+			<Grant>
+				<Invoke>Allow</Invoke>
+			</Grant>
+			<ObjectChildName>getOnHand</ObjectChildName>
+			<ObjectName>HSMobileOpsCountJournalSvc</ObjectName>
+			<ObjectType>ServiceOperation</ObjectType>
+			<Forms />
+		</AxSecurityEntryPointReference>
+		<AxSecurityEntryPointReference>
+			<Name>writeJournal</Name>
+			<Grant>
+				<Invoke>Allow</Invoke>
+			</Grant>
+			<ObjectChildName>writeJournal</ObjectChildName>
+			<ObjectName>HSMobileOpsCountJournalSvc</ObjectName>
+			<ObjectType>ServiceOperation</ObjectType>
+			<Forms />
+		</AxSecurityEntryPointReference>
+		<AxSecurityEntryPointReference>
+			<Name>postJournal</Name>
+			<Grant>
+				<Invoke>Allow</Invoke>
+			</Grant>
+			<ObjectChildName>postJournal</ObjectChildName>
+			<ObjectName>HSMobileOpsCountJournalSvc</ObjectName>
+			<ObjectType>ServiceOperation</ObjectType>
+			<Forms />
+		</AxSecurityEntryPointReference>
+		<AxSecurityEntryPointReference>
+			<Name>journalStatus</Name>
+			<Grant>
+				<Invoke>Allow</Invoke>
+			</Grant>
+			<ObjectChildName>journalStatus</ObjectChildName>
+			<ObjectName>HSMobileOpsCountJournalSvc</ObjectName>
+			<ObjectType>ServiceOperation</ObjectType>
+			<Forms />
+		</AxSecurityEntryPointReference>
+	</EntryPoints>
+	<FormControlOverrides />
+</AxSecurityPrivilege>

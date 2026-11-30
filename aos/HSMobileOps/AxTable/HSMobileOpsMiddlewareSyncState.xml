@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsMiddlewareSyncState</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// What this company last sent to the middleware (see HSMobileOpsMiddlewareSync). One row per
+/// company. LastPushUtc is the watermark: the time captured before the rows were read, by the last
+/// push that fully succeeded. The next push sends the users changed since then.
+/// </summary>
+public class HSMobileOpsMiddlewareSyncState extends common
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>find</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// This company's row, or an empty buffer when nothing was ever sent.
+    /// </summary>
+    public static HSMobileOpsMiddlewareSyncState find(boolean _forUpdate = false)
+    {
+        HSMobileOpsMiddlewareSyncState state;
+
+        state.selectForUpdate(_forUpdate);
+        select firstOnly state;
+        return state;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>ensureExists</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Creates this company's row if there is none, so the setup form has one to show.
+    /// </summary>
+    public static void ensureExists()
+    {
+        HSMobileOpsMiddlewareSyncState state;
+
+        select firstOnly RecId from state;
+        if (!state.RecId)
+        {
+            ttsbegin;
+            state.clear();
+            state.insert();
+            ttscommit;
+        }
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>requestFullResend</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The next push sends every user of this company, not only the changed ones.
+    /// </summary>
+    public static void requestFullResend()
+    {
+        HSMobileOpsMiddlewareSyncState state;
+
+        ttsbegin;
+        select forUpdate firstOnly state;
+        state.FullResendRequested = NoYes::Yes;
+        if (state.RecId)
+        {
+            state.update();
+        }
+        else
+        {
+            state.insert();
+        }
+        ttscommit;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>recordPush</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Records a push. Only a push whose every chunk succeeded moves the watermark, and only a
+    /// full one clears Full resend requested. _result must never hold the push key or a hash.
+    /// </summary>
+    public static void recordPush(boolean _ok, utcdatetime _pushStart, str _result, boolean _full, int _userCount)
+    {
+        HSMobileOpsMiddlewareSyncState state;
+
+        ttsbegin;
+        select forUpdate firstOnly state;
+        state.LastAttemptUtc = DateTimeUtil::utcNow();
+        state.LastResult     = subStr(_result, 1, 255);
+        if (_ok)
+        {
+            state.LastPushUtc   = _pushStart;
+            state.LastUserCount = _userCount;
+            if (_full)
+            {
+                state.FullResendRequested = NoYes::No;
+            }
+        }
+        if (state.RecId)
+        {
+            state.update();
+        }
+        else
+        {
+            state.insert();
+        }
+        ttscommit;
+    }
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+	<Label>Middleware sync state</Label>
+	<CacheLookup>NotInTTS</CacheLookup>
+	<SaveDataPerCompany>Yes</SaveDataPerCompany>
+	<Fields>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldUtcDateTime">
+			<Name>LastPushUtc</Name>
+			<AllowEdit>No</AllowEdit>
+			<AllowEditOnCreate>No</AllowEditOnCreate>
+			<HelpText>The last push that fully succeeded, as of when it started reading. The next push sends the users changed since then.</HelpText>
+			<Label>Sent up to</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldUtcDateTime">
+			<Name>LastAttemptUtc</Name>
+			<AllowEdit>No</AllowEdit>
+			<AllowEditOnCreate>No</AllowEditOnCreate>
+			<Label>Last attempt</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>LastResult</Name>
+			<AllowEdit>No</AllowEdit>
+			<AllowEditOnCreate>No</AllowEditOnCreate>
+			<Label>Result</Label>
+			<StringSize>255</StringSize>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>FullResendRequested</Name>
+			<HelpText>The next push sends every user of this company, not only the changed ones. Cleared when it succeeds.</HelpText>
+			<Label>Send all users</Label>
+			<EnumType>NoYes</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldInt">
+			<Name>LastUserCount</Name>
+			<AllowEdit>No</AllowEdit>
+			<AllowEditOnCreate>No</AllowEditOnCreate>
+			<HelpText>Users in this company at the last successful push. When it differs (a user was deleted), the next push goes even with no changed user, so the middleware can drop the removed one.</HelpText>
+			<Label>Users sent</Label>
+		</AxTableField>
+	</Fields>
+	<FullTextIndexes />
+	<Indexes />
+	<Mappings />
+	<Relations />
+	<StateMachines />
+</AxTable>

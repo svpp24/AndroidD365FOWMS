@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxService xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsCountJournalSvc</Name>
+	<Class>HSMobileOpsCountJournalService</Class>
+	<ExternalName>CountJournalService</ExternalName>
+	<Namespace>http://schemas.hs.com/mobileops</Namespace>
+	<ServiceOperations>
+		<AxServiceOperation>
+			<Name>getOnHand</Name>
+			<Method>getOnHand</Method>
+		</AxServiceOperation>
+		<AxServiceOperation>
+			<Name>writeJournal</Name>
+			<Method>writeJournal</Method>
+		</AxServiceOperation>
+		<AxServiceOperation>
+			<Name>postJournal</Name>
+			<Method>postJournal</Method>
+		</AxServiceOperation>
+		<AxServiceOperation>
+			<Name>journalStatus</Name>
+			<Method>journalStatus</Method>
+		</AxServiceOperation>
+	</ServiceOperations>
+</AxService>

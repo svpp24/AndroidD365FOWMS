@@ -1,0 +1,731 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsCountJournalService</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// HSMobileOpsCountJournalSvc (30 Nov 2026): the inventory hub (the Azure middleware) turns an
+/// accepted stock count into a D365FO counting journal. The hub keeps the bin counts itself - bins
+/// are not D365FO dimensions - and sends one total per stock (item, product dimensions, batch,
+/// serial, location) for one store.
+///
+/// getOnHand: D365FO's on-hand of each stock, as HSMobileOpsCountControl::onHand reads it.
+/// writeJournal: the totals into a new counting journal, or into the given one in place of its
+/// lines (a retry writes the same journal again), each written as the store journal writes a
+/// stock's kept counts (HSMobileOpsCountStoreJournalEngine::writeTotal). postJournal: posts it.
+/// journalStatus: whether journals exist, are posted, and their lines.
+///
+/// Privilege HSMobileOpsCountJournalApi, role HSMobileOpsCountIntegration. New service only: no
+/// existing operation changes.
+/// </summary>
+class HSMobileOpsCountJournalService
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>start</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A response refused for a bad company, or blank when the company exists.
+    /// </summary>
+    private static HSMobileOpsCountJournalResponse start(HSMobileOpsCountJournalRequest _request)
+    {
+        HSMobileOpsCountJournalResponse response = new HSMobileOpsCountJournalResponse();
+
+        response.parmSuccess(false);
+        if (!_request || !_request.parmDataAreaId() || !CompanyInfo::findDataArea(_request.parmDataAreaId()).RecId)
+        {
+            response.parmErrorCode('INVALID_REQUEST');
+            response.parmMessage('DataAreaId is required and must be a company in D365FO.');
+        }
+        return response;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>refuse</Name>
+				<Source><![CDATA[
+
+    private static HSMobileOpsCountJournalResponse refuse(HSMobileOpsCountJournalResponse _response, str _code, str _message)
+    {
+        _response.parmSuccess(false);
+        _response.parmErrorCode(_code);
+        _response.parmMessage(_message);
+        return _response;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>getOnHand</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// D365FO's physical on-hand at the store of each stock in StockKeysJson ([{ItemId, ConfigId,
+    /// InventSizeId, InventColorId, InventStyleId, InventBatchId, InventSerialId, WMSLocationId}],
+    /// a blank one is any). RowsJson: the same objects, each with OnHand (a number).
+    /// </summary>
+    [Wrappable(false), Hookable(false)]
+    public HSMobileOpsCountJournalResponse getOnHand(HSMobileOpsCountJournalRequest _request)
+    {
+        HSMobileOpsCountJournalResponse response = HSMobileOpsCountJournalService::start(_request);
+        System.Object                   parsedObj;
+        Newtonsoft.Json.Linq.JArray     jArray;
+        Newtonsoft.Json.Linq.JObject    jKey;
+        Newtonsoft.Json.Linq.JArray     rows = new Newtonsoft.Json.Linq.JArray();
+        Newtonsoft.Json.Linq.JObject    row;
+        container                       values;
+        InventLocationId                store;
+        InventQty                       onHand;
+        int                             i;
+
+        if (response.parmErrorCode())
+        {
+            return response;
+        }
+        store = strLTrim(strRTrim(_request.parmInventLocationId()));
+        if (!store || !_request.parmStockKeysJson())
+        {
+            return HSMobileOpsCountJournalService::refuse(response, 'INVALID_REQUEST', 'InventLocationId and StockKeysJson are required.');
+        }
+        changecompany (_request.parmDataAreaId())
+        {
+            if (!InventLocation::find(store).RecId)
+            {
+                return HSMobileOpsCountJournalService::refuse(response, 'INVALID_REQUEST',
+                    strFmt('Warehouse %1 does not exist in %2.', store, _request.parmDataAreaId()));
+            }
+            try
+            {
+                parsedObj = Newtonsoft.Json.Linq.JArray::Parse(_request.parmStockKeysJson());
+            }
+            catch (Exception::CLRError)
+            {
+                return HSMobileOpsCountJournalService::refuse(response, 'INVALID_REQUEST', 'StockKeysJson is not a JSON array.');
+            }
+            jArray = parsedObj;
+            for (i = 0; jArray != null && i < jArray.get_Count(); i++)
+            {
+                jKey = jArray.get_Item(i);
+                if (jKey == null)
+                {
+                    continue;
+                }
+                values = HSMobileOpsCountJournalService::keyValues(jKey);
+                onHand = HSMobileOpsCountControl::onHand(HSMobileOpsCountJournalService::keyOf(values), store);
+                row = new Newtonsoft.Json.Linq.JObject();
+                HSMobileOpsCountJournalService::putKey(row, values);
+                HSMobileOpsCountJournalService::putToken(row, 'OnHand', HSMobileOpsCountJournalService::num(onHand));
+                rows.Add(row);
+            }
+        }
+        response.parmRowsJson(rows.ToString());
+        response.parmSuccess(true);
+        return response;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeJournal</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The hub's counted totals into a counting journal of the store. JournalId blank: the store's
+    /// unposted counting journal described "Inventory hub " + Reference when an earlier call made
+    /// one (a retry after a timeout), else a new one so described. JournalId given: that journal - it must be
+    /// an unposted counting journal of the store (JOURNAL_NOT_FOUND, JOURNAL_POSTED) - with all its
+    /// lines replaced, so a retry is safe. LinesJson: [{ItemId, ConfigId, InventSizeId,
+    /// InventColorId, InventStyleId, InventBatchId, InventSerialId, WMSLocationId, Counted}]; the
+    /// same stock twice is added together. Every item must exist, and every location in the store
+    /// (UNKNOWN_ITEMS, nothing written). One transaction: all lines or none. Answers JournalId and
+    /// LineCount (the journal's lines).
+    /// </summary>
+    [Wrappable(false), Hookable(false)]
+    public HSMobileOpsCountJournalResponse writeJournal(HSMobileOpsCountJournalRequest _request)
+    {
+        HSMobileOpsCountJournalResponse response = HSMobileOpsCountJournalService::start(_request);
+        System.Object                   parsedObj;
+        Newtonsoft.Json.Linq.JArray     jArray;
+        Newtonsoft.Json.Linq.JObject    jLine;
+        InventJournalTable              journalTable;
+        InventJournalTrans              journalTrans;
+        Map                             totals = new Map(Types::String, Types::Real);
+        Map                             stocks = new Map(Types::String, Types::Container);
+        List                            keyOrder = new List(Types::String);
+        ListEnumerator                  keyEnumerator;
+        Set                             ownBatches = new Set(Types::String);
+        container                       values;
+        InventLocationId                store;
+        InventJournalId                 journalId;
+        str                             reference;
+        str                             hubDescription;
+        str                             stockKey;
+        str                             countedText;
+        str                             unknown;
+        str                             itemId;
+        str                             locationId;
+        str                             batchId;
+        InventQty                       counted;
+        boolean                         countedOk;
+        LineNum                         lineNum;
+        int                             linesWritten;
+        int                             unknownCount;
+        int                             badCount;
+        int                             infologFrom;
+        int                             i;
+
+        if (response.parmErrorCode())
+        {
+            return response;
+        }
+        store     = strLTrim(strRTrim(_request.parmInventLocationId()));
+        journalId = strLTrim(strRTrim(_request.parmJournalId()));
+        reference = strLTrim(strRTrim(_request.parmReference()));
+        if (!store || !_request.parmLinesJson())
+        {
+            return HSMobileOpsCountJournalService::refuse(response, 'INVALID_REQUEST', 'InventLocationId and LinesJson are required.');
+        }
+        changecompany (_request.parmDataAreaId())
+        {
+            if (!InventLocation::find(store).RecId)
+            {
+                return HSMobileOpsCountJournalService::refuse(response, 'INVALID_REQUEST',
+                    strFmt('Warehouse %1 does not exist in %2.', store, _request.parmDataAreaId()));
+            }
+            store = InventLocation::find(store).InventLocationId;
+            try
+            {
+                parsedObj = Newtonsoft.Json.Linq.JArray::Parse(_request.parmLinesJson());
+            }
+            catch (Exception::CLRError)
+            {
+                return HSMobileOpsCountJournalService::refuse(response, 'INVALID_REQUEST', 'LinesJson is not a JSON array.');
+            }
+            jArray = parsedObj;
+            for (i = 0; jArray != null && i < jArray.get_Count(); i++)
+            {
+                jLine = jArray.get_Item(i);
+                if (jLine == null)
+                {
+                    continue;
+                }
+                values     = HSMobileOpsCountJournalService::keyValues(jLine);
+                itemId     = conPeek(values, 1);
+                batchId    = conPeek(values, 6);
+                locationId = conPeek(values, 8);
+                if (!itemId || !InventTable::exist(itemId)
+                    || (locationId && !WMSLocation::find(locationId, store).RecId))
+                {
+                    unknownCount++;
+                    if (unknownCount <= 10)
+                    {
+                        unknown += (unknown ? ', ' : '') + (itemId ? itemId : '(no ItemId)') + (locationId ? ' at ' + locationId : '');
+                    }
+                    continue;
+                }
+                countedText = HSMobileOpsCountJournalService::jsonStr(jLine, 'Counted');
+                [countedOk, counted] = HSMobileOpsCountJournalService::jsonNum(jLine, 'Counted');
+                if (!countedText || !countedOk || counted < 0)
+                {
+                    badCount++;
+                    continue;
+                }
+                stockKey = HSMobileOpsCountControl::stockKey(HSMobileOpsCountJournalService::keyOf(values));
+                if (!totals.exists(stockKey))
+                {
+                    totals.insert(stockKey, 0);
+                    stocks.insert(stockKey, values);
+                    keyOrder.addEnd(stockKey);
+                }
+                totals.insert(stockKey, totals.lookup(stockKey) + counted);
+                if (batchId)
+                {
+                    ownBatches.add(strUpr(itemId + '|' + batchId));
+                }
+            }
+            if (unknownCount)
+            {
+                return HSMobileOpsCountJournalService::refuse(response, 'UNKNOWN_ITEMS',
+                    strFmt('%1 line(s) name an item that is not in D365FO or a location that is not in %2: %3. Nothing was written.',
+                        unknownCount, store, unknown));
+            }
+            if (badCount)
+            {
+                return HSMobileOpsCountJournalService::refuse(response, 'INVALID_REQUEST',
+                    strFmt('%1 line(s) have no Counted, or a negative one. Nothing was written.', badCount));
+            }
+            if (!keyOrder.elements())
+            {
+                return HSMobileOpsCountJournalService::refuse(response, 'INVALID_REQUEST', 'LinesJson has no lines.');
+            }
+            if (!journalId && reference)
+            {
+                // Retry safety: an earlier call that timed out after its commit made this count's
+                // journal already - it is written again (its lines replaced), not made twice.
+                hubDescription = HSMobileOpsCountJournalService::description(reference);
+                select firstonly JournalId from journalTable
+                    where journalTable.JournalType      == InventJournalType::Count
+                       && journalTable.Posted           == NoYes::No
+                       && journalTable.InventLocationId == store
+                       && journalTable.Description      == hubDescription;
+                journalId = journalTable.JournalId;
+            }
+            if (journalId)
+            {
+                journalTable = InventJournalTable::find(journalId);
+                if (!journalTable.RecId || journalTable.JournalType != InventJournalType::Count)
+                {
+                    return HSMobileOpsCountJournalService::refuse(response, 'JOURNAL_NOT_FOUND',
+                        strFmt('%1 is not a counting journal in %2.', journalId, _request.parmDataAreaId()));
+                }
+                if (journalTable.Posted)
+                {
+                    return HSMobileOpsCountJournalService::refuse(response, 'JOURNAL_POSTED',
+                        strFmt('Counting journal %1 is posted - it can no longer be changed.', journalId));
+                }
+                if (!HSMobileOpsCountJournalService::inStore(journalTable, store))
+                {
+                    return HSMobileOpsCountJournalService::refuse(response, 'JOURNAL_NOT_FOUND',
+                        strFmt('Counting journal %1 is not a journal of warehouse %2.', journalId, store));
+                }
+            }
+
+            infologFrom = infologLine();
+            try
+            {
+                ttsbegin;
+                if (journalId)
+                {
+                    journalTable = InventJournalTable::find(journalId, true);
+                    if (!journalTable.RecId || journalTable.Posted)
+                    {
+                        throw error(strFmt('Counting journal %1 no longer exists or has been posted.', journalId));
+                    }
+                    // Replace: the journal's lines go, and the totals are written again.
+                    while select forUpdate journalTrans
+                        where journalTrans.JournalId == journalTable.JournalId
+                    {
+                        journalTrans.delete();
+                    }
+                    lineNum = 0;
+                }
+                else
+                {
+                    journalTable = HSMobileOpsCountJournalService::newJournal(store, reference);
+                }
+
+                keyEnumerator = keyOrder.getEnumerator();
+                while (keyEnumerator.moveNext())
+                {
+                    stockKey = keyEnumerator.current();
+                    [linesWritten, lineNum] = HSMobileOpsCountStoreJournalEngine::writeTotal(journalTable,
+                        HSMobileOpsCountJournalService::keyOf(stocks.lookup(stockKey)), store, totals.lookup(stockKey), ownBatches, lineNum);
+                }
+
+                select count(RecId) from journalTrans where journalTrans.JournalId == journalTable.JournalId;
+                // The lines may have updated the journal header: read it again before updating it.
+                journalTable = InventJournalTable::find(journalTable.JournalId, true);
+                journalTable.NumOfLines = int642int(journalTrans.RecId);
+                journalTable.update();
+                ttscommit;
+            }
+            catch (Exception::Error)
+            {
+                return HSMobileOpsCountJournalService::refuse(response, 'WRITE_FAILED',
+                    infologLine() > infologFrom ? HSMobileOpsCountWallToWall::errorsSince(infologFrom) : 'D365FO gave no reason');
+            }
+            catch
+            {
+                return HSMobileOpsCountJournalService::refuse(response, 'WRITE_FAILED',
+                    infologLine() > infologFrom ? HSMobileOpsCountWallToWall::errorsSince(infologFrom) : 'The journal could not be written.');
+            }
+            response.parmJournalId(journalTable.JournalId);
+            response.parmLineCount(journalTable.NumOfLines);
+            response.parmMessage(strFmt('%1 line(s) in counting journal %2.', journalTable.NumOfLines, journalTable.JournalId));
+        }
+        response.parmSuccess(true);
+        return response;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>postJournal</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Posts the counting journal JournalId, as the store journal posts
+    /// (HSMobileOpsCountStoreJournalEngine::post). One posted already answers Posted, so a retry
+    /// is safe. POST_FAILED with what D365FO said when it does not post.
+    /// </summary>
+    [Wrappable(false), Hookable(false)]
+    public HSMobileOpsCountJournalResponse postJournal(HSMobileOpsCountJournalRequest _request)
+    {
+        HSMobileOpsCountJournalResponse response = HSMobileOpsCountJournalService::start(_request);
+        InventJournalTable              journalTable;
+        JournalCheckPost                checkPost;
+        InventJournalId                 journalId;
+        int                             infologFrom;
+
+        if (response.parmErrorCode())
+        {
+            return response;
+        }
+        journalId = strLTrim(strRTrim(_request.parmJournalId()));
+        if (!journalId)
+        {
+            return HSMobileOpsCountJournalService::refuse(response, 'INVALID_REQUEST', 'JournalId is required.');
+        }
+        response.parmJournalId(journalId);
+        changecompany (_request.parmDataAreaId())
+        {
+            journalTable = InventJournalTable::find(journalId);
+            if (!journalTable.RecId || journalTable.JournalType != InventJournalType::Count)
+            {
+                return HSMobileOpsCountJournalService::refuse(response, 'JOURNAL_NOT_FOUND',
+                    strFmt('%1 is not a counting journal in %2.', journalId, _request.parmDataAreaId()));
+            }
+            if (journalTable.Posted)
+            {
+                response.parmPosted(true);
+                response.parmSuccess(true);
+                response.parmMessage(strFmt('Counting journal %1 is posted already.', journalId));
+                return response;
+            }
+            infologFrom = infologLine();
+            try
+            {
+                checkPost = InventJournalCheckPost::newPostJournal(journalTable);
+                checkPost.parmThrowCheckFailed(true);
+                checkPost.runOperation();
+            }
+            catch (Exception::Error)
+            {
+                return HSMobileOpsCountJournalService::refuse(response, 'POST_FAILED',
+                    infologLine() > infologFrom ? HSMobileOpsCountWallToWall::errorsSince(infologFrom) : 'D365FO gave no reason');
+            }
+            if (InventJournalTable::find(journalId).Posted != NoYes::Yes)
+            {
+                return HSMobileOpsCountJournalService::refuse(response, 'POST_FAILED',
+                    infologLine() > infologFrom ? HSMobileOpsCountWallToWall::errorsSince(infologFrom)
+                                                : strFmt('Counting journal %1 was not posted.', journalId));
+            }
+            response.parmPosted(true);
+            response.parmMessage(strFmt('Counting journal %1 is posted.', journalId));
+        }
+        response.parmSuccess(true);
+        return response;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>journalStatus</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Each journal of JournalIdsJson (["000123", ...]): RowsJson [{JournalId, Exists, Posted,
+    /// PostedDateTime (UTC, ISO, blank when not posted), LineCount}].
+    /// </summary>
+    [Wrappable(false), Hookable(false)]
+    public HSMobileOpsCountJournalResponse journalStatus(HSMobileOpsCountJournalRequest _request)
+    {
+        HSMobileOpsCountJournalResponse response = HSMobileOpsCountJournalService::start(_request);
+        System.Object                   parsedObj;
+        Newtonsoft.Json.Linq.JArray     jArray;
+        Newtonsoft.Json.Linq.JToken     jId;
+        Newtonsoft.Json.Linq.JArray     rows = new Newtonsoft.Json.Linq.JArray();
+        Newtonsoft.Json.Linq.JObject    row;
+        InventJournalTable              journalTable;
+        InventJournalTrans              journalTrans;
+        InventJournalId                 journalId;
+        boolean                         found;
+        boolean                         isPosted;
+        int                             i;
+
+        if (response.parmErrorCode())
+        {
+            return response;
+        }
+        if (!_request.parmJournalIdsJson())
+        {
+            return HSMobileOpsCountJournalService::refuse(response, 'INVALID_REQUEST', 'JournalIdsJson is required.');
+        }
+        changecompany (_request.parmDataAreaId())
+        {
+            try
+            {
+                parsedObj = Newtonsoft.Json.Linq.JArray::Parse(_request.parmJournalIdsJson());
+            }
+            catch (Exception::CLRError)
+            {
+                return HSMobileOpsCountJournalService::refuse(response, 'INVALID_REQUEST', 'JournalIdsJson is not a JSON array.');
+            }
+            jArray = parsedObj;
+            for (i = 0; jArray != null && i < jArray.get_Count(); i++)
+            {
+                jId = jArray.get_Item(i);
+                journalId = jId == null ? '' : strLTrim(strRTrim(jId.ToString()));
+                if (!journalId)
+                {
+                    continue;
+                }
+                journalTable = InventJournalTable::find(journalId);
+                found    = journalTable.RecId != 0;
+                isPosted = found && journalTable.Posted == NoYes::Yes;
+                select count(RecId) from journalTrans where journalTrans.JournalId == journalId;
+                row = new Newtonsoft.Json.Linq.JObject();
+                HSMobileOpsCountJournalService::put(row, 'JournalId', journalId);
+                HSMobileOpsCountJournalService::putToken(row, 'Exists', found ? 'true' : 'false');
+                HSMobileOpsCountJournalService::putToken(row, 'Posted', isPosted ? 'true' : 'false');
+                HSMobileOpsCountJournalService::put(row, 'PostedDateTime',
+                    isPosted ? HSMobileOpsCountJournalService::isoUtc(journalTable.PostedDateTime) : '');
+                HSMobileOpsCountJournalService::putToken(row, 'LineCount', int642Str(journalTrans.RecId));
+                rows.Add(row);
+            }
+        }
+        response.parmRowsJson(rows.ToString());
+        response.parmSuccess(true);
+        return response;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>newJournal</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A new counting journal for the store, on the first counting journal name, as
+    /// HSMobileOpsCountControl::transfer makes one; it carries the store, as the wall to wall
+    /// count's journal does. Called inside a transaction.
+    /// </summary>
+    private static InventJournalTable newJournal(InventLocationId _store, str _reference)
+    {
+        InventJournalTable journalTable;
+        InventJournalName  journalName;
+        JournalTableData   journalTableData;
+
+        select firstonly journalName where journalName.JournalType == InventJournalType::Count;
+        if (!journalName.RecId)
+        {
+            throw error('D365FO has no counting journal name set up.');
+        }
+        journalTable.clear();
+        journalTable.initValue();
+        journalTableData = JournalTableData::newTable(journalTable);
+        journalTable.JournalId = journalTableData.nextJournalId();
+        journalTableData.initFromJournalName(journalName);
+        journalTable.InventSiteId     = InventLocation::find(_store).InventSiteId;
+        journalTable.InventLocationId = _store;
+        journalTable.Description      = HSMobileOpsCountJournalService::description(_reference);
+        journalTable.insert();
+        return journalTable;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>description</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The description of the hub's journal for a count: how writeJournal finds it again on a retry.
+    /// </summary>
+    private static str description(str _reference)
+    {
+        return subStr('Inventory hub ' + _reference, 1, 60);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>inStore</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Whether the counting journal belongs to the store: its warehouse, when it has one, is the
+    /// store, and none of its lines is in another warehouse.
+    /// </summary>
+    private static boolean inStore(InventJournalTable _journalTable, InventLocationId _store)
+    {
+        InventJournalTrans journalTrans;
+        InventDim          inventDim;
+
+        if (_journalTable.InventLocationId && _journalTable.InventLocationId != _store)
+        {
+            return false;
+        }
+        select firstonly RecId from journalTrans
+            where journalTrans.JournalId == _journalTable.JournalId
+            exists join inventDim
+                where inventDim.inventDimId      == journalTrans.InventDimId
+                   && inventDim.InventLocationId != _store;
+        return journalTrans.RecId == 0;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>keyValues</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A stock from the hub's JSON: [ItemId, ConfigId, InventSizeId, InventColorId, InventStyleId,
+    /// InventBatchId, InventSerialId, WMSLocationId], each trimmed (missing = blank).
+    /// </summary>
+    private static container keyValues(Newtonsoft.Json.Linq.JObject _obj)
+    {
+        return [HSMobileOpsCountJournalService::jsonStr(_obj, 'ItemId'),
+            HSMobileOpsCountJournalService::jsonStr(_obj, 'ConfigId'),
+            HSMobileOpsCountJournalService::jsonStr(_obj, 'InventSizeId'),
+            HSMobileOpsCountJournalService::jsonStr(_obj, 'InventColorId'),
+            HSMobileOpsCountJournalService::jsonStr(_obj, 'InventStyleId'),
+            HSMobileOpsCountJournalService::jsonStr(_obj, 'InventBatchId'),
+            HSMobileOpsCountJournalService::jsonStr(_obj, 'InventSerialId'),
+            HSMobileOpsCountJournalService::jsonStr(_obj, 'WMSLocationId')];
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>keyOf</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The stock of keyValues as a staged line buffer, never saved: what HSMobileOpsCountControl
+    /// (onHand, stockKey, addLine) and the store journal's spreading read a stock from.
+    /// </summary>
+    private static HSMobileOpsCountStageLine keyOf(container _values)
+    {
+        HSMobileOpsCountStageLine stock;
+
+        stock.clear();
+        stock.ItemId         = conPeek(_values, 1);
+        stock.ConfigId       = conPeek(_values, 2);
+        stock.InventSizeId   = conPeek(_values, 3);
+        stock.InventColorId  = conPeek(_values, 4);
+        stock.InventStyleId  = conPeek(_values, 5);
+        stock.InventBatchId  = conPeek(_values, 6);
+        stock.InventSerialId = conPeek(_values, 7);
+        stock.WMSLocationId  = conPeek(_values, 8);
+        return stock;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>putKey</Name>
+				<Source><![CDATA[
+
+    private static void putKey(Newtonsoft.Json.Linq.JObject _obj, container _values)
+    {
+        HSMobileOpsCountJournalService::put(_obj, 'ItemId', conPeek(_values, 1));
+        HSMobileOpsCountJournalService::put(_obj, 'ConfigId', conPeek(_values, 2));
+        HSMobileOpsCountJournalService::put(_obj, 'InventSizeId', conPeek(_values, 3));
+        HSMobileOpsCountJournalService::put(_obj, 'InventColorId', conPeek(_values, 4));
+        HSMobileOpsCountJournalService::put(_obj, 'InventStyleId', conPeek(_values, 5));
+        HSMobileOpsCountJournalService::put(_obj, 'InventBatchId', conPeek(_values, 6));
+        HSMobileOpsCountJournalService::put(_obj, 'InventSerialId', conPeek(_values, 7));
+        HSMobileOpsCountJournalService::put(_obj, 'WMSLocationId', conPeek(_values, 8));
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>jsonStr</Name>
+				<Source><![CDATA[
+
+    private static str jsonStr(Newtonsoft.Json.Linq.JObject _obj, str _property)
+    {
+        Newtonsoft.Json.Linq.JToken token;
+
+        if (_obj == null)
+        {
+            return '';
+        }
+        token = _obj.get_Item(_property);
+        if (token == null)
+        {
+            return '';
+        }
+        return strLTrim(strRTrim(token.ToString()));
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>put</Name>
+				<Source><![CDATA[
+
+    private static void put(Newtonsoft.Json.Linq.JObject _obj, str _name, str _value)
+    {
+        _obj.Add(_name, new Newtonsoft.Json.Linq.JValue(_value));
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>putToken</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A JSON number or true/false (not a string), from its JSON text.
+    /// </summary>
+    private static void putToken(Newtonsoft.Json.Linq.JObject _obj, str _name, str _json)
+    {
+        _obj.Add(_name, Newtonsoft.Json.Linq.JToken::Parse(_json));
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>jsonNum</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A JSON number (or a number sent as a string), read whatever the server's culture:
+    /// [read, value]. Not read when missing or not a number.
+    /// </summary>
+    private static container jsonNum(Newtonsoft.Json.Linq.JObject _obj, str _property)
+    {
+        Newtonsoft.Json.Linq.JToken token;
+        real                        value;
+
+        if (_obj == null)
+        {
+            return [false, 0];
+        }
+        token = _obj.get_Item(_property);
+        if (token == null)
+        {
+            return [false, 0];
+        }
+        try
+        {
+            value = System.Convert::ToDecimal(token, System.Globalization.CultureInfo::get_InvariantCulture());
+        }
+        catch (Exception::CLRError)
+        {
+            return [false, 0];
+        }
+        return [true, value];
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>num</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A number as JSON text: always '.' for decimals and no thousands separator, whatever the
+    /// server's culture (num2Str takes both separators explicitly).
+    /// </summary>
+    private static str num(real _value)
+    {
+        return num2Str(_value, 0, 6, DecimalSeparator::Dot, ThousandSeparator::None);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isoUtc</Name>
+				<Source><![CDATA[
+
+    private static str isoUtc(utcdatetime _value)
+    {
+        return _value == utcDateTimeNull() ? '' : DateTimeUtil::toStr(_value) + 'Z';
+    }
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

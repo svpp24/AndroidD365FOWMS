@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxMenuItemAction xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsMiddlewareSendAll</Name>
+	<Label>Send all users now</Label>
+	<HelpText>Sends every Hub user of this company to the middleware now, and schedules the 5-minute push if there is none.</HelpText>
+	<Object>HSMobileOpsMiddlewareSyncBatch</Object>
+	<ObjectType>Class</ObjectType>
+</AxMenuItemAction>

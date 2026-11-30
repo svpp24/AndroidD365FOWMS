@@ -94,6 +94,34 @@ function Get-TextHash([string]$path) {
     finally { $sha.Dispose() }
 }
 
+function Invoke-Sql([string]$query) {
+    # Read-only diagnostics on AxDB (blocking sessions, locks): refuses anything but SELECT / WITH / EXEC sp_who2.
+    if ($query -notmatch '^\s*(SELECT|WITH|EXEC\s+sp_who2)\b' -or $query -match '\b(INSERT|UPDATE|DELETE|MERGE|DROP|ALTER|CREATE|TRUNCATE|GRANT)\b') {
+        return @{ ok = $false; summary = 'sql: only read-only SELECT / WITH / sp_who2 queries'; log = $query }
+    }
+    $conn = New-Object System.Data.SqlClient.SqlConnection 'Data Source=localhost;Initial Catalog=AxDB;Integrated Security=True;Application Name=vm-bridge-sql'
+    $conn.Open()
+    try {
+        $cmd = $conn.CreateCommand(); $cmd.CommandText = $query; $cmd.CommandTimeout = 60
+        $table = New-Object System.Data.DataTable
+        $table.Load($cmd.ExecuteReader())
+        $cols = @($table.Columns | ForEach-Object { $_.ColumnName })
+        $lines = @(($cols -join ' | '))
+        foreach ($row in $table.Rows) { $lines += (($cols | ForEach-Object { ([string]$row[$_]) -replace '\s+', ' ' }) -join ' | ') }
+        $text = $lines -join "`n"
+        return @{ ok = $true; summary = "$($table.Rows.Count) row(s)`n$text"; log = $text }
+    } finally { $conn.Close() }
+}
+
+function Invoke-Events([int]$minutes) {
+    # Read-only: recent Application log errors (AOS crashes, .NET runtime failures).
+    if ($minutes -le 0) { $minutes = 60 }
+    $events = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2; StartTime = (Get-Date).AddMinutes(-$minutes) } -MaxEvents 30 -ErrorAction SilentlyContinue
+    $lines = @($events | ForEach-Object { "$($_.TimeCreated.ToString('HH:mm:ss')) | $($_.ProviderName) | $($_.Id) | $((($_.Message -split "`r?`n") | Select-Object -First 25) -join ' / ')" })
+    $text = $lines -join "`n"
+    return @{ ok = $true; summary = "$($lines.Count) event(s)`n$text"; log = $text }
+}
+
 function Invoke-Status {
     $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     $services = foreach ($name in 'W3SVC', 'DynamicsAxBatch', 'MSSQLSERVER') {
@@ -250,7 +278,12 @@ function Invoke-Build([string]$id) {
         "-metadata=$Packages", "-compilermetadata=$Packages", "-output=$out", "-modelmodule=$Package",
         "-xmlLog=$logFile.xml", "-log=$logFile", "-appBase=$bin", "-refPath=$out", "-referenceFolder=$Packages"
     )
-    $console = & (Join-Path $bin 'xppc.exe') @xppcArgs 2>&1 | Out-String
+    # xppc writes "Compilation failed." on stderr; with Stop, Windows PowerShell throws on it and the
+    # log below was never attached (30 Nov). The exit code and the log decide instead.
+    $was = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { $console = & (Join-Path $bin 'xppc.exe') @xppcArgs 2>&1 | Out-String }
+    finally { $ErrorActionPreference = $was }
     $code = $LASTEXITCODE
     $text = $console
     if (Test-Path $logFile) { $text += "`n----- xppc log -----`n" + (Get-Content -Raw $logFile) }
@@ -279,7 +312,9 @@ function Invoke-DbSync($tables) {
     $list = @($tables | Where-Object { $_ })
     foreach ($t in $list) { if ($t -notmatch '^[A-Za-z0-9_]+$') { throw "bad table name: $t" } }
     # Named tables only (partial sync; the list is one argument so its commas stay inside it), or everything.
-    $mode = if ($list) { @('-syncmode=partiallist', ('-synclist=' + ($list -join ','))) } else { @('-syncmode=fullall') }
+    # @(...) around the if: a one-element answer would otherwise be a plain string, and splatting a
+    # string passes it letter by letter (30 Nov: "Invalid argument s specified").
+    $mode = @(if ($list) { '-syncmode=partiallist'; ('-synclist=' + ($list -join ',')) } else { '-syncmode=fullall' })
     $console = & (Join-Path $Packages 'bin\SyncEngine.exe') @mode "-metadatabinaries=$Packages" "-connect=$connect" -fallbacktobinary 2>&1 | Out-String
     $code = $LASTEXITCODE
     $tail = (($console -split "`r?`n") | Select-Object -Last 15) -join "`n"
@@ -326,6 +361,8 @@ while ($true) {
                 'build'   { Invoke-Build $id }
                 'restart' { Invoke-Restart ([bool]$request.iisOnly) }
                 'dbsync'  { Invoke-DbSync $request.tables }
+                'sql'     { Invoke-Sql ([string]$request.query) }
+                'events'  { Invoke-Events ([int]$request.minutes) }
                 default   { @{ ok = $false; summary = "unknown action '$action'"; log = '' } }
             }
         } catch {

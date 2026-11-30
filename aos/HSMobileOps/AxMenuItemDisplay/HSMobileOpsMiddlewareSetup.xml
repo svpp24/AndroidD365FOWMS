@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxMenuItemDisplay xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsMiddlewareSetup</Name>
+	<Label>Middleware</Label>
+	<HelpText>Where Hub users are pushed, so the count control portal can check sign-ins with the same user ID and PIN.</HelpText>
+	<Object>HSMobileOpsMiddlewareSetup</Object>
+	<ObjectType>Form</ObjectType>
+</AxMenuItemDisplay>

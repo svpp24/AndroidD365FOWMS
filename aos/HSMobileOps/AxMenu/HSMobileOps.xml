@@ -121,6 +121,11 @@
 							<Name>HSMobileOpsCleanupSetup</Name>
 							<MenuItemName>HSMobileOpsCleanupSetup</MenuItemName>
 						</AxMenuElement>
+						<AxMenuElement xmlns=""
+							i:type="AxMenuElementMenuItem">
+							<Name>HSMobileOpsMiddlewareSetup</Name>
+							<MenuItemName>HSMobileOpsMiddlewareSetup</MenuItemName>
+						</AxMenuElement>
 					</Elements>
 				</AxMenuElement>
 				<AxMenuElement xmlns=""

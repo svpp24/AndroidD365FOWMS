@@ -753,6 +753,23 @@ class HSMobileOpsCountStoreJournalEngine
     /// </summary>
     private static List spreadRecords(HSMobileOpsCountStageLine _sample, HSMobileOpsCountStoreJournal _storeJournal)
     {
+        return HSMobileOpsCountStoreJournalEngine::spreadRecordsAt(_sample, _storeJournal.InventLocationId, _storeJournal.RecId);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>spreadRecordsAt</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// spreadRecords for a store: the stock records a count without a batch, serial or location
+    /// covers, earliest expiry first, as [InventDimId, on-hand]. A batch counted on its own is left
+    /// to that count: one in _ownBatches (item|batch, upper case) when given, else one counted in
+    /// the store journal _storeJournalRecId. Empty: no spreading.
+    /// </summary>
+    private static List spreadRecordsAt(HSMobileOpsCountStageLine _sample, InventLocationId _store, RefRecId _storeJournalRecId,
+        Set _ownBatches = null)
+    {
         List                      records = new List(Types::Container);
         Map                       ordered = new Map(Types::String, Types::Container);
         MapEnumerator             entry;
@@ -760,7 +777,7 @@ class HSMobileOpsCountStoreJournalEngine
         InventDim                 inventDim;
         InventBatch               inventBatch;
         HSMobileOpsCountStageLine ownCount;
-        InventLocationId          store = _storeJournal.InventLocationId;
+        InventLocationId          store = _store;
 
         if (_sample.WMSLocationId && _sample.InventBatchId && _sample.InventSerialId)
         {
@@ -801,13 +818,23 @@ class HSMobileOpsCountStoreJournalEngine
         {
             if (inventDim.inventBatchId && !_sample.InventBatchId)
             {
-                select firstonly RecId from ownCount
-                    where ownCount.StoreJournalRecId == _storeJournal.RecId
-                       && ownCount.ItemId            == _sample.ItemId
-                       && ownCount.InventBatchId     == inventDim.inventBatchId;
-                if (ownCount.RecId)
+                if (_ownBatches != null)
                 {
-                    continue;
+                    if (_ownBatches.in(strUpr(_sample.ItemId + '|' + inventDim.inventBatchId)))
+                    {
+                        continue;
+                    }
+                }
+                else
+                {
+                    select firstonly RecId from ownCount
+                        where ownCount.StoreJournalRecId == _storeJournalRecId
+                           && ownCount.ItemId            == _sample.ItemId
+                           && ownCount.InventBatchId     == inventDim.inventBatchId;
+                    if (ownCount.RecId)
+                    {
+                        continue;
+                    }
                 }
             }
             inventBatch = InventBatch::find(inventDim.inventBatchId, _sample.ItemId);
@@ -901,6 +928,47 @@ class HSMobileOpsCountStoreJournalEngine
             written++;
         }
         return [written, lineNum];
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeTotal</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A counted total with no staged line behind it (HSMobileOpsCountJournalService: the inventory
+    /// hub sends one total per stock): _key carries the stock - item, product dimensions, batch,
+    /// serial, location - and is never saved. Written as syncLines writes a stock's kept counts:
+    /// spread over the store's stock records when counted without the batch, serial or location
+    /// they are held under (batches in _ownBatches, item|batch upper case, are left to their own
+    /// totals), else one line on the stock record it matches (addLine). A total that lands on a
+    /// line already in the journal adds to it. Called inside a transaction. Returns
+    /// [lines written, last line number].
+    /// </summary>
+    public static container writeTotal(InventJournalTable _journal, HSMobileOpsCountStageLine _key, InventLocationId _store,
+        InventQty _total, Set _ownBatches, LineNum _lineNum)
+    {
+        List               spread;
+        InventJournalTrans journalTrans;
+        LineNum            lineNum = _lineNum;
+
+        spread = HSMobileOpsCountStoreJournalEngine::spreadRecordsAt(_key, _store, 0,
+            _ownBatches != null ? _ownBatches : new Set(Types::String));
+        if (spread.elements())
+        {
+            return HSMobileOpsCountStoreJournalEngine::spreadLines(_journal, _key, _store, spread, _total, true, lineNum);
+        }
+        journalTrans = HSMobileOpsCountStoreJournalEngine::findJournalLine(_journal.JournalId, _key, _store);
+        if (journalTrans.RecId)
+        {
+            journalTrans.Counted = journalTrans.Counted + _total;
+            journalTrans.modifiedField(fieldNum(InventJournalTrans, Counted));
+            journalTrans.update();
+            return [1, lineNum];
+        }
+        lineNum++;
+        HSMobileOpsCountControl::addLine(_journal, lineNum, _key, _store, _total);
+        return [1, lineNum];
     }
 ]]></Source>
 			</Method>

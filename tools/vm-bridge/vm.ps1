@@ -11,13 +11,15 @@
     tools\vm-bridge\vm.ps1 -Result 20261122-101500-build     # read an earlier answer
 #>
 param(
-    [Parameter(Position = 0)][ValidateSet('status', 'compare', 'deploy', 'remove', 'fetch', 'find', 'fetchstd', 'build', 'restart', 'dbsync')][string]$Action,
+    [Parameter(Position = 0)][ValidateSet('status', 'compare', 'deploy', 'remove', 'fetch', 'find', 'fetchstd', 'build', 'restart', 'dbsync', 'sql', 'events')][string]$Action,
     [Parameter(Position = 1, ValueFromRemainingArguments = $true)][string[]]$Files,
     [string[]]$Names,
     [string[]]$Types,
     [string[]]$Packages,
     [string]$Pattern,
     [string[]]$Tables,
+    [string]$Query,
+    [int]$Minutes = 60,
     [switch]$IisOnly,
     [int]$Max = 400,
     [int]$TimeoutSec = 540,
@@ -44,6 +46,8 @@ if (-not $Action) { throw 'an action is needed: status, compare, deploy, build, 
 $id = "$(Get-Date -Format 'yyyyMMdd-HHmmss')-$Action"
 $request = [ordered]@{ action = $Action; files = @($Files | Where-Object { $_ }) }
 if ($Action -eq 'dbsync' -and $Tables) { $request.tables = @($Tables) }
+if ($Action -eq 'sql') { $request.query = $Query }
+if ($Action -eq 'events') { $request.minutes = $Minutes }
 if ($Action -eq 'restart' -and $IisOnly) { $request.iisOnly = $true }
 if ($Action -eq 'find') { $request.names = @($Names); $request.types = @($Types); $request.packages = @($Packages); $request.pattern = $Pattern; $request.max = $Max }
 if ($Action -eq 'compare') {

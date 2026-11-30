@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsMiddlewareSyncBatch</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Every 5 minutes, pushes the Hub users that changed to the middleware, in every company that
+/// has Hub users, while Push users is on (Middleware, Setup). See HSMobileOpsMiddlewareSync.
+///
+/// "Send all users now" on Middleware runs main(): asks for a full resend of the current company,
+/// sends it at once and schedules the 5-minute job if there is none. Withholding or changing the
+/// job under System administration > Batch jobs is respected. Retryable: a push only ever sends
+/// D365FO's current state, so sending it again is harmless.
+/// </summary>
+class HSMobileOpsMiddlewareSyncBatch extends RunBaseBatch implements BatchRetryable
+{
+    #define.CurrentVersion(1)
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>main</Name>
+				<Source><![CDATA[
+    public static void main(Args _args)
+    {
+        boolean scheduled;
+        str     result;
+        Object  caller = _args ? _args.caller() : null;
+
+        if (!HSMobileOpsMiddlewareSetup::find().isReady())
+        {
+            throw error('Turn Push users on, with the middleware URL and the push key, first.');
+        }
+        HSMobileOpsMiddlewareSyncState::requestFullResend();
+        scheduled = HSMobileOpsMiddlewareSyncBatch::ensureScheduled();
+        result    = HSMobileOpsMiddlewareSync::pushCompany(true);
+        if (HSMobileOpsMiddlewareSyncState::find().FullResendRequested)
+        {
+            warning(strFmt('Not sent: %1 The batch job tries again within 5 minutes.', result));
+        }
+        else
+        {
+            info(result);
+        }
+        if (scheduled)
+        {
+            info(strFmt('Batch job "%1" scheduled: every 5 minutes.', HSMobileOpsMiddlewareSyncBatch::caption()));
+        }
+        if (caller && caller is FormRun && formHasMethod(caller, identifierStr(refreshAll)))
+        {
+            caller.refreshAll();
+        }
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isRetryable</Name>
+				<Source><![CDATA[
+
+    [Hookable(false)]
+    public final boolean isRetryable()
+    {
+        return true;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>caption</Name>
+				<Source><![CDATA[
+    public static str caption()
+    {
+        return 'Mobile ops: push Hub users to the middleware';
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>recurrenceMinutes</Name>
+				<Source><![CDATA[
+    public static int recurrenceMinutes()
+    {
+        return 5;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isScheduled</Name>
+				<Source><![CDATA[
+    public static boolean isScheduled()
+    {
+        Batch    batch;
+        BatchJob batchJob;
+
+        select firstOnly RecId from batch
+            where batch.ClassNumber == classNum(HSMobileOpsMiddlewareSyncBatch)
+            exists join batchJob
+                where batchJob.RecId  == batch.BatchJobId
+                   && batchJob.Status != BatchStatus::Canceled
+                   && batchJob.Status != BatchStatus::Finished;
+
+        return batch.RecId != 0;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>ensureScheduled</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Creates the recurring job - every 5 minutes, no end date, starting now - unless one
+    /// exists. True when this call created it.
+    /// </summary>
+    public static boolean ensureScheduled()
+    {
+        BatchHeader       batchHeader;
+        SysRecurrenceData recurrence;
+
+        if (HSMobileOpsMiddlewareSyncBatch::isScheduled())
+        {
+            return false;
+        }
+
+        recurrence = SysRecurrence::defaultRecurrence();
+        recurrence = SysRecurrence::setRecurrenceStartDateTime(recurrence, DateTimeUtil::utcNow());
+        recurrence = SysRecurrence::setRecurrenceNoEnd(recurrence);
+        recurrence = SysRecurrence::setRecurrenceUnit(recurrence, SysRecurrenceUnit::Minute,
+            HSMobileOpsMiddlewareSyncBatch::recurrenceMinutes());
+
+        batchHeader = BatchHeader::construct();
+        batchHeader.parmCaption(HSMobileOpsMiddlewareSyncBatch::caption());
+        batchHeader.parmRecurrenceData(recurrence);
+        batchHeader.addTask(new HSMobileOpsMiddlewareSyncBatch());
+        batchHeader.save();
+
+        return true;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>run</Name>
+				<Source><![CDATA[
+    public void run()
+    {
+        HSMobileOpsMiddlewareSync::pushAllCompanies();
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>pack</Name>
+				<Source><![CDATA[
+    public container pack()
+    {
+        return [#CurrentVersion];
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>unpack</Name>
+				<Source><![CDATA[
+    public boolean unpack(container _packedClass)
+    {
+        return RunBase::getVersion(_packedClass) == #CurrentVersion;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>canGoBatch</Name>
+				<Source><![CDATA[
+    public boolean canGoBatch()
+    {
+        return true;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>runsImpersonated</Name>
+				<Source><![CDATA[
+    public boolean runsImpersonated()
+    {
+        return true;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>description</Name>
+				<Source><![CDATA[
+    public static ClassDescription description()
+    {
+        return HSMobileOpsMiddlewareSyncBatch::caption();
+    }
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

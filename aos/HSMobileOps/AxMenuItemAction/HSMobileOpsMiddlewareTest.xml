@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxMenuItemAction xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsMiddlewareTest</Name>
+	<Label>Test connection</Label>
+	<HelpText>Sends this company's user IDs, without any user details, to check the middleware URL and the push key.</HelpText>
+	<Object>HSMobileOpsMiddlewareTest</Object>
+	<ObjectType>Class</ObjectType>
+</AxMenuItemAction>

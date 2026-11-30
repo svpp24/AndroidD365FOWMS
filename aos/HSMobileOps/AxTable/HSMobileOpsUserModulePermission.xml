@@ -52,12 +52,30 @@ public class HSMobileOpsUserModulePermission extends common
     }
 ]]></Source>
 			</Method>
+			<Method>
+				<Name>delete</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A removed row changes the user: stamps it so the middleware push sends the user again
+    /// (see HSMobileOpsUser::markAccessChanged).
+    /// </summary>
+    public void delete()
+    {
+        RefRecId userRecId = this.UserRecId;
+
+        super();
+        HSMobileOpsUser::markAccessChanged(userRecId);
+    }
+]]></Source>
+			</Method>
 		</Methods>
 	</SourceCode>
 	<Label>Mobile user module permission</Label>
 	<TitleField1>Module</TitleField1>
 	<CacheLookup>NotInTTS</CacheLookup>
 	<ClusteredIndex>UserModuleIdx</ClusteredIndex>
+	<ModifiedDateTime>Yes</ModifiedDateTime>
 	<PrimaryIndex>UserModuleIdx</PrimaryIndex>
 	<Fields>
 		<AxTableField xmlns=""

@@ -25,8 +25,153 @@ public class HSMobileOpsUser extends FormRun
 ]]></Source>
 			</Method>
 		</Methods>
-		<DataSources xmlns="" />
-		<DataControls xmlns="" />
+		<DataSources xmlns="">
+			<DataSource>
+				<Name>HSMobileOpsUser</Name>
+				<Methods>
+					<Method>
+						<Name>write</Name>
+						<Source><![CDATA[
+        /// <summary>
+        /// Sends the saved user to the middleware at once (HSMobileOpsMiddlewareSync). Never fails
+        /// the save: if it cannot be sent, a warning says the batch job sends it.
+        /// </summary>
+        public void write()
+        {
+            super();
+            HSMobileOpsMiddlewareSync::pushUserNow(HSMobileOpsUser.RecId);
+        }
+
+]]></Source>
+					</Method>
+				</Methods>
+			</DataSource>
+			<DataSource>
+				<Name>HSMobileOpsUserWarehouse</Name>
+				<Methods>
+					<Method>
+						<Name>write</Name>
+						<Source><![CDATA[
+        public void write()
+        {
+            super();
+            HSMobileOpsMiddlewareSync::pushUserNow(HSMobileOpsUserWarehouse.UserRecId);
+        }
+
+]]></Source>
+					</Method>
+					<Method>
+						<Name>delete</Name>
+						<Source><![CDATA[
+        /// <summary>
+        /// Removing the row stamps the user (HSMobileOpsUser::markAccessChanged), so the user is
+        /// read again before it can be edited, then sent to the middleware.
+        /// </summary>
+        public void delete()
+        {
+            RefRecId userRecId = HSMobileOpsUserWarehouse.UserRecId;
+
+            super();
+            HSMobileOpsUser_ds.reread();
+            HSMobileOpsUser_ds.refresh();
+            HSMobileOpsMiddlewareSync::pushUserNow(userRecId);
+        }
+
+]]></Source>
+					</Method>
+				</Methods>
+			</DataSource>
+			<DataSource>
+				<Name>HSMobileOpsUserModulePermission</Name>
+				<Methods>
+					<Method>
+						<Name>write</Name>
+						<Source><![CDATA[
+        public void write()
+        {
+            super();
+            HSMobileOpsMiddlewareSync::pushUserNow(HSMobileOpsUserModulePermission.UserRecId);
+        }
+
+]]></Source>
+					</Method>
+					<Method>
+						<Name>delete</Name>
+						<Source><![CDATA[
+        /// <summary>
+        /// See HSMobileOpsUserWarehouse.delete.
+        /// </summary>
+        public void delete()
+        {
+            RefRecId userRecId = HSMobileOpsUserModulePermission.UserRecId;
+
+            super();
+            HSMobileOpsUser_ds.reread();
+            HSMobileOpsUser_ds.refresh();
+            HSMobileOpsMiddlewareSync::pushUserNow(userRecId);
+        }
+
+]]></Source>
+					</Method>
+				</Methods>
+			</DataSource>
+		</DataSources>
+		<DataControls xmlns="">
+			<Control>
+				<Name>SetPasswordButton</Name>
+				<Type>MenuFunctionButton</Type>
+				<Methods>
+					<Method>
+						<Name>clicked</Name>
+						<Source><![CDATA[
+        /// <summary>
+        /// A new PIN is sent to the middleware at once, so the portal takes it too.
+        /// </summary>
+        public void clicked()
+        {
+            super();
+            HSMobileOpsMiddlewareSync::pushUserNow(HSMobileOpsUser.RecId);
+        }
+
+]]></Source>
+					</Method>
+				</Methods>
+			</Control>
+			<Control>
+				<Name>ToggleActiveButton</Name>
+				<Type>MenuFunctionButton</Type>
+				<Methods>
+					<Method>
+						<Name>clicked</Name>
+						<Source><![CDATA[
+        public void clicked()
+        {
+            super();
+            HSMobileOpsMiddlewareSync::pushUserNow(HSMobileOpsUser.RecId);
+        }
+
+]]></Source>
+					</Method>
+				</Methods>
+			</Control>
+			<Control>
+				<Name>MakeDefaultButton</Name>
+				<Type>MenuFunctionButton</Type>
+				<Methods>
+					<Method>
+						<Name>clicked</Name>
+						<Source><![CDATA[
+        public void clicked()
+        {
+            super();
+            HSMobileOpsMiddlewareSync::pushUserNow(HSMobileOpsUser.RecId);
+        }
+
+]]></Source>
+					</Method>
+				</Methods>
+			</Control>
+		</DataControls>
 		<Members xmlns="" />
 	</SourceCode>
 	<DataSources>
@@ -421,6 +566,40 @@ public class HSMobileOpsUser extends FormRun
 						</Controls>
 						<ColumnsMode>Fill</ColumnsMode>
 						<Caption>Status</Caption>
+						<DataSource>HSMobileOpsUser</DataSource>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormTabPageControl">
+						<Name>PortalPage</Name>
+						<Pattern>FieldsFieldGroups</Pattern>
+						<PatternVersion>1.1</PatternVersion>
+						<Type>TabPage</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<Controls>
+							<AxFormControl xmlns=""
+								i:type="AxFormCheckBoxControl">
+								<Name>PortalAccess</Name>
+								<HelpText>Can sign in to the count control portal with this user ID and PIN, for this user's warehouses.</HelpText>
+								<Type>CheckBox</Type>
+								<FormControlExtension
+									i:nil="true" />
+								<DataField>PortalAccess</DataField>
+								<DataSource>HSMobileOpsUser</DataSource>
+							</AxFormControl>
+							<AxFormControl xmlns=""
+								i:type="AxFormCheckBoxControl">
+								<Name>PortalAdmin</Name>
+								<HelpText>Can see every store in the portal, plus Setup, Stores, Portal users and System status.</HelpText>
+								<Type>CheckBox</Type>
+								<FormControlExtension
+									i:nil="true" />
+								<DataField>PortalAdmin</DataField>
+								<DataSource>HSMobileOpsUser</DataSource>
+							</AxFormControl>
+						</Controls>
+						<ColumnsMode>Fill</ColumnsMode>
+						<Caption>Portal</Caption>
 						<DataSource>HSMobileOpsUser</DataSource>
 					</AxFormControl>
 					<AxFormControl xmlns=""

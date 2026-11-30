@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsMiddlewareSetup</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Where Hub users are pushed to (Middleware, Setup): the customer's middleware (an Azure
+/// Function), which checks count control portal sign-ins with the same user ID and PIN. D365FO
+/// stays the master - see HSMobileOpsMiddlewareSync.
+///
+/// One row for the whole installation (SaveDataPerCompany = No), like HSMobileOpsCleanupSetup and
+/// HSMobileOpsLicenseSetup: there is one middleware, and every company's users go to it with their
+/// company code. What was sent when is kept per company in HSMobileOpsMiddlewareSyncState.
+///
+/// The push key is stored encrypted (Global::editEncryptedField) and is write-only: the form shows
+/// only whether one is set. HSMobileOpsMiddlewareSync reads it with pushKey() when it sends.
+/// </summary>
+public class HSMobileOpsMiddlewareSetup extends common
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>find</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The one setup row, or an empty buffer when nobody has set it up yet.
+    /// </summary>
+    public static HSMobileOpsMiddlewareSetup find(boolean _forUpdate = false)
+    {
+        HSMobileOpsMiddlewareSetup setup;
+
+        setup.selectForUpdate(_forUpdate);
+        select firstOnly setup;
+        return setup;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>editPushKey</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The push key, write-only. Typing a key stores it encrypted; blanking the field removes it.
+    /// The stored value is never shown - only a mask when one is set.
+    /// </summary>
+    public edit str editPushKey(boolean _set, str _value)
+    {
+        str newKey;
+
+        if (_set)
+        {
+            newKey = strLRTrim(_value);
+            if (!newKey)
+            {
+                this.PushKeyEncrypted = conNull();
+            }
+            else if (newKey != HSMobileOpsMiddlewareSetup::mask())
+            {
+                Global::editEncryptedField(this, newKey, fieldNum(HSMobileOpsMiddlewareSetup, PushKeyEncrypted), true);
+            }
+        }
+        return conLen(this.PushKeyEncrypted) ? HSMobileOpsMiddlewareSetup::mask() : '';
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>mask</Name>
+				<Source><![CDATA[
+
+    private static str mask()
+    {
+        return '********';
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>pushKey</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The decrypted push key, for the X-HSMO-Push-Key header only. Never show, log or store it.
+    /// </summary>
+    internal str pushKey()
+    {
+        if (!conLen(this.PushKeyEncrypted))
+        {
+            return '';
+        }
+        return Global::editEncryptedField(this, '', fieldNum(HSMobileOpsMiddlewareSetup, PushKeyEncrypted), false);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>hasConnection</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A URL and a push key are set - enough to test the connection.
+    /// </summary>
+    public boolean hasConnection()
+    {
+        return strLRTrim(this.MiddlewareUrl) != '' && conLen(this.PushKeyEncrypted) > 0;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isReady</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Pushing is on and can be done.
+    /// </summary>
+    public boolean isReady()
+    {
+        return this.PushEnabled == NoYes::Yes && this.hasConnection();
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>usersUrl</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// {MiddlewareUrl}/api/sync/users, whether or not the URL was typed with a closing slash.
+    /// </summary>
+    public str usersUrl()
+    {
+        str baseUrl = strLRTrim(this.MiddlewareUrl);
+
+        while (strLen(baseUrl) && subStr(baseUrl, strLen(baseUrl), 1) == '/')
+        {
+            baseUrl = subStr(baseUrl, 1, strLen(baseUrl) - 1);
+        }
+        return baseUrl + '/api/sync/users';
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>validateWrite</Name>
+				<Source><![CDATA[
+
+    public boolean validateWrite()
+    {
+        boolean ret = super();
+        str     url = strLRTrim(this.MiddlewareUrl);
+
+        if (url && subStr(strLwr(url), 1, 8) != 'https://')
+        {
+            ret = checkFailed('The middleware URL must start with https://');
+        }
+        if (this.PushEnabled && !this.hasConnection())
+        {
+            ret = checkFailed('Set the middleware URL and the push key before turning the push on.');
+        }
+        return ret;
+    }
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+	<Label>Middleware</Label>
+	<CacheLookup>Found</CacheLookup>
+	<SaveDataPerCompany>No</SaveDataPerCompany>
+	<Fields>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>MiddlewareUrl</Name>
+			<HelpText>The middleware's address, for example https://contoso-hub.azurewebsites.net. Hub users are sent to /api/sync/users there.</HelpText>
+			<Label>Middleware URL</Label>
+			<StringSize>255</StringSize>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldContainer">
+			<Name>PushKeyEncrypted</Name>
+			<Label>Push key (encrypted)</Label>
+			<Visible>No</Visible>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>PushEnabled</Name>
+			<HelpText>Every 5 minutes, and whenever a Hub user is saved, the users that changed are sent to the middleware.</HelpText>
+			<Label>Push users</Label>
+			<EnumType>NoYes</EnumType>
+		</AxTableField>
+	</Fields>
+	<FullTextIndexes />
+	<Indexes />
+	<Mappings />
+	<Relations />
+	<StateMachines />
+</AxTable>

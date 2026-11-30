@@ -71,6 +71,138 @@ public class HSMobileOpsUser extends common
     }
 ]]></Source>
 			</Method>
+			<Method>
+				<Name>modifiedField</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Portal admin needs Portal access: setting Portal admin sets Portal access, and clearing
+    /// Portal access clears Portal admin.
+    /// </summary>
+    public void modifiedField(FieldId _fieldId)
+    {
+        super(_fieldId);
+
+        switch (_fieldId)
+        {
+            case fieldNum(HSMobileOpsUser, PortalAdmin):
+                if (this.PortalAdmin == NoYes::Yes)
+                {
+                    this.PortalAccess = NoYes::Yes;
+                }
+                break;
+
+            case fieldNum(HSMobileOpsUser, PortalAccess):
+                if (this.PortalAccess == NoYes::No)
+                {
+                    this.PortalAdmin = NoYes::No;
+                }
+                break;
+        }
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>validateWrite</Name>
+				<Source><![CDATA[
+
+    public boolean validateWrite()
+    {
+        boolean ret = super();
+
+        if (this.PortalAdmin == NoYes::Yes && this.PortalAccess == NoYes::No)
+        {
+            ret = checkFailed('Portal admin needs Portal access. Tick Portal access, or clear Portal admin.');
+        }
+        return ret;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>insert</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A new user is a change the middleware push (HSMobileOpsMiddlewareSync) must send.
+    /// </summary>
+    public void insert()
+    {
+        this.AccessChangedUtc = DateTimeUtil::utcNow();
+        super();
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>update</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Stamps AccessChangedUtc when a field the middleware push sends has changed - wherever the
+    /// change comes from (Hub users, Set PIN, or a PIN change in the app). Sign-in's own writes
+    /// (LastSignInUtc, FailedAttempts, LockedUntilUtc) do not stamp it, so active users are not
+    /// resent every 5 minutes. A field comparison only: no query, no HTTP.
+    /// </summary>
+    public void update()
+    {
+        if (this.pushedFieldsChanged())
+        {
+            this.AccessChangedUtc = DateTimeUtil::utcNow();
+        }
+        super();
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>pushedFieldsChanged</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Whether any field the middleware push sends differs from the row as it was read.
+    /// </summary>
+    private boolean pushedFieldsChanged()
+    {
+        HSMobileOpsUser before = this.orig();
+
+        return this.UserName               != before.UserName
+            || this.DisplayName            != before.DisplayName
+            || this.PasswordHash           != before.PasswordHash
+            || this.PasswordSalt           != before.PasswordSalt
+            || this.HashIterations         != before.HashIterations
+            || this.IsActive               != before.IsActive
+            || this.MustChangePassword     != before.MustChangePassword
+            || this.IsCycleCountSupervisor != before.IsCycleCountSupervisor
+            || this.PortalAccess           != before.PortalAccess
+            || this.PortalAdmin            != before.PortalAdmin;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>markAccessChanged</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Stamps AccessChangedUtc when one of the user's warehouse or Menu access rows is removed.
+    /// A removed row leaves no ModifiedDateTime behind, so without this the middleware push
+    /// (HSMobileOpsMiddlewareSync) would not see that the user changed. update() sees no pushed
+    /// field change here, so it keeps the stamp set by this statement.
+    /// </summary>
+    public static void markAccessChanged(RefRecId _userRecId)
+    {
+        HSMobileOpsUser hubUser;
+        utcdatetime     now = DateTimeUtil::utcNow();
+
+        if (!_userRecId)
+        {
+            return;
+        }
+        ttsbegin;
+        update_recordset hubUser
+            setting AccessChangedUtc = now
+            where hubUser.RecId == _userRecId;
+        ttscommit;
+    }
+]]></Source>
+			</Method>
 		</Methods>
 	</SourceCode>
 	<Label>Mobile device user</Label>
@@ -191,6 +323,29 @@ public class HSMobileOpsUser extends common
 			i:type="AxTableFieldUtcDateTime">
 			<Name>LastSignInUtc</Name>
 			<Label>Last sign-in</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>PortalAccess</Name>
+			<HelpText>Can sign in to the count control portal with this user ID and PIN, for this user's warehouses.</HelpText>
+			<Label>Portal access</Label>
+			<EnumType>NoYes</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>PortalAdmin</Name>
+			<HelpText>Can see every store in the portal, plus Setup, Stores, Portal users and System status.</HelpText>
+			<Label>Portal admin</Label>
+			<EnumType>NoYes</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldUtcDateTime">
+			<Name>AccessChangedUtc</Name>
+			<AllowEdit>No</AllowEdit>
+			<AllowEditOnCreate>No</AllowEditOnCreate>
+			<HelpText>When a field sent to the middleware last changed (see update), or a warehouse or Menu access row was removed. The middleware push sends the users stamped since its last push.</HelpText>
+			<Label>Access changed</Label>
+			<Visible>No</Visible>
 		</AxTableField>
 	</Fields>
 	<FullTextIndexes />

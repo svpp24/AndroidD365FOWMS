@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsCountJournalRequest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// HSMobileOpsCountJournalSvc's request: the company (DataAreaId) and, by operation - getOnHand:
+/// the store (InventLocationId) and StockKeysJson; writeJournal: InventLocationId, JournalId (blank
+/// = a new journal), Reference (the inventory hub's count) and LinesJson; postJournal: JournalId;
+/// journalStatus: JournalIdsJson.
+/// </summary>
+[DataContractAttribute]
+class HSMobileOpsCountJournalRequest
+{
+    str dataAreaId;
+    str inventLocationId;
+    str stockKeysJson;
+    str journalId;
+    str reference;
+    str linesJson;
+    str journalIdsJson;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>parmDataAreaId</Name>
+				<Source><![CDATA[
+
+    [DataMemberAttribute('DataAreaId')]
+    public str parmDataAreaId(str _value = dataAreaId)
+    {
+        dataAreaId = _value;
+        return dataAreaId;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmInventLocationId</Name>
+				<Source><![CDATA[
+
+    [DataMemberAttribute('InventLocationId')]
+    public str parmInventLocationId(str _value = inventLocationId)
+    {
+        inventLocationId = _value;
+        return inventLocationId;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmStockKeysJson</Name>
+				<Source><![CDATA[
+
+    [DataMemberAttribute('StockKeysJson')]
+    public str parmStockKeysJson(str _value = stockKeysJson)
+    {
+        stockKeysJson = _value;
+        return stockKeysJson;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmJournalId</Name>
+				<Source><![CDATA[
+
+    [DataMemberAttribute('JournalId')]
+    public str parmJournalId(str _value = journalId)
+    {
+        journalId = _value;
+        return journalId;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmReference</Name>
+				<Source><![CDATA[
+
+    [DataMemberAttribute('Reference')]
+    public str parmReference(str _value = reference)
+    {
+        reference = _value;
+        return reference;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmLinesJson</Name>
+				<Source><![CDATA[
+
+    [DataMemberAttribute('LinesJson')]
+    public str parmLinesJson(str _value = linesJson)
+    {
+        linesJson = _value;
+        return linesJson;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmJournalIdsJson</Name>
+				<Source><![CDATA[
+
+    [DataMemberAttribute('JournalIdsJson')]
+    public str parmJournalIdsJson(str _value = journalIdsJson)
+    {
+        journalIdsJson = _value;
+        return journalIdsJson;
+    }
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>
