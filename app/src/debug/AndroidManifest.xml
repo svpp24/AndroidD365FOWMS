@@ -31,5 +31,10 @@
             android:name="com.d365fo.mobileops.debugtools.DevUserReceiver"
             android:exported="true"
             android:permission="android.permission.DUMP" />
+        <!-- Debug builds only: apply a device setup code without the camera (debugtools/SetupCodeReceiver). -->
+        <receiver
+            android:name="com.d365fo.mobileops.debugtools.SetupCodeReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
     </application>
 </manifest>
