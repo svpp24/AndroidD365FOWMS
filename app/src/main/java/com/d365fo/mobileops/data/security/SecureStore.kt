@@ -136,7 +136,7 @@ class SecureStore internal constructor(
         val generated = android.provider.Settings.Secure.getString(
             context.contentResolver,
             android.provider.Settings.Secure.ANDROID_ID,
-        )?.let { it + com.d365fo.mobileops.BuildConfig.DEVICE_ID_SUFFIX } ?: java.util.UUID.randomUUID().toString()
+        ) ?: java.util.UUID.randomUUID().toString()
         // Logged deliberately - a device that already has one of these getting here again
         // means KEY_DEVICE_ID was lost, not that this is genuinely a first launch. See the
         // class doc: this is the concrete symptom that motivated wrapping every read/write.

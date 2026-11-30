@@ -18,8 +18,6 @@ android {
         minSdk = 26
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // The app has two flavors (full, count); the benchmarks measure Inventory hub.
-        missingDimensionStrategy("app", "full")
     }
 
     // The benchmarks (StartupBenchmark, DemoFlowBenchmark) drive the app's macrobench build: the

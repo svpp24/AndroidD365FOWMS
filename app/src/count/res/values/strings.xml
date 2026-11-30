@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- The counting-only app (count flavor): its own name; everything else comes from main. -->
-<resources>
-    <string name="app_name">Mobile Ops Count</string>
-    <string name="app_name_launcher">Mobile Ops Count</string>
-</resources>

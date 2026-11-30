@@ -107,7 +107,7 @@ android {
         // Google Play's app signing key (Play Console > Test and release > App integrity > App
         // signing). Play re-signs every install with it, so a copy from Play carries this
         // certificate, not the upload key above. A public fingerprint, not a secret.
-        // Per app: see productFlavors.
+        buildConfigField("String", "PLAY_SIGNING_CERT_SHA256", "\"4A:41:71:BB:23:9F:B4:02:F0:1F:44:6D:27:36:4F:02:C1:85:ED:6D:8B:99:19:61:B5:1E:4A:2D:55:39:D2:8D\"")
         // LICENSE_CHECK=false in local.properties skips license activation and the per-launch
         // license check (LicenseRepository.validate) - for testing a build before a device has
         // a license certificate. On unless set; a build for the fleet must leave it on.
@@ -143,32 +143,6 @@ android {
             storePassword = secret("RELEASE_STORE_PASSWORD")
             keyAlias = secret("RELEASE_KEY_ALIAS")
             keyPassword = secret("RELEASE_KEY_PASSWORD")
-        }
-    }
-
-    // Two apps from one code base (30 Nov 2026): "full" is Inventory hub (com.d365fo.mobileops);
-    // "count" is the counting-only app (com.d365fo.mobileops.count), whose Home offers Count,
-    // Count control, Activity and Enquiry - receiving, shipping and order creation are left out
-    // (WarehouseWorkflow.appHiddenWorkflows). Fixes to sign-in, sync and counting reach both.
-    flavorDimensions += "app"
-    productFlavors {
-        create("full") {
-            dimension = "app"
-            buildConfigField("boolean", "COUNT_ONLY", "false")
-            buildConfigField("String", "DEVICE_ID_SUFFIX", "\"\"")
-            buildConfigField("String", "PLAY_SIGNING_CERT_SHA256", "\"4A:41:71:BB:23:9F:B4:02:F0:1F:44:6D:27:36:4F:02:C1:85:ED:6D:8B:99:19:61:B5:1E:4A:2D:55:39:D2:8D\"")
-        }
-        create("count") {
-            dimension = "app"
-            applicationIdSuffix = ".count"
-            buildConfigField("boolean", "COUNT_ONLY", "true")
-            // Its own device under Mobile devices: both apps on one handheld share ANDROID_ID (same
-            // signing key), and one device ID with two device keys would refuse the other's tokens.
-            buildConfigField("String", "DEVICE_ID_SUFFIX", "\"-C\"")
-            // Play's app signing key for this listing. The same as Inventory hub's when the Play
-            // listing is created with "use the same key as another app"; otherwise set
-            // COUNT_PLAY_SIGNING_CERT_SHA256 in local.properties, or Play installs fail the self-check.
-            buildConfigField("String", "PLAY_SIGNING_CERT_SHA256", "\"${secret("COUNT_PLAY_SIGNING_CERT_SHA256", "4A:41:71:BB:23:9F:B4:02:F0:1F:44:6D:27:36:4F:02:C1:85:ED:6D:8B:99:19:61:B5:1E:4A:2D:55:39:D2:8D")}\"")
         }
     }
 
