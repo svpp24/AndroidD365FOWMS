@@ -1,0 +1,78 @@
+import { useState } from 'react'
+import { api } from '../api.js'
+import { Chip, LoadError, Loaded, Pill } from '../components.jsx'
+import { useLoad } from '../hooks.js'
+import { REVIEW_BIN_STATE, typeLabel } from '../labels.js'
+
+/** POST /journal. Undecided overlaps open the overlap page; other refusals show the server's message. */
+export async function createJournal({ company, id, go, say }) {
+  try {
+    const r = await api.journal(company, id)
+    say(`Journal ${r?.journalId || ''} created in D365FO${r?.lines != null ? `: ${r.lines} lines` : ''}.`)
+    go('journal', { id })
+    return true
+  } catch (e) {
+    if (e.status === 401) return false
+    if (e.errorCode === 'OVERLAPS_UNDECIDED') { say(e.message, true); go('overlap', { id }); return false }
+    if (e.errorCode === 'JOURNAL_NOT_WRITTEN') { say(e.message, true); go('journal', { id }); return false }
+    say(e.message, true)
+    return false
+  }
+}
+
+const CAN_PICK = ['Counted', 'Empty', 'Accepted']
+
+export default function Review({ company, route, go, say, run }) {
+  const q = useLoad(() => api.count(company, route.id), [company, route.id], { refreshMs: 20000 })
+  const [sel, setSel] = useState(new Set())
+  const [busy, setBusy] = useState(false)
+  const act = async (fn, ok) => { setBusy(true); const r = await run(fn, ok); setBusy(false); q.reload(); return r }
+
+  return (<>
+    <div className="crumb"><a onClick={() => go('queue')}>To review</a> › {route.id}</div>
+    <Loaded q={q}>{({ count: c, bins }) => {
+      const st = c.state
+      const live = bins.filter((b) => b.state !== 'Deleted')
+      const picked = [...sel].filter((id) => live.some((b) => b.binId === id && CAN_PICK.includes(b.state)))
+      const recount = async (ids) => {
+        const r = await act(() => api.recount(company, c.countId, ids), (x) => `Recount asked for ${x?.bins?.length ?? ids?.length ?? 'all'} bin(s). Handhelds in ${c.store} notified.`)
+        if (r) setSel(new Set())
+      }
+      const journal = async () => { setBusy(true); await createJournal({ company, id: c.countId, go, say }); setBusy(false); q.reload() }
+      const toAccept = live.some((b) => ['Counted', 'Empty'].includes(b.state))
+      return (<>
+        <div className="titlerow"><Chip>{c.store}</Chip><h1>Review {c.countId}</h1><Pill s={st} /></div>
+        <p className="sub">{[c.description, typeLabel(c.type)].filter(Boolean).join(' · ')}</p>
+        {q.error && <LoadError error={q.error} />}
+        {st === 'WaitingForRecounts' && <div className="warn mb">Waiting for recounts: {(c.recountBins?.length ? c.recountBins : live.filter((b) => b.state === 'RecountRequested').map((b) => b.binId)).join(', ')}. The rest can be accepted meanwhile.</div>}
+        {st === 'Counting' && <div className="warn mb">Still counting: review opens when every bin is counted or marked empty.</div>}
+        <div className="card"><header><h2>Bins</h2><span className="grow" />
+          <button className="btn v" disabled={busy || !picked.length} onClick={() => recount(picked)}>Recount selected ({picked.length})</button>
+          <button className="btn v" disabled={busy || !live.some((b) => CAN_PICK.includes(b.state))} onClick={() => { if (confirm(`Ask for a recount of every bin in ${c.countId}?`)) recount(null) }}>Recount all bins</button>
+          <button className="btn p" disabled={busy || !toAccept} onClick={() => act(() => api.acceptAll(company, c.countId), (r) => `${r?.accepted ?? 0} bin(s) accepted.`)}>Accept all</button>
+          <button className="btn o" disabled={busy || st !== 'Accepted'} onClick={journal}>Create journal</button></header>
+          <div className="scroll"><table><thead><tr><th /><th>Bin</th><th>Version</th><th>Counted by</th><th className="num">Lines</th><th className="num">Qty</th><th className="num">Lines with variance</th><th>Status</th><th /></tr></thead><tbody>
+            {live.map((b) => {
+              const v = b.versions?.length ? b.versions[b.versions.length - 1] : null
+              const can = CAN_PICK.includes(b.state)
+              return (
+                <tr key={b.binId}>
+                  <td><input type="checkbox" aria-label={`Select ${b.binId}`} disabled={!can} checked={can && sel.has(b.binId)} onChange={(e) => { const s = new Set(sel); if (e.target.checked) s.add(b.binId); else s.delete(b.binId); setSel(s) }} /></td>
+                  <td><b>{b.binId}</b>{b.location && <div className="note">{b.location}</div>}</td>
+                  <td>{v ? `v${v.number}` : '—'}{b.acceptedVersion ? ` (v${b.acceptedVersion} accepted)` : ''}</td>
+                  <td>{v?.countedBy || (b.state === 'Counting' && b.claimedBy) || '—'}</td>
+                  <td className="num">{v ? (v.empty ? '—' : v.lineCount) : '—'}</td>
+                  <td className="num">{v ? (v.empty ? 'Empty' : v.quantity) : '—'}</td>
+                  <td className="num">{v && v.varianceLines ? <span className="diff">{v.varianceLines}</span> : v ? '0' : ''}</td>
+                  <td><Pill s={b.state} map={REVIEW_BIN_STATE} />{b.state === 'RecountRequested' && b.recountAskedBy && <div className="note">asked by {b.recountAskedBy}</div>}</td>
+                  <td>{v && <button className="btn" onClick={() => go('bin', { id: c.countId, bin: b.binId })}>Open</button>}</td>
+                </tr>
+              )
+            })}
+            {bins.filter((b) => b.state === 'Deleted').map((b) => <tr key={b.binId} className="muted"><td /><td><s>{b.binId}</s></td><td colSpan="7">Deleted{b.deletedBy ? ` by ${b.deletedBy}` : ''}</td></tr>)}
+            {!bins.length && <tr><td colSpan="9" className="empty">No bins.</td></tr>}
+          </tbody></table></div></div>
+      </>)
+    }}</Loaded>
+  </>)
+}

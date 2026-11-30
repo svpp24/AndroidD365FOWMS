@@ -129,6 +129,22 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                     return Ok((await store.GetLogAsync(c.Company, countId, ct)).OrderByDescending(e => e.At).Select(e => new { at = e.At, who = e.Who, where = e.Where, what = e.What }).ToList());
                 case "overlaps":
                     return Ok((await counts.OverlapsAsync(c.Company, countId, ct)).Overlaps);
+                case "journal-lines":
+                {
+                    // What the journal holds (or will hold): accepted totals per stock key after the
+                    // overlap decisions, with D365FO on-hand as read when the counts arrived.
+                    var (_, overlaps, totals) = await counts.OverlapsAsync(c.Company, countId, ct);
+                    return Ok(totals.Select(t =>
+                    {
+                        var k = t.Value.Key;
+                        return new
+                        {
+                            itemId = k.ItemId, configId = k.ConfigId, inventSizeId = k.InventSizeId, inventColorId = k.InventColorId, inventStyleId = k.InventStyleId,
+                            inventBatchId = k.InventBatchId, inventSerialId = k.InventSerialId, wmsLocationId = k.WMSLocationId,
+                            counted = CountRules.Decide(t.Value.Quantity, overlaps.Where(o => o.StockKey == t.Key)), onHand = k.OnHand, bins = t.Value.Bins.Distinct().ToList(),
+                        };
+                    }).OrderBy(x => x.itemId, StringComparer.Ordinal).ToList());
+                }
                 case "bins" when At(4) == "versions" && int.TryParse(At(5), out var n):
                     return Ok(await store.GetLinesAsync(c.Company, countId, At(3).ToUpperInvariant(), n, ct));
             }

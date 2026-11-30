@@ -48,6 +48,7 @@ Sign-in error codes: `INVALID_CREDENTIALS`, `LOCKED_OUT`, `NO_PORTAL_ACCESS`, `M
 | `POST /counts/{id}/bins/{bin}/accept?company=` | `{version}` | `{}` |
 | `POST /counts/{id}/accept-all?company=` | | `{accepted}` |
 | `GET /counts/{id}/overlaps?company=` | | `[Overlap]` |
+| `GET /counts/{id}/journal-lines?company=` | | what the journal holds or will hold: `[{itemId, configId, inventSizeId, inventColorId, inventStyleId, inventBatchId, inventSerialId, wmsLocationId, counted, onHand (number or null), bins}]`, after overlap decisions. D365FO may still spread a line over batches. |
 | `POST /counts/{id}/overlaps?company=` | `{stockKey, otherCountId, decision: "Sum"\|"This"\|"Other"}` | `{}` |
 | `POST /counts/{id}/journal?company=` | | `{journalId, lines}` |
 | `POST /counts/{id}/post?company=` | | `{}` |
@@ -74,6 +75,8 @@ These need `admin` in the company; otherwise 403.
 ## Shapes
 **CountSummary**
 `{countId, company, store, type, description, location, due, created, createdBy, state, released, hold, journalId, journalError, posted, binCounts: {total, notStarted, counting, counted, empty, recount, accepted, deleted}, varianceLines, recountBins: [str]}`
+- `binCounts.total` counts the bins in play only; `deleted` is counted separately (not included in `total`).
+- `firstRow` on `POST /bins` is the row number of the first bin, used in error messages ("row 4: ..."); send 1.
 - `state` is one of: `Draft`, `Counting`, `WaitingForRecounts`, `ToReview`, `Accepted`, `JournalWaiting`, `JournalCreated`, `Posted`, `Cancelled`.
 
 **Bin**
