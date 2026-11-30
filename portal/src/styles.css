@@ -102,4 +102,24 @@ td,th,.sub,.note,.warn,.ok,.err,.who,h1,.bin{overflow-wrap:break-word}
 .titlerow h1{min-width:0}
 .card>header input{max-width:100%}
 .signin .btn:disabled{opacity:.6}
+/* Desktop: keep lines readable on very wide screens. */
+@media (min-width:1500px){main{max-width:1500px}}
+/* Tablet (portrait and landscape, 761-1180 px): the side menu becomes a bar of tabs under the
+   header, so the page keeps the full width for tiles and tables. */
+@media (min-width:761px) and (max-width:1180px){
+  .shell{flex-direction:column}
+  nav{width:auto;display:flex;flex-wrap:wrap;align-items:center;gap:4px;border-right:0;border-bottom:1px solid var(--line);padding:8px 12px;position:sticky;top:58px;z-index:4}
+  nav button{width:auto;padding:10px 14px}
+  nav h6{display:none}
+  nav .simtoggle{display:none}
+  main{padding:16px 20px 120px}
+  .tiles{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
+}
+/* Touch screens: bigger targets for fingers. */
+@media (pointer:coarse){
+  .btn,nav button,.seg button,select,input{min-height:44px}
+  .bin .x{width:28px;height:28px;line-height:26px;top:2px;right:2px}
+  .bin{padding-right:38px}
+  input[type=checkbox],input[type=radio]{width:22px;height:22px}
+}
 @media (max-width:760px){nav{display:none}.mobilenav{display:flex}main{padding:16px 16px 140px}.top{padding:10px 16px;flex-wrap:wrap}.brand{display:none}.who{flex-basis:100%;text-align:left}.le{margin-left:0}.lemenu{left:0;right:auto}.toast{left:16px;right:16px;transform:none;max-width:none}}
