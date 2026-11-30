@@ -11,12 +11,34 @@ export function Mark() {
   return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M9 4h6v3H9zM6 6h12v15H6zM9 14l2 2 4-4" /></svg>
 }
 
+/** Line icons in the app's style (stroke, round caps). */
+export const ICONS = {
+  home: 'M3 11l9-7 9 7v9H3zM9 20v-6h6v6', count: 'M9 4h6v3H9zM6 6h12v15H6zM9 11h6M9 15h6',
+  review: 'M9 11l3 3 8-8M20 12v7a2 2 0 01-2 2H6a2 2 0 01-2-2V5a2 2 0 012-2h9',
+  redo: 'M1 4v6h6M23 20v-6h-6M20.49 9A9 9 0 005.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 013.51 15',
+  users: 'M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8',
+  log: 'M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8zM14 2v6h6M16 13H8M16 17H8',
+  gear: 'M12 15a3 3 0 100-6 3 3 0 000 6zM12 1v3M12 20v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M1 12h3M20 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1',
+  store: 'M3 9l1.5-5h15L21 9M3 9v11h18V9M3 9h18M9 20v-6h6v6', pulse: 'M22 12h-4l-3 9L9 3l-3 9H2',
+  book: 'M4 19.5A2.5 2.5 0 016.5 17H20V3H6.5A2.5 2.5 0 004 5.5v14zM20 17v4H6.5', check: 'M20 6L9 17l-5-5',
+  journal: 'M4 4h16v16H4zM8 9h8M8 13h8M8 17h5', plus: 'M12 5v14M5 12h14', out: 'M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9',
+  chev: 'M9 18l6-6-6-6',
+}
+export function Icon({ name, size = 22 }) {
+  return <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[name] || ''} /></svg>
+}
+
+/** KPI tiles (G1): a coloured icon badge, a big Barlow number, the label. Colour by class: teal, amber, violet, green, red, navy. */
+const TILE_ICON = { amber: 'review', violet: 'redo', green: 'book', red: 'pulse', navy: 'journal', '': 'count' }
 export function Tiles({ items }) {
   return (
     <div className="tiles">
-      {items.map(([l, n, c, onClick]) => onClick
-        ? <button key={l} className={`tile ${c || ''}`} onClick={onClick}><b>{n}</b><span>{l}</span></button>
-        : <div key={l} className={`tile ${c || ''}`}><b>{n}</b><span>{l}</span></div>)}
+      {items.map(([l, n, c, onClick, icon]) => {
+        const body = <><span className="tic"><Icon name={icon || TILE_ICON[c || ''] || 'count'} /></span><span className="tbody"><b className="code">{n}</b><span>{l}</span></span></>
+        return onClick
+          ? <button key={l} className={`tile ${c || 'teal'}`} onClick={onClick}>{body}</button>
+          : <div key={l} className={`tile ${c || 'teal'}`}>{body}</div>
+      })}
     </div>
   )
 }
@@ -44,8 +66,8 @@ export function CountTable({ counts, go }) {
         const p = binProgress(c)
         return (
           <tr key={c.countId} className="click" onClick={() => go('count', { id: c.countId })}>
-            <td><b>{c.countId}</b><div className="note">{c.description}</div></td>
-            <td><Chip>{c.store}</Chip></td><td>{typeLabel(c.type)}</td><td>{p.done} / {p.live}</td>
+            <td><b className="code cid">{c.countId}</b><div className="note">{c.description}</div></td>
+            <td><Chip>{c.store}</Chip></td><td>{typeLabel(c.type)}</td><td className="progcell"><div className="prog"><i style={{ width: `${p.live ? (p.done / p.live) * 100 : 0}%` }} /></div><span className="note">{p.done} of {p.live}</span></td>
             <td>{when(c.due) || '—'}</td><td><Pill s={c.state} />{c.hold && <> <span className="st grey">On hold</span></>}</td>
           </tr>
         )

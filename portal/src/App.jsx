@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, setOnSignedOut } from './api.js'
-import { CompanyPicker, Loading, Mark } from './components.jsx'
+import { CompanyPicker, Icon, Loading } from './components.jsx'
 import { store, useLoad } from './hooks.js'
 import SignIn from './pages/SignIn.jsx'
 import { Overview, CountsPage } from './pages/Overview.jsx'
@@ -110,32 +110,37 @@ export default function App() {
 
   const ctx = { user, company, isAdmin, access, counts, go, say, run, route }
   const on = (p) => page === p || (p === 'counts' && ['count', 'new', 'journal'].includes(page)) || (p === 'queue' && ['review', 'bin', 'overlap'].includes(page))
-  const navItem = (p, label, badge) => (
+  // Home rows, as on the handheld: icon, bold label, a big number (or a chevron).
+  const navItem = (p, label, icon, n) => (
     <button className={on(p) ? 'on' : ''} onClick={() => go(p)}>
-      {label}{badge ? <span className="badge">{badge}</span> : null}
+      <Icon name={icon} /><span className="lbl">{label}</span>
+      {n ? <span className="n code">{n}</span> : <span className="chev"><Icon name="chev" size={18} /></span>}
     </button>
   )
+  const open = list.filter((c) => !['Posted', 'Cancelled'].includes(c.state)).length
+  const recounts = list.filter((c) => c.state === 'WaitingForRecounts').length
 
   return (
     <div>
       <header className="top">
-        <div className="mark"><Mark /></div><b className="brand">Count control</b>
         <CompanyPicker user={user} company={company} onPick={setCompany} />
+        <b className="brand">Count control</b>
         <div className="who">
-          {isAdmin && <span className="chip t">ADMIN</span>} {user.name} · {user.userId}
-          <small>{allStores ? 'All stores' : (access.stores || []).join(', ') || 'No stores'}</small>
+          <b>{user.name} · {user.userId}</b>
+          <small>{isAdmin ? 'Admin · ' : ''}{allStores ? 'all stores' : (access.stores || []).join(', ') || 'no stores'}</small>
         </div>
       </header>
+      <div className="tline" />
       <div className="shell">
         <nav>
-          {navItem('overview', 'Overview')}
-          {navItem('counts', 'Counts')}
-          {navItem('queue', 'To review', toReview)}
-          {navItem('counters', 'Counters')}
-          {navItem('log', 'Count log')}
-          {isAdmin && <><h6>Admin</h6>{navItem('setup', 'Setup')}{navItem('stores', 'Stores')}{navItem('users', 'Portal users')}{navItem('status', 'System status')}</>}
+          {navItem('overview', 'Overview', 'home')}
+          {navItem('counts', 'Counts', 'count', open)}
+          {navItem('queue', 'To review', 'review', toReview)}
+          {navItem('counters', 'Counters', 'users')}
+          {navItem('log', 'Count log', 'log')}
+          {isAdmin && <><h6>Admin</h6>{navItem('setup', 'Setup', 'gear')}{navItem('stores', 'Stores', 'store')}{navItem('users', 'Portal users', 'users')}{navItem('status', 'System status', 'pulse')}</>}
           <h6>{user.userId}</h6>
-          <button onClick={signOut}>Sign out</button>
+          <button onClick={signOut}><Icon name="out" /><span className="lbl">Sign out</span></button>
         </nav>
         <main>
           <div className="mobilenav">

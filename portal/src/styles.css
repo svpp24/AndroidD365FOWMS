@@ -123,3 +123,115 @@ td,th,.sub,.note,.warn,.ok,.err,.who,h1,.bin{overflow-wrap:break-word}
   input[type=checkbox],input[type=radio]{width:22px;height:22px}
 }
 @media (max-width:760px){nav{display:none}.mobilenav{display:flex}main{padding:16px 16px 140px}.top{padding:10px 16px;flex-wrap:wrap}.brand{display:none}.who{flex-basis:100%;text-align:left}.le{margin-left:0}.lemenu{left:0;right:auto}.toast{left:16px;right:16px;transform:none;max-width:none}}
+
+/* ===================== G1 (30 Nov): the look of the app, on the web =====================
+   Fonts from the app (res/font): Nunito Sans for text, Barlow Condensed for codes and numbers.
+   Colours: the FocusColors of the app (slate ink, blue-navy, orange action, soft status colours)
+   and the navy / teal / orange of the logo for the header, as on the Home screen of the handheld. */
+@font-face{font-family:"Nunito Sans";src:url("./fonts/nunito_sans.ttf") format("truetype");font-weight:200 1000;font-display:swap}
+@font-face{font-family:"Barlow Condensed";src:url("./fonts/barlow_condensed_semibold.ttf") format("truetype");font-weight:600;font-display:swap}
+@font-face{font-family:"Barlow Condensed";src:url("./fonts/barlow_condensed_bold.ttf") format("truetype");font-weight:700;font-display:swap}
+:root{
+  --navy:#00203E; --logo2:#14284A; --appnavy:#1E3A8A; --navydim:#DBEAFE; --teal:#00A5A4; --orange:#FF6800; --action:#EA6A12;
+  --bg:#F8FAFC; --ink:#1E293B; --inksoft:#334155; --muted:#475569; --caption:#64748B; --line:#E2E8F0;
+  --red:#DC2626; --redbg:#FEE2E2; --redtext:#7F1D1D; --amber:#D97706; --amberbg:#FEF3C7; --ambertext:#78350F;
+  --green:#16A34A; --greenbg:#DCFCE7; --greentext:#14532D; --tealbg:#E0F5F5; --violet:#6D28D9; --violetbg:#EDE9FE; --taskbg:#FDF0E7; --tasktext:#8A4512;
+}
+body{font-family:"Nunito Sans",system-ui,sans-serif;font-size:15px;color:var(--ink);background:var(--bg)}
+.code{font-family:"Barlow Condensed",sans-serif;font-weight:700;letter-spacing:.01em}
+h1{font-size:28px;font-weight:800;margin:0 0 2px;color:var(--ink)}
+.sub{color:var(--caption);font-weight:600}
+.note{color:var(--caption);font-size:13.5px;font-weight:600}
+.caption{font-size:12.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--caption)}
+.pagehead{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+.pagehead .btn{margin-left:auto}
+a{color:var(--appnavy);font-weight:700}
+
+/* Header: the Home bar of the handheld */
+.top{background:var(--navy);border-bottom:0;padding:12px 24px;gap:14px}
+.tline{height:4px;background:var(--teal);position:sticky;top:60px;z-index:5}
+.top .brand{font-size:19px;font-weight:600}
+.top .who{margin-left:auto;font-size:14px}
+.le{margin-left:0;order:-1}
+.lebtn{background:var(--orange);color:#fff;border-radius:8px;padding:4px 10px;font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:18px;letter-spacing:.02em}
+.lemenu{left:0;right:auto;top:42px;border-radius:14px}
+.lemenu button{font-weight:700}
+
+/* Menu: Home rows */
+nav{width:280px;padding:0}
+nav button{gap:14px;height:56px;padding:0 18px;border-radius:0;border-bottom:1px solid #F1F5F9;font-size:16.5px;font-weight:700;color:var(--ink)}
+nav button .icon{color:var(--logo2)}
+nav button .lbl{flex:1;min-width:0}
+nav button .n{font-size:26px;line-height:1;color:var(--ink)}
+nav button .chev{color:#94A3B8;display:flex}
+nav button:hover{background:#F8FAFC}
+nav button.on{background:#EAF6F6;box-shadow:inset 4px 0 0 var(--teal);color:var(--ink);font-weight:800}
+nav h6{margin:0;padding:16px 18px 6px;font-size:12px;font-weight:800;letter-spacing:.12em;color:var(--caption)}
+main{padding:24px 28px 120px}
+
+/* KPI tiles with icon badges */
+.tiles{grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px;margin-bottom:18px}
+.tile{display:flex;align-items:center;gap:14px;border:1px solid var(--line);border-left:1px solid var(--line);border-radius:18px;padding:16px 18px;background:#fff;text-align:left;font:inherit;color:inherit}
+button.tile{cursor:pointer}button.tile:hover{box-shadow:0 4px 14px rgba(15,23,42,.08)}
+.tile .tic{width:50px;height:50px;border-radius:15px;display:grid;place-items:center;flex:none}
+.tile .tbody{display:flex;flex-direction:column;min-width:0}
+.tile b{font-size:38px;line-height:1}
+.tile .tbody span{color:var(--muted);font-size:14px;font-weight:700}
+.tile.teal .tic{background:var(--tealbg);color:var(--teal)}.tile.teal b{color:var(--teal)}
+.tile.amber .tic{background:var(--taskbg);color:var(--action)}.tile.amber b{color:var(--action)}
+.tile.violet .tic{background:var(--violetbg);color:var(--violet)}.tile.violet b{color:var(--violet)}
+.tile.green .tic{background:var(--greenbg);color:var(--green)}.tile.green b{color:var(--green)}
+.tile.red .tic{background:var(--redbg);color:var(--red)}.tile.red b{color:var(--red)}
+.tile.navy .tic{background:var(--navydim);color:var(--appnavy)}.tile.navy b{color:var(--appnavy)}
+
+/* Cards and tables */
+.card{border-radius:18px;border:1px solid var(--line);overflow:hidden}
+.card>header{padding:14px 20px;gap:10px}
+.card>header h2{font-size:19px;font-weight:800}
+th{font-size:12px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--caption);background:var(--bg);padding:10px 20px}
+td{padding:13px 20px;font-weight:600;border-bottom:1px solid var(--line)}
+td .cid{font-size:21px}
+.progcell{min-width:150px}
+.prog{height:9px;border-radius:99px;background:var(--line);overflow:hidden;margin:6px 0 4px}
+.prog i{display:block;height:100%;background:var(--teal);border-radius:99px}
+.chip{font-weight:700}
+.chip.o{background:var(--orange);font-family:"Barlow Condensed",sans-serif;font-size:16px;padding:2px 9px;letter-spacing:.02em}
+.st{font-size:13.5px;font-weight:700;padding:4px 12px}
+.st.teal{background:var(--navydim);color:var(--appnavy)} .st.amber{background:var(--taskbg);color:var(--tasktext)} .st.green{background:var(--greenbg);color:var(--greentext)}
+.st.red{background:var(--redbg);color:var(--redtext)} .st.violet{background:var(--violetbg);color:var(--violet)} .st.grey{background:#F1F5F9;color:var(--muted)}
+
+/* Buttons and fields, touch-friendly like the app */
+.btn{border-radius:12px;padding:9px 16px;font-weight:700;border:1.5px solid var(--line);color:var(--appnavy)}
+.btn.big{height:50px;padding:0 22px;font-size:17px}
+.btn.p{background:var(--appnavy);border-color:var(--appnavy)}
+.btn.o{background:var(--action);border-color:var(--action)}
+.btn.v{background:var(--violet);border-color:var(--violet)}
+input,select,textarea{border:1.5px solid var(--line);border-radius:12px;padding:9px 12px;font-weight:600}
+.seg{border-radius:12px;border:1.5px solid var(--line)} .seg button{font-weight:700} .seg button.on{background:var(--appnavy)}
+.stepper span{font-weight:700} .stepper span.on{background:var(--appnavy);border-color:var(--appnavy)}
+.warn{background:var(--amberbg);color:var(--ambertext);border-radius:14px;font-weight:700}
+.ok{background:var(--greenbg);color:var(--greentext);border-radius:14px;font-weight:700}
+.err{background:var(--redbg);color:var(--redtext);border-radius:14px;font-weight:700}
+.bin{border-radius:12px;font-family:"Barlow Condensed",sans-serif;font-size:19px}
+.bin small{font-family:"Nunito Sans",sans-serif}
+.bin.counted{background:var(--greenbg)}.bin.counting{background:var(--tealbg)}.bin.recount{background:var(--violetbg)}
+.toast{background:var(--navy);border-radius:12px;font-weight:700}
+.toast.bad{background:var(--red)}
+
+/* Sign-in: the header colours of the app */
+.signin{background:linear-gradient(180deg,var(--navy) 0 42%,var(--bg) 42%)}
+.signin .box{border-radius:20px}
+.signin .brandrow{font-size:19px;font-weight:800;color:var(--ink)}
+.signin .btn.p{height:52px;font-size:17px}
+
+/* Tablet: the Home rows become tabs under the header (as before) */
+@media (min-width:761px) and (max-width:1180px){
+  nav{width:auto;display:flex;flex-wrap:wrap;align-items:center;border-right:0;border-bottom:1px solid var(--line);top:64px;padding:8px 12px;gap:6px}
+  nav h6{display:none}
+  nav button{height:44px;padding:0 14px;border-radius:12px;border:1.5px solid var(--line);font-size:15px}
+  nav button.on{box-shadow:none;border-color:#BFE6E5}
+  nav button .n{font-size:20px;margin-left:6px}
+  nav button .chev{display:none}
+  nav button .lbl{flex:none}
+}
+@media (max-width:760px){.top{padding:10px 16px}.top .brand{display:none}.tline{top:auto}.tiles{grid-template-columns:repeat(2,1fr)}.tile b{font-size:30px}.tile .tic{width:40px;height:40px}}
