@@ -100,6 +100,15 @@ Az functionapp config appsettings set -n $Name -g $ResourceGroup -o none --setti
     "TENANT_ID=$tenant" "D365_URLS=$($D365Urls -join ',')" `
     "APP_REGISTRATIONS=$json"
 
+# The key that signs the gateway's device sessions: made once, kept on later runs (a new key only
+# means every handheld quietly asks for a new session).
+$hasKey = Az functionapp config appsettings list -n $Name -g $ResourceGroup --query "[?name=='SESSION_KEY'] | length(@)" -o tsv
+if ($hasKey -ne '1') {
+    $bytes = New-Object byte[] 32
+    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    Az functionapp config appsettings set -n $Name -g $ResourceGroup -o none --settings "SESSION_KEY=$([Convert]::ToBase64String($bytes))"
+}
+
 # Deploy the built code (token-function.zip, or publish it now).
 $zip = Join-Path $PSScriptRoot 'token-function.zip'
 if (-not (Test-Path $zip)) { & (Join-Path $PSScriptRoot 'publish.ps1') }

@@ -71,9 +71,15 @@ private class RebuildingApi<T : Any>(
 class LiveMobileOpsServiceApi @Inject constructor(
     factory: D365RetrofitFactory,
     settings: ConnectionSettings,
+    gateway: com.d365fo.mobileops.data.security.MiddlewareGateway,
 ) : MobileOpsServiceApi {
 
     private val delegate = RebuildingApi(factory, MobileOpsServiceApi::class.java) {
+        gateway.servicesRoot()
+    }
+
+    /** Item, barcode and variant sync and the heartbeat stay straight to D365FO (docs/middleware-spec.md). */
+    private val direct = RebuildingApi(factory, MobileOpsServiceApi::class.java) {
         settings.tenant.value.servicesRoot
     }
 
@@ -303,23 +309,23 @@ class LiveMobileOpsServiceApi @Inject constructor(
 
     override suspend fun getSkuPage(
         body: com.d365fo.mobileops.data.remote.dto.SkuPageServiceRequest,
-    ) = delegate.get().getSkuPage(body)
+    ) = direct.get().getSkuPage(body)
 
     override suspend fun getSkuSnapshot(
         body: com.d365fo.mobileops.data.remote.dto.SkuPageServiceRequest,
-    ) = delegate.get().getSkuSnapshot(body)
+    ) = direct.get().getSkuSnapshot(body)
 
     override suspend fun getSkuSnapshotPart(
         body: com.d365fo.mobileops.data.remote.dto.SkuPageServiceRequest,
-    ) = delegate.get().getSkuSnapshotPart(body)
+    ) = direct.get().getSkuSnapshotPart(body)
 
     override suspend fun reportSkuSync(
         body: com.d365fo.mobileops.data.remote.dto.SkuSyncReportServiceRequest,
-    ) = delegate.get().reportSkuSync(body)
+    ) = direct.get().reportSkuSync(body)
 
     override suspend fun deviceHeartbeat(
         body: com.d365fo.mobileops.data.remote.dto.DeviceHeartbeatServiceRequest,
-    ) = delegate.get().deviceHeartbeat(body)
+    ) = direct.get().deviceHeartbeat(body)
 
     override suspend fun logSignInSession(
         body: com.d365fo.mobileops.data.remote.dto.SignInLogServiceRequest,
@@ -356,10 +362,11 @@ class LiveMobileOpsServiceApi @Inject constructor(
 class LiveD365ODataApi @Inject constructor(
     factory: D365RetrofitFactory,
     settings: ConnectionSettings,
+    gateway: com.d365fo.mobileops.data.security.MiddlewareGateway,
 ) : D365ODataApi {
 
     private val delegate = RebuildingApi(factory, D365ODataApi::class.java) {
-        settings.tenant.value.odataRoot
+        gateway.odataRoot()
     }
 
     override suspend fun getPurchaseOrderHeaders(
@@ -446,10 +453,11 @@ class LiveD365ODataApi @Inject constructor(
 class LiveCountTaskServiceApi @Inject constructor(
     factory: D365RetrofitFactory,
     settings: ConnectionSettings,
+    gateway: com.d365fo.mobileops.data.security.MiddlewareGateway,
 ) : CountTaskServiceApi {
 
     private val delegate = RebuildingApi(factory, CountTaskServiceApi::class.java) {
-        settings.tenant.value.servicesRoot
+        gateway.servicesRoot()
     }
 
     override suspend fun getCountBins(
@@ -519,10 +527,11 @@ class LiveCountTaskServiceApi @Inject constructor(
 class LiveCountSupervisorServiceApi @Inject constructor(
     factory: D365RetrofitFactory,
     settings: ConnectionSettings,
+    gateway: com.d365fo.mobileops.data.security.MiddlewareGateway,
 ) : CountSupervisorServiceApi {
 
     private val delegate = RebuildingApi(factory, CountSupervisorServiceApi::class.java) {
-        settings.tenant.value.servicesRoot
+        gateway.servicesRoot()
     }
 
     override suspend fun getVariance(
@@ -555,10 +564,11 @@ class LiveCountSupervisorServiceApi @Inject constructor(
 class LiveMenuServiceApi @Inject constructor(
     factory: D365RetrofitFactory,
     settings: ConnectionSettings,
+    gateway: com.d365fo.mobileops.data.security.MiddlewareGateway,
 ) : MenuServiceApi {
 
     private val delegate = RebuildingApi(factory, MenuServiceApi::class.java) {
-        settings.tenant.value.servicesRoot
+        gateway.servicesRoot()
     }
 
     override suspend fun getMenu(
@@ -572,10 +582,11 @@ class LiveMenuServiceApi @Inject constructor(
 class LiveDeviceWorkServiceApi @Inject constructor(
     factory: D365RetrofitFactory,
     settings: ConnectionSettings,
+    gateway: com.d365fo.mobileops.data.security.MiddlewareGateway,
 ) : DeviceWorkServiceApi {
 
     private val delegate = RebuildingApi(factory, DeviceWorkServiceApi::class.java) {
-        settings.tenant.value.servicesRoot
+        gateway.servicesRoot()
     }
 
     override suspend fun syncWork(body: com.d365fo.mobileops.data.remote.dto.DeviceWorkServiceRequest) =
@@ -597,10 +608,11 @@ class LiveDeviceWorkServiceApi @Inject constructor(
 class LiveSessionServiceApi @Inject constructor(
     factory: D365RetrofitFactory,
     settings: ConnectionSettings,
+    gateway: com.d365fo.mobileops.data.security.MiddlewareGateway,
 ) : SessionServiceApi {
 
     private val delegate = RebuildingApi(factory, SessionServiceApi::class.java) {
-        settings.tenant.value.servicesRoot
+        gateway.servicesRoot()
     }
 
     override suspend fun startSession(body: com.d365fo.mobileops.data.remote.dto.SessionServiceRequest) =
@@ -621,10 +633,11 @@ class LiveSessionServiceApi @Inject constructor(
 class LiveCountStageServiceApi @Inject constructor(
     factory: D365RetrofitFactory,
     settings: ConnectionSettings,
+    gateway: com.d365fo.mobileops.data.security.MiddlewareGateway,
 ) : CountStageServiceApi {
 
     private val delegate = RebuildingApi(factory, CountStageServiceApi::class.java) {
-        settings.tenant.value.servicesRoot
+        gateway.servicesRoot()
     }
 
     override suspend fun openStage(body: com.d365fo.mobileops.data.remote.dto.CountStageServiceRequest) =
@@ -647,10 +660,11 @@ class LiveCountStageServiceApi @Inject constructor(
 class LiveCountRequestServiceApi @Inject constructor(
     factory: D365RetrofitFactory,
     settings: ConnectionSettings,
+    gateway: com.d365fo.mobileops.data.security.MiddlewareGateway,
 ) : CountRequestServiceApi {
 
     private val delegate = RebuildingApi(factory, CountRequestServiceApi::class.java) {
-        settings.tenant.value.servicesRoot
+        gateway.servicesRoot()
     }
 
     override suspend fun listCounts(
@@ -683,10 +697,11 @@ class LiveCountRequestServiceApi @Inject constructor(
 class LiveCountControlServiceApi @Inject constructor(
     factory: D365RetrofitFactory,
     settings: ConnectionSettings,
+    gateway: com.d365fo.mobileops.data.security.MiddlewareGateway,
 ) : CountControlServiceApi {
 
     private val delegate = RebuildingApi(factory, CountControlServiceApi::class.java) {
-        settings.tenant.value.servicesRoot
+        gateway.servicesRoot()
     }
 
     override suspend fun getCountControl(body: com.d365fo.mobileops.data.remote.dto.CountControlServiceRequest, tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead) =

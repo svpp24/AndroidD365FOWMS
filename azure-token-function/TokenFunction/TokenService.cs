@@ -89,6 +89,10 @@ public static class Protocol
     public static string TokenText(string deviceId, string resource, long timestamp, string nonce) =>
         $"HSMODEV1-TOKEN\n{deviceId}\n{resource}\n{timestamp}\n{nonce}";
 
+    /// <summary>What a device signs for a middleware session (the gateway).</summary>
+    public static string SessionText(string deviceId, string resource, long timestamp, string nonce) =>
+        $"HSMODEV1-SESSION\n{deviceId}\n{resource}\n{timestamp}\n{nonce}";
+
     /// <summary>What a device signs for a final backup: the request, and the SHA-256 of the work it carries.</summary>
     public static string BackupText(string deviceId, string resource, long timestamp, string nonce,
         string backupDeviceId, string dataAreaId, string itemsJson) =>
@@ -225,7 +229,7 @@ public sealed class TokenService(
         return answer;
     }
 
-    private string? Allowed(string? url)
+    public string? Allowed(string? url)
     {
         var normalized = Protocol.Normalize(url ?? "");
         return config.D365Urls.Contains(normalized) ? normalized : null;
@@ -282,7 +286,14 @@ public sealed class TokenService(
         });
     }
 
-    public async Task<Result> TokenAsync(JsonObject body, CancellationToken ct = default)
+    /// <summary>
+    /// The checks every signed device request passes (token, session): the fields, the
+    /// environment, the clock, the device's key and state in D365FO, the signature over
+    /// <paramref name="signedText"/>(deviceId, signedResource, timestamp, nonce), and replay.
+    /// Answers the refusal, or null and the device and environment.
+    /// </summary>
+    private async Task<(Result? Refusal, string DeviceId, string Resource)> CheckDeviceAsync(
+        JsonObject body, Func<string, string, long, string, string> signedText, CancellationToken ct)
     {
         var deviceId = Str(body, "deviceId").Trim();
         var nonce = Str(body, "nonce");
@@ -290,11 +301,11 @@ public sealed class TokenService(
         var resource = Allowed(Str(body, "resource"));
         long.TryParse(Str(body, "timestamp"), out var timestamp);
         if (deviceId.Length == 0 || nonce.Length == 0 || nonce.Length > 64 || signature.Length == 0 || timestamp == 0)
-            return Fail(400, "INVALID_REQUEST", "deviceId, timestamp, nonce and signature are required.");
+            return (Fail(400, "INVALID_REQUEST", "deviceId, timestamp, nonce and signature are required."), deviceId, "");
         if (resource is null)
-            return Fail(400, "UNKNOWN_ENVIRONMENT", "This token service does not serve that D365FO environment.");
+            return (Fail(400, "UNKNOWN_ENVIRONMENT", "This token service does not serve that D365FO environment."), deviceId, "");
         if (Math.Abs(_clock().ToUnixTimeSeconds() - timestamp) > Protocol.ClockSkewSeconds)
-            return Fail(401, "CLOCK_SKEW", "The device clock is wrong. Set the date and time automatically.");
+            return (Fail(401, "CLOCK_SKEW", "The device clock is wrong. Set the date and time automatically."), deviceId, "");
         JsonObject device;
         try
         {
@@ -302,24 +313,31 @@ public sealed class TokenService(
         }
         catch (ThrottledException e)
         {
-            return Busy("The token service is busy.", e);
+            return (Busy("The token service is busy.", e), deviceId, "");
         }
         catch (UnavailableException e)
         {
-            return Fail(503, "D365_UNAVAILABLE", $"D365FO could not be reached: {e.Message}");
+            return (Fail(503, "D365_UNAVAILABLE", $"D365FO could not be reached: {e.Message}"), deviceId, "");
         }
         if (!Bool(device, "Success") && Str(device, "ErrorCode") == "DEVICE_UNKNOWN")
-            return Fail(403, "DEVICE_UNKNOWN", "This device has not been set up. Scan a device setup code.");
+            return (Fail(403, "DEVICE_UNKNOWN", "This device has not been set up. Scan a device setup code."), deviceId, "");
         // The device signs the resource exactly as it sent it (less a trailing slash).
         var signedResource = Str(body, "resource").Trim().TrimEnd('/');
-        if (!Protocol.VerifyDeviceSignature(Str(device, "PublicKey"), Protocol.TokenText(deviceId, signedResource, timestamp, nonce), signature))
-            return Fail(401, "BAD_SIGNATURE", "The device key signature is not valid. Set the device up again.");
+        if (!Protocol.VerifyDeviceSignature(Str(device, "PublicKey"), signedText(deviceId, signedResource, timestamp, nonce), signature))
+            return (Fail(401, "BAD_SIGNATURE", "The device key signature is not valid. Set the device up again."), deviceId, "");
         if (!Bool(device, "IsActive"))
-            return Fail(403, "DEVICE_INACTIVE", "This device has been deactivated in D365FO.");
+            return (Fail(403, "DEVICE_INACTIVE", "This device has been deactivated in D365FO."), deviceId, "");
         if (!Bool(device, "LicenseValid"))
-            return Fail(403, Or(Str(device, "ErrorCode"), "LICENSE_INVALID"), Or(Str(device, "Message"), "The app's license is not valid."));
+            return (Fail(403, Or(Str(device, "ErrorCode"), "LICENSE_INVALID"), Or(Str(device, "Message"), "The app's license is not valid.")), deviceId, "");
         if (!await nonces.UseAsync(deviceId, nonce, timestamp, ct))
-            return Fail(401, "REPLAY", "This request was already used.");
+            return (Fail(401, "REPLAY", "This request was already used."), deviceId, "");
+        return (null, deviceId, resource);
+    }
+
+    public async Task<Result> TokenAsync(JsonObject body, CancellationToken ct = default)
+    {
+        var (refusal, deviceId, resource) = await CheckDeviceAsync(body, Protocol.TokenText, ct);
+        if (refusal is not null) return refusal;
         try
         {
             var (token, expires) = await TokenForAsync(deviceId, resource, ct);
@@ -338,6 +356,37 @@ public sealed class TokenService(
             return Fail(503, "AAD_UNAVAILABLE", e.Message);
         }
     }
+
+    /// <summary>
+    /// A middleware session for a set-up device (the gateway, ../../docs/middleware-spec.md): the same
+    /// checks as a token, but the answer is this service's own short-lived session token, which the
+    /// gateway accepts instead of a D365FO token. The device never sees the D365FO token it forwards with.
+    /// </summary>
+    public async Task<Result> SessionAsync(JsonObject body, SessionTokens sessions, CancellationToken ct = default)
+    {
+        var (refusal, deviceId, resource) = await CheckDeviceAsync(body, Protocol.SessionText, ct);
+        if (refusal is not null) return refusal;
+        var (token, expires) = sessions.Issue(deviceId, resource, _clock());
+        return new Result(200, new JsonObject
+        {
+            ["session"] = token,
+            ["expires_in"] = (long)(expires - _clock()).TotalSeconds,
+        });
+    }
+
+    /// <summary>
+    /// Is this device still active and licensed? The cached D365FO answer (5 min), so a device
+    /// deactivated in D365FO loses the gateway within minutes, not when its session ends.
+    /// </summary>
+    public async Task<bool> DeviceActiveAsync(string deviceId, string resource, CancellationToken ct)
+    {
+        var device = await DeviceKeyAsync(resource, deviceId, ct);
+        return Bool(device, "IsActive") && Bool(device, "LicenseValid");
+    }
+
+    /// <summary>The D365FO token the gateway forwards a device's calls with.</summary>
+    public async Task<string> ForwardTokenAsync(string deviceId, string resource, CancellationToken ct) =>
+        (await TokenForAsync(deviceId, resource, ct)).Token;
 
     /// <summary>
     /// A device's last copy of its unsent work, sent here because it can no longer get a D365FO

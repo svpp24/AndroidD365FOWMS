@@ -75,6 +75,15 @@ class TokenServiceClient @Inject constructor(
         val message: String = "",
     )
 
+    /** The middleware's answer to POST /api/session: a session for its gateway. */
+    @Serializable
+    data class SessionResponse(
+        val session: String = "",
+        @SerialName("expires_in") val expiresIn: Long = 0,
+        val errorCode: String = "",
+        val message: String = "",
+    )
+
     /**
      * A deactivated device's last copy of its unsent work (POST /api/backup): it can't get a
      * D365FO token any more, so the token service saves it in D365FO for it. Signed over
@@ -126,6 +135,12 @@ class TokenServiceClient @Inject constructor(
             json.decodeFromString(TokenResponse.serializer(), it)
         }
 
+    /** POST /api/session: same request shape as [token], signed over [sessionText]. 404 = no gateway there. */
+    suspend fun session(serviceUrl: String, request: TokenRequest): Answer<SessionResponse> =
+        post(serviceUrl, "session", json.encodeToString(TokenRequest.serializer(), request)) {
+            json.decodeFromString(SessionResponse.serializer(), it)
+        }
+
     suspend fun backup(serviceUrl: String, request: BackupRequest): Answer<BackupResponse> =
         post(serviceUrl, "backup", json.encodeToString(BackupRequest.serializer(), request)) {
             json.decodeFromString(BackupResponse.serializer(), it)
@@ -161,6 +176,10 @@ class TokenServiceClient @Inject constructor(
 
     companion object {
         private val JSON = "application/json; charset=utf-8".toMediaType()
+
+        /** What the device signs for a middleware session (the gateway, docs/middleware-spec.md). */
+        fun sessionText(deviceId: String, resource: String, timestamp: Long, nonce: String): String =
+            "HSMODEV1-SESSION\n$deviceId\n$resource\n$timestamp\n$nonce"
 
         fun registerText(code: String, deviceId: String, publicKey: String): String =
             "HSMODEV1-REGISTER\n${code.trim().uppercase()}\n$deviceId\n$publicKey"

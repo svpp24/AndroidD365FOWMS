@@ -37,6 +37,12 @@ internal sealed class Device(string id)
         };
     }
 
+    public JsonObject SessionBody(string nonce = "s1", long timestamp = Fixture.Now) => new()
+    {
+        ["deviceId"] = Id, ["resource"] = Fixture.D365, ["timestamp"] = timestamp, ["nonce"] = nonce,
+        ["signature"] = Sign(Protocol.SessionText(Id, Fixture.D365, timestamp, nonce)),
+    };
+
     public JsonObject TokenBody(string nonce = "n1", long timestamp = Fixture.Now) => new()
     {
         ["deviceId"] = Id, ["resource"] = Fixture.D365, ["timestamp"] = timestamp, ["nonce"] = nonce,
@@ -53,11 +59,29 @@ internal sealed class FakeCloud : HttpMessageHandler
     public List<string> D365Calls { get; } = [];
     public HashSet<string> ThrottledApps { get; set; } = [];
     public List<JsonObject> SavedWork { get; } = [];
+    public List<string> GatewayCalls { get; } = [];
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         var url = request.RequestUri!.ToString();
-        var body = await request.Content!.ReadAsStringAsync(ct);
+        if (url.Contains("/data/"))
+        {
+            // An OData page whose next link points back at D365FO.
+            GatewayCalls.Add(request.Method + " " + url);
+            return Json(HttpStatusCode.OK, new JsonObject
+            {
+                ["value"] = new JsonArray(), ["@odata.nextLink"] = Fixture.D365 + "/data/Warehouses?$skiptoken=2",
+            });
+        }
+        var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
+        if (url.Contains("/HSMobileOpsInquirySvc/"))
+        {
+            GatewayCalls.Add(request.Method + " " + url);
+            Assert.Equal("dev-1", request.Headers.GetValues("X-HSMO-Device").Single());
+            var r = Json(HttpStatusCode.OK, new JsonObject { ["Success"] = true, ["Echo"] = JsonNode.Parse(body)!["_request"]!.DeepClone() });
+            if (url.EndsWith("/busy")) { r.StatusCode = HttpStatusCode.TooManyRequests; r.Headers.Add("Retry-After", "7"); }
+            return r;
+        }
         if (url.Contains("login.microsoftonline.com"))
         {
             var form = body.Split('&').Select(p => p.Split('=')).ToDictionary(p => p[0], p => Uri.UnescapeDataString(p[1].Replace('+', ' ')));

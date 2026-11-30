@@ -22,6 +22,7 @@ import javax.inject.Singleton
 class AuthInterceptor @Inject constructor(
     private val tokenProvider: TokenProvider,
     private val companyProvider: CompanyProvider,
+    private val gateway: javax.inject.Provider<com.d365fo.mobileops.data.security.MiddlewareGateway>,
 ) : Interceptor {
 
     /** When Azure AD last could not be reached - see intercept. */
@@ -33,7 +34,20 @@ class AuthInterceptor @Inject constructor(
         if (System.currentTimeMillis() - unreachableAt < TOKEN_RETRY_PAUSE_MS) {
             throw TokenUnreachableException("Can't reach Azure AD - trying again shortly")
         }
-        val token = runBlocking { tokenProvider.acquireSilent() }
+        // A call to the middleware's gateway carries a middleware session, not a D365FO token
+        // (MiddlewareGateway): the middleware forwards it with its own.
+        val toGateway = gateway.get().isMiddlewareHost(chain.request().url.host)
+        val token = runBlocking {
+            if (toGateway) {
+                when (val s = gateway.get().session()) {
+                    is NetworkResult.Success -> NetworkResult.Success(com.d365fo.mobileops.data.security.AccessToken(s.data, Long.MAX_VALUE, null, null))
+                    is NetworkResult.Error -> s
+                    NetworkResult.Loading -> NetworkResult.Error(AppFailure.Fatal("unexpected Loading"))
+                }
+            } else {
+                tokenProvider.acquireSilent()
+            }
+        }
 
         // Fail fast rather than sending an unauthenticated request.
         //
@@ -68,7 +82,9 @@ class AuthInterceptor @Inject constructor(
         // the same silent token would loop, so surface it and let the session layer force
         // re-authentication. The token is dropped - memory and the copy kept between app
         // starts - so the next call asks Azure AD for a new one.
-        if (response.code == 401) tokenProvider.invalidateCache()
+        if (response.code == 401) {
+            if (toGateway) gateway.get().invalidate() else tokenProvider.invalidateCache()
+        }
         return response
     }
 }
