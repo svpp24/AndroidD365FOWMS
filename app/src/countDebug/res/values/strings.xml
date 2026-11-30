@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- The counting app's debug build: told apart from Inventory hub's debug build on the launcher. -->
-<resources>
-    <string name="app_name_launcher">Count (debug)</string>
-</resources>
