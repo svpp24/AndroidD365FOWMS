@@ -20,16 +20,6 @@ data class CountClaimRowDto(
     @SerialName("ExpiresUtc") val expiresUtc: String? = null,
 )
 
-/** One claimable location range of a journal. */
-@Serializable
-data class CountRangeRowDto(
-    @SerialName("RangeId") val rangeId: String = "",
-    @SerialName("Label") val label: String? = null,
-    @SerialName("LocationFrom") val locationFrom: String? = null,
-    @SerialName("LocationTo") val locationTo: String? = null,
-    @SerialName("LineCount") val lineCount: Int = 0,
-)
-
 @Serializable
 data class CountClaimServiceRequest(@SerialName("_request") val request: CountClaimRequestBody)
 
@@ -196,8 +186,6 @@ data class DirectSubmitRequestBody(
     @SerialName("DeviceId") val deviceId: String,
     @SerialName("StartedAtUtc") val startedAtUtc: String? = null,
     @SerialName("SubmittedAtUtc") val submittedAtUtc: String,
-    /** Always 1: there are no second passes. Kept so the request keeps its shape. */
-    @SerialName("PassNumber") val passNumber: Int = 1,
     @SerialName("OriginType") val originType: String,
     /** The counted lines: [rowsJson] of [DirectCountRowDto]s. */
     @SerialName("LinesJson") val linesJson: String,

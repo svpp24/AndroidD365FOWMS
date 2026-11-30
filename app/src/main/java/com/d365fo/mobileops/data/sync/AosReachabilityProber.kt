@@ -4,7 +4,6 @@ import com.d365fo.mobileops.data.remote.interceptor.AosReachabilityInterceptor
 import com.d365fo.mobileops.data.security.ConnectionSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.CertificatePinner
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -12,7 +11,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Fires an unauthenticated probe at the configured AOS host to answer "is it up" without
+ * Fires an unauthenticated probe at the configured middleware (the device never calls D365FO
+ * directly - MiddlewareGateway) to answer "is it up" without
  * waiting for an operator to make a real call first.
  *
  * [AosReachabilityMonitor] is otherwise purely reactive - see its own class doc - which reads
@@ -36,14 +36,12 @@ import javax.inject.Singleton
 @Singleton
 class AosReachabilityProber @Inject constructor(
     private val connectionSettings: ConnectionSettings,
-    certificatePinner: CertificatePinner,
     reachabilityInterceptor: AosReachabilityInterceptor,
 ) {
     // Short and separate from the shared client's own timeouts (15s/60s/60s) - warehouse
     // Wi-Fi roaming tolerance is the wrong budget for "is anyone home", which should read as
     // unreachable and get out of the way quickly rather than hold this up for a minute.
     private val client = OkHttpClient.Builder()
-        .certificatePinner(certificatePinner)
         .addInterceptor(reachabilityInterceptor)
         // Demo mode: the demo "server" always answers (see DemoInterceptor).
         .addInterceptor(com.d365fo.mobileops.data.demo.DemoInterceptor)
@@ -64,12 +62,12 @@ class AosReachabilityProber @Inject constructor(
      * rather than surfaced as an app error.
      */
     suspend fun probe() {
-        val resourceUrl = connectionSettings.tenant.value.resourceUrl
-        if (resourceUrl.isBlank()) return
+        val middleware = connectionSettings.tenant.value.tokenServiceUrl.trim().trimEnd('/')
+        if (!middleware.startsWith("https://")) return
         withContext(Dispatchers.IO) {
             runCatching {
                 client.newCall(
-                    Request.Builder().url(resourceUrl)
+                    Request.Builder().url(middleware)
                         .tag(com.d365fo.mobileops.data.remote.interceptor.ReachabilityProbe::class.java, com.d365fo.mobileops.data.remote.interceptor.ReachabilityProbe)
                         .build(),
                 ).execute().close()

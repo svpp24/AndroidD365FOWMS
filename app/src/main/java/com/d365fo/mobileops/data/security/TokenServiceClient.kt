@@ -14,14 +14,16 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The customer's token service (an Azure Function in their own tenant - docs/device-setup.md):
- * - `POST {token}/api/register`: setup code + the device's public key, signed with that key.
- *   The service passes it on to D365FO (HSMobileOpsDeviceSetupSvc/registerDeviceKey).
- * - `POST {token}/api/token`: a request signed with the device key; the service checks it
- *   against the key D365FO holds and that the device is active, and answers with an access
- *   token for D365FO from its own app registrations. The device never holds a client secret.
+ * The customer's middleware (an Azure Function in their own tenant - docs/device-setup.md,
+ * docs/middleware-spec.md):
+ * - `POST {middleware}/api/register`: setup code + the device's public key, signed with that key.
+ *   The middleware passes it on to D365FO (HSMobileOpsDeviceSetupSvc/registerDeviceKey).
+ * - `POST {middleware}/api/session`: a request signed with the device key; the middleware checks
+ *   it against the key D365FO holds and that the device is active, and answers with a session for
+ *   its gateway ([MiddlewareGateway]). The device never holds a D365FO token or a client secret.
+ * - `POST {middleware}/api/backup`: a deactivated device's last copy of its unsent work.
  *
- * The plain AAD client: no D365FO bearer token and no AOS certificate pins on these calls.
+ * The plain client: no gateway session on these calls (they are how the device gets one).
  */
 @Singleton
 class TokenServiceClient @Inject constructor(
@@ -63,14 +65,13 @@ class TokenServiceClient @Inject constructor(
         /** Unix seconds; the service takes requests within 5 minutes of its own clock. */
         val timestamp: Long,
         val nonce: String,
-        /** Over [tokenText] with the device key. */
+        /** Over [sessionText] with the device key. */
         val signature: String,
     )
 
+    /** The error body every middleware endpoint answers with. */
     @Serializable
-    data class TokenResponse(
-        @SerialName("access_token") val accessToken: String = "",
-        @SerialName("expires_in") val expiresIn: Long = 0,
+    data class ErrorResponse(
         val errorCode: String = "",
         val message: String = "",
     )
@@ -86,7 +87,7 @@ class TokenServiceClient @Inject constructor(
 
     /**
      * A deactivated device's last copy of its unsent work (POST /api/backup): it can't get a
-     * D365FO token any more, so the token service saves it in D365FO for it. Signed over
+     * gateway session any more, so the middleware saves it in D365FO for it. Signed over
      * [backupText], which covers the work itself.
      */
     @Serializable
@@ -130,12 +131,7 @@ class TokenServiceClient @Inject constructor(
             }
         }
 
-    suspend fun token(serviceUrl: String, request: TokenRequest): Answer<TokenResponse> =
-        post(serviceUrl, "token", json.encodeToString(TokenRequest.serializer(), request)) {
-            json.decodeFromString(TokenResponse.serializer(), it)
-        }
-
-    /** POST /api/session: same request shape as [token], signed over [sessionText]. 404 = no gateway there. */
+    /** POST /api/session: signed over [sessionText]. */
     suspend fun session(serviceUrl: String, request: TokenRequest): Answer<SessionResponse> =
         post(serviceUrl, "session", json.encodeToString(TokenRequest.serializer(), request)) {
             json.decodeFromString(SessionResponse.serializer(), it)
@@ -157,14 +153,14 @@ class TokenServiceClient @Inject constructor(
                     val text = response.body?.string().orEmpty()
                     if (response.isSuccessful) {
                         runCatching { Answer.Ok(parse(text)) }.getOrElse {
-                            Answer.Refused(response.code, "BAD_ANSWER", "The token service sent an answer the app cannot read.", null)
+                            Answer.Refused(response.code, "BAD_ANSWER", "The middleware sent an answer the app cannot read.", null)
                         }
                     } else {
-                        val error = runCatching { json.decodeFromString(TokenResponse.serializer(), text) }.getOrNull()
+                        val error = runCatching { json.decodeFromString(ErrorResponse.serializer(), text) }.getOrNull()
                         Answer.Refused(
                             httpStatus = response.code,
                             code = error?.errorCode?.ifBlank { null } ?: "HTTP_${response.code}",
-                            message = error?.message?.ifBlank { null } ?: "The token service answered ${response.code}.",
+                            message = error?.message?.ifBlank { null } ?: "The middleware answered ${response.code}.",
                             retryAfterSeconds = response.header("Retry-After")?.toLongOrNull(),
                         )
                     }
@@ -183,9 +179,6 @@ class TokenServiceClient @Inject constructor(
 
         fun registerText(code: String, deviceId: String, publicKey: String): String =
             "HSMODEV1-REGISTER\n${code.trim().uppercase()}\n$deviceId\n$publicKey"
-
-        fun tokenText(deviceId: String, resource: String, timestamp: Long, nonce: String): String =
-            "HSMODEV1-TOKEN\n$deviceId\n$resource\n$timestamp\n$nonce"
 
         fun backupText(
             deviceId: String, resource: String, timestamp: Long, nonce: String,

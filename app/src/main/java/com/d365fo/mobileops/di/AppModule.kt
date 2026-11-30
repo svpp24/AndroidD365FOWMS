@@ -11,7 +11,6 @@ import com.d365fo.mobileops.data.repository.WorkerContextRepositoryImpl
 import com.d365fo.mobileops.data.repository.WorkerSessionRepository
 import com.d365fo.mobileops.data.security.ConnectionSettings
 import com.d365fo.mobileops.data.security.SecureStore
-import com.d365fo.mobileops.data.security.TokenProvider
 import com.d365fo.mobileops.data.sync.ConnectivityMonitor
 import com.d365fo.mobileops.data.sync.SyncScheduler
 import com.d365fo.mobileops.domain.repository.OnDemandLookupRepository
@@ -75,20 +74,14 @@ object AppModule {
     @Singleton
     fun provideWorkerContextRepositoryImpl(
         secureStore: SecureStore,
-        tokenProvider: TokenProvider,
         workerSession: WorkerSessionRepository,
     ): WorkerContextRepositoryImpl =
-        WorkerContextRepositoryImpl(secureStore, tokenProvider, workerSession)
+        WorkerContextRepositoryImpl(secureStore, workerSession)
 }
 
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class RepositoryModule {
-
-    /** The device key and token service for a device setup code, else client credentials - see RoutingTokenProvider. */
-    @Binds
-    @Singleton
-    abstract fun bindTokenProvider(impl: com.d365fo.mobileops.data.security.RoutingTokenProvider): TokenProvider
 
     /**
      * Three layers, outermost first: cache, then the AOS service, then OData.

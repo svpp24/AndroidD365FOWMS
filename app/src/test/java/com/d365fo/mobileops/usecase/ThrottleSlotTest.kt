@@ -2,7 +2,6 @@ package com.d365fo.mobileops.usecase
 
 import com.d365fo.mobileops.data.remote.interceptor.RateLimitInterceptor
 import com.d365fo.mobileops.data.remote.interceptor.RetryAfterInterceptor
-import com.d365fo.mobileops.data.security.CredentialRouter
 import com.d365fo.mobileops.util.Constants
 import com.google.common.truth.Truth.assertThat
 import okhttp3.OkHttpClient
@@ -27,7 +26,7 @@ class ThrottleSlotTest {
         val slots = RateLimitInterceptor()
         val client = OkHttpClient.Builder()
             .addInterceptor(slots)
-            .addInterceptor(RetryAfterInterceptor(CredentialRouter(), slots))
+            .addInterceptor(RetryAfterInterceptor(slots))
             .build()
         server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "1"))
         server.enqueue(MockResponse().setBody("ok"))

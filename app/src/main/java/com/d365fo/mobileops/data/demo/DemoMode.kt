@@ -29,6 +29,12 @@ object DemoMode {
     /** Never resolved: [DemoInterceptor] answers before any lookup. `.invalid` is reserved (RFC 2606). */
     const val CONNECTION_URL = "https://demo.inventoryhub.invalid"
 
+    /**
+     * The demo profile's middleware: never resolved either. [DemoBackend] answers its
+     * /api/session and its gateway paths (/api/services/, /api/data/), as a real one would.
+     */
+    const val MIDDLEWARE_URL = "https://demo-middleware.inventoryhub.invalid"
+
     private val _active = MutableStateFlow(false)
     val active: StateFlow<Boolean> = _active.asStateFlow()
     val isActive: Boolean get() = _active.value
@@ -44,10 +50,11 @@ object DemoMode {
 }
 
 /**
- * While [DemoMode] is on, answers every request from [DemoBackend] instead of the network: D365FO
- * services and OData, the Microsoft sign-in token, the reachability probe and blob transfers. Off,
- * it only passes the request on. Sits inside the reachability interceptor, so the app counts D365FO
- * as reachable, and before the auth interceptor, so no token is fetched for a demo call.
+ * While [DemoMode] is on, answers every request from [DemoBackend] instead of the network: the
+ * middleware session, its gateway (services and OData), the reachability probe and blob
+ * transfers. Off, it only passes the request on. Sits inside the reachability interceptor, so the
+ * app counts the middleware as reachable, and before the auth interceptor, so no session is
+ * needed for a demo gateway call.
  */
 object DemoInterceptor : Interceptor {
     private val jsonType = "application/json".toMediaType()
@@ -58,8 +65,6 @@ object DemoInterceptor : Interceptor {
         val url = request.url
         val reply = runCatching {
             when {
-                url.host.endsWith("login.microsoftonline.com") ->
-                    DemoBackend.Reply(200, """{"access_token":"demo","token_type":"Bearer","expires_in":3600,"ext_expires_in":3600}""")
                 url.encodedPath.startsWith("/api/") || url.encodedPath.startsWith("/data/") -> {
                     val body = request.body?.let { b -> okio.Buffer().also { b.writeTo(it) }.readUtf8() }
                     DemoBackend.respond(request.method, url.encodedPath, url.encodedQuery, body)

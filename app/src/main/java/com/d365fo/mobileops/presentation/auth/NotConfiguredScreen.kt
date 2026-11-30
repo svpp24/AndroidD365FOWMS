@@ -48,9 +48,9 @@ import com.d365fo.mobileops.data.security.TenantConfig
  * Shown when the device cannot reach D365FO at all.
  *
  * There is deliberately no worker sign-in button here. The device authenticates as itself,
- * with the app registrations from the connection QR code (see ConnectionQr), so an ordinary
- * worker cannot fix this by signing in as anybody — the only thing that resolves it is scanning
- * the connection QR code, here or in Settings. Offering a worker login control would be offering
+ * with its own device key and the middleware named by its device setup code (see DeviceSetupQr),
+ * so an ordinary worker cannot fix this by signing in as anybody — the only thing that resolves
+ * it is scanning a device setup code, here or in Settings. Offering a worker login control would be offering
  * a button that authenticates
  * nobody, which is worse than offering none: it invites a worker to tap it repeatedly at the
  * start of a shift, conclude the app is broken, and go and find paper.
@@ -124,7 +124,7 @@ fun NotConfiguredScreen(
             color = FocusColors.ink,
             modifier = Modifier.padding(top = 12.dp, bottom = 20.dp),
         )
-        // The message, not a task box (user, 19 Nov 2026: "Scan the connection QR is not required").
+        // The message, not a task box (user, 19 Nov 2026: no task box here).
         ResultBand(
             BandState(
                 BandKind.Warn,
@@ -139,7 +139,7 @@ fun NotConfiguredScreen(
             ),
         )
         Text(
-            text = "Scan the connection QR code from your administrator.",
+            text = "Scan the device setup code from your administrator.",
             style = FocusType.bandDetail,
             color = FocusColors.muted,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,

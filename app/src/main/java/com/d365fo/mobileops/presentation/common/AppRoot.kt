@@ -251,7 +251,7 @@ fun AppRoot(
             tenant = tenant,
             // Deactivated in one environment, still set up for another: point at the menu.
             otherProfiles = settingsViewModel.profiles.collectAsStateWithLifecycle().value.any {
-                it.label != tenant.label && (it.usesTokenService || it.credentials.any { c -> c.isComplete })
+                it.label != tenant.label && (it.usesTokenService)
             },
             onOpenSettings = { settingsWhileSignedOut = true },
             onConnected = sessionViewModel::refresh,

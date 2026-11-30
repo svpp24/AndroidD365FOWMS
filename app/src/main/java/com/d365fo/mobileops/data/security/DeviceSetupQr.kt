@@ -6,10 +6,10 @@ import kotlinx.serialization.json.Json
 
 /**
  * The device setup QR code (D365FO: Mobile devices > Device setup codes > New device setup code):
- * `HSMODEV1:` + base64url(JSON). Unlike the connection QR code ([ConnectionQr]) it carries no
- * client secret - only where D365FO and the customer's token service are, the company, and a
- * one-off setup code. The device makes its own key pair and registers it with the setup code;
- * from then on the token service gives it access tokens. See docs/device-setup.md.
+ * `HSMODEV1:` + base64url(JSON). It carries no secret - only where D365FO and the customer's
+ * middleware are, the company, and a one-off setup code. The device makes its own key pair and
+ * registers it with the setup code; from then on the middleware gives it gateway sessions, and
+ * every D365FO call goes through the middleware. See docs/device-setup.md.
  */
 object DeviceSetupQr {
 
@@ -45,7 +45,7 @@ object DeviceSetupQr {
         if (payload.version != 1) return Result.Invalid("This setup code is for a newer version of the app.")
         if (payload.code.isBlank()) return Result.Invalid("This setup code has no code in it.")
         if (!payload.tokenServiceUrl.trim().startsWith("https://")) {
-            return Result.Invalid("This setup code has no valid token service address.")
+            return Result.Invalid("This setup code has no valid middleware address.")
         }
         val config = TenantConfig(
             label = payload.label.trim().ifBlank { "Production" },

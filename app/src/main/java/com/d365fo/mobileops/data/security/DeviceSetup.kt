@@ -14,9 +14,9 @@ import javax.inject.Singleton
 /**
  * Setting a device up with a device setup code ([DeviceSetupQr]), in order:
  * 1. the device key ([DeviceKey]) - a new one, so a code scanned again replaces the old key;
- * 2. register: the token service checks the code with D365FO, the license and the device limit;
+ * 2. register: the middleware checks the code with D365FO, the license and the device limit;
  * 3. the connection is saved (local data wiped when it points somewhere new) and the company set;
- * 4. a first token proves the whole chain: "Device ready - N of M devices".
+ * 4. a first middleware session proves the whole chain: "Device ready - N of M devices".
  */
 @Singleton
 class DeviceSetup @Inject constructor(
@@ -26,7 +26,7 @@ class DeviceSetup @Inject constructor(
     private val connectionSettings: ConnectionSettings,
     private val database: D365Database,
     private val workerContextRepository: WorkerContextRepositoryImpl,
-    private val tokenProvider: TokenProvider,
+    private val gateway: MiddlewareGateway,
     private val deactivation: DeviceDeactivation,
     private val workBackup: dagger.Lazy<com.d365fo.mobileops.data.sync.WorkBackup>,
 ) {
@@ -61,8 +61,8 @@ class DeviceSetup @Inject constructor(
         val answer = when (registered) {
             is TokenServiceClient.Answer.Ok -> registered.body
             is TokenServiceClient.Answer.NoConnection -> {
-                Timber.w(registered.error, "device setup: token service not reachable")
-                return Result.Failed("The token service could not be reached (${config.tokenServiceUrl}). Check the network and scan again.")
+                Timber.w(registered.error, "device setup: middleware not reachable")
+                return Result.Failed("The middleware could not be reached (${config.tokenServiceUrl}). Check the network and scan again.")
             }
             is TokenServiceClient.Answer.Refused -> {
                 Timber.w("device setup: refused %s %s", registered.httpStatus, registered.code)
@@ -78,7 +78,7 @@ class DeviceSetup @Inject constructor(
             withContext(Dispatchers.IO) {
                 val changed = connectionSettings.saveTenant(config)
                 if (changed && hadTarget) database.clearAllTables()
-                tokenProvider.invalidateCache()
+                gateway.invalidate()
                 val company = answer.company.ifBlank { config.company }
                 if (company.isNotBlank()) workerContextRepository.setRegistration(personnelNumber = null, dataAreaId = company)
                 deactivation.clear()
@@ -89,14 +89,14 @@ class DeviceSetup @Inject constructor(
         }
 
         val count = if (answer.maxDevices > 0) " - ${answer.activeDevices} of ${answer.maxDevices} devices" else ""
-        val token = withTimeoutOrNull(TOKEN_CHECK_MS) { tokenProvider.acquireSilent() }
-        return when (token) {
-            is NetworkResult.Error -> Result.Failed("Device registered$count, but getting access failed: ${token.failure.message}")
+        val session = withTimeoutOrNull(SESSION_CHECK_MS) { gateway.session() }
+        return when (session) {
+            is NetworkResult.Error -> Result.Failed("Device registered$count, but getting access failed: ${session.failure.message}")
             else -> Result.Ready("Device ready$count.")
         }
     }
 
     private companion object {
-        const val TOKEN_CHECK_MS = 45_000L
+        const val SESSION_CHECK_MS = 45_000L
     }
 }

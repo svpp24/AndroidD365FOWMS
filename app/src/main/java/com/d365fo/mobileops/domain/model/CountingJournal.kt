@@ -18,8 +18,6 @@ data class CountingJournalSummary(
     val transferMode: TransferMode = TransferMode.DMF,
     /** Who currently holds this journal, or which of its ranges - display only. */
     val claims: List<CountClaimInfo> = emptyList(),
-    /** Claimable location ranges of the journal; empty means it is claimed whole. */
-    val ranges: List<CountRange> = emptyList(),
     /** Count location by location - decided by the server. */
     val locationFirst: Boolean = false,
     /** The system expects these locations to be empty. */

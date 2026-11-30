@@ -60,7 +60,6 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.d365fo.mobileops.data.local.entity.CountClaimEntity
-import com.d365fo.mobileops.domain.model.CountRange
 import com.d365fo.mobileops.domain.model.CountingJournalSummary
 import com.d365fo.mobileops.domain.model.originLabel
 import com.d365fo.mobileops.domain.model.ExportJobStatus
@@ -142,17 +141,6 @@ fun CountingJournalListScreen(
                 )
             },
         )
-    }
-
-    state.rangePickerFor?.let { journalId ->
-        state.journals.firstOrNull { it.journalId == journalId }?.let { journal ->
-            RangePickerDialog(
-                journal = journal,
-                currentUser = viewModel.currentUserName,
-                onPick = { viewModel.pickRange(journalId, it) },
-                onDismiss = viewModel::cancelRangePicker,
-            )
-        }
     }
 
     state.message?.let { message ->
@@ -686,60 +674,9 @@ private fun ClaimLine(journal: CountingJournalSummary, myClaim: CountClaimEntity
             val range = listOfNotNull(claim.locationFrom, claim.locationTo).filter { it.isNotBlank() }.distinct().joinToString(" - ")
             "Claimed by ${claim.claimedBy}" + if (range.isNotBlank()) " ($range)" else ""
         }
-        journal.ranges.isNotEmpty() -> "${journal.ranges.size} ranges to claim"
         else -> return
     }
     Text(text = text, style = MaterialTheme.typography.bodySmall, color = WarehouseStatusColors.text3)
-}
-
-/** A journal split by the planner: pick one range to claim and count. */
-@Composable
-private fun RangePickerDialog(
-    journal: CountingJournalSummary,
-    currentUser: String?,
-    onPick: (CountRange) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val taken = journal.claims.mapNotNull { claim -> claim.rangeId?.let { it to claim.claimedBy } }.toMap()
-    // The server names a holder "Name (user id)": a range of the counter's own is theirs to go
-    // back to (seen 8 Nov: after a refused End count, their own location could not be picked).
-    fun isMine(holder: String) = currentUser != null &&
-        holder.trim().endsWith("($currentUser)", ignoreCase = true)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Choose a range") },
-        text = {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(journal.ranges, key = { it.rangeId }) { range ->
-                    val holder = taken[range.rangeId]
-                    TextButton(
-                        onClick = { onPick(range) },
-                        enabled = holder == null || isMine(holder),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Text(range.label, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                text = when {
-                                    holder == null -> "${range.lineCount} lines"
-                                    isMine(holder) -> "Yours · ${range.lineCount} lines"
-                                    else -> "Claimed by $holder"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = WarehouseStatusColors.text3,
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            com.d365fo.mobileops.presentation.common.components.DialogButtonRow(
-                dismiss = null,
-                confirm = { com.d365fo.mobileops.presentation.common.components.CancelOutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f).heightIn(min = WarehouseDimens.MinTouchTarget)) { Text("Cancel") } },
-            )
-        },
-    )
 }
 
 /** Origin and recount - what kind of count this is, from the server. */

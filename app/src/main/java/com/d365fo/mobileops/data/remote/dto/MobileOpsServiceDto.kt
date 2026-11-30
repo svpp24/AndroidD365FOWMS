@@ -285,7 +285,6 @@ data class JournalSummaryServiceRow(
     /** DMF or DIRECT - decided by the server per journal. Absent on an older AOS build: DMF. */
     @SerialName("TransferMode") val transferMode: String? = null,
     @SerialName("Claims") val claims: List<CountClaimRowDto> = emptyList(),
-    @SerialName("Ranges") val ranges: List<CountRangeRowDto> = emptyList(),
     @SerialName("LocationFirst") val locationFirst: Boolean = false,
     @SerialName("ZeroStockCheck") val zeroStockCheck: Boolean = false,
     @SerialName("RecountOf") val recountOf: String? = null,
@@ -351,8 +350,6 @@ data class ImportCountsRequestBody(
     /** ISO 8601 UTC. */
     @SerialName("StartedAtUtc") val startedAtUtc: String? = null,
     @SerialName("SubmittedAtUtc") val submittedAtUtc: String? = null,
-    /** Always 1: there are no second passes. Kept so the request keeps its shape. */
-    @SerialName("PassNumber") val passNumber: Int? = 1,
     @SerialName("OriginType") val originType: String? = null,
 )
 

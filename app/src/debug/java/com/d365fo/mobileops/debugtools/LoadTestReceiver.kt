@@ -6,7 +6,7 @@ import android.content.Intent
 import android.util.Log
 import com.d365fo.mobileops.data.security.CompanyProvider
 import com.d365fo.mobileops.data.security.ConnectionSettings
-import com.d365fo.mobileops.data.security.TokenProvider
+import com.d365fo.mobileops.data.security.MiddlewareGateway
 import com.d365fo.mobileops.util.NetworkResult
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.runBlocking
@@ -29,9 +29,8 @@ import kotlin.random.Random
  * calls - PO lookup, on-hand, journal list, user warehouses - against the configured D365FO, at
  * a steady rate, and logs latency and status (429 = throttled) under the tag LOADTEST.
  *
- * Runs on the device so it can use the app's own token: the client secret never leaves the
- * phone. Reads only - nothing in D365FO changes. Every simulated device shares this phone's one
- * app registration, which is the worst case the registration pool exists to avoid.
+ * Runs on the device so it can use the app's own middleware session, through the gateway like
+ * every other call. Reads only - nothing in D365FO changes.
  *
  *   adb shell am broadcast -n com.d365fo.mobileops.debug/com.d365fo.mobileops.debugtools.LoadTestReceiver \
  *       --ei devices 50 --ei seconds 120 --ei perMinute 4 --ei rampSeconds 20 --es warehouse AAC
@@ -41,7 +40,7 @@ import kotlin.random.Random
 @AndroidEntryPoint
 class LoadTestReceiver : BroadcastReceiver() {
 
-    @Inject lateinit var tokenProvider: TokenProvider
+    @Inject lateinit var gateway: MiddlewareGateway
     @Inject lateinit var connectionSettings: ConnectionSettings
     @Inject lateinit var companyProvider: CompanyProvider
 
@@ -70,10 +69,10 @@ class LoadTestReceiver : BroadcastReceiver() {
         devices: Int, seconds: Int, perMinute: Int, ramp: Int,
         warehouse: String, user: String, purchIds: List<String>, items: List<String>,
     ) {
-        val base = connectionSettings.tenant.value.servicesRoot + "HSMobileOpsServiceGroup/"
+        val base = gateway.servicesRoot() + "HSMobileOpsServiceGroup/"
         val company = companyProvider()?.uppercase().orEmpty().ifBlank { "BSP" }
-        fun token(): String = when (val t = runBlocking { tokenProvider.acquireSilent() }) {
-            is NetworkResult.Success -> t.data.value
+        fun token(): String = when (val t = runBlocking { gateway.session() }) {
+            is NetworkResult.Success -> t.data
             else -> error("no token - is the device connected? ${(t as? NetworkResult.Error)?.failure?.message}")
         }
         token()

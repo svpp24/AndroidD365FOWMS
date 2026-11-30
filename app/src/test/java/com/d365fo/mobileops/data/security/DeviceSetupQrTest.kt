@@ -19,7 +19,6 @@ class DeviceSetupQrTest {
         assertEquals("Store 12", result.config.label)
         assertTrue(result.config.usesTokenService)
         assertTrue(result.config.isComplete)
-        assertEquals(null, result.config.credentialsError())
     }
 
     @Test
@@ -29,15 +28,15 @@ class DeviceSetupQrTest {
     }
 
     @Test
-    fun isNotAConnectionQr() {
+    fun recognisesItsOwnPrefix() {
         val raw = qr("""{"v":1,"url":"https://a","token":"https://b","code":"AB"}""")
         assertTrue(DeviceSetupQr.isDeviceSetupQr(raw))
-        assertTrue(!ConnectionQr.isConnectionQr(raw))
+        assertTrue(!DeviceSetupQr.isDeviceSetupQr("""{"order":"PO-1"}"""))
     }
 
     @Test
     fun signedTextsAreStable() {
-        assertEquals("HSMODEV1-TOKEN\nd1\nhttps://r\n1700000000\nn", TokenServiceClient.tokenText("d1", "https://r", 1700000000, "n"))
+        assertEquals("HSMODEV1-SESSION\nd1\nhttps://r\n1700000000\nn", TokenServiceClient.sessionText("d1", "https://r", 1700000000, "n"))
         assertEquals("HSMODEV1-REGISTER\nABC\nd1\nPK", TokenServiceClient.registerText(" abc ", "d1", "PK"))
     }
 }

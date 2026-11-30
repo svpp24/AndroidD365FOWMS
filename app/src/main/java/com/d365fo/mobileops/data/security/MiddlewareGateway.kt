@@ -1,29 +1,29 @@
 package com.d365fo.mobileops.data.security
 
+import com.d365fo.mobileops.data.demo.DemoMode
 import com.d365fo.mobileops.util.AppFailure
 import com.d365fo.mobileops.util.NetworkResult
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
 import javax.inject.Inject
+import javax.inject.Provider
 import javax.inject.Singleton
 
 /**
- * The customer's middleware (the token service, extended - docs/middleware-spec.md): every D365FO
- * call except item/barcode/variant sync goes through its gateway, with a middleware session
- * instead of a D365FO token.
+ * The customer's middleware (docs/middleware-spec.md): the only thing the app talks to. Every
+ * HSMobileOps service and OData call goes through its gateway with a middleware session; the
+ * device never calls D365FO directly and never holds a D365FO token (decision, 1 Dec 2026).
  *
- * Only for a device set up with a device setup code (it names the token service), and only once
- * that service has answered a session request: an older token service without a gateway answers
- * 404, and then - like before the gateway was probed, or while it can't be reached at start -
- * the app calls D365FO directly, exactly as it always has. Nothing about a working device changes
- * until its middleware really is there.
+ * The middleware comes from the device setup code ([DeviceSetupQr]). With no middleware, or no
+ * session from it, a call fails - as offline when the middleware can't be reached, else as
+ * authentication - and nothing goes anywhere else.
+ *
+ * A device deactivated in D365FO gets DEVICE_INACTIVE (from /api/session here, or as a gateway
+ * 403 - see [onDeviceInactive]): its local data, key and connection are removed
+ * ([DeviceDeactivation]) - the point of deactivating a lost handheld.
  */
 @Singleton
 class MiddlewareGateway @Inject constructor(
@@ -31,41 +31,31 @@ class MiddlewareGateway @Inject constructor(
     private val connectionSettings: ConnectionSettings,
     private val deviceKey: DeviceKey,
     private val secureStore: SecureStore,
-    scope: CoroutineScope,
+    private val deactivation: Provider<DeviceDeactivation>,
+    private val scope: CoroutineScope,
 ) {
     private val mutex = Mutex()
-    @Volatile private var session: Pair<String, Long>? = null
 
-    /** null: not known yet (calls go to D365FO); true: route through the gateway; false: no gateway there. */
-    private val _available = MutableStateFlow<Boolean?>(null)
-    val available: StateFlow<Boolean?> = _available.asStateFlow()
+    /** The session, when it ends, and the middleware + environment it was issued for. */
+    private data class Held(val value: String, val expiresAtMs: Long, val target: String)
 
-    init {
-        scope.launch {
-            connectionSettings.tenant.distinctUntilChangedBy { it.tokenServiceUrl to it.resourceUrl }.collect { config ->
-                session = null
-                _available.value = null
-                if (config.usesTokenService) {
-                    val probe = session()
-                    Timber.i("middleware gateway at %s: %s", config.tokenServiceUrl, if (probe is NetworkResult.Success) "on" else "off for now")
-                }
-            }
-        }
-    }
+    @Volatile private var held: Held? = null
 
     private val config: TenantConfig get() = connectionSettings.tenant.value
-    private val routed: Boolean get() = config.usesTokenService && _available.value == true
 
-    /** Where the HSMobileOps services are: the gateway when it is there, else D365FO. */
-    fun servicesRoot(): String = if (routed) "${config.tokenServiceUrl.trimEnd('/')}/api/services/" else config.servicesRoot
+    /** The middleware's address, or "" when the device has none (not set up with a setup code). */
+    private fun base(): String = config.tokenServiceUrl.trim().trimEnd('/').takeIf { it.startsWith("https://") }.orEmpty()
 
-    /** Where the OData entities are: the gateway when it is there, else D365FO. */
-    fun odataRoot(): String = if (routed) "${config.tokenServiceUrl.trimEnd('/')}/api/data/" else config.odataRoot
+    /** Where the HSMobileOps services are: always the gateway. "" (no client can be built) without a middleware. */
+    fun servicesRoot(): String = base().takeIf { it.isNotEmpty() }?.let { "$it/api/services/" }.orEmpty()
 
-    /** Does [host] belong to the middleware (so the call needs a session, not a D365FO token)? */
+    /** Where the OData entities are: always the gateway. "" (no client can be built) without a middleware. */
+    fun odataRoot(): String = base().takeIf { it.isNotEmpty() }?.let { "$it/api/data/" }.orEmpty()
+
+    /** Does [host] belong to the middleware? Every call the app makes must. */
     fun isMiddlewareHost(host: String): Boolean {
-        val url = config.tokenServiceUrl
-        return url.isNotBlank() && url.substringAfter("://").substringBefore('/').equals(host, ignoreCase = true)
+        val base = base()
+        return base.isNotEmpty() && base.substringAfter("://").substringBefore('/').substringBefore(':').equals(host, ignoreCase = true)
     }
 
     /** A session for the gateway, renewed 5 minutes before it ends. */
@@ -74,28 +64,37 @@ class MiddlewareGateway @Inject constructor(
         return mutex.withLock {
             current()?.let { return@withLock NetworkResult.Success(it) }
             val config = config
-            if (!config.usesTokenService || !deviceKey.exists(config.host)) {
-                return@withLock NetworkResult.Error(AppFailure.Authentication("This device has no middleware. Scan a device setup code."))
+            val base = base()
+            val demo = DemoMode.isActive
+            if (base.isEmpty() || (!demo && !deviceKey.exists(config.host))) {
+                return@withLock NetworkResult.Error(AppFailure.Authentication(NO_MIDDLEWARE))
             }
             val deviceId = secureStore.deviceId()
             val resource = config.resourceUrl.trimEnd('/')
             val timestamp = System.currentTimeMillis() / 1000
             val nonce = java.util.UUID.randomUUID().toString().replace("-", "")
-            val signature = runCatching { deviceKey.sign(config.host, TokenServiceClient.sessionText(deviceId, resource, timestamp, nonce)) }
-                .getOrElse { return@withLock NetworkResult.Error(AppFailure.Authentication("The device key could not sign: ${it.message}")) }
-            when (val answer = client.session(config.tokenServiceUrl, TokenServiceClient.TokenRequest(deviceId, resource, timestamp, nonce, signature))) {
+            // Demo mode: DemoBackend answers the session, so there is no key to sign with (and
+            // none is made - a demo must not touch the device's real keys).
+            val signature = if (demo) {
+                "demo"
+            } else {
+                runCatching { deviceKey.sign(config.host, TokenServiceClient.sessionText(deviceId, resource, timestamp, nonce)) }
+                    .getOrElse { return@withLock NetworkResult.Error(AppFailure.Authentication("The device key could not sign: ${it.message}")) }
+            }
+            when (val answer = client.session(base, TokenServiceClient.TokenRequest(deviceId, resource, timestamp, nonce, signature))) {
                 is TokenServiceClient.Answer.Ok -> {
                     if (answer.body.session.isBlank()) return@withLock NetworkResult.Error(AppFailure.Authentication("The middleware sent no session."))
-                    session = answer.body.session to (System.currentTimeMillis() + answer.body.expiresIn * 1_000)
-                    _available.value = true
+                    held = Held(answer.body.session, System.currentTimeMillis() + answer.body.expiresIn * 1_000, target(config))
                     NetworkResult.Success(answer.body.session)
                 }
                 is TokenServiceClient.Answer.NoConnection -> NetworkResult.Error(AppFailure.Offline(answer.error.message ?: "no connection"))
                 is TokenServiceClient.Answer.Refused -> {
                     Timber.w("middleware session refused: %s %s", answer.httpStatus, answer.code)
-                    // An older token service has no /api/session: stay with D365FO directly.
-                    if (answer.httpStatus == 404) _available.value = false
                     when {
+                        answer.code == DEVICE_INACTIVE -> {
+                            onDeviceInactive()
+                            NetworkResult.Error(AppFailure.Authentication(DeviceDeactivation.MESSAGE))
+                        }
                         answer.httpStatus == 429 || answer.httpStatus >= 500 ->
                             NetworkResult.Error(AppFailure.Transient(answer.message, answer.httpStatus, answer.retryAfterSeconds))
                         else -> NetworkResult.Error(AppFailure.Authentication(answer.message))
@@ -105,14 +104,37 @@ class MiddlewareGateway @Inject constructor(
         }
     }
 
-    /** The gateway refused the session (401): the next call gets a new one. */
-    fun invalidate() {
-        session = null
+    /**
+     * The middleware says D365FO deactivated this device: wipe it. Launched, never awaited - this
+     * can run under the session lock or on an OkHttp thread, and the wipe first saves the unsent
+     * work, which can wait on a call that is itself waiting for a session (deadlock, 15 Nov 2026:
+     * refused at 18:18, nothing saved, nothing wiped).
+     */
+    fun onDeviceInactive() {
+        held = null
+        scope.launch { deactivation.get().wipe(saveFirst = false) }
     }
 
-    private fun current(): String? = session?.takeIf { it.second - System.currentTimeMillis() > RENEW_MS }?.first
+    /** The gateway refused the session (401), or the target changed: the next call gets a new one. */
+    fun invalidate() {
+        held = null
+    }
 
-    private companion object {
-        const val RENEW_MS = 5 * 60 * 1000L
+    private fun target(config: TenantConfig): String =
+        "${config.tokenServiceUrl.trim().trimEnd('/').lowercase()}|${config.resourceUrl.trimEnd('/').lowercase()}"
+
+    private fun current(): String? = held?.takeIf {
+        it.target == target(config) && it.expiresAtMs - System.currentTimeMillis() > RENEW_MS
+    }?.value
+
+    companion object {
+        private const val RENEW_MS = 5 * 60 * 1000L
+        const val DEVICE_INACTIVE = "DEVICE_INACTIVE"
+        const val NO_MIDDLEWARE = "This device has no middleware. Scan a device setup code."
+
+        private val INACTIVE_BODY = Regex("\"errorcode\"\\s*:\\s*\"DEVICE_INACTIVE\"", RegexOption.IGNORE_CASE)
+
+        /** Whether a gateway error body is the DEVICE_INACTIVE refusal (`{"ErrorCode":"DEVICE_INACTIVE",...}`). */
+        fun isDeviceInactive(body: String): Boolean = INACTIVE_BODY.containsMatchIn(body)
     }
 }

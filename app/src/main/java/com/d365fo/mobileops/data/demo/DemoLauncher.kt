@@ -3,7 +3,7 @@ package com.d365fo.mobileops.data.demo
 import android.content.Context
 import com.d365fo.mobileops.data.local.D365Database
 import com.d365fo.mobileops.data.repository.WorkerSessionRepository
-import com.d365fo.mobileops.data.security.ClientCredentialsTokenProvider
+import com.d365fo.mobileops.data.security.MiddlewareGateway
 import com.d365fo.mobileops.data.security.ConnectionSettings
 import com.d365fo.mobileops.data.security.SecureStore
 import com.d365fo.mobileops.data.security.TenantConfig
@@ -17,8 +17,9 @@ import javax.inject.Singleton
 
 /**
  * Starts and ends demo mode (see [DemoMode]). Starting saves a separate "Demo" connection profile
- * pointing nowhere real, turns the demo answers on and signs in as [DemoBackend.USER] - no
- * password the user has to know. Ending removes that profile, so a device later set up for a
+ * - a fake middleware, pointing nowhere real, whose session and gateway calls [DemoBackend]
+ * answers on the device - turns the demo answers on and signs in as [DemoBackend.USER]: no
+ * secrets, and no password the user has to know. Ending removes that profile, so a device later set up for a
  * real company starts clean. Local data is wiped both ways, so demo records and real ones never
  * meet in the device database.
  */
@@ -28,7 +29,7 @@ class DemoLauncher @Inject constructor(
     private val connectionSettings: ConnectionSettings,
     private val workerSessions: WorkerSessionRepository,
     private val database: D365Database,
-    private val tokenProvider: ClientCredentialsTokenProvider,
+    private val gateway: MiddlewareGateway,
     private val secureStore: SecureStore,
     private val skuSync: com.d365fo.mobileops.data.repository.SkuSyncRepository,
     private val orders: com.d365fo.mobileops.data.repository.OrderCreationRepository,
@@ -47,14 +48,12 @@ class DemoLauncher @Inject constructor(
                 TenantConfig(
                     label = DemoMode.CONNECTION_LABEL,
                     resourceUrl = DemoMode.CONNECTION_URL,
-                    tenantId = "demo",
-                    clientId = "demo",
-                    clientSecret = "demo",
+                    tokenServiceUrl = DemoMode.MIDDLEWARE_URL,
                     company = DemoBackend.COMPANY,
                 ),
             )
             connectionSettings.setPostingEnabled(true)
-            tokenProvider.invalidateCache()
+            gateway.invalidate()
             return when (val r = workerSessions.signIn(DemoBackend.USER, "demo", deviceId = secureStore.deviceId())) {
                 is NetworkResult.Success -> {
                     // The demo's item list now: Home's scans look items up on the device, and the
@@ -81,7 +80,7 @@ class DemoLauncher @Inject constructor(
         workerSessions.signOut("Demo ended")
         connectionSettings.deleteProfile(DemoMode.CONNECTION_LABEL)
         DemoMode.set(context, false)
-        tokenProvider.invalidateCache()
+        gateway.invalidate()
         withContext(Dispatchers.IO) { database.clearAllTables() }
     }
 }

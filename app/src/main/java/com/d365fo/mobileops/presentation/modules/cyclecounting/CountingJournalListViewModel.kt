@@ -272,20 +272,10 @@ class CountingJournalListViewModel @Inject constructor(
                     journal, warehouseId, existing.toRange(), existing.claimToken,
                 )
                 existing != null -> showMessage(existing.lostReason ?: "Claim lost - claim again.")
-                journal.ranges.isNotEmpty() -> _loaded.update { it.copy(rangePickerFor = journalId) }
                 else -> claimAndDownload(journal, warehouseId, range = null)
             }
         }
     }
-
-    fun pickRange(journalId: String, range: CountRange) {
-        _loaded.update { it.copy(rangePickerFor = null) }
-        val journal = state.value.journals.firstOrNull { it.journalId == journalId } ?: return
-        val warehouseId = _loaded.value.warehouseId ?: return
-        viewModelScope.launch { claimAndDownload(journal, warehouseId, range) }
-    }
-
-    fun cancelRangePicker() = _loaded.update { it.copy(rangePickerFor = null) }
 
     /** A lost claim: take it again (same range). Local counts are untouched either way. */
     fun reclaim(journalId: String) {
@@ -497,8 +487,6 @@ data class CountingJournalListState(
     val doneIds: Set<String> = emptySet(),
     /** This device's own claims, keyed by journal id. */
     val myClaims: Map<String, CountClaimEntity> = emptyMap(),
-    /** Non-null while the worker is choosing which range of this journal to claim. */
-    val rangePickerFor: String? = null,
     /** Journal id with a claim request in flight. */
     val claiming: String? = null,
     /** Journal id whose server state is being checked before a reopen. */

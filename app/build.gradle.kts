@@ -77,21 +77,6 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // Azure AD
-        buildConfigField("String", "AAD_TENANT_ID", "\"${secret("AAD_TENANT_ID")}\"")
-        buildConfigField("String", "AAD_CLIENT_ID", "\"${secret("AAD_CLIENT_ID")}\"")
-        // Restored after device-code-only auth proved too operationally painful to run with
-        // day to day (admin consent, the public-client-flow toggle, slow AAD polling). Back to
-        // compiling in a device-identity client secret, same as before that removal.
-        buildConfigField("String", "AAD_CLIENT_SECRET", "\"${secret("AAD_CLIENT_SECRET")}\"")
-        // Developer builds only: more app registrations, "clientId,secret;clientId,secret".
-        // A fleet is configured by scanning the connection QR code instead (ConnectionQr).
-        buildConfigField("String", "AAD_CLIENT_POOL", "\"${secret("AAD_CLIENT_POOL")}\"")
-
-        // Certificate pins (applied to whichever AOS host is active)
-        buildConfigField("String", "CERT_PIN_PRIMARY", "\"${secret("D365_CERT_PIN_PRIMARY")}\"")
-        buildConfigField("String", "CERT_PIN_BACKUP", "\"${secret("D365_CERT_PIN_BACKUP")}\"")
-
         // Environment resources — the active one is chosen at runtime (Dev/UAT/Prod switch)
         buildConfigField("String", "D365_COMPANY", "\"${secret("D365_COMPANY")}\"")
         buildConfigField("String", "D365_DEV_RESOURCE", "\"${secret("D365_DEV_RESOURCE")}\"")
@@ -153,8 +138,6 @@ android {
             versionNameSuffix = "-debug"
             isMinifyEnabled = false
             buildConfigField("boolean", "ALLOW_SENSITIVE_LOGGING", "true")
-            // Pinning off in debug so Charles/Fiddler can be used against sandboxes.
-            buildConfigField("boolean", "CERT_PINNING_ENABLED", "false")
             // Development only: skip the sign-in screen (WorkerSessionRepository.restoreDebugSession).
             buildConfigField("boolean", "DEV_SKIP_SIGN_IN", secret("DEV_SKIP_SIGN_IN", "false").toBoolean().toString())
             listOf("DEV_USER_NAME", "DEV_DISPLAY_NAME", "DEV_WAREHOUSE_ID", "DEV_SITE_ID").forEach { key ->
@@ -164,10 +147,9 @@ android {
         }
         release {
             // Nothing from a developer's local.properties ships: a release device is set up by
-            // scanning a connection QR code (ConnectionQr), so the secret, the registrations, the
-            // tenant and the environment URLs are compiled in blank - an APK can be unpacked.
+            // scanning a device setup code (DeviceSetupQr), so the company and the environment
+            // URLs are compiled in blank - an APK can be unpacked.
             listOf(
-                "AAD_TENANT_ID", "AAD_CLIENT_ID", "AAD_CLIENT_SECRET", "AAD_CLIENT_POOL",
                 "D365_COMPANY", "D365_DEV_RESOURCE", "D365_UAT_RESOURCE", "D365_PROD_RESOURCE",
             ).forEach { key -> buildConfigField("String", key, "\"\"") }
             // Never skips sign-in, whatever local.properties says.
@@ -181,7 +163,6 @@ android {
             signingConfig = signingConfigs.getByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             buildConfigField("boolean", "ALLOW_SENSITIVE_LOGGING", "false")
-            buildConfigField("boolean", "CERT_PINNING_ENABLED", "true")
         }
         // For measuring UI performance on a device: the debug app's package, signing key and
         // settings (so it installs over a debug build and keeps its sign-in and downloaded
@@ -208,7 +189,6 @@ android {
             applicationIdSuffix = ".bench"
             versionNameSuffix = "-bench"
             listOf(
-                "AAD_TENANT_ID", "AAD_CLIENT_ID", "AAD_CLIENT_SECRET", "AAD_CLIENT_POOL",
                 "D365_COMPANY", "D365_DEV_RESOURCE", "D365_UAT_RESOURCE", "D365_PROD_RESOURCE",
                 "DEV_USER_NAME", "DEV_DISPLAY_NAME", "DEV_WAREHOUSE_ID", "DEV_SITE_ID",
             ).forEach { key -> buildConfigField("String", key, "\"\"") }

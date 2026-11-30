@@ -19,11 +19,6 @@ enum class D365Environment(val label: String, val resourceUrl: String) {
     val isConfigured: Boolean get() = resourceUrl.startsWith("https://")
 
     val host: String get() = resourceUrl.substringAfter("://").substringBefore('/')
-    val odataRoot: String get() = "$resourceUrl/data/"
-    val servicesRoot: String get() = "$resourceUrl/api/services/"
-
-    /** The AAD scope D365FO expects for a resource. */
-    val scope: String get() = "$resourceUrl/.default"
 
     companion object {
         /**

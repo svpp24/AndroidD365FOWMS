@@ -5,10 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.d365fo.mobileops.data.local.D365Database
 import com.d365fo.mobileops.data.repository.WorkerContextRepositoryImpl
 import com.d365fo.mobileops.data.repository.WorkerSessionRepository
-import com.d365fo.mobileops.data.security.ClientCredentialsTokenProvider
 import com.d365fo.mobileops.data.security.ConnectionSettings
-import com.d365fo.mobileops.data.security.CredentialRouter
-import com.d365fo.mobileops.data.security.CredentialStatus
 import com.d365fo.mobileops.data.security.DisplayPreferences
 import com.d365fo.mobileops.data.security.DisplayScale
 import com.d365fo.mobileops.data.security.IdlePreferences
@@ -61,8 +58,6 @@ sealed interface ConnectionTest {
 class SettingsViewModel @Inject constructor(
     private val connectionSettings: ConnectionSettings,
     private val workerContextRepository: WorkerContextRepositoryImpl,
-    private val clientCredentialsTokenProvider: ClientCredentialsTokenProvider,
-    credentialRouter: CredentialRouter,
     private val networkPreferences: NetworkPreferences,
     private val displayPreferences: DisplayPreferences,
     private val idlePreferences: IdlePreferences,
@@ -72,7 +67,7 @@ class SettingsViewModel @Inject constructor(
     workerSessions: WorkerSessionRepository,
     @param:dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
     private val workBackup: dagger.Lazy<com.d365fo.mobileops.data.sync.WorkBackup>,
-    private val tokenProvider: com.d365fo.mobileops.data.security.TokenProvider,
+    private val gateway: com.d365fo.mobileops.data.security.MiddlewareGateway,
     private val licenseRepository: com.d365fo.mobileops.data.repository.LicenseRepository,
 ) : ViewModel() {
 
@@ -93,7 +88,7 @@ class SettingsViewModel @Inject constructor(
                 runCatching { appContext.cacheDir.listFiles()?.forEach { it.deleteRecursively() } }
             }
             offlineSignIn.forgetAll()
-            clientCredentialsTokenProvider.invalidateCache()
+            gateway.invalidate()
             onDone()
         }
     }
@@ -118,16 +113,13 @@ class SettingsViewModel @Inject constructor(
     private val _test = MutableStateFlow<ConnectionTest>(ConnectionTest.Idle)
     val test: StateFlow<ConnectionTest> = _test.asStateFlow()
 
-    /** This device's app registration and how often D365FO has throttled it - see [CredentialRouter]. */
-    val credentialStatus: StateFlow<CredentialStatus> = credentialRouter.status
-
     val worker: StateFlow<WorkerContext> = workerContextRepository.observe()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WorkerContext.UNAUTHENTICATED)
 
     /**
      * Who is signed in on this handheld, as Session shows it - see [signedInLabel]. From the
      * handheld session, not [worker]: that one's display name is the service token's user
-     * principal name, blank under client credentials, so Session only ever said "Signed in".
+     * principal name, never set by the device, so Session only ever said "Signed in".
      */
     val signedInAs: StateFlow<String> = workerSessions.session
         .map { signedInLabel(it?.displayName, it?.userName) }
@@ -224,61 +216,37 @@ class SettingsViewModel @Inject constructor(
 
     /**
      * Clears the credentials of every profile and the offline sign-ins. Local data - including
-     * work not yet in D365FO - is kept: it is sent once a connection QR code is scanned again.
+     * work not yet in D365FO - is kept: it is sent once a device setup code is scanned again.
      */
     fun resetConnection() {
         connectionSettings.clearAllCredentials()
         offlineSignIn.forgetAll()
-        clientCredentialsTokenProvider.invalidateCache()
+        gateway.invalidate()
         _test.value = ConnectionTest.Idle
     }
 
     /**
-     * Wipes local order/item data AND the in-memory cached access token, together - every call
-     * site already means "the active target just changed", and a cached token surviving that is
-     * exactly as wrong as order data from the old target surviving it. Confirmed live: this gap
-     * was the actual cause of a persistent 401 from AOS after switching DEV/UAT profiles - every
-     * credential involved was correct, but a token cached while the previous profile was active
-     * doesn't expire just because the active profile changed, so it kept getting reused against
-     * a resource it was never issued for. See TokenProvider.invalidateCache's own doc comment.
+     * Wipes local order/item data AND the middleware session, together - every call site already
+     * means "the active target just changed", and a session from the previous profile surviving
+     * that is exactly as wrong as order data from the old target surviving it.
      */
     private suspend fun wipeLocalData() = withContext(Dispatchers.IO) {
         // Its unsent work stays restorable from D365FO (WorkBackup.keepBeforeWipe). Called once the
         // profile has switched, so no fresh save - it would reach the new environment.
         workBackup.get().keepBeforeWipe(saveFirst = false)
         database.clearAllTables()
-        clientCredentialsTokenProvider.invalidateCache()
+        gateway.invalidate()
     }
 
     /**
-     * Saves [config] and immediately tries to acquire a token with its client secret - the
-     * client-credentials grant has no interactive step, so "save" and "test" are the same
-     * click. Wipes local data first when this actually changes the active target, same as
-     * [addProfile]/[switchProfile].
+     * Test connection for the profile in use: a middleware session (the device key and the
+     * middleware named by its device setup code), then one call through the gateway.
      */
-    fun saveAndSignInWithSecret(config: TenantConfig) = guardUnsent(connectionSettings.wouldChangeTarget(config)) {
-        _test.value = ConnectionTest.Running
-        viewModelScope.launch(handler) {
-            if (connectionSettings.saveTenant(config)) wipeLocalData()
-
-            _test.value = when (val result = clientCredentialsTokenProvider.acquireSilent()) {
-                is NetworkResult.Error -> ConnectionTest.Failed(result.failure.message)
-                NetworkResult.Loading -> ConnectionTest.Running
-                is NetworkResult.Success -> askD365("Client secret")
-            }
-        }
-    }
-
-    /**
-     * Test connection for the profile in use: a token the way the device really signs in - the
-     * device key and token service for a device setup code, else the app registration. (A device
-     * key profile used to try the client secret it doesn't have: "Azure AD returned 404".)
-     */
+    @Suppress("UNUSED_PARAMETER")
     fun testConnection(config: TenantConfig) {
-        if (!config.usesTokenService) return saveAndSignInWithSecret(config)
         _test.value = ConnectionTest.Running
         viewModelScope.launch(handler) {
-            _test.value = when (val result = tokenProvider.acquireSilent()) {
+            _test.value = when (val result = gateway.session()) {
                 is NetworkResult.Error -> ConnectionTest.Failed(result.failure.message)
                 NetworkResult.Loading -> ConnectionTest.Running
                 is NetworkResult.Success -> askD365("Device key")

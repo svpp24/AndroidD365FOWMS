@@ -160,16 +160,6 @@ class CountingJournalRepository @Inject constructor(
                                     expiresAt = Formatters.serviceDateTimeToEpochMillis(claim.expiresUtc),
                                 )
                             },
-                            ranges = row.ranges.map { range ->
-                                CountRange(
-                                    rangeId = range.rangeId,
-                                    label = range.label?.takeIf { it.isNotBlank() }
-                                        ?: listOfNotNull(range.locationFrom, range.locationTo).joinToString(" - "),
-                                    locationFrom = range.locationFrom,
-                                    locationTo = range.locationTo,
-                                    lineCount = range.lineCount,
-                                )
-                            },
                             locationFirst = row.locationFirst,
                             zeroStockCheck = row.zeroStockCheck,
                             recountOf = row.recountOf?.takeIf { it.isNotBlank() },
@@ -566,7 +556,6 @@ class CountingJournalRepository @Inject constructor(
                         deviceId = audit.deviceId,
                         startedAtUtc = audit.startedAt?.let { Formatters.isoUtc(it) },
                         submittedAtUtc = Formatters.isoUtc(audit.submittedAt),
-                        passNumber = 1,
                         originType = audit.originType,
                     ),
                 ),

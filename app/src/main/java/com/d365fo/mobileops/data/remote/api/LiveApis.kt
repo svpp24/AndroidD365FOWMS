@@ -49,7 +49,7 @@ private class RebuildingApi<T : Any>(
     fun get(): T {
         val url = baseUrl()
         require(url.startsWith("https://")) {
-            "No D365FO environment is configured. Set it in Settings before going live."
+            "No middleware is configured. Scan a device setup code."
         }
         val existing = cached
         if (existing != null && builtFor == url) return existing

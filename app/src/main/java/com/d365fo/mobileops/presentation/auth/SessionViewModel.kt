@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.d365fo.mobileops.data.repository.WorkerContextRepositoryImpl
 import com.d365fo.mobileops.data.security.ConnectionSettings
-import com.d365fo.mobileops.data.security.TokenProvider
+import com.d365fo.mobileops.data.security.MiddlewareGateway
 import com.d365fo.mobileops.util.AppFailure
 import com.d365fo.mobileops.util.NetworkResult
 import kotlinx.coroutines.CoroutineDispatcher
@@ -22,15 +22,14 @@ import javax.inject.Inject
 /**
  * Whether the *device* may talk to D365FO at all.
  *
- * This gate is about the handheld, not the person. Every call to D365FO needs an AAD bearer
- * token, and the device gets one as itself, from the client credentials the connection QR code
- * set (device-code sign-in was removed). Only the *field* completeness of the connection
+ * This gate is about the handheld, not the person. Every call goes through the customer's
+ * middleware with a middleware session, and the device gets one as itself, signed with its
+ * device key (set up with a device setup code). Only the *field* completeness of the connection
  * settings used to gate [SessionState.Ready] - confirmed live as a real gap: a device whose
- * fields are filled in but whose secret is wrong or revoked still read as Ready, so the failure
- * only ever surfaced later, confusingly, at a
- * worker's own sign-in attempt. [refresh] now also waits on the token check itself before
- * confirming Ready, precisely so a device that cannot actually get a token lands on
- * [NotConfiguredScreen]'s "Ask a supervisor..." message instead.
+ * fields are filled in but whose sign-in is refused still read as Ready, so the failure only
+ * ever surfaced later, confusingly, at a worker's own sign-in attempt. [refresh] also checks
+ * the session itself, so a device that cannot actually get one lands on
+ * [NotConfiguredScreen]'s message instead.
  *
  * Who is holding the device is a separate question, asked by [WorkerLoginScreen] against
  * `HSMobileOpsUser`. That is the identity a posting is attributed to.
@@ -49,7 +48,7 @@ sealed interface SessionState {
 
 @HiltViewModel
 class SessionViewModel @Inject constructor(
-    private val tokenProvider: TokenProvider,
+    private val gateway: MiddlewareGateway,
     private val connectionSettings: ConnectionSettings,
     private val workerContextRepository: WorkerContextRepositoryImpl,
     private val ioDispatcher: CoroutineDispatcher,
@@ -84,37 +83,16 @@ class SessionViewModel @Inject constructor(
     }
 
     /**
-     * Decides the device gate, and starts warming the device's AAD token in the background.
+     * Decides the device gate, and starts warming the middleware session in the background.
      *
-     * The token fetch used to be left entirely to the interceptor, on the theory that fetching
-     * here would put a round trip in front of the login screen. That reasoning was backwards in
-     * practice: deferring it doesn't remove the round trip, it just moves it to land on top of
-     * the worker's own tap of "Sign in" instead. Measured on the P2mini, the AAD token request
-     * alone took 9.1 s — network/DNS/TLS latency to login.microsoftonline.com that this app has
-     * no way to shorten — stacked on top of the ~2 s the sign-in call itself costs for its
-     * deliberately slow password hash. Together that read as an 11-second "sign-in is taking
-     * time".
+     * Fired here rather than left to the first call, so it overlaps however long the worker spends
+     * typing a user name and password. Launched on its own coroutine, not awaited by the
+     * [SessionState.Ready] decision - a slow session request must not delay the sign-in screen.
      *
-     * Firing it here instead overlaps that 9 s with however long the worker spends typing a
-     * user name and password — which is normally longer than 9 s on its own. By the time they
-     * tap Sign in, the token provider usually already holds a cached token, and
-     * [AuthInterceptor] finds it instantly instead of blocking the request on a fresh fetch.
-     * Launched on its own coroutine, not awaited by the [SessionState.Ready] decision above it -
-     * a slow token fetch must not delay the sign-in screen appearing, and the overwhelmingly
-     * common case (a cached, still-valid token) resolves instantly with no network call and
-     * never touches [_state] at all.
-     *
-     * A genuine **failure** does though: it corrects [_state] away from the optimistic Ready set
-     * above, to [SessionState.SignedOut] with the real reason. Confirmed live as a real gap
-     * before this existed - [canGoLive] only checks that the connection *fields* are filled in,
-     * which is true for a device that has never completed device-code sign-in at all (or whose
-     * refresh token has since been revoked) just as much as for one that has, so Ready used to
-     * mean nothing more than "somebody typed something into Settings once". The failure used to
-     * surface only much later, confusingly, at a worker's own sign-in attempt, which had nothing
-     * to do with the actual problem. Safe to overwrite unconditionally here because [refresh] is
-     * only ever called right after launch or right after [signOut] - never mid-shift while a
-     * worker is already past this gate - so this can't yank an active worker out from under
-     * themselves over an unrelated API call's own, separately-handled failure elsewhere.
+     * A genuine **failure** does correct [_state] away from the optimistic Ready, to
+     * [SessionState.SignedOut] with the real reason (a DEVICE_INACTIVE refusal also wipes the
+     * device - see [MiddlewareGateway]). Safe to overwrite here because [refresh] is only ever
+     * called right after launch or right after [signOut] - never mid-shift.
      */
     fun refresh() {
         viewModelScope.launch(handler) {
@@ -145,14 +123,14 @@ class SessionViewModel @Inject constructor(
 
         if (connectionSettings.canGoLive()) {
             viewModelScope.launch(handler) {
-                when (val result = tokenProvider.acquireSilent()) {
+                when (val result = gateway.session()) {
                     is NetworkResult.Error -> when (result.failure) {
                         // No connection is not a broken setup: stay on the sign-in screen, where
-                        // offline sign-in works. The token is fetched again on the next call.
+                        // offline sign-in works. The session is asked for again on the next call.
                         is AppFailure.Offline, is AppFailure.Transient ->
-                            Timber.w("device session: offline, token not checked - %s", result.failure.message)
+                            Timber.w("device session: offline, session not checked - %s", result.failure.message)
                         else -> {
-                            Timber.w("device session: token check failed - %s", result.failure.message)
+                            Timber.w("device session: session check failed - %s", result.failure.message)
                             _state.value = SessionState.SignedOut(result.failure.message)
                         }
                     }
@@ -165,15 +143,9 @@ class SessionViewModel @Inject constructor(
     fun signOut() {
         Timber.i("device session: signing out")
         viewModelScope.launch(handler) {
-            // Drops the cached device token too. The next person to pick the handheld up
-            // starts from nothing rather than inheriting a live connection - refresh() right
-            // after re-proves that connection immediately, the same check a fresh launch does,
-            // so a normal sign-out lands the next worker on the sign-in screen instead of
-            // parking on NotConfiguredScreen's "cannot reach D365FO" until something else
-            // happens to call refresh() again. If the device genuinely cannot reconnect,
-            // refresh() surfaces that for real - this only removes the pointless detour for
-            // the ordinary case where it can.
-            tokenProvider.signOut()
+            // Drops the middleware session too: the next person to pick the handheld up starts
+            // from nothing, and refresh() right after re-proves the connection immediately.
+            gateway.invalidate()
             refresh()
         }
     }

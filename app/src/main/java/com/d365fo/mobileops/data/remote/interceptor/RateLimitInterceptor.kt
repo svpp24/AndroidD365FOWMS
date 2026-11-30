@@ -74,7 +74,6 @@ object IdempotentRead
  */
 @Singleton
 class RetryAfterInterceptor @Inject constructor(
-    private val router: com.d365fo.mobileops.data.security.CredentialRouter,
     private val slots: RateLimitInterceptor,
 ) : Interceptor {
 
@@ -82,22 +81,13 @@ class RetryAfterInterceptor @Inject constructor(
         val request = chain.request()
         val repeatable = request.method == "GET" ||
             request.tag(IdempotentRead::class.java) != null
-        if (!repeatable) {
-            // A posting is never retried here (the sync queue owns that), but a "too many
-            // requests" answer still counts, and still rests this device's app registration.
-            return chain.proceed(request).also { response ->
-                if (response.code == TOO_MANY_REQUESTS) {
-                    router.onThrottledReply()
-                    router.onStillThrottled(retryAfterMs(response) ?: BASE_WAIT_MS)
-                }
-            }
-        }
+        // A posting is never retried here: the sync queue owns that.
+        if (!repeatable) return chain.proceed(request)
 
         var attempt = 0
         var response = chain.proceed(request)
 
         while (response.code in THROTTLED_CODES && attempt < MAX_ATTEMPTS) {
-            if (response.code == TOO_MANY_REQUESTS) router.onThrottledReply()
             val waitMs = retryAfterMs(response) ?: (BASE_WAIT_MS shl attempt)
 
             response.close()
@@ -110,12 +100,6 @@ class RetryAfterInterceptor @Inject constructor(
             attempt++
             response = chain.proceed(request)
         }
-        // Still throttled after every retry D365FO's own Retry-After allowed: this registration's
-        // allowance is spent for now, so the next token comes from another one (CredentialRouter).
-        if (response.code == TOO_MANY_REQUESTS) {
-            router.onThrottledReply()
-            router.onStillThrottled(retryAfterMs(response) ?: MAX_WAIT_MS)
-        }
         return response
     }
 
@@ -123,7 +107,6 @@ class RetryAfterInterceptor @Inject constructor(
         response.header("Retry-After")?.toLongOrNull()?.times(1_000)?.coerceAtMost(MAX_WAIT_MS)
 
     private companion object {
-        const val TOO_MANY_REQUESTS = 429
         val THROTTLED_CODES = setOf(429, 503)
         const val MAX_ATTEMPTS = 3
         const val BASE_WAIT_MS = 1_000L

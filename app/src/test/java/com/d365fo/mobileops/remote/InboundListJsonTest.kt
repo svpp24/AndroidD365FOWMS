@@ -47,7 +47,7 @@ class InboundListJsonTest {
     fun `submitCounts sends its lines as LinesJson, not a Lines array`() {
         val body = DirectSubmitRequestBody(
             dataAreaId = "bsp", journalId = "J1", submissionId = "S1", userId = "002", deviceId = "D1",
-            submittedAtUtc = "2026-10-06T00:00:00Z", passNumber = 1, originType = "MANUAL",
+            submittedAtUtc = "2026-10-06T00:00:00Z", originType = "MANUAL",
             linesJson = rowsJson(
                 DirectCountRowDto.serializer(),
                 listOf(DirectCountRowDto(lineNumber = 3.0, countedQuantity = 2.5, markedOnly = true, countedBy = "002")),

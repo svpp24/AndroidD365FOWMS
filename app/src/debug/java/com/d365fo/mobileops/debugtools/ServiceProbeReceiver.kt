@@ -6,7 +6,7 @@ import android.content.Intent
 import android.util.Base64
 import android.util.Log
 import com.d365fo.mobileops.data.security.ConnectionSettings
-import com.d365fo.mobileops.data.security.TokenProvider
+import com.d365fo.mobileops.data.security.MiddlewareGateway
 import com.d365fo.mobileops.util.NetworkResult
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.runBlocking
@@ -20,7 +20,7 @@ import kotlin.concurrent.thread
 
 /**
  * DEBUG BUILDS ONLY (src/debug). POSTs one raw JSON body to a custom-service operation with the
- * app's own token and logs the status and answer under the tag SVCPROBE - for checking how the
+ * app's own middleware session and logs the status and answer under the tag SVCPROBE - for checking how the
  * AOS binds a request shape from adb, without the client secret ever leaving the phone. The body
  * goes base64-encoded to survive adb shell quoting. Unlike ODataProbeReceiver this can change
  * data: send only bodies that cannot (unknown ids, test journals).
@@ -33,7 +33,7 @@ import kotlin.concurrent.thread
 @AndroidEntryPoint
 class ServiceProbeReceiver : BroadcastReceiver() {
 
-    @Inject lateinit var tokenProvider: TokenProvider
+    @Inject lateinit var gateway: MiddlewareGateway
     @Inject lateinit var connectionSettings: ConnectionSettings
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -41,12 +41,11 @@ class ServiceProbeReceiver : BroadcastReceiver() {
         val body = intent.getStringExtra("body64")?.let { String(Base64.decode(it, Base64.DEFAULT)) } ?: return
         thread(name = "service-probe") {
             try {
-                val token = when (val t = runBlocking { tokenProvider.acquireSilent() }) {
-                    is NetworkResult.Success -> t.data.value
+                val token = when (val t = runBlocking { gateway.session() }) {
+                    is NetworkResult.Success -> t.data
                     else -> error("no token: ${(t as? NetworkResult.Error)?.failure?.message}")
                 }
-                val url = connectionSettings.tenant.value.resourceUrl.trimEnd('/') +
-                    "/api/services/HSMobileOpsServiceGroup/" + op
+                val url = gateway.servicesRoot() + "HSMobileOpsServiceGroup/" + op
                 val request = Request.Builder()
                     .url(url)
                     .header("Authorization", "Bearer $token")

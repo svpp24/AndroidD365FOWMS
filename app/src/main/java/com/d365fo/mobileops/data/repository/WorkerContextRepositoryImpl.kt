@@ -1,7 +1,6 @@
 package com.d365fo.mobileops.data.repository
 
 import com.d365fo.mobileops.data.security.SecureStore
-import com.d365fo.mobileops.data.security.TokenProvider
 import com.d365fo.mobileops.domain.model.WorkerContext
 import com.d365fo.mobileops.domain.repository.WorkerContextRepository
 import kotlinx.coroutines.flow.Flow
@@ -13,7 +12,6 @@ import javax.inject.Singleton
 @Singleton
 class WorkerContextRepositoryImpl @Inject constructor(
     private val secureStore: SecureStore,
-    private val tokenProvider: TokenProvider,
     private val workerSession: WorkerSessionRepository,
 ) : WorkerContextRepository {
 
@@ -70,12 +68,11 @@ class WorkerContextRepositoryImpl @Inject constructor(
     }
 
     private fun load(): WorkerContext {
-        val token = tokenProvider.cachedTokenOrNull()
-        val workerId = token?.userObjectId ?: secureStore.getString(SecureStore.KEY_WORKER_ID)
+        // The stored worker ID only: the device holds no D365FO token any more (the middleware
+        // gateway carries its own session), so there is no token identity to prefer.
+        val workerId = secureStore.getString(SecureStore.KEY_WORKER_ID)
 
         if (workerId.isNullOrBlank()) return WorkerContext.UNAUTHENTICATED
-
-        secureStore.putString(SecureStore.KEY_WORKER_ID, workerId)
 
         // The signed-in worker's own backoffice-assigned warehouse - see the class doc on
         // setRegistration. Empty before anyone has signed in, or while several warehouses are
@@ -85,7 +82,7 @@ class WorkerContextRepositoryImpl @Inject constructor(
         return WorkerContext(
             workerId = workerId,
             personnelNumber = secureStore.getString(KEY_PERSONNEL_NUMBER),
-            displayName = token?.userPrincipalName.orEmpty(),
+            displayName = "",
             deviceId = deviceId(),
             dataAreaId = secureStore.getString(KEY_DATA_AREA).orEmpty(),
             siteId = assigned?.siteId.orEmpty(),

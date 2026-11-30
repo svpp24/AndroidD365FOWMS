@@ -7,72 +7,38 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Everything needed to reach one D365FO environment. Entered on the device.
+ * Everything needed to reach one D365FO environment - through the customer's middleware, from a
+ * device setup code ([DeviceSetupQr]). The device holds no tenant, client ID or secret, and never
+ * calls D365FO directly (decision, 1 Dec 2026): [resourceUrl] only names the environment the
+ * middleware serves it.
  *
- * Signs in with client credentials only - device-code sign-in was removed (Microsoft Entra
- * security defaults block it in new tenants from 1 July 2026). [clientSecret] ships onto every
- * handheld that carries it (real cost: a rooted or backed-up device yields it), but that risk is
- * now the device owner's explicit choice per profile, not this app's only option.
+ * Settings saved by older builds may still hold a tenant, client IDs and secrets for a profile;
+ * they are not read any more, and are removed on first start ([ConnectionSettings]).
  */
 data class TenantConfig(
     val label: String = D365Environment.UAT.name,
+    /** The D365FO environment, as the middleware knows it - never called directly. */
     val resourceUrl: String = "",
-    val tenantId: String = "",
-    val clientId: String = "",
-    val clientSecret: String = "",
     /**
-     * More app registrations for client credentials, after [clientId]/[clientSecret]: each
-     * device uses one, so the fleet shares D365FO's per-registration request allowance out
-     * between them - see [CredentialPool].
-     */
-    val extraCredentials: List<AppCredential> = emptyList(),
-    /**
-     * The legal entity this profile works in, from its connection QR code. Blank for a profile
+     * The legal entity this profile works in, from its device setup code. Blank for a profile
      * saved before profiles carried one - the device's own company setting is used then.
      */
     val company: String = "",
-    /**
-     * The customer's token service, from a device setup code ([DeviceSetupQr]). Set, the device
-     * gets its tokens there with its own device key and holds no tenant, client ID or secret.
-     */
+    /** The customer's middleware, from a device setup code ([DeviceSetupQr]): every call goes there. */
     val tokenServiceUrl: String = "",
 ) {
     val usesTokenService: Boolean get() = tokenServiceUrl.isNotBlank()
 
-    /** Every registration a device may use: the main one first, then [extraCredentials]. */
-    val credentials: List<AppCredential>
-        get() = listOf(AppCredential(clientId.trim(), clientSecret.trim())) + extraCredentials
-
-    val odataRoot: String get() = "${resourceUrl.trimEnd('/')}/data/"
-    val servicesRoot: String get() = "${resourceUrl.trimEnd('/')}/api/services/"
     val host: String get() = resourceUrl.substringAfter("://").substringBefore('/')
 
-    /**
-     * Every field must be present before the app is allowed to go live. A half-filled
-     * config fails at sign-in with an opaque AAD error rather than at the point the person
-     * was actually typing, which is the moment they can still fix it.
-     */
+    /** Every field must be present before the app is allowed to go live. */
     val isComplete: Boolean get() = validationError() == null
 
     fun validationError(): String? = when {
         resourceUrl.isBlank() -> "Environment URL is required"
         !resourceUrl.startsWith("https://") -> "Environment URL must start with https://"
-        usesTokenService && !tokenServiceUrl.startsWith("https://") -> "Token service address must start with https://"
-        usesTokenService -> null
-        tenantId.isBlank() -> "Directory (tenant) ID is required"
-        clientId.isBlank() -> "Application (client) ID is required"
-        clientSecret.isBlank() -> "Client secret is required"
-        extraCredentials.any { !it.isComplete } -> "Each extra app registration needs a client ID and a secret"
-        else -> null
-    }
-
-    /** Checked at token-request time. */
-    fun credentialsError(): String? = when {
-        usesTokenService -> if (resourceUrl.isBlank()) "No environment URL configured" else null
-        tenantId.isBlank() -> "No directory (tenant) ID configured"
-        clientId.isBlank() -> "No application (client) ID configured"
-        resourceUrl.isBlank() -> "No environment URL configured"
-        clientSecret.isBlank() -> "No client secret configured"
+        tokenServiceUrl.isBlank() -> "Middleware address is required - scan a device setup code"
+        !tokenServiceUrl.startsWith("https://") -> "Middleware address must start with https://"
         else -> null
     }
 }
@@ -92,12 +58,11 @@ data class TenantConfig(
  * at a freshly connected Prod profile where the custom AOS services this app posts through may
  * not be deployed yet.
  *
- * Stored through [SecureStore], so the tenant and client ids sit in EncryptedSharedPreferences
- * rather than plain prefs. Neither is secret in the cryptographic sense — a client id is
- * public by design — but together they identify the customer's tenant, and a handheld left
- * in a yard should not hand that over to anyone who pulls the app's data directory.
+ * Stored through [SecureStore], encrypted: the environment and middleware addresses identify the
+ * customer, and a handheld left in a yard should not hand that over to anyone who pulls the
+ * app's data directory.
  *
- * Entered on the device rather than compiled in: commissioning a fleet means pointing
+ * Scanned on the device rather than compiled in: commissioning a fleet means pointing
  * handhelds at UAT, then at Production, then occasionally back again. Baking that into the
  * APK turns every change into a rebuild, a re-sign and a redeploy through the MDM.
  */
@@ -109,8 +74,11 @@ class ConnectionSettings @Inject constructor(
         // Must run before the property initializers below read profile state - the same
         // init-order lesson learned the hard way elsewhere in this app (see
         // ReceivingFlowViewModel's own two-init-block comment).
-        ensureSeeded()
         mergeDuplicateProfiles()
+        // Client credentials from builds that could call D365FO directly: nothing reads them any
+        // more, and a secret nothing uses is still a secret, so it does not stay on the device.
+        loadProfileLabels().forEach(::removeLegacyCredentials)
+        LEGACY_SINGLE_SLOT_KEYS.forEach(secureStore::remove)
         // The removed device-code sign-in kept a refresh token here; a token nothing uses any
         // more is still a credential, so it does not stay on the device.
         SecureStore.LEGACY_DEVICE_CODE_KEYS.forEach(secureStore::remove)
@@ -167,7 +135,7 @@ class ConnectionSettings @Inject constructor(
         val config = matched(scanned)
         val previous = _tenant.value
         return previous.label != config.label ||
-            previous.resourceUrl != config.resourceUrl || previous.tenantId != config.tenantId
+            previous.resourceUrl != config.resourceUrl
     }
 
     /** Whether [activate] with [label] would point the device somewhere new. */
@@ -209,7 +177,7 @@ class ConnectionSettings @Inject constructor(
         }
         val previous = _tenant.value
         val changed = previous.label == config.label &&
-            (previous.resourceUrl != config.resourceUrl || previous.tenantId != config.tenantId)
+            previous.resourceUrl != config.resourceUrl
 
         writeProfile(config)
         val labels = (loadProfileLabels() + config.label).distinct()
@@ -243,8 +211,8 @@ class ConnectionSettings @Inject constructor(
     }
 
     /**
-     * Removes a saved profile - its URL and app registrations. The active one too: another saved
-     * profile then becomes active, or none is, and the device asks for a connection QR code.
+     * Removes a saved profile. The active one too: another saved profile then becomes active, or
+     * none is, and the device asks for a device setup code.
      *
      * @return true when the active target changed, meaning the caller must wipe local data.
      */
@@ -253,8 +221,6 @@ class ConnectionSettings @Inject constructor(
         if (label !in labels) return false
         val remaining = labels - label
 
-        // An empty list is stored as "", never removed: a missing key re-seeds the compiled-in
-        // defaults on the next start (see ensureSeeded), which would undo the delete.
         secureStore.putString(KEY_PROFILE_LABELS, remaining.joinToString(","))
         clearProfileFields(label)
         secureStore.remove(postingKey(label))
@@ -274,9 +240,9 @@ class ConnectionSettings @Inject constructor(
     }
 
     /**
-     * Removes the tenant, client IDs and secrets of every profile. Profiles and their URLs stay,
-     * and so does everything in the local database: no work is lost, it waits until a
-     * connection QR code is scanned again.
+     * Removes the sign-in (the middleware) of every profile. Profiles and their URLs stay, and so
+     * does everything in the local database: no work is lost, it waits until a device setup code
+     * is scanned again.
      */
     fun clearAllCredentials() {
         loadProfileLabels().forEach(::removeCredentials)
@@ -297,12 +263,19 @@ class ConnectionSettings @Inject constructor(
     }
 
     private fun removeCredentials(label: String) {
-        secureStore.remove(tenantIdKey(label))
-        secureStore.remove(clientIdKey(label))
-        secureStore.remove(clientSecretKey(label))
-        secureStore.remove(poolKey(label))
-        secureStore.remove(authTypeKey(label))
+        removeLegacyCredentials(label)
         secureStore.remove(tokenServiceKey(label))
+    }
+
+    /** What builds that could call D365FO directly kept per profile: a tenant, client IDs, secrets. */
+    private fun removeLegacyCredentials(label: String) {
+        listOf(
+            "connection_profile_tenant_id::$label",
+            "connection_profile_client_id::$label",
+            "connection_profile_client_secret::$label",
+            "connection_profile_auth_type::$label",
+            "connection_profile_client_pool::$label",
+        ).forEach(secureStore::remove)
     }
 
     /** Posting cannot be switched off any more (user, 16 Nov 2026) - kept for callers, always on. */
@@ -313,43 +286,18 @@ class ConnectionSettings @Inject constructor(
 
     fun canGoLive(): Boolean = _tenant.value.isComplete
 
-    /**
-     * Prefill from whatever was compiled in, so a developer build still works out of the box. A
-     * fleet build normally compiles nothing in and is configured by scanning the connection QR
-     * code instead (see ConnectionQr).
-     */
-    fun compiledDefaultFor(environment: D365Environment): TenantConfig = TenantConfig(
-        label = environment.name,
-        resourceUrl = environment.resourceUrl,
-        tenantId = com.d365fo.mobileops.BuildConfig.AAD_TENANT_ID,
-        clientId = com.d365fo.mobileops.BuildConfig.AAD_CLIENT_ID,
-        clientSecret = com.d365fo.mobileops.BuildConfig.AAD_CLIENT_SECRET,
-        // local.properties keeps it on one line: registrations separated by ";".
-        extraCredentials = CredentialPool.parse(
-            com.d365fo.mobileops.BuildConfig.AAD_CLIENT_POOL.replace(';', '\n'),
-        ),
-    )
-
     // --- persistence ---
 
     private fun writeProfile(config: TenantConfig) {
         val label = config.label
         secureStore.putString(resourceKey(label), config.resourceUrl.trim().trimEnd('/'))
-        secureStore.putString(tenantIdKey(label), config.tenantId.trim())
-        secureStore.putString(clientIdKey(label), config.clientId.trim())
-        secureStore.putString(clientSecretKey(label), config.clientSecret.trim())
-        secureStore.putString(poolKey(label), CredentialPool.format(config.extraCredentials))
         if (config.company.isNotBlank()) secureStore.putString(companyKey(label), config.company.trim().uppercase())
         secureStore.putString(tokenServiceKey(label), config.tokenServiceUrl.trim().trimEnd('/'))
     }
 
     private fun clearProfileFields(label: String) {
         secureStore.remove(resourceKey(label))
-        secureStore.remove(tenantIdKey(label))
-        secureStore.remove(clientIdKey(label))
-        secureStore.remove(clientSecretKey(label))
-        secureStore.remove(authTypeKey(label))
-        secureStore.remove(poolKey(label))
+        removeLegacyCredentials(label)
         secureStore.remove(companyKey(label))
         secureStore.remove(tokenServiceKey(label))
     }
@@ -359,10 +307,6 @@ class ConnectionSettings @Inject constructor(
         return TenantConfig(
             label = label,
             resourceUrl = resourceUrl,
-            tenantId = secureStore.getString(tenantIdKey(label)) ?: "",
-            clientId = secureStore.getString(clientIdKey(label)) ?: "",
-            clientSecret = secureStore.getString(clientSecretKey(label)) ?: "",
-            extraCredentials = CredentialPool.parse(secureStore.getString(poolKey(label)).orEmpty()),
             company = secureStore.getString(companyKey(label)).orEmpty(),
             tokenServiceUrl = secureStore.getString(tokenServiceKey(label)).orEmpty(),
         )
@@ -392,7 +336,7 @@ class ConnectionSettings @Inject constructor(
                     // A profile without a legal entity is only a duplicate when the server has one.
                     val withBlank = if (byCompany.size == 1) group + sameHost.filter { it.company.isBlank() } else group
                     val keep = withBlank.firstOrNull { it.label == active }
-                        ?: withBlank.firstOrNull { it.tenantId.isNotBlank() } ?: withBlank.first()
+                        ?: withBlank.firstOrNull { it.usesTokenService } ?: withBlank.first()
                     dropped += withBlank.filter { it.label != keep.label }.map { it.label }
                 }
                 // Blank-company profiles only (no legal entity anywhere): one survives.
@@ -416,53 +360,7 @@ class ConnectionSettings @Inject constructor(
     @Suppress("UNUSED_PARAMETER")
     private fun loadPosting(label: String): Boolean = true
 
-    /**
-     * Runs once, ever, the first time this class loads on a given install.
-     *
-     * Two cases: an install from before named profiles existed has its single saved connection
-     * (the old KEY_LEGACY_* slot) become the first, active profile under whatever label it
-     * already had - nothing about an existing device's behaviour changes. A genuinely fresh
-     * install instead gets one profile per environment local.properties actually compiled a URL
-     * for, active = the same fallback D365Environment.fromNameOrDefault already used to pick
-     * before profiles existed - so "supports dev/uat/prod" is true out of the box, not just
-     * once someone adds them by hand.
-     */
-    private fun ensureSeeded() {
-        if (secureStore.getString(KEY_PROFILE_LABELS) != null) return
-
-        val legacyResource = secureStore.getString(KEY_LEGACY_RESOURCE)
-        if (legacyResource != null) {
-            val label = secureStore.getString(KEY_LEGACY_LABEL)?.takeIf { it.isNotBlank() }
-                ?: D365Environment.UAT.name
-            writeProfile(
-                TenantConfig(
-                    label = label,
-                    resourceUrl = legacyResource,
-                    tenantId = secureStore.getString(KEY_LEGACY_TENANT_ID) ?: "",
-                    clientId = secureStore.getString(KEY_LEGACY_CLIENT_ID) ?: "",
-                    clientSecret = secureStore.getString(KEY_LEGACY_CLIENT_SECRET) ?: "",
-                ),
-            )
-            secureStore.getString(KEY_LEGACY_POSTING)?.let { secureStore.putString(postingKey(label), it) }
-            secureStore.putString(KEY_PROFILE_LABELS, label)
-            secureStore.putString(KEY_ACTIVE_LABEL, label)
-            return
-        }
-
-        val configured = D365Environment.entries.filter { it.isConfigured }
-        if (configured.isEmpty()) return
-
-        configured.forEach { writeProfile(compiledDefaultFor(it)) }
-        secureStore.putString(KEY_PROFILE_LABELS, configured.joinToString(",") { it.name })
-        secureStore.putString(KEY_ACTIVE_LABEL, D365Environment.fromNameOrDefault(null).name)
-    }
-
     private fun resourceKey(label: String) = "connection_profile_resource_url::$label"
-    private fun tenantIdKey(label: String) = "connection_profile_tenant_id::$label"
-    private fun clientIdKey(label: String) = "connection_profile_client_id::$label"
-    private fun clientSecretKey(label: String) = "connection_profile_client_secret::$label"
-    private fun authTypeKey(label: String) = "connection_profile_auth_type::$label"
-    private fun poolKey(label: String) = "connection_profile_client_pool::$label"
     private fun companyKey(label: String) = "connection_profile_company::$label"
     private fun tokenServiceKey(label: String) = "connection_profile_token_service::$label"
     private fun postingKey(label: String) = "connection_profile_posting_enabled::$label"
@@ -472,13 +370,13 @@ class ConnectionSettings @Inject constructor(
         /** Reuses a key SecureStore already reserved for exactly this, unused until now. */
         val KEY_ACTIVE_LABEL = SecureStore.KEY_ACTIVE_ENVIRONMENT
 
-        // Pre-profiles single-slot keys. Read once, by ensureSeeded(), on an install that had
-        // already saved a connection before profiles existed - never written again after that.
-        const val KEY_LEGACY_LABEL = "connection_label"
-        const val KEY_LEGACY_RESOURCE = "connection_resource_url"
-        const val KEY_LEGACY_TENANT_ID = "connection_tenant_id"
-        const val KEY_LEGACY_CLIENT_ID = "connection_client_id"
-        const val KEY_LEGACY_CLIENT_SECRET = "connection_client_secret"
-        const val KEY_LEGACY_POSTING = "connection_posting_enabled"
+        /**
+         * The single connection slot from before profiles existed, and its credentials: not read
+         * any more (an install that old is set up again with a device setup code), only removed.
+         */
+        val LEGACY_SINGLE_SLOT_KEYS = listOf(
+            "connection_label", "connection_resource_url", "connection_tenant_id",
+            "connection_client_id", "connection_client_secret", "connection_posting_enabled",
+        )
     }
 }

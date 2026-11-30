@@ -8,7 +8,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * What a device does when the token service says D365FO has deactivated it (Mobile devices,
+ * What a device does when the middleware says D365FO has deactivated it (Mobile devices,
  * Activate / deactivate): a lost or stolen handheld must stop holding company data. The local
  * database, the device key and the connection's credentials go; the device can be set up again
  * only with a new device setup code.
@@ -35,9 +35,9 @@ class DeviceDeactivation @Inject constructor(
     }
 
     /**
-     * [saveFirst]: false when the token service just refused this device - with no token the
+     * [saveFirst]: false when the middleware just refused this device - with no session the
      * save can't reach D365FO (and would wait on the token lock it is called from). The work
-     * then goes through the token service's backup endpoint, signed with the device key,
+     * then goes through the middleware's backup endpoint, signed with the device key,
      * before the key is deleted - so work captured offline is not lost.
      */
     suspend fun wipe(saveFirst: Boolean = true) {
@@ -55,7 +55,7 @@ class DeviceDeactivation @Inject constructor(
     private suspend fun wipeOnce(saveFirst: Boolean) = withContext(Dispatchers.IO) {
         Timber.w("device deactivated in D365FO: removing local data")
         // The device's data goes; its D365FO copy stays for a supervisor (WorkBackup.keepBeforeWipe).
-        // No D365FO token (the token service refused it): the last set goes through the token service.
+        // No session (the middleware refused it): the last set goes through its backup endpoint.
         runCatching { workBackup.get().keepBeforeWipe(saveFirst, viaTokenService = !saveFirst) }
         // The database holds this environment's data only (switching environments empties it).
         // Its key and connection go; the device's keys and connections for the other

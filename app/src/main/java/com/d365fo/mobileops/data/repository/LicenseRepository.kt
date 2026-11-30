@@ -190,9 +190,9 @@ class LicenseRepository @Inject constructor(
         }
 
         // Step 5 - the license names the customer's Entra tenant; D365FO refuses it in any other
-        // tenant, and so does the app when it is set up with a tenant GUID (a domain name cannot
-        // be compared here - D365FO's own check still applies).
-        tenantMismatch(licensePayload.entraTenantId, connectionSettings.tenant.value.tenantId)?.let {
+        // tenant. The device holds no tenant ID any more (only the middleware does), so only an
+        // unbound license is refused here - D365FO's own check still applies.
+        tenantMismatch(licensePayload.entraTenantId, "")?.let {
             return LicenseState.Blocked(it)
         }
 

@@ -54,6 +54,8 @@ object DemoBackend {
         return try {
             synchronized(lock) {
                 when {
+                    // The demo middleware's session (MiddlewareGateway.session).
+                    decodedPath.endsWith("/api/session") -> Reply(200, """{"session":"demo","expires_in":3600}""")
                     decodedPath.contains("/api/services/") -> service(decodedPath.substringAfter("/api/services/"), requestOf(body))
                     decodedPath.contains("/data/") -> odata(decodedPath.substringAfter("/data/"), query)
                     else -> ok(obj())

@@ -223,4 +223,13 @@ class DemoBackendTest {
         assertThat(DemoBackend.respond("GET", "/whatever", null, null).json).isEqualTo("{}")
         assertThat(svc("HSMobileOpsReceivingSvc", "getPurchaseOrder", "{}")).contains("NOT_FOUND")
     }
+
+    @Test
+    fun `the demo middleware answers the session and its gateway paths`() {
+        val session = DemoBackend.respond("POST", "/api/session", null, "{}")
+        assertThat(session.code).isEqualTo(200)
+        assertThat(session.json).contains("\"session\":\"demo\"")
+        // OData through the gateway (/api/data/) answers as /data/ did.
+        assertThat(DemoBackend.respond("GET", "/api/data/Unknown", "\$top=1", null).json).isEqualTo("""{"value":[]}""")
+    }
 }

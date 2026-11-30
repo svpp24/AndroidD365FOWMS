@@ -149,7 +149,6 @@ fun SettingsScreen(
     val worker by viewModel.worker.collectAsStateWithLifecycle()
     val signedInAs by viewModel.signedInAs.collectAsStateWithLifecycle()
     val test by viewModel.test.collectAsStateWithLifecycle()
-    val credentialStatus by viewModel.credentialStatus.collectAsStateWithLifecycle()
     val displayScale by viewModel.displayScale.collectAsStateWithLifecycle()
     val idleTimeout by viewModel.idleTimeout.collectAsStateWithLifecycle()
 
@@ -283,14 +282,14 @@ fun SettingsScreen(
                         viewModel = viewModel,
                     )
                     // Posting to D365FO is always on and not a setting (user, 16 Nov 2026). With no
-                    // profile there is nothing to reset either - only where the QR code comes from.
+                    // profile there is nothing to reset either - only where the setup code comes from.
                     if (profiles.isEmpty()) {
-                        Caption("Where to get the QR code")
+                        Caption("Where to get the device setup code")
                         SetupStep(1, "In D365FO open Device setup codes.")
                         SetupStep(2, "New device setup code - its QR code shows.")
-                        SetupStep(3, "Tap Scan connection QR below and point at it.")
+                        SetupStep(3, "Tap Scan device setup code below and point at it.")
                     }
-                    // Reset connection is a button beside Scan connection QR (user, 16 Nov 2026).
+                    // Reset connection is a button beside the scan button (user, 16 Nov 2026).
                 }
 
                 SettingsMenuItem.Appearance -> if (onSignOut == null) {
@@ -363,7 +362,7 @@ fun SettingsScreen(
             {
                 LaunchedEffect(Unit) { labelsBeforeScan = profiles.map { it.label }.toSet() }
                 // Reset beside Scan, the safe one left (user, 16 Nov 2026) - only with something to reset.
-                val hasCredentials = profiles.any { it.clientId.isNotBlank() || it.tenantId.isNotBlank() || it.usesTokenService }
+                val hasCredentials = profiles.any { it.usesTokenService }
                 if (profiles.isNotEmpty() && hasCredentials) {
                     ConnectionReset(viewModel = viewModel, modifier = Modifier.weight(1f))
                 }
@@ -443,11 +442,7 @@ private fun RedOutlineButton(text: String, onClick: () -> Unit, modifier: Modifi
 internal fun profileLine(profile: TenantConfig, deviceCompany: String = ""): String = listOfNotNull(
     profile.host.substringBefore('.').ifBlank { null },
     profile.company.ifBlank { deviceCompany }.ifBlank { null },
-    when {
-        profile.usesTokenService -> "Device key"
-        profile.credentials.any { it.isComplete } -> "App registration"
-        else -> null
-    },
+    if (profile.usesTokenService) "Device key" else null,
 ).joinToString(" · ")
 
 /**
@@ -731,13 +726,13 @@ private fun ConnectionProfiles(
     if (profiles.isEmpty()) {
         // The task box, as every screen (user, 18 Nov 2026) - not an info bar.
         com.d365fo.mobileops.presentation.common.focus.FocusTaskBox(
-            com.d365fo.mobileops.presentation.common.focus.FocusTask("Scan the connection QR", icon = com.d365fo.mobileops.presentation.common.focus.TaskIcons.Scan),
+            com.d365fo.mobileops.presentation.common.focus.FocusTask("Scan the device setup code", icon = com.d365fo.mobileops.presentation.common.focus.TaskIcons.Scan),
             Modifier.padding(top = 16.dp).padding(horizontal = SIDE),
         )
     }
     val active = profiles.firstOrNull { it.label == activeLabel }
     val others = profiles.filter { it.label != activeLabel }
-    fun hasSignIn(p: TenantConfig) = p.usesTokenService || p.credentials.any { it.isComplete }
+    fun hasSignIn(p: TenantConfig) = p.usesTokenService
     active?.let { profile ->
         Caption("In use")
         androidx.compose.material3.HorizontalDivider(color = colors.divider)
@@ -763,7 +758,7 @@ private fun ConnectionProfiles(
                 titleIsCode = true,
                 state = if (hasSignIn(profile)) com.d365fo.mobileops.presentation.common.focus.RowState.Plain else com.d365fo.mobileops.presentation.common.focus.RowState.Warn,
                 icon = if (hasSignIn(profile)) androidx.compose.material.icons.Icons.Filled.Dns else null,
-                subtitle = profileLine(profile) + if (hasSignIn(profile)) "" else "\nNo sign-in details. Scan its QR code.",
+                subtitle = profileLine(profile) + if (hasSignIn(profile)) "" else "\nNo sign-in details. Scan its device setup code.",
                 chevron = true,
                 onClick = { open = profile.label },
             )
@@ -804,7 +799,7 @@ private fun ConnectionProfiles(
             text = {
                 Text(
                     if (isActive) {
-                        (next?.let { "Switches to $it" } ?: "No connection until a QR code is scanned") + "; data here is cleared."
+                        (next?.let { "Switches to $it" } ?: "No connection until a device setup code is scanned") + "; data here is cleared."
                     } else {
                         ""
                     },
@@ -859,11 +854,7 @@ private fun ProfileSheet(
             SheetValue("Legal entity", profile.company.ifBlank { if (inUse) deviceCompany.ifBlank { "Not set" } else "Not set" })
             SheetValue(
                 "Sign-in",
-                when {
-                    profile.usesTokenService -> "Device key"
-                    profile.credentials.any { it.isComplete } -> "App registration"
-                    else -> "None"
-                },
+                if (profile.usesTokenService) "Device key" else "None",
             )
         }
         if (signInMissing) {
@@ -871,7 +862,7 @@ private fun ProfileSheet(
                 com.d365fo.mobileops.presentation.common.focus.BandState(
                     com.d365fo.mobileops.presentation.common.focus.BandKind.Warn,
                     "No sign-in details",
-                    "Scan a connection QR code for ${profile.host.substringBefore('.')}.",
+                    "Scan a device setup code for ${profile.host.substringBefore('.')}.",
                 ),
                 modifier = Modifier.bleed(SIDE),
             )
@@ -932,8 +923,8 @@ private fun ConnectionReset(viewModel: SettingsViewModel, modifier: Modifier = M
     var unsent by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(confirm) { unsent = if (confirm) viewModel.unsentDescription() else null }
 
-    // What it clears is said in the dialog ("Clears secrets and offline sign-ins...").
-    // As tall as Scan connection QR beside it (18 Nov 2026).
+    // What it clears is said in the dialog ("Clears sign-in details and offline sign-ins...").
+    // As tall as the scan button beside it (18 Nov 2026).
     RedOutlineButton("Reset connection", onClick = { confirm = true }, modifier = modifier.fillMaxHeight())
     if (!confirm) return
     AlertDialog(
@@ -941,7 +932,7 @@ private fun ConnectionReset(viewModel: SettingsViewModel, modifier: Modifier = M
         title = { Text("Reset connection?") },
         text = {
             Text(
-                "Clears secrets and offline sign-ins; profiles and data stay. Scan a connection QR code after." +
+                "Clears sign-in details and offline sign-ins; profiles and data stay. Scan a device setup code after." +
                     (unsent?.let { " $it stays and sends later." } ?: ""),
             )
         },
