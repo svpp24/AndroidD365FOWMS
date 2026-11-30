@@ -45,4 +45,28 @@ public class TableCountStoreTests
         Assert.Contains(company, await svc.CompaniesAsync(default));
         Assert.True((await store.GetLogAsync(company, id, default)).Count >= 6);
     }
+
+    [Fact]
+    public async Task Users_and_wrong_PINs_on_table_storage()
+    {
+        var conn = Environment.GetEnvironmentVariable("AZURITE_TABLES");
+        if (string.IsNullOrEmpty(conn)) return;
+        var dir = new HsMobileOps.TokenFunction.Users.UserDirectory(new HsMobileOps.TokenFunction.Users.TableUserStore(new TableServiceClient(conn)));
+        var co = "U" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+        var id = "T" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        const string salt = "AAECAwQFBgcICQoLDA0ODw==";
+        var user = new System.Text.Json.Nodes.JsonObject
+        {
+            ["UserId"] = id, ["Name"] = "Test", ["PasswordHash"] = HsMobileOps.TokenFunction.Users.UserDirectory.Hash("1234", salt, 1000),
+            ["PasswordSalt"] = salt, ["HashIterations"] = 1000, ["Active"] = true, ["PortalAccess"] = true, ["Warehouses"] = new System.Text.Json.Nodes.JsonArray("S0104"),
+        };
+        await dir.SyncAsync(new System.Text.Json.Nodes.JsonObject { ["Company"] = co, ["AllUserIds"] = new System.Text.Json.Nodes.JsonArray(id, "OTHER"), ["Users"] = new System.Text.Json.Nodes.JsonArray(user) }, default);
+        Assert.Equal("", (await dir.SignInAsync(id, "1234", default)).ErrorCode);
+        for (var i = 0; i < 5; i++) await dir.SignInAsync(id, "0000", default);
+        Assert.Equal("LOCKED_OUT", (await dir.SignInAsync(id, "1234", default)).ErrorCode);
+        await dir.UnlockAsync(id, default);
+        Assert.Equal("", (await dir.SignInAsync(id, "1234", default)).ErrorCode);
+        await dir.SyncAsync(new System.Text.Json.Nodes.JsonObject { ["Company"] = co, ["AllUserIds"] = new System.Text.Json.Nodes.JsonArray("OTHER"), ["Users"] = new System.Text.Json.Nodes.JsonArray() }, default);
+        Assert.Empty(await dir.ListAsync(co, default));
+    }
 }

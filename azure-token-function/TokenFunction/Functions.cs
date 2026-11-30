@@ -5,6 +5,7 @@
 //   POST /api/token     - a signed request from a set-up device -> {"access_token", "expires_in"}
 //   POST /api/backup    - a deactivated device's signed, last copy of its unsent work (to D365FO)
 //   POST /api/session   - a signed request from a set-up device -> {"session", "expires_in"} for the gateway
+//   POST /api/sync/users - D365FO pushes Hub users (X-HSMO-Push-Key = PUSH_KEY)
 //   *    /api/services/*, /api/data/*  - the gateway: the app's D365FO calls, passed on (Gateway.cs)
 //   timer nonceCleanup  - hourly, drops replay-check rows older than an hour
 //
@@ -20,7 +21,7 @@ using Microsoft.Extensions.Logging;
 namespace HsMobileOps.TokenFunction;
 
 public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonces, Lazy<SessionTokens> sessions, Lazy<Gateway> gateway,
-    Lazy<Counting.CountService> counts, ILogger<Functions> logger)
+    Lazy<Counting.CountService> counts, Lazy<Users.UserDirectory> users, ILogger<Functions> logger)
 {
     [Function("register")]
     public Task<HttpResponseData> Register(
@@ -78,6 +79,34 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
     }
 
     /// <summary>Every 5 minutes: journals still waiting go to D365FO; journals posted there are noticed.</summary>
+    /// <summary>
+    /// Hub users pushed by D365FO (HSMobileOpsMiddlewareSyncBatch). The push key (PUSH_KEY, made by
+    /// setup.ps1 and pasted into HSMobileOps middleware setup in D365FO) is the only credential.
+    /// </summary>
+    [Function("syncUsers")]
+    public async Task<HttpResponseData> SyncUsers(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "sync/users")] HttpRequestData req, CancellationToken ct)
+    {
+        var sent = req.Headers.TryGetValues("X-HSMO-Push-Key", out var v) ? v.FirstOrDefault() : null;
+        if (!Users.UserDirectory.PushKeyMatches(sent, Environment.GetEnvironmentVariable("PUSH_KEY")))
+            return await WriteAsync(req, new Result(401, new JsonObject { ["success"] = false, ["errorCode"] = "BAD_PUSH_KEY", ["message"] = "The push key is not this middleware's." }));
+        JsonObject? body;
+        try { body = JsonNode.Parse(await req.ReadAsStringAsync() ?? "") as JsonObject; }
+        catch (JsonException) { body = null; }
+        if (body is null)
+            return await WriteAsync(req, new Result(400, new JsonObject { ["success"] = false, ["errorCode"] = "INVALID_REQUEST", ["message"] = "Body must be a JSON object." }));
+        try
+        {
+            var (stored, removed) = await users.Value.SyncAsync(body, ct);
+            logger.LogInformation("users pushed for {Company}: {Stored} stored, {Removed} removed", body["Company"]?.ToString(), stored, removed);
+            return await WriteAsync(req, new Result(200, new JsonObject { ["success"] = true, ["stored"] = stored, ["removed"] = removed }));
+        }
+        catch (Exception e) when (e is ArgumentException or JsonException)
+        {
+            return await WriteAsync(req, new Result(400, new JsonObject { ["success"] = false, ["errorCode"] = "INVALID_REQUEST", ["message"] = e.Message }));
+        }
+    }
+
     [Function("countSweep")]
     public async Task CountSweep([TimerTrigger("0 */5 * * * *")] TimerInfo timer, CancellationToken ct)
     {

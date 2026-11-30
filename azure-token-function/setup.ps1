@@ -109,6 +109,19 @@ if ($hasKey -ne '1') {
     Az functionapp config appsettings set -n $Name -g $ResourceGroup -o none --settings "SESSION_KEY=$([Convert]::ToBase64String($bytes))"
 }
 
+# The key D365FO sends with its Hub user pushes (HSMobileOps middleware setup). Made once and shown
+# here once: paste it into D365FO, where it is kept encrypted and can't be read back.
+$hasPush = Az functionapp config appsettings list -n $Name -g $ResourceGroup --query "[?name=='PUSH_KEY'] | length(@)" -o tsv
+if ($hasPush -ne '1') {
+    $bytes = New-Object byte[] 32
+    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    $pushKey = [Convert]::ToBase64String($bytes)
+    Az functionapp config appsettings set -n $Name -g $ResourceGroup -o none --settings "PUSH_KEY=$pushKey"
+    Write-Host ""
+    Write-Host "Push key for D365FO (HSMobileOps > Setup > Middleware setup) - shown once:" -ForegroundColor Yellow
+    Write-Host $pushKey
+}
+
 # Deploy the built code (token-function.zip, or publish it now).
 $zip = Join-Path $PSScriptRoot 'token-function.zip'
 if (-not (Test-Path $zip)) { & (Join-Path $PSScriptRoot 'publish.ps1') }
