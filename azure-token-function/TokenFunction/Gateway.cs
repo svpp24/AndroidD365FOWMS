@@ -1,5 +1,6 @@
 // The gateway: every call the handheld makes to D365FO, except item/barcode/variant sync, comes
-// here and is passed on unchanged (docs/middleware-spec.md, phase 1).
+// here and is passed on unchanged (docs/middleware-spec.md, phase 1) - except what the middleware
+// answers itself: bin counts (Counting/CountBinApi.cs) and the hub's own services (Hub/AppApi.cs).
 //
 //   /api/services/{path}  ->  {D365FO}/api/services/{path}   HSMobileOps custom services only
 //   /api/data/{path}      ->  {D365FO}/data/{path}           the OData entities the app reads
@@ -21,7 +22,7 @@ public sealed record GatewayRequest(
 public sealed record GatewayAnswer(int Status, IReadOnlyDictionary<string, string> Headers, byte[] Body);
 
 public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpClient http, ILogger logger, Func<DateTimeOffset>? clock = null,
-    Counting.CountBinApi? countBins = null)
+    Counting.CountBinApi? countBins = null, Hub.AppApi? app = null)
 {
     public const string ServicesPrefix = "HSMobileOpsServiceGroup/";
 
@@ -73,15 +74,15 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
         string token;
         try
         {
-            if (!await tokens.DeviceActiveAsync(session.DeviceId, session.Resource, ct))
-                return Error(403, "DEVICE_INACTIVE", "This device has been deactivated in D365FO.");
+            var device = await tokens.DeviceStateAsync(session.DeviceId, ct);
+            if (!device.Ok)
+                return Error(403, device.ErrorCode == "DEVICE_UNKNOWN" ? "DEVICE_INACTIVE" : device.ErrorCode, device.Message);
             // Bin counts live in the middleware: answered here, not passed on.
             if (countBins is not null && req.Kind == "services" && req.Path.StartsWith(Counting.CountBinApi.Prefix, StringComparison.Ordinal))
-            {
-                using var buffer = new MemoryStream();
-                if (req.Body is not null) await req.Body.CopyToAsync(buffer, ct);
-                return await countBins.HandleAsync(session, req.Path[Counting.CountBinApi.Prefix.Length..], buffer.ToArray(), ct);
-            }
+                return await countBins.HandleAsync(session, req.Path[Counting.CountBinApi.Prefix.Length..], await Read(req.Body, ct), ct);
+            // Users, sessions, menus, licence, device work, sign-in log, feedback: the hub is their master.
+            if (app is not null && req.Kind == "services" && Hub.AppApi.Handles(req.Path))
+                return await app.HandleAsync(session, req.Path, await Read(req.Body, ct), ct);
             token = await tokens.ForwardTokenAsync(session.DeviceId, session.Resource, ct);
         }
         catch (ThrottledException e)
@@ -130,6 +131,13 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
                 logger.LogWarning("gateway {Path} device={Device}: D365FO answered {Status}", req.Path, session.DeviceId, (int)response.StatusCode);
             return new GatewayAnswer((int)response.StatusCode, headers, body);
         }
+    }
+
+    private static async Task<byte[]> Read(Stream? body, CancellationToken ct)
+    {
+        using var buffer = new MemoryStream();
+        if (body is not null) await body.CopyToAsync(buffer, ct);
+        return buffer.ToArray();
     }
 
     private static GatewayAnswer Error(int status, string code, string message, int retryAfter = 0)

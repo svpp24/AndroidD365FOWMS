@@ -119,7 +119,6 @@ class FakeSubmissionStore : SubmissionStore {
             userId = "counter1",
             deviceId = "device-1",
             originType = "SCHEDULED",
-            passNumber = 1,
             startedAt = 1_000L,
             submittedAt = 2_000L,
             updatedAt = 2_000L,
@@ -141,8 +140,8 @@ class FakeSubmissionStore : SubmissionStore {
     override suspend fun markCountsDone(journalId: String, warning: String?) {
         rows[journalId] = rows.getValue(journalId).copy(countsDone = true, countsWarning = warning)
     }
-    override suspend fun recordPassResult(journalId: String, note: String?, thirdCountNeeded: Boolean) {
-        rows[journalId] = rows.getValue(journalId).copy(resultNote = note, thirdCountNeeded = thirdCountNeeded)
+    override suspend fun recordResultNote(journalId: String, note: String?) {
+        rows[journalId] = rows.getValue(journalId).copy(resultNote = note)
     }
     override suspend fun unsentExceptions(journalId: String) = exceptions.filter { it.journalId == journalId && it.sentAt == null }
     override suspend fun unsentLocationChecks(journalId: String) = locationChecks.filter { it.journalId == journalId && it.sentAt == null }
@@ -237,14 +236,6 @@ class FakeCountTransport : CountTransport {
         audits += audit
         claimTokens += claimToken
         return direct
-    }
-
-    /** Wall-to-wall: what completing a location answers, and which were asked for. */
-    var complete: TransportResult<String> = TransportResult.Ok("A-01 is complete. 2 location(s) left.")
-    val completedLocations = mutableListOf<String>()
-    override suspend fun completeLocation(journalId: String, audit: SubmissionAudit, locationId: String): TransportResult<String> {
-        completedLocations += locationId
-        return complete
     }
 
     override suspend fun submitExceptions(

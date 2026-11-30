@@ -200,9 +200,8 @@ interface JournalDao {
         """
         UPDATE invent_journal
         SET transferMode = :transferMode, locationFirst = :locationFirst, zeroStockCheck = :zeroStockCheck,
-            countMode = :countMode, passNumber = :passNumber, recountOf = :recountOf,
-            originType = :originType, priority = :priority, toleranceInfo = :toleranceInfo, abcClass = :abcClass,
-            freezeState = :freezeState, snapshotAt = :snapshotAt
+            recountOf = :recountOf,
+            originType = :originType, priority = :priority, toleranceInfo = :toleranceInfo, abcClass = :abcClass
         WHERE journalId = :journalId
         """,
     )
@@ -211,15 +210,11 @@ interface JournalDao {
         transferMode: com.d365fo.mobileops.data.local.entity.TransferMode,
         locationFirst: Boolean,
         zeroStockCheck: Boolean,
-        countMode: String,
-        passNumber: Int,
         recountOf: String?,
         originType: String,
         priority: Int,
         toleranceInfo: String?,
         abcClass: String?,
-        freezeState: String,
-        snapshotAt: Long?,
     )
 
     @Query("DELETE FROM invent_journal")

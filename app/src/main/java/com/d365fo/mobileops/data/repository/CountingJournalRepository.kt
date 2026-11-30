@@ -7,12 +7,9 @@ import com.d365fo.mobileops.data.local.dao.JournalDao
 import com.d365fo.mobileops.data.local.entity.CountingLineReferenceEntity
 import com.d365fo.mobileops.data.local.entity.TransferMode
 import com.d365fo.mobileops.domain.model.CountClaimInfo
-import com.d365fo.mobileops.domain.model.COUNT_MODE_SINGLE
 import com.d365fo.mobileops.domain.model.CountRange
-import com.d365fo.mobileops.domain.model.FREEZE_NONE
 import com.d365fo.mobileops.domain.model.ORIGIN_SCHEDULED
 import com.d365fo.mobileops.domain.model.byPriority
-import com.d365fo.mobileops.domain.model.keepsServerCounts
 import com.d365fo.mobileops.data.local.dao.MergeResult
 import com.d365fo.mobileops.data.local.entity.JournalEntity
 import com.d365fo.mobileops.data.local.entity.JournalLineEntity
@@ -175,16 +172,11 @@ class CountingJournalRepository @Inject constructor(
                             },
                             locationFirst = row.locationFirst,
                             zeroStockCheck = row.zeroStockCheck,
-                            countMode = row.countMode?.takeIf { it.isNotBlank() } ?: COUNT_MODE_SINGLE,
-                            passNumber = row.passNumber.coerceAtLeast(1),
-                            recountLines = row.recountLines,
                             recountOf = row.recountOf?.takeIf { it.isNotBlank() },
                             originType = row.originType?.takeIf { it.isNotBlank() } ?: ORIGIN_SCHEDULED,
                             priority = row.priority,
                             toleranceInfo = row.toleranceInfo?.takeIf { it.isNotBlank() },
                             abcClass = row.abcClass?.takeIf { it.isNotBlank() },
-                            freezeState = row.freezeState?.takeIf { it.isNotBlank() } ?: FREEZE_NONE,
-                            snapshotAt = Formatters.serviceDateTimeToEpochMillis(row.snapshotAtUtc),
                             controlGroupId = row.controlGroupId?.takeIf { it.isNotBlank() },
                             repeatInfo = row.repeatInfo?.takeIf { it.isNotBlank() },
                             doneNote = row.doneNote?.takeIf { it.isNotBlank() },
@@ -380,14 +372,9 @@ class CountingJournalRepository @Inject constructor(
             // submitted earlier (or on another device) comes back with its counts instead of
             // looking untouched. A non-zero COUNTEDQUANTITY is a count. Zero is ambiguous (counted
             // zero vs not counted) and only trusted when the export's zero flag says Yes.
-            // Never on a recount pass or a double-blind journal: that count is someone else's.
-            val serverCount = if (!keepsServerCounts(journal.passNumber, journal.countMode)) {
-                null
-            } else {
-                row.getCI("CountedQuantity").toPlainQuantity()
-                    ?.takeIf { it != "0" }
-                    ?: "0".takeIf { row.getCI("IsCountedQuantityZero").equals("Yes", ignoreCase = true) }
-            }
+            val serverCount = row.getCI("CountedQuantity").toPlainQuantity()
+                ?.takeIf { it != "0" }
+                ?: "0".takeIf { row.getCI("IsCountedQuantityZero").equals("Yes", ignoreCase = true) }
             JournalLineEntity(
                 journalLineId = "${journal.journalId}-$lineNumber",
                 journalId = journal.journalId,
@@ -422,9 +409,8 @@ class CountingJournalRepository @Inject constructor(
         }
         journalDao.updateCountingAttributes(
             journal.journalId, TransferMode.DMF, journal.locationFirst, journal.zeroStockCheck,
-            journal.countMode, journal.passNumber, journal.recountOf,
+            journal.recountOf,
             journal.originType, journal.priority, journal.toleranceInfo, journal.abcClass,
-            journal.freezeState, journal.snapshotAt,
         )
         // After the lines, so each reference row's journal exists (foreign key), and keyed by
         // the line id the merge actually kept.
@@ -580,7 +566,7 @@ class CountingJournalRepository @Inject constructor(
                         deviceId = audit.deviceId,
                         startedAtUtc = audit.startedAt?.let { Formatters.isoUtc(it) },
                         submittedAtUtc = Formatters.isoUtc(audit.submittedAt),
-                        passNumber = audit.passNumber,
+                        passNumber = 1,
                         originType = audit.originType,
                     ),
                 ),

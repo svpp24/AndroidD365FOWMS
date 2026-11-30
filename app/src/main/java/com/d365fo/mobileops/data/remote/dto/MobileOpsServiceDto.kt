@@ -288,20 +288,11 @@ data class JournalSummaryServiceRow(
     @SerialName("Ranges") val ranges: List<CountRangeRowDto> = emptyList(),
     @SerialName("LocationFirst") val locationFirst: Boolean = false,
     @SerialName("ZeroStockCheck") val zeroStockCheck: Boolean = false,
-    /** SINGLE or DOUBLE_BLIND. */
-    @SerialName("CountMode") val countMode: String? = null,
-    @SerialName("PassNumber") val passNumber: Int = 1,
-    /** Dual count: how many of this person's lines are recounts. */
-    @SerialName("RecountLines") val recountLines: Int = 0,
     @SerialName("RecountOf") val recountOf: String? = null,
     @SerialName("OriginType") val originType: String? = null,
     @SerialName("Priority") val priority: Int = 0,
     @SerialName("ToleranceInfo") val toleranceInfo: String? = null,
     @SerialName("AbcClass") val abcClass: String? = null,
-    /** NONE, LOCATION_FROZEN or SNAPSHOT_ONLY. */
-    @SerialName("FreezeState") val freezeState: String? = null,
-    /** No zone suffix, UTC - see Formatters.serviceDateTimeToEpochMillis. */
-    @SerialName("SnapshotAtUtc") val snapshotAtUtc: String? = null,
     @SerialName("ControlGroupId") val controlGroupId: String? = null,
     @SerialName("RepeatInfo") val repeatInfo: String? = null,
     /** Set only on a finished journal (IncludeDone): "Posted 5 Nov 2026", or why it is waiting. */
@@ -322,7 +313,7 @@ data class ScopeExportServiceRequest(
 data class ScopeExportRequestBody(
     @SerialName("DataAreaId") val dataAreaId: String,
     @SerialName("JournalId") val journalId: String,
-    /** A claimed location range of a wall-to-wall journal; both null exports the whole journal. */
+    /** A claimed location range of the journal; both null exports the whole journal. */
     @SerialName("LocationFrom") val locationFrom: String? = null,
     @SerialName("LocationTo") val locationTo: String? = null,
     @SerialName("ClaimToken") val claimToken: String? = null,
@@ -360,7 +351,8 @@ data class ImportCountsRequestBody(
     /** ISO 8601 UTC. */
     @SerialName("StartedAtUtc") val startedAtUtc: String? = null,
     @SerialName("SubmittedAtUtc") val submittedAtUtc: String? = null,
-    @SerialName("PassNumber") val passNumber: Int? = null,
+    /** Always 1: there are no second passes. Kept so the request keeps its shape. */
+    @SerialName("PassNumber") val passNumber: Int? = 1,
     @SerialName("OriginType") val originType: String? = null,
 )
 

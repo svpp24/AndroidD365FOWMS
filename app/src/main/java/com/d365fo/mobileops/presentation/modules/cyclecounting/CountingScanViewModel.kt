@@ -121,7 +121,7 @@ class CountingScanViewModel @Inject constructor(
     private val _refocus = MutableStateFlow(0)
     private var scanJob: Job? = null
 
-    /** The count is done here - back to the journal list (a focused check sent, a wall-to-wall location settled). */
+    /** The count is done here - back to the journal list (a focused check sent). */
     private val _leave = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
     val leave: kotlinx.coroutines.flow.Flow<Unit> = _leave.receiveAsFlow()
 
@@ -179,16 +179,14 @@ class CountingScanViewModel @Inject constructor(
 
     val state: StateFlow<CountingScanState> = combine(base, overlay) { b, o ->
         val byId = b.lines.associateBy { it.journalLineId }
-        // Wall-to-wall is counted location by location, with Location is empty: always.
-        val locationAvailable = flags.countLocationFirst ||
-            b.journal?.originType == com.d365fo.mobileops.domain.model.ORIGIN_WALL_TO_WALL
+        val locationAvailable = flags.countLocationFirst
         // Location, then bin, then item at a store with bins (user, 8 Nov: a location holds
-        // several bins), and wall-to-wall always: neither offers the By location switch.
+        // several bins): it does not offer the By location switch.
         val binsByLocation = o.bins.isNotEmpty() && b.lines.any { !it.locationId.isNullOrBlank() }
-        val byLocation = b.journal?.originType == com.d365fo.mobileops.domain.model.ORIGIN_WALL_TO_WALL || binsByLocation ||
+        val byLocation = binsByLocation ||
             (locationAvailable && (o.ui.byLocation ?: (b.journal?.locationFirst == true)))
-        // A journal of one location (a wall-to-wall task always) starts in it rather than asking
-        // for it: one step fewer (user, 8 Nov: too many steps).
+        // A journal of one location starts in it rather than asking for it: one step fewer
+        // (user, 8 Nov: too many steps).
         val taskLocation = b.lines
             .mapNotNull { it.locationId?.takeIf { l -> l.isNotBlank() } }
             .distinctBy { it.uppercase() }.singleOrNull()
@@ -219,11 +217,6 @@ class CountingScanViewModel @Inject constructor(
             unexpected = o.ui.unexpected,
             variantChoice = o.ui.variantChoice,
             editingException = b.exceptions.firstOrNull { it.clientId == o.ui.editingException },
-            freezeBanner = b.journal?.let { j ->
-                com.d365fo.mobileops.domain.model.freezeBanner(j.freezeState, j.snapshotAt) {
-                    com.d365fo.mobileops.util.Formatters.clockTime(it)
-                }
-            },
             locationTypes = b.lines.map { it.locationType }.distinct().sorted().takeIf { it.size > 1 }.orEmpty(),
             locations = b.lines.filter { !it.locationId.isNullOrBlank() }
                 .groupBy { it.locationId!!.uppercase() }
@@ -248,7 +241,7 @@ class CountingScanViewModel @Inject constructor(
     }
         // Off the main thread (performance plan, phase 2): every emission - each saved count, each
         // prompt and message - filters, groups and sorts every line of the journal, and a
-        // wall-to-wall journal has thousands.
+        // whole-warehouse journal has thousands.
         .flowOn(kotlinx.coroutines.Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CountingScanState())
 
@@ -717,22 +710,10 @@ class CountingScanViewModel @Inject constructor(
         viewModelScope.launch {
             val changed = capture.markLocationEmpty(journalId, prompt.locationId, workerSession.session.value?.userName)
             countingDao.deleteLineBinsAt(journalId, prompt.locationId)
-            val current = state.value
-            if (current.layout == com.d365fo.mobileops.domain.model.CountingLayout.WALL_TO_WALL) {
-                // On to the next location (user, 8 Nov): scan it here, or - a task of one
-                // location - back to the list, where End count completes it.
-                if (current.locations.size > 1) {
-                    _ui.update { it.copy(selectedLocation = null) }
-                    _message.value = ScanMessage("${prompt.locationId} empty - scan the next location", isError = false)
-                } else {
-                    _leave.trySend(Unit)
-                }
-            } else {
-                _message.value = ScanMessage(
-                    "${prompt.locationId} empty",
-                    isError = false,
-                )
-            }
+            _message.value = ScanMessage(
+                "${prompt.locationId} empty",
+                isError = false,
+            )
             _refocus.update { it + 1 }
         }
     }
@@ -1078,8 +1059,6 @@ data class CountingScanState(
     val unexpected: UnexpectedItemPrompt? = null,
     val variantChoice: UnexpectedVariantChoice? = null,
     val editingException: CountExceptionEntity? = null,
-    /** Stock-freeze banner text, from the server's freeze state. */
-    val freezeBanner: String? = null,
     /** Location types on this journal, when there is more than one - for the filter chips. */
     val locationTypes: List<String> = emptyList(),
     /** The journal's locations, for the location-first picker. */
@@ -1103,6 +1082,5 @@ data class CountingScanState(
     val showProgress: Boolean get() = layout != com.d365fo.mobileops.domain.model.CountingLayout.FOCUSED
     val showList: Boolean get() = layout != com.d365fo.mobileops.domain.model.CountingLayout.FOCUSED
     val showLocationSwitch: Boolean get() = layout == com.d365fo.mobileops.domain.model.CountingLayout.STANDARD && locationModeAvailable && !binsRequired
-    val isWallToWall: Boolean get() = layout == com.d365fo.mobileops.domain.model.CountingLayout.WALL_TO_WALL
     val focusLine: CountLine? get() = lines.singleOrNull()?.takeIf { layout == com.d365fo.mobileops.domain.model.CountingLayout.FOCUSED }
 }

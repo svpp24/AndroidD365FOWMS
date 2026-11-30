@@ -24,7 +24,6 @@ data class SubmissionAudit(
     val deviceId: String,
     val startedAt: Long?,
     val submittedAt: Long,
-    val passNumber: Int,
     val originType: String,
 )
 
@@ -34,7 +33,6 @@ fun CountSubmissionEntity.audit() = SubmissionAudit(
     deviceId = deviceId,
     startedAt = startedAt,
     submittedAt = submittedAt,
-    passNumber = passNumber,
     originType = originType,
 )
 
@@ -63,9 +61,6 @@ interface CountTransport {
     /** What was counted in which bin, before the counts themselves. */
     suspend fun submitBins(journalId: String, audit: SubmissionAudit): TransportResult<Unit> = TransportResult.Ok(Unit)
 
-    /** Wall-to-wall: the claimed location's counts are in; its answer is what the counter is told. */
-    suspend fun completeLocation(journalId: String, audit: SubmissionAudit, locationId: String): TransportResult<String> =
-        TransportResult.Ok("")
     suspend fun submitExceptions(
         journalId: String,
         audit: SubmissionAudit,
@@ -85,25 +80,18 @@ interface SubmissionStore {
     suspend fun markJournalSubmitted(journalId: String, warning: String?)
     suspend fun markJournalFailed(journalId: String, message: String)
     suspend fun markCountsDone(journalId: String, warning: String?)
-    suspend fun recordPassResult(journalId: String, note: String?, thirdCountNeeded: Boolean)
+    suspend fun recordResultNote(journalId: String, note: String?)
     suspend fun unsentExceptions(journalId: String): List<CountExceptionEntity>
     suspend fun unsentLocationChecks(journalId: String): List<CountLocationCheckEntity>
     suspend fun unsentConfirmations(journalId: String): List<com.d365fo.mobileops.data.local.entity.JournalLineEntity>
     suspend fun markExceptionsSent(journalId: String)
     suspend fun markExceptionsFailed(journalId: String, error: String)
-
-    /**
-     * After a dual count has landed: nothing of it stays on the device, or the next counter here
-     * would see it. D365FO lists the journal again for whoever still has lines to count.
-     */
-    suspend fun forgetBlindCount(journalId: String) = Unit
 }
 
 @Singleton
 class RoomSubmissionStore @Inject constructor(
     private val countingDao: CountingDao,
     private val journalDao: JournalDao,
-    private val blindCountNotices: BlindCountNotices,
 ) : SubmissionStore {
     private fun now() = System.currentTimeMillis()
     override suspend fun get(journalId: String) = countingDao.getSubmission(journalId)
@@ -118,8 +106,8 @@ class RoomSubmissionStore @Inject constructor(
         journalDao.updateStatus(journalId, JournalStatus.FAILED, SyncState.ERROR, message)
     override suspend fun markCountsDone(journalId: String, warning: String?) =
         countingDao.markCountsDone(journalId, warning, now())
-    override suspend fun recordPassResult(journalId: String, note: String?, thirdCountNeeded: Boolean) =
-        countingDao.recordPassResult(journalId, note, thirdCountNeeded)
+    override suspend fun recordResultNote(journalId: String, note: String?) =
+        countingDao.recordResultNote(journalId, note)
     override suspend fun unsentExceptions(journalId: String) = countingDao.unsentExceptions(journalId)
     override suspend fun unsentLocationChecks(journalId: String) = countingDao.unsentLocationChecks(journalId)
     override suspend fun unsentConfirmations(journalId: String) = countingDao.unsentConfirmations(journalId)
@@ -130,25 +118,6 @@ class RoomSubmissionStore @Inject constructor(
     }
     override suspend fun markExceptionsFailed(journalId: String, error: String) =
         countingDao.markExceptionsFailed(journalId, error)
-
-    override suspend fun forgetBlindCount(journalId: String) {
-        val journal = journalDao.getJournal(journalId)?.journal ?: return
-        if (journal.countMode != com.d365fo.mobileops.domain.model.COUNT_MODE_DOUBLE_BLIND) return
-        val note = countingDao.getSubmission(journalId)?.resultNote
-        countingDao.deleteClaim(journalId)
-        countingDao.deleteSubmission(journalId)
-        journalDao.deleteCountingJournal(journalId)
-        blindCountNotices.post("$journalId sent. " + (note ?: "Your counts are in D365FO."))
-    }
-}
-
-/** What the last dual count came to, for the journal list: the journal itself has left the device. */
-@Singleton
-class BlindCountNotices @Inject constructor() {
-    private val latest = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
-    val notice: kotlinx.coroutines.flow.StateFlow<String?> = latest
-    fun post(text: String) { latest.value = text }
-    fun dismiss() { latest.value = null }
 }
 
 /** What the worker should tell WorkManager. */
@@ -235,7 +204,6 @@ class CountSubmitRunner @Inject constructor(
         val emptyLocations = store.unsentLocationChecks(journalId)
         val confirmations = store.unsentConfirmations(journalId)
         if (exceptions.isEmpty() && emptyLocations.isEmpty() && confirmations.isEmpty()) {
-            completeWallToWallLocation(submission, exceptionsSent = true)
             return succeed(journalId, warning)
         }
 
@@ -245,7 +213,6 @@ class CountSubmitRunner @Inject constructor(
         ) {
             is TransportResult.Ok -> {
                 store.markExceptionsSent(journalId)
-                completeWallToWallLocation(submission, exceptionsSent = true)
                 succeed(journalId, warning)
             }
             is TransportResult.Retry -> {
@@ -259,7 +226,6 @@ class CountSubmitRunner @Inject constructor(
                     emptyLocations.size.takeIf { it > 0 }?.let { "$it empty location${if (it == 1) "" else "s"}" },
                     confirmations.size.takeIf { it > 0 }?.let { "$it verified line${if (it == 1) "" else "s"}" },
                 ).joinToString(" and ")
-                completeWallToWallLocation(submission, exceptionsSent = false)
                 succeed(
                     journalId,
                     warning = listOfNotNull(warning, "$what not sent")
@@ -268,36 +234,6 @@ class CountSubmitRunner @Inject constructor(
                 )
             }
         }
-    }
-
-    /**
-     * Wall-to-wall: a counter claims one location at a time. Once its counts (and empty check)
-     * are in, the location is completed on the server, which refuses while any line there has no
-     * count. What it says goes into the note the counter sees: done and how many are left, or why
-     * not. Before the claim is released and the journal leaves the device.
-     */
-    private suspend fun completeWallToWallLocation(submission: CountSubmissionEntity, exceptionsSent: Boolean) {
-        val journalId = submission.journalId
-        val claim = claims.localClaim(journalId) ?: return
-        val token = claim.claimToken
-        if (!token.startsWith(WALL_TO_WALL_TOKEN) || token == "${WALL_TO_WALL_TOKEN}0") return
-        val location = claim.locationFrom ?: return
-        val note = if (!exceptionsSent) {
-            "$location is not complete: its unexpected items or empty check did not go. Get the location again and end the count."
-        } else {
-            when (val result = transport.completeLocation(journalId, submission.audit(), location)) {
-                is TransportResult.Ok -> result.value
-                is TransportResult.Retry -> "$location could not be completed (${result.reason}). Get the location again and end the count to finish it."
-                is TransportResult.Fail -> "$location is not complete: ${result.message}"
-            }
-        }
-        if (note.isBlank()) return
-        val existing = store.get(journalId)
-        store.recordPassResult(
-            journalId,
-            listOfNotNull(existing?.resultNote?.takeIf { it.isNotBlank() }, note).joinToString(" "),
-            existing?.thirdCountNeeded ?: false,
-        )
     }
 
     private suspend fun runDmf(submission: CountSubmissionEntity, claimToken: String?): Stage {
@@ -355,10 +291,9 @@ class CountSubmitRunner @Inject constructor(
     private suspend fun stagedStage(journalId: String, result: TransportResult<StagedCount>): Stage = when (result) {
         is TransportResult.Ok -> {
             val count = result.value
-            store.recordPassResult(
+            store.recordResultNote(
                 journalId,
                 "Sent for review" + if (count.duplicates > 0) " - ${count.duplicates} counted twice" else "",
-                false,
             )
             Stage.Continue(warning = null)
         }
@@ -373,20 +308,7 @@ class CountSubmitRunner @Inject constructor(
         val journalId = submission.journalId
         store.update(journalId, CountSubmissionState.UPLOADING)
         return when (val result = transport.submitDirect(journalId, submission.audit(), claimToken)) {
-            is TransportResult.Ok -> {
-                val pass = result.value
-                // A plain "ACCEPTED" is what "Counts submitted to D365FO." already says - shown
-                // under it, it was a raw code. Only a result that adds something is kept.
-                val note = pass.passResult?.takeUnless { it.equals("ACCEPTED", ignoreCase = true) }
-                if (pass.thirdCountNeeded || note != null) {
-                    store.recordPassResult(
-                        journalId,
-                        note ?: "D365FO needs a third count for this journal.",
-                        pass.thirdCountNeeded,
-                    )
-                }
-                Stage.Continue(warning = null)
-            }
+            is TransportResult.Ok -> Stage.Continue(warning = null)
             is TransportResult.Retry -> {
                 store.update(journalId, CountSubmissionState.QUEUED, message = "Waiting to retry: ${result.reason}")
                 Stage.Stop(RunResult.RETRY)
@@ -412,7 +334,6 @@ class CountSubmitRunner @Inject constructor(
         store.markJournalSubmitted(journalId, warning)
         // End count gives the claim back. Best effort - the server's own expiry covers a miss.
         runCatching { claims.release(journalId) }.onFailure { Timber.w(it, "claim release failed for %s", journalId) }
-        store.forgetBlindCount(journalId)
         return RunResult.DONE
     }
 
@@ -430,9 +351,6 @@ class CountSubmitRunner @Inject constructor(
 
     companion object {
         const val MAX_ATTEMPTS = 20
-
-        /** A wall-to-wall location claim's token, from the server: W2W-<task>, or W2W-0 for no location. */
-        const val WALL_TO_WALL_TOKEN = "W2W-"
     }
 }
 

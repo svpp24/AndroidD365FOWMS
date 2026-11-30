@@ -2,12 +2,11 @@ package com.d365fo.mobileops.counting
 
 import com.d365fo.mobileops.data.counting.countingCapabilities
 import com.d365fo.mobileops.domain.counting.CounterProfile
-import com.d365fo.mobileops.domain.model.freezeBanner
 import com.d365fo.mobileops.domain.model.locationTypeLabel
 import com.google.common.truth.Truth.assertThat
 import org.junit.jupiter.api.Test
 
-class CountingRolesAndFreezeTest {
+class CountingRolesTest {
 
     private val everything = TestFlags(countSupervisor = true)
 
@@ -39,13 +38,6 @@ class CountingRolesAndFreezeTest {
 
         val worker = countingCapabilities(TestFlags(countSupervisor = true), null, sessionIsCycleCountSupervisor = false)
         assertThat(worker.canReviewVariance).isFalse()
-    }
-
-    @Test
-    fun `freeze banner says what the server decided`() {
-        assertThat(freezeBanner("NONE", null) { "x" }).isNull()
-        assertThat(freezeBanner("LOCATION_FROZEN", null) { "x" }).contains("frozen")
-        assertThat(freezeBanner("SNAPSHOT_ONLY", 1_000L) { "14:30" }).isEqualTo("Count is measured against stock at 14:30.")
     }
 
     @Test

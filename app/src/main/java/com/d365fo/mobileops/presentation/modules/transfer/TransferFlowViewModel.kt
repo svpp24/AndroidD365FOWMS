@@ -75,7 +75,6 @@ class TransferFlowViewModel @Inject constructor(
     private val opportunityCounts: com.d365fo.mobileops.data.counting.OpportunityCounts,
     private val picker: com.d365fo.mobileops.data.sync.TransferPicker,
     private val orderCreation: com.d365fo.mobileops.data.repository.OrderCreationRepository,
-    private val freezes: com.d365fo.mobileops.data.repository.WarehouseFreezeRepository,
     private val transferList: com.d365fo.mobileops.data.repository.TransferListRepository,
 ) : ViewModel() {
 
@@ -708,10 +707,6 @@ class TransferFlowViewModel @Inject constructor(
                         },
                     )
                 }
-
-                // A wall-to-wall count freezes the warehouse this end moves stock in.
-                freezes.frozenMessage(if (mode == TransferMode.SHIP) order.fromWarehouseId else order.toWarehouseId)
-                    ?.let { return fail(it) }
 
                 if (order.outstandingLineCount == 0) {
                     return fail(

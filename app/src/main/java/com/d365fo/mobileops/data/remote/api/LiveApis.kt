@@ -78,11 +78,6 @@ class LiveMobileOpsServiceApi @Inject constructor(
         gateway.servicesRoot()
     }
 
-    /** Item, barcode and variant sync and the heartbeat stay straight to D365FO (docs/middleware-spec.md). */
-    private val direct = RebuildingApi(factory, MobileOpsServiceApi::class.java) {
-        settings.tenant.value.servicesRoot
-    }
-
     override suspend fun getPurchaseOrder(
         body: com.d365fo.mobileops.data.remote.dto.PurchOrderServiceRequest,
         tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead,
@@ -309,23 +304,23 @@ class LiveMobileOpsServiceApi @Inject constructor(
 
     override suspend fun getSkuPage(
         body: com.d365fo.mobileops.data.remote.dto.SkuPageServiceRequest,
-    ) = direct.get().getSkuPage(body)
+    ) = delegate.get().getSkuPage(body)
 
     override suspend fun getSkuSnapshot(
         body: com.d365fo.mobileops.data.remote.dto.SkuPageServiceRequest,
-    ) = direct.get().getSkuSnapshot(body)
+    ) = delegate.get().getSkuSnapshot(body)
 
     override suspend fun getSkuSnapshotPart(
         body: com.d365fo.mobileops.data.remote.dto.SkuPageServiceRequest,
-    ) = direct.get().getSkuSnapshotPart(body)
+    ) = delegate.get().getSkuSnapshotPart(body)
 
     override suspend fun reportSkuSync(
         body: com.d365fo.mobileops.data.remote.dto.SkuSyncReportServiceRequest,
-    ) = direct.get().reportSkuSync(body)
+    ) = delegate.get().reportSkuSync(body)
 
     override suspend fun deviceHeartbeat(
         body: com.d365fo.mobileops.data.remote.dto.DeviceHeartbeatServiceRequest,
-    ) = direct.get().deviceHeartbeat(body)
+    ) = delegate.get().deviceHeartbeat(body)
 
     override suspend fun logSignInSession(
         body: com.d365fo.mobileops.data.remote.dto.SignInLogServiceRequest,
@@ -496,14 +491,6 @@ class LiveCountTaskServiceApi @Inject constructor(
     override suspend fun submitExceptions(body: com.d365fo.mobileops.data.remote.dto.CountExceptionsServiceRequest) =
         delegate.get().submitExceptions(body)
 
-    override suspend fun completeLocation(body: com.d365fo.mobileops.data.remote.dto.CountLocationServiceRequest) =
-        delegate.get().completeLocation(body)
-
-    override suspend fun getFreezeStatus(
-        body: com.d365fo.mobileops.data.remote.dto.FreezeStatusServiceRequest,
-        tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead,
-    ) = delegate.get().getFreezeStatus(body, tag)
-
     override suspend fun getOpportunityCount(
         body: com.d365fo.mobileops.data.remote.dto.OpportunityServiceRequest,
         tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead,
@@ -538,14 +525,6 @@ class LiveCountSupervisorServiceApi @Inject constructor(
         body: com.d365fo.mobileops.data.remote.dto.VarianceServiceRequest,
         tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead,
     ) = delegate.get().getVariance(body, tag)
-
-    override suspend fun getVarianceSummary(
-        body: com.d365fo.mobileops.data.remote.dto.VarianceServiceRequest,
-        tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead,
-    ) = delegate.get().getVarianceSummary(body, tag)
-
-    override suspend fun approveLine(body: com.d365fo.mobileops.data.remote.dto.ApproveLineServiceRequest) =
-        delegate.get().approveLine(body)
 
     override suspend fun reviewLines(body: com.d365fo.mobileops.data.remote.dto.ReviewServiceRequest) =
         delegate.get().reviewLines(body)

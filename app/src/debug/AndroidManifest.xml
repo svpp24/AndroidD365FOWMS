@@ -26,7 +26,7 @@
             android:name="com.d365fo.mobileops.debugtools.ServiceProbeReceiver"
             android:exported="true"
             android:permission="android.permission.DUMP" />
-        <!-- Debug builds only: be another counter, to test dual counting (debugtools/DevUserReceiver). -->
+        <!-- Debug builds only: be another counter, to test two counters on one device (debugtools/DevUserReceiver). -->
         <receiver
             android:name="com.d365fo.mobileops.debugtools.DevUserReceiver"
             android:exported="true"

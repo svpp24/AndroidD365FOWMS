@@ -13,12 +13,14 @@ using HsMobileOps.TokenFunction.Users;
 
 namespace HsMobileOps.TokenFunction.Portal;
 
-public sealed record PortalRequest(string Method, string Path, IReadOnlyDictionary<string, string> Query, string? Cookie, string Body, string ContentType);
+/// <param name="PublicBase">This middleware's own address (https://host), for the setup QR code.</param>
+public sealed record PortalRequest(string Method, string Path, IReadOnlyDictionary<string, string> Query, string? Cookie, string Body, string ContentType,
+    string PublicBase = "");
 
 public sealed record PortalAnswer(int Status, IReadOnlyDictionary<string, string> Headers, byte[] Body);
 
 public sealed class PortalApi(UserDirectory users, CountService counts, ICountStore store, SessionTokens sessions, Func<string> defaultResource,
-    Func<DateTimeOffset>? clock = null)
+    Func<DateTimeOffset>? clock = null, HubAdmin? hub = null)
 {
     public const string CookieName = "hsmo_portal";
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(8);
@@ -96,6 +98,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             }
             case "admin":
                 return await Admin(c, m, p, req, ct);
+            case "feedback" when hub is not null:
+                return await hub.FeedbackAsync(Caller(c, req), m, p, req.Body, req.Query, ct) ?? Fail(404, "NOT_FOUND", "No such call.");
             case "counts":
                 break;
             default:
@@ -203,6 +207,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
     {
         if (!c.Access.Admin) return Fail(403, "NO_ACCESS", "Only portal admins can open this.");
         string At(int i) => i < p.Length ? p[i] : "";
+        // The hub's pages (devices, users, menus, ...): HubAdmin.
+        if (hub is not null && await hub.AdminAsync(Caller(c, req), m, p, req.Body, req.Query, ct) is { } answer) return answer;
         switch (At(1))
         {
             case "users" when m == "GET" && p.Length == 2:
@@ -246,6 +252,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         }
         return Fail(404, "NOT_FOUND", "No such call.");
     }
+
+    private static PortalCaller Caller(Ctx c, PortalRequest req) => new(c.User.UserId, c.Company, c.Access.Admin, c.Access.Stores, req.PublicBase);
 
     public async Task<CountSetup> Setup(string company, CancellationToken ct) =>
         await store.GetSetupAsync(company, ct) is { } json ? JsonSerializer.Deserialize<CountSetup>(json, Json) ?? new CountSetup() : new CountSetup();

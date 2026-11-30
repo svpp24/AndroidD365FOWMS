@@ -23,7 +23,6 @@ import com.d365fo.mobileops.data.local.dao.WarehouseDao
 import com.d365fo.mobileops.data.local.entity.BarcodeEntity
 import com.d365fo.mobileops.data.local.entity.CountClaimEntity
 import com.d365fo.mobileops.data.local.entity.CountExceptionEntity
-import com.d365fo.mobileops.data.local.entity.CountLineAttemptEntity
 import com.d365fo.mobileops.data.local.entity.CountLocationCheckEntity
 import com.d365fo.mobileops.data.local.entity.CountSubmissionEntity
 import com.d365fo.mobileops.data.local.entity.CountingLineReferenceEntity
@@ -76,7 +75,6 @@ import com.d365fo.mobileops.data.local.entity.WorkerPermissionEntity
         CountSubmissionEntity::class,
         CountExceptionEntity::class,
         CountLocationCheckEntity::class,
-        CountLineAttemptEntity::class,
         com.d365fo.mobileops.data.local.entity.CountBinEntity::class,
         com.d365fo.mobileops.data.local.entity.CountLineBinEntity::class,
         // transfer orders
@@ -103,7 +101,7 @@ import com.d365fo.mobileops.data.local.entity.WorkerPermissionEntity
         com.d365fo.mobileops.data.local.entity.ItemUnitEntity::class,
         com.d365fo.mobileops.data.local.entity.ItemFtsEntity::class,
     ],
-    version = 27,
+    version = 28,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -558,6 +556,64 @@ abstract class D365Database : RoomDatabase() {
         }
 
         /**
+         * 27 -> 28: the posting freeze (wall-to-wall) and dual counting are gone (middleware v2,
+         * 30 Nov 2026). Drops their columns - invent_journal's passNumber, countMode, freezeState and
+         * snapshotAt, count_submission's passNumber and thirdCountNeeded - and the per-line attempt
+         * history (count_line_attempt, audit only, never sent anywhere).
+         *
+         * SQLite before 3.35 cannot drop a column, so both tables are rebuilt the way Room's own
+         * migrations do it: a new table, every row copied, the old one dropped, the new one renamed.
+         * Every journal of every kind and every unsent count submission is copied; nothing else is
+         * touched. Foreign keys are not enforced during a migration (Room turns them on when the
+         * database opens), so dropping the old journal table does not cascade to its lines.
+         */
+        private val MIGRATION_27_28 = object : androidx.room.migration.Migration(27, 28) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS `count_line_attempt`")
+
+                val journalColumns = "`journalId`, `type`, `journalNameId`, `serverJournalNumber`, `description`, " +
+                    "`journalDate`, `siteId`, `warehouseId`, `workerId`, `deviceId`, `status`, `blindCount`, " +
+                    "`varianceThresholdPercent`, `postedAt`, `countStartedAt`, `transferMode`, `originType`, " +
+                    "`locationFirst`, `zeroStockCheck`, `recountOf`, `priority`, `toleranceInfo`, `abcClass`, " +
+                    "`sync_state`, `local_modified_at`, `server_rec_id`, `etag`, `retry_count`, `last_error`"
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `_new_invent_journal` (`journalId` TEXT NOT NULL, `type` TEXT NOT NULL, " +
+                        "`journalNameId` TEXT NOT NULL, `serverJournalNumber` TEXT, `description` TEXT, " +
+                        "`journalDate` INTEGER NOT NULL, `siteId` TEXT, `warehouseId` TEXT, `workerId` TEXT NOT NULL, " +
+                        "`deviceId` TEXT NOT NULL, `status` TEXT NOT NULL, `blindCount` INTEGER NOT NULL, " +
+                        "`varianceThresholdPercent` TEXT, `postedAt` INTEGER, `countStartedAt` INTEGER, " +
+                        "`transferMode` TEXT NOT NULL, `originType` TEXT NOT NULL, `locationFirst` INTEGER NOT NULL, " +
+                        "`zeroStockCheck` INTEGER NOT NULL, `recountOf` TEXT, `priority` INTEGER NOT NULL, " +
+                        "`toleranceInfo` TEXT, `abcClass` TEXT, `sync_state` TEXT NOT NULL DEFAULT 'SYNCED', " +
+                        "`local_modified_at` INTEGER NOT NULL, `server_rec_id` INTEGER, `etag` TEXT, " +
+                        "`retry_count` INTEGER NOT NULL DEFAULT 0, `last_error` TEXT, PRIMARY KEY(`journalId`))",
+                )
+                db.execSQL("INSERT INTO `_new_invent_journal` ($journalColumns) SELECT $journalColumns FROM `invent_journal`")
+                db.execSQL("DROP TABLE `invent_journal`")
+                db.execSQL("ALTER TABLE `_new_invent_journal` RENAME TO `invent_journal`")
+                listOf("type", "status", "sync_state", "warehouseId", "local_modified_at").forEach {
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_invent_journal_$it` ON `invent_journal` (`$it`)")
+                }
+
+                val submissionColumns = "`journalId`, `submissionId`, `transferMode`, `state`, `error`, `message`, " +
+                    "`executionId`, `percent`, `userId`, `deviceId`, `originType`, `startedAt`, `submittedAt`, " +
+                    "`updatedAt`, `attempts`, `countsDone`, `countsWarning`, `exceptionsOnly`, `resultNote`"
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `_new_count_submission` (`journalId` TEXT NOT NULL, " +
+                        "`submissionId` TEXT NOT NULL, `transferMode` TEXT NOT NULL, `state` TEXT NOT NULL, " +
+                        "`error` TEXT, `message` TEXT, `executionId` TEXT, `percent` INTEGER, `userId` TEXT NOT NULL, " +
+                        "`deviceId` TEXT NOT NULL, `originType` TEXT NOT NULL, `startedAt` INTEGER, " +
+                        "`submittedAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `attempts` INTEGER NOT NULL, " +
+                        "`countsDone` INTEGER NOT NULL, `countsWarning` TEXT, `exceptionsOnly` INTEGER NOT NULL, " +
+                        "`resultNote` TEXT, PRIMARY KEY(`journalId`))",
+                )
+                db.execSQL("INSERT INTO `_new_count_submission` ($submissionColumns) SELECT $submissionColumns FROM `count_submission`")
+                db.execSQL("DROP TABLE `count_submission`")
+                db.execSQL("ALTER TABLE `_new_count_submission` RENAME TO `count_submission`")
+            }
+        }
+
+        /**
          * 24 -> 25: the word index for item search (ItemFtsEntity, performance plan, phase 3).
          * Additive: a virtual table over `item`, Room's triggers that keep it in step, and one
          * rebuild to index the items already on the device. Nothing existing is changed.
@@ -587,7 +643,7 @@ abstract class D365Database : RoomDatabase() {
                 MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
                 MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
                 MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25,
-                MIGRATION_25_26, MIGRATION_26_27,
+                MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28,
             )
     }
 }

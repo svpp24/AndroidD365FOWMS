@@ -19,7 +19,6 @@ import com.d365fo.mobileops.data.remote.error.D365ErrorMapper
 import com.d365fo.mobileops.data.repository.ImportSummary
 import com.d365fo.mobileops.data.security.CompanyProvider
 import com.d365fo.mobileops.data.security.SecureStore
-import com.d365fo.mobileops.domain.model.COUNT_MODE_DOUBLE_BLIND
 import com.d365fo.mobileops.domain.model.CountRange
 import com.d365fo.mobileops.domain.model.CountingJournalSummary
 import com.d365fo.mobileops.util.AppFailure
@@ -51,10 +50,6 @@ class DirectCountingRepository @Inject constructor(
     private data class SubmitProgress(
         val lines: Int = 0,
         val accepted: Int = 0,
-        val matched: Int = 0,
-        val mismatched: Int = 0,
-        val sameUser: Int = 0,
-        val settled: Int = 0,
     )
     private val submitProgress = java.util.concurrent.ConcurrentHashMap<String, SubmitProgress>()
 
@@ -66,7 +61,7 @@ class DirectCountingRepository @Inject constructor(
         range: CountRange?,
         claimToken: String?,
     ): NetworkResult<ImportSummary> = withContext(ioDispatcher) {
-        // In pages: a dual count journal can be a whole warehouse. A small journal is one page.
+        // In pages: a big journal can be a whole warehouse. A small journal is one page.
         val rows = ArrayList<com.d365fo.mobileops.data.remote.dto.DirectLineRowDto>()
         var fromLine = 0.0
         do {
@@ -156,9 +151,8 @@ class DirectCountingRepository @Inject constructor(
         }
         journalDao.updateCountingAttributes(
             journal.journalId, TransferMode.DIRECT, journal.locationFirst, journal.zeroStockCheck,
-            journal.countMode, journal.passNumber, journal.recountOf,
+            journal.recountOf,
             journal.originType, journal.priority, journal.toleranceInfo, journal.abcClass,
-            journal.freezeState, journal.snapshotAt,
         )
         NetworkResult.Success(ImportSummary(lines.size, merge.added, merge.removed, refreshed = alreadyOnDevice))
     }
@@ -173,11 +167,9 @@ class DirectCountingRepository @Inject constructor(
                 )
             }
             val startedByLine = journalDao.getLinesOnce(journalId).associate { it.journalLineId to it.lineCountStartedAt }
-            val doubleBlind = journalDao.getJournal(journalId)?.journal?.countMode == COUNT_MODE_DOUBLE_BLIND
 
             // In batches, like the control center's: a whole warehouse in one call outlasts the read timeout.
             var progress = submitProgress[audit.submissionId] ?: SubmitProgress()
-            var passResult: String? = null
             for (batch in counted.drop(progress.lines).chunked(LINES_PER_CALL)) {
                 val result = errorMapper.safeCall {
                     api.submitCounts(
@@ -191,7 +183,6 @@ class DirectCountingRepository @Inject constructor(
                                 deviceId = audit.deviceId,
                                 startedAtUtc = audit.startedAt?.let { Formatters.isoUtc(it) },
                                 submittedAtUtc = Formatters.isoUtc(audit.submittedAt),
-                                passNumber = audit.passNumber,
                                 originType = audit.originType,
                                 linesJson = rowsJson(DirectCountRowDto.serializer(), batch.map { line ->
                                     DirectCountRowDto(
@@ -220,37 +211,17 @@ class DirectCountingRepository @Inject constructor(
                                 ),
                             )
                         }
-                        passResult = answer.passResult?.takeIf { it.isNotBlank() }
                         progress = progress.copy(
                             lines = progress.lines + batch.size,
                             accepted = progress.accepted + answer.acceptedLines,
-                            matched = progress.matched + answer.matchedLines,
-                            mismatched = progress.mismatched + answer.mismatchedLines,
-                            sameUser = progress.sameUser + answer.sameUserLines,
-                            settled = progress.settled + answer.settledLines,
                         )
                         submitProgress[audit.submissionId] = progress
                     }
                 }
             }
             submitProgress.remove(audit.submissionId)
-            NetworkResult.Success(
-                DirectSubmitResult(
-                    acceptedLines = progress.accepted,
-                    thirdCountNeeded = progress.mismatched > 0,
-                    passResult = if (doubleBlind) dualCountSummary(progress, audit.passNumber >= 3) else passResult,
-                ),
-            )
+            NetworkResult.Success(DirectSubmitResult(acceptedLines = progress.accepted))
         }
-
-    /** What the counter is told. Counts and outcomes only: never a quantity. */
-    private fun dualCountSummary(progress: SubmitProgress, tiebreak: Boolean): String = listOfNotNull(
-        "${progress.accepted} counted",
-        "${progress.matched} matched".takeIf { progress.matched > 0 },
-        (if (tiebreak) "${progress.mismatched} for the supervisor to decide" else "${progress.mismatched} to recount").takeIf { progress.mismatched > 0 },
-        "${progress.sameUser} you had counted before, not taken".takeIf { progress.sameUser > 0 },
-        "${progress.settled} already settled, not taken".takeIf { progress.settled > 0 },
-    ).joinToString(", ") + "."
 
     /** Unexpected items and verified-empty locations - always via the direct service, whatever the journal's mode. */
     suspend fun submitExceptions(
@@ -322,41 +293,6 @@ class DirectCountingRepository @Inject constructor(
         }
     }
 
-    /**
-     * Wall-to-wall: after a location's counts are in, the server completes it. Its answer is said
-     * to the counter either way: done and how many are left, or what is still missing there.
-     */
-    suspend fun completeLocation(journalId: String, audit: SubmissionAudit, locationId: String): NetworkResult<String> =
-        withContext(ioDispatcher) {
-            val result = errorMapper.safeCall {
-                api.completeLocation(
-                    com.d365fo.mobileops.data.remote.dto.CountLocationServiceRequest(
-                        com.d365fo.mobileops.data.remote.dto.CountLocationRequestBody(
-                            dataAreaId = company(),
-                            journalId = journalId,
-                            userId = audit.userId,
-                            deviceId = audit.deviceId,
-                            locationId = locationId,
-                        ),
-                    ),
-                )
-            }
-            when (result) {
-                is NetworkResult.Error -> result
-                NetworkResult.Loading -> NetworkResult.Error(AppFailure.Fatal("unexpected Loading"))
-                is NetworkResult.Success -> if (result.data.success) {
-                    NetworkResult.Success(result.data.message?.takeIf { it.isNotBlank() } ?: "Location $locationId is complete.")
-                } else {
-                    NetworkResult.Error(
-                        AppFailure.BusinessRule(
-                            result.data.message?.takeIf { it.isNotBlank() } ?: messageFor(result.data.errorCode),
-                            d365ErrorCode = result.data.errorCode,
-                        ),
-                    )
-                }
-            }
-        }
-
     private fun messageFor(code: String?): String = when (code) {
         "JOURNAL_POSTED" -> "This journal has already been posted in D365FO."
         "JOURNAL_NOT_FOUND" -> "Journal closed."
@@ -371,9 +307,7 @@ class DirectCountingRepository @Inject constructor(
 
 private const val LINES_PER_CALL = 500
 
-/** What the server said about a DIRECT (or double-blind) submission. */
+/** What the server said about a DIRECT submission. */
 data class DirectSubmitResult(
     val acceptedLines: Int,
-    val thirdCountNeeded: Boolean = false,
-    val passResult: String? = null,
 )

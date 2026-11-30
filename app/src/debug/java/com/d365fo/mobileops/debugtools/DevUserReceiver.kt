@@ -13,7 +13,7 @@ import javax.inject.Inject
 
 /**
  * DEBUG BUILDS ONLY (src/debug). With DEV_SKIP_SIGN_IN on, makes the next start of the app run as
- * another worker, so dual counting can be tested on one device with no credentials entered. Holds
+ * another worker, so two counters can be tested on one device with no credentials entered. Holds
  * no password: D365FO knows the counter only by name in these calls. Restart the app after it.
  *
  *   adb shell am broadcast -n com.d365fo.mobileops.debug/com.d365fo.mobileops.debugtools.DevUserReceiver \

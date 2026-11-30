@@ -75,9 +75,8 @@ data class JournalCountState(
     val failedExceptions: Int = 0,
     /** Locations confirmed empty. */
     val emptyLocations: Int = 0,
-    /** What the server said about the last pass (double-blind), display only. */
-    val passNote: String? = null,
-    val thirdCountNeeded: Boolean = false,
+    /** What the server said about the submission (sent for review), display only. */
+    val resultNote: String? = null,
 ) {
     val counted: Int get() = withQuantity + markedOnly
     val notCounted: Int get() = (total - counted).coerceAtLeast(0)
@@ -89,14 +88,13 @@ data class JournalCountState(
  * Open counting journals for this worker's assigned warehouse. Loads itself on entry.
  *
  * Before data, "Get data" hands the journal to [CountingDownloadTracker]. With claims on
- * ([FeatureFlags.countClaims]) the journal - or, for a wall-to-wall journal the planner split
- * into ranges, one range picked by the worker - is claimed first, and only that range's lines
+ * ([FeatureFlags.countClaims]) the journal - or, for a journal the planner split into ranges,
+ * one range picked by the worker - is claimed first, and only that range's lines
  * are downloaded. After data, the card's state comes from Room. End count persists a submission
  * and hands it to WorkManager ([CountSubmissions]); nothing about it lives only in memory.
  */
 @HiltViewModel
 class CountingJournalListViewModel @Inject constructor(
-    private val blindCountNotices: com.d365fo.mobileops.data.counting.BlindCountNotices,
     private val journals: CountingJournalRepository,
     private val workerSession: WorkerSessionRepository,
     private val downloads: CountingDownloadTracker,
@@ -153,11 +151,6 @@ class CountingJournalListViewModel @Inject constructor(
         countingDao.observeCaptureExtras(),
     ) { journals, progress, claimRows, submissions, extras -> RoomSide(journals, progress, claimRows, submissions, extras) }
 
-    /** What the last dual count came to: the journal itself has left the device. */
-    val blindCountNotice: StateFlow<String?> get() = blindCountNotices.notice
-
-    fun dismissBlindCountNotice() = blindCountNotices.dismiss()
-
     val state: StateFlow<CountingJournalListState> = combine(
         _loaded,
         downloads.downloads,
@@ -187,15 +180,11 @@ class CountingJournalListViewModel @Inject constructor(
                     transferMode = journal.transferMode,
                     locationFirst = journal.locationFirst,
                     zeroStockCheck = journal.zeroStockCheck,
-                    countMode = journal.countMode,
-                    passNumber = journal.passNumber,
                     recountOf = journal.recountOf,
                     originType = journal.originType,
                     priority = journal.priority,
                     toleranceInfo = journal.toleranceInfo,
                     abcClass = journal.abcClass,
-                    freezeState = journal.freezeState,
-                    snapshotAt = journal.snapshotAt,
                 )
             }
         val countStates = room.journals.filter { (progressById[it.journalId]?.total ?: 0) > 0 }.associate { journal ->
@@ -212,7 +201,7 @@ class CountingJournalListViewModel @Inject constructor(
             // today's journal under hundreds of closed ones.
             journals = all,
             localOnlyIds = localOnlyIds,
-            doneIds = all.filter { isDone(it, countStates[it.journalId], it.journalId in localOnlyIds) }
+            doneIds = all.filter { isDone(it, countStates[it.journalId]) }
                 .mapTo(HashSet()) { it.journalId },
             exportStatuses = tracked
                 .filterValues { !it.imported }
@@ -267,18 +256,11 @@ class CountingJournalListViewModel @Inject constructor(
         val journal = state.value.journals.firstOrNull { it.journalId == journalId } ?: return
         val warehouseId = _loaded.value.warehouseId
         if (warehouseId.isNullOrBlank()) return
-        if (journal.doubleBlind && journal.lineCount == 0) {
-            showMessage("You have counted your lines on this journal. Use Review to see how it stands.")
-            return
-        }
-
-        // A wall-to-wall count only works by location claims and direct transfer, whatever the
-        // flags say for other journals: a location is a task, claimed by one counter.
-        if (journal.transferMode == TransferMode.DIRECT && !flags.countDirect && !journal.isWallToWall) {
+        if (journal.transferMode == TransferMode.DIRECT && !flags.countDirect) {
             showMessage("Direct transfer isn't enabled in this app.")
             return
         }
-        if (!flags.countClaims && !journal.isWallToWall) {
+        if (!flags.countClaims) {
             downloads.start(journal, warehouseId)
             return
         }
@@ -453,8 +435,7 @@ class CountingJournalListViewModel @Inject constructor(
             exceptions = extras?.exceptions ?: 0,
             failedExceptions = extras?.failedExceptions ?: 0,
             emptyLocations = extras?.emptyLocations ?: 0,
-            passNote = submission?.resultNote,
-            thirdCountNeeded = submission?.thirdCountNeeded == true,
+            resultNote = submission?.resultNote,
         )
     }
 
@@ -484,14 +465,12 @@ class CountingJournalListViewModel @Inject constructor(
 
 /**
  * Finished for this worker: posted, or its counts accepted with nothing left to do here - no
- * recount lines for them, no refused items to send again, no third count. A wall-to-wall journal
- * stays on its tab while D365FO still lists it, since other locations and passes may follow.
+ * refused items to send again.
  */
-internal fun isDone(journal: CountingJournalSummary, count: JournalCountState?, localOnly: Boolean): Boolean =
+internal fun isDone(journal: CountingJournalSummary, count: JournalCountState?): Boolean =
     journal.doneNote != null || when (count?.phase) {
         CountPhase.POSTED -> true
-        CountPhase.SUBMITTED -> count.failedExceptions == 0 && !count.thirdCountNeeded &&
-            journal.recountLines == 0 && (!journal.isWallToWall || localOnly)
+        CountPhase.SUBMITTED -> count.failedExceptions == 0
         else -> false
     }
 

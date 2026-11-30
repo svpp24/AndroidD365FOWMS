@@ -68,7 +68,6 @@ class ReturnCreateViewModel @Inject constructor(
     private val scannerBridge: HidScannerBridge,
     private val scanFeedback: com.d365fo.mobileops.presentation.common.scan.ScanFeedback,
     syncStatusProvider: SyncStatusProvider,
-    private val freezes: com.d365fo.mobileops.data.repository.WarehouseFreezeRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ReturnCreateState())
@@ -289,11 +288,6 @@ class ReturnCreateViewModel @Inject constructor(
         if (_state.value.missing != null || _state.value.busy) return
         viewModelScope.launch {
             _state.update { it.copy(busy = true, error = null) }
-            // A return ships stock out at once: not while a wall-to-wall count freezes the warehouse.
-            freezes.frozenMessage(draft.warehouseId)?.let { reason ->
-                _state.update { it.copy(busy = false, error = reason) }
-                return@launch
-            }
             val id = repository.submitReturn(userName, draft)
             _state.update {
                 ReturnCreateState(

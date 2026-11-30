@@ -152,7 +152,7 @@ object Routes {
     /** Send feedback - from any screen's feedback button (with its screenshot) or Settings. */
     const val FEEDBACK = "feedback"
 
-    /** Inventory count: Store, Cycle and Wall-to-wall count as sub-menus. See CountingHubScreen. */
+    /** Inventory count: Hazard, Wall to wall and Blind count as sub-menus. See CountingHubScreen. */
     const val COUNTING_HUB = "counting"
 
     /** Open counting journals for the worker's warehouse, of one kind or all. See CountingJournalListScreen. */
@@ -172,9 +172,6 @@ object Routes {
     const val COUNTING_VARIANCE = "counting/supervisor/variance/{journalId}"
     fun countingVariance(journalId: String) = "counting/supervisor/variance/$journalId"
 
-    /** Supervisor only: a dual count journal's disagreements, every count side by side. */
-    const val COUNTING_DUAL_REVIEW = "counting/supervisor/dual/{journalId}"
-    fun countingDualReview(journalId: String) = "counting/supervisor/dual/$journalId"
 
 
     /** A free store count for the Stock count control center. */
@@ -586,9 +583,6 @@ fun AppNavGraph(
                         onReviewVariance = { journalId ->
                             navController.navigate(Routes.countingVariance(journalId))
                         },
-                        onReviewDualCount = { journalId ->
-                            navController.navigate(Routes.countingDualReview(journalId))
-                        },
                         onStoreCount = { navController.navigate(Routes.COUNTING_STORE) },
                         onAccuracy = { navController.navigate(Routes.COUNTING_ACCURACY) },
                         onStartCounting = { journalId ->
@@ -616,15 +610,6 @@ fun AppNavGraph(
                     arguments = listOf(navArgument("journalId") { type = NavType.StringType }),
                 ) {
                     SupervisorVarianceScreen(onBack = { navController.popBackStackSafely() })
-                }
-
-                composable(
-                    Routes.COUNTING_DUAL_REVIEW,
-                    arguments = listOf(navArgument("journalId") { type = NavType.StringType }),
-                ) {
-                    com.d365fo.mobileops.presentation.modules.cyclecounting.supervisor.DualCountReviewScreen(
-                        onBack = { navController.popBackStackSafely() },
-                    )
                 }
 
                 composable(Routes.COUNTING_ACCURACY) {

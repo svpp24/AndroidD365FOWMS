@@ -103,7 +103,7 @@ import com.d365fo.mobileops.presentation.common.theme.WarehouseStatusColors
 import kotlinx.coroutines.delay
 
 /**
- * Cycle and wall-to-wall counting in the Focus design (brief sections 6 and 9), on the existing
+ * Cycle counting in the Focus design (brief sections 6 and 9), on the existing
  * steps: location (where the journal counts by location), bin (where the store has bins), then
  * items. A scan of an item opens the quantity pad for its line; the band says what the last scan
  * did and the centre shows how much of the journal is counted. The journal's lines, locations and
@@ -175,7 +175,7 @@ fun CountingScanScreen(
     }
 
     FocusScreen(
-        title = if (state.isWallToWall) "Wall-to-wall count" else "Cycle count",
+        title = "Cycle count",
         onBack = onBack,
         counter = state.currentBin ?: state.selectedLocation
             ?: "${state.counted} / ${state.totalLines}".takeIf { state.totalLines > 0 },
@@ -209,7 +209,7 @@ fun CountingScanScreen(
                     if (state.binsRequired && state.currentBin != null) {
                         MenuRow("Change bin", Icons.Default.Inventory2) { menuOpen = false; viewModel.changeBin() }
                     }
-                    if (state.isWallToWall && state.selectedLocation != null) {
+                    if (state.byLocation && state.selectedLocation != null) {
                         MenuRow("Location is empty", Icons.Default.Clear) { menuOpen = false; viewModel.requestLocationEmpty() }
                     }
                 }
@@ -223,7 +223,6 @@ fun CountingScanScreen(
             onList = { showList = true },
             onRecord = { viewModel.openUnexpected(it) },
             onUndo = viewModel::undoLastScan,
-            onEmpty = viewModel::requestLocationEmpty,
         ),
         overlay = pad,
     ) {
@@ -243,7 +242,7 @@ private fun MenuRow(text: String, icon: androidx.compose.ui.graphics.vector.Imag
 
 /**
  * The band: the last scan's result, else where the count stands - submitted, should-be-empty,
- * a stock freeze, a change of place under way, or the journal itself.
+ * a change of place under way, or the journal itself.
  */
 internal fun cycleCountBand(state: CountingScanState): BandState? {
     val message = state.message
@@ -260,12 +259,10 @@ internal fun cycleCountBand(state: CountingScanState): BandState? {
         // "A-01 empty - scan the next location": the result, without what to scan next.
         return if (band.detail?.startsWith("scan", ignoreCase = true) == true) band.copy(detail = null) else band
     }
-    val freeze = state.freezeBanner
     return when {
         state.locked -> BandState(BandKind.Info, "Submitted", "reopen to change")
         state.changingFrom != null -> BandState(BandKind.Info, "Changing place", "from ${state.changingFrom}")
         state.zeroStockCheck -> BandState(BandKind.Warn, "Should be empty", state.journalDescription)
-        freeze != null -> bandOf(BandKind.Warn, freeze)
         else -> null
     }
 }
@@ -278,7 +275,6 @@ private fun cycleCountActions(
     onList: () -> Unit,
     onRecord: (String) -> Unit,
     onUndo: () -> Unit,
-    onEmpty: () -> Unit,
 ): @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
     val message = state.message
     if (choosingLocation || choosingBin) {
@@ -297,8 +293,6 @@ private fun cycleCountActions(
         when {
             unexpected != null -> FocusButton("Record it", onClick = { onRecord(unexpected) }, primary = true, modifier = Modifier.weight(1f))
             message?.undoable == true -> FocusButton("Undo", onClick = onUndo, icon = Icons.AutoMirrored.Filled.Undo, modifier = Modifier.weight(1f))
-            state.isWallToWall && state.selectedLocation != null && !state.locked ->
-                FocusButton("Location is empty", onClick = onEmpty, modifier = Modifier.weight(1f))
         }
     }
 }
@@ -981,7 +975,7 @@ internal fun CycleCountFocusSample(kind: Int) {
         band = cycleCountBand(state),
         remaining = if (choosingLocation) null else "${state.totalLines - state.counted} lines left",
         scanPill = { com.d365fo.mobileops.presentation.common.focus.ScanPill(onTap = {}) },
-        actions = cycleCountActions(state, choosingLocation, false, {}, {}, {}, {}, {}),
+        actions = cycleCountActions(state, choosingLocation, false, {}, {}, {}, {}),
         overlay = state.prompt?.let { p -> { QuantityPadSheet(initial = p.initial, onSet = {}, onDismiss = {}) } },
     ) {
         CycleCountCenter(state, choosingLocation, false)

@@ -23,6 +23,17 @@ builder.Services.AddHttpClient("gateway", c => c.Timeout = TimeSpan.FromSeconds(
 // Lazy: a missing setting answers 503 NOT_CONFIGURED instead of stopping the host.
 builder.Services.AddSingleton(sp => new Lazy<TableNonces>(() =>
     new TableNonces(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable))));
+// The hub (docs/middleware-v2.md): what the middleware is the master of - devices, setup codes,
+// users, menus, switches, feedback, sign-in log, device work, worker sessions, check-ins.
+builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Hub.HubStores>(() => HsMobileOps.TokenFunction.Hub.HubStores.OnTables(
+    TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable), HsMobileOps.TokenFunction.Hub.AzureBlobs.FromSettings(Environment.GetEnvironmentVariable))));
+builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Hub.ID365Hub>(() =>
+    new HsMobileOps.TokenFunction.Hub.D365Hub(() => sp.GetRequiredService<Lazy<TokenService>>().Value)));
+builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Hub.DeviceRegistry>(() => new HsMobileOps.TokenFunction.Hub.DeviceRegistry(
+    sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.HubStores>>().Value, sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.ID365Hub>>().Value)));
+builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Hub.WorkBook>(() => new HsMobileOps.TokenFunction.Hub.WorkBook(
+    sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.HubStores>>().Value, sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.DeviceRegistry>>().Value)));
+
 builder.Services.AddSingleton(sp => new Lazy<TokenService>(() => new TokenService(
     Config.FromSettings(
         Environment.GetEnvironmentVariable("TENANT_ID"),
@@ -31,10 +42,12 @@ builder.Services.AddSingleton(sp => new Lazy<TokenService>(() => new TokenServic
     sp.GetRequiredService<IHttpClientFactory>().CreateClient("token-service"),
     sp.GetRequiredService<Lazy<TableNonces>>().Value,
     new ManagedIdentityAssertion(),
-    sp.GetRequiredService<ILoggerFactory>().CreateLogger<TokenService>())));
+    sp.GetRequiredService<ILoggerFactory>().CreateLogger<TokenService>(),
+    registry: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.DeviceRegistry>>().Value,
+    work: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.WorkBook>>().Value)));
 
 builder.Services.AddSingleton(sp => new Lazy<SessionTokens>(() => new SessionTokens(Environment.GetEnvironmentVariable("SESSION_KEY"))));
-// Hub users pushed by D365FO (phase 2b), for portal sign-in.
+// Hub users: the middleware is their master (v2); the portal and the handhelds sign in with them.
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Users.UserDirectory>(() => new HsMobileOps.TokenFunction.Users.UserDirectory(
     new HsMobileOps.TokenFunction.Users.TableUserStore(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)))));
 // Bin counts (phase 2): Table Storage in the same account as the replay check.
@@ -53,13 +66,37 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Portal.Po
         sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountService>>().Value,
         new HsMobileOps.TokenFunction.Counting.TableCountStore(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)),
         new SessionTokens(portalKey),
-        () => sp.GetRequiredService<Lazy<TokenService>>().Value.DefaultResource);
+        () => sp.GetRequiredService<Lazy<TokenService>>().Value.DefaultResource,
+        hub: Hub(sp));
 }));
 builder.Services.AddSingleton(sp => new Lazy<Gateway>(() => new Gateway(
     sp.GetRequiredService<Lazy<TokenService>>().Value,
     sp.GetRequiredService<Lazy<SessionTokens>>().Value,
     sp.GetRequiredService<IHttpClientFactory>().CreateClient("gateway"),
     sp.GetRequiredService<ILoggerFactory>().CreateLogger<Gateway>(),
-    countBins: new HsMobileOps.TokenFunction.Counting.CountBinApi(sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountService>>().Value))));
+    countBins: new HsMobileOps.TokenFunction.Counting.CountBinApi(sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountService>>().Value),
+    app: AppApi(sp))));
 
 builder.Build().Run();
+
+static HsMobileOps.TokenFunction.Portal.HubAdmin Hub(IServiceProvider sp)
+{
+    var stores = sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.HubStores>>().Value;
+    var users = sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Users.UserDirectory>>().Value;
+    var registry = sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.DeviceRegistry>>().Value;
+    var d365 = sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.ID365Hub>>().Value;
+    // PUBLIC_BASE_URL (optional): the address devices reach this middleware at, when not the Function App's own (a custom domain).
+    return new HsMobileOps.TokenFunction.Portal.HubAdmin(stores, users, registry, d365,
+        new HsMobileOps.TokenFunction.Hub.Importer(stores, users, d365, registry),
+        () => sp.GetRequiredService<Lazy<TokenService>>().Value.DefaultResource, () => Environment.GetEnvironmentVariable("PUBLIC_BASE_URL"));
+}
+
+static HsMobileOps.TokenFunction.Hub.AppApi AppApi(IServiceProvider sp)
+{
+    var stores = sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.HubStores>>().Value;
+    var registry = sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.DeviceRegistry>>().Value;
+    var d365 = sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.ID365Hub>>().Value;
+    return new HsMobileOps.TokenFunction.Hub.AppApi(
+        new HsMobileOps.TokenFunction.Hub.AppUserServices(sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Users.UserDirectory>>().Value, registry, d365, stores),
+        new HsMobileOps.TokenFunction.Hub.AppDeviceServices(stores, registry, d365, sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.WorkBook>>().Value));
+}

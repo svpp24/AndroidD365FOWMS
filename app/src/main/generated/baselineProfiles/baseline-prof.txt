@@ -44367,9 +44367,6 @@ SPLcom/d365fo/mobileops/data/repository/TransferOrderSummary;-><init>(Ljava/lang
 SPLcom/d365fo/mobileops/data/repository/TransferOrderSummary;->getOutbound()Z
 SPLcom/d365fo/mobileops/data/repository/TransferOrderSummary;->getReceiveDate()Ljava/lang/String;
 SPLcom/d365fo/mobileops/data/repository/TransferOrderSummary;->getShipDate()Ljava/lang/String;
-Lcom/d365fo/mobileops/data/repository/WarehouseFreezeRepository;
-PLcom/d365fo/mobileops/data/repository/WarehouseFreezeRepository;-><clinit>()V
-SPLcom/d365fo/mobileops/data/repository/WarehouseFreezeRepository;-><init>(Lcom/d365fo/mobileops/data/remote/api/CountTaskServiceApi;Lcom/d365fo/mobileops/data/remote/error/D365ErrorMapper;Lcom/d365fo/mobileops/data/security/CompanyProvider;Lkotlinx/coroutines/CoroutineDispatcher;)V
 Lcom/d365fo/mobileops/data/repository/WorkerContextRepositoryImpl;
 SPLcom/d365fo/mobileops/data/repository/WorkerContextRepositoryImpl;-><clinit>()V
 SPLcom/d365fo/mobileops/data/repository/WorkerContextRepositoryImpl;-><init>(Lcom/d365fo/mobileops/data/security/SecureStore;Lcom/d365fo/mobileops/data/security/TokenProvider;Lcom/d365fo/mobileops/data/repository/WorkerSessionRepository;)V
@@ -47363,8 +47360,6 @@ Lcom/d365fo/mobileops/presentation/modules/cyclecounting/store/StoreCountViewMod
 SPLcom/d365fo/mobileops/presentation/modules/cyclecounting/store/StoreCountViewModel_HiltModules$KeyModule;->provide()Z
 Lcom/d365fo/mobileops/presentation/modules/cyclecounting/supervisor/AccuracyReportViewModel_HiltModules$KeyModule;
 SPLcom/d365fo/mobileops/presentation/modules/cyclecounting/supervisor/AccuracyReportViewModel_HiltModules$KeyModule;->provide()Z
-Lcom/d365fo/mobileops/presentation/modules/cyclecounting/supervisor/DualCountReviewViewModel_HiltModules$KeyModule;
-SPLcom/d365fo/mobileops/presentation/modules/cyclecounting/supervisor/DualCountReviewViewModel_HiltModules$KeyModule;->provide()Z
 Lcom/d365fo/mobileops/presentation/modules/cyclecounting/supervisor/SupervisorVarianceViewModel_HiltModules$KeyModule;
 SPLcom/d365fo/mobileops/presentation/modules/cyclecounting/supervisor/SupervisorVarianceViewModel_HiltModules$KeyModule;->provide()Z
 Lcom/d365fo/mobileops/presentation/modules/dataenquiry/ItemCategoryViewModel_HiltModules$KeyModule;
@@ -47656,7 +47651,6 @@ SPLcom/d365fo/mobileops/presentation/modules/transfer/TransferFlowState;->getSte
 SPLcom/d365fo/mobileops/presentation/modules/transfer/TransferFlowState;->getTodays()Ljava/util/List;
 Lcom/d365fo/mobileops/presentation/modules/transfer/TransferFlowViewModel;
 PLcom/d365fo/mobileops/presentation/modules/transfer/TransferFlowViewModel;-><clinit>()V
-SPLcom/d365fo/mobileops/presentation/modules/transfer/TransferFlowViewModel;-><init>(Lcom/d365fo/mobileops/data/repository/TransferLookupRepository;Lcom/d365fo/mobileops/domain/repository/OnDemandLookupRepository;Lcom/d365fo/mobileops/data/repository/WorkerSessionRepository;Lcom/d365fo/mobileops/presentation/common/scan/HidScannerBridge;Lcom/d365fo/mobileops/data/repository/FlowSessionRepository;Lcom/d365fo/mobileops/presentation/common/scan/ScanFeedback;Lcom/d365fo/mobileops/data/sync/SyncQueueRepository;Lcom/d365fo/mobileops/data/sync/SyncScheduler;Lcom/d365fo/mobileops/data/security/SecureStore;Lcom/d365fo/mobileops/data/security/CompanyProvider;Lcom/d365fo/mobileops/data/local/D365Database;Lcom/d365fo/mobileops/data/sync/SyncNotifier;Lcom/d365fo/mobileops/data/sync/PostingDispatcher;Lcom/d365fo/mobileops/data/repository/PendingFlowResume;Lcom/d365fo/mobileops/data/counting/OpportunityCounts;Lcom/d365fo/mobileops/data/sync/TransferPicker;Lcom/d365fo/mobileops/data/repository/OrderCreationRepository;Lcom/d365fo/mobileops/data/repository/WarehouseFreezeRepository;Lcom/d365fo/mobileops/data/repository/TransferListRepository;)V
 SPLcom/d365fo/mobileops/presentation/modules/transfer/TransferFlowViewModel;->access$getScannerBridge$p(Lcom/d365fo/mobileops/presentation/modules/transfer/TransferFlowViewModel;)Lcom/d365fo/mobileops/presentation/common/scan/HidScannerBridge;
 SPLcom/d365fo/mobileops/presentation/modules/transfer/TransferFlowViewModel;->access$getTransferList$p(Lcom/d365fo/mobileops/presentation/modules/transfer/TransferFlowViewModel;)Lcom/d365fo/mobileops/data/repository/TransferListRepository;
 SPLcom/d365fo/mobileops/presentation/modules/transfer/TransferFlowViewModel;->access$get_state$p(Lcom/d365fo/mobileops/presentation/modules/transfer/TransferFlowViewModel;)Lkotlinx/coroutines/flow/MutableStateFlow;

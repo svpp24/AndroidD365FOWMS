@@ -41585,8 +41585,6 @@ Lcom/d365fo/mobileops/presentation/modules/cyclecounting/store/StoreCountViewMod
 SPLcom/d365fo/mobileops/presentation/modules/cyclecounting/store/StoreCountViewModel_HiltModules$KeyModule;->provide()Z
 Lcom/d365fo/mobileops/presentation/modules/cyclecounting/supervisor/AccuracyReportViewModel_HiltModules$KeyModule;
 SPLcom/d365fo/mobileops/presentation/modules/cyclecounting/supervisor/AccuracyReportViewModel_HiltModules$KeyModule;->provide()Z
-Lcom/d365fo/mobileops/presentation/modules/cyclecounting/supervisor/DualCountReviewViewModel_HiltModules$KeyModule;
-SPLcom/d365fo/mobileops/presentation/modules/cyclecounting/supervisor/DualCountReviewViewModel_HiltModules$KeyModule;->provide()Z
 Lcom/d365fo/mobileops/presentation/modules/cyclecounting/supervisor/SupervisorVarianceViewModel_HiltModules$KeyModule;
 SPLcom/d365fo/mobileops/presentation/modules/cyclecounting/supervisor/SupervisorVarianceViewModel_HiltModules$KeyModule;->provide()Z
 Lcom/d365fo/mobileops/presentation/modules/dataenquiry/ItemCategoryViewModel_HiltModules$KeyModule;

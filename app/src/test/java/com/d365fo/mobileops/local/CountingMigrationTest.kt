@@ -76,11 +76,10 @@ class CountingMigrationTest {
                 assertThat(c.moveToFirst()).isTrue()
                 assertThat(c.getString(0)).isEqualTo("12")
             }
-            db.query("SELECT status, transferMode, passNumber FROM invent_journal").use { c ->
+            db.query("SELECT status, transferMode FROM invent_journal").use { c ->
                 assertThat(c.moveToFirst()).isTrue()
                 assertThat(c.getString(0)).isEqualTo("SUBMITTED")
                 assertThat(c.getString(1)).isEqualTo("DMF")
-                assertThat(c.getInt(2)).isEqualTo(1)
             }
         } finally {
             room.close()
@@ -124,6 +123,98 @@ class CountingMigrationTest {
                 assertThat(c.moveToFirst()).isTrue()
                 assertThat(c.getString(0)).isEqualTo("ITEM1")
             }
+        } finally {
+            room.close()
+        }
+    }
+
+    /**
+     * 27 -> 28 (middleware v2): the freeze and dual-count columns and the attempt history go.
+     * Every journal of every kind, its lines, unexpected items and the unsent count submission
+     * stay - rebuilding the journal table must not cascade to its children.
+     */
+    @Test
+    fun `27 to 28 drops the freeze and dual count columns and keeps every journal and count`() {
+        createVersion(27) { db ->
+            db.execSQL(
+                "INSERT INTO invent_journal (journalId, type, journalNameId, serverJournalNumber, description, " +
+                    "journalDate, siteId, warehouseId, workerId, deviceId, status, blindCount, varianceThresholdPercent, " +
+                    "postedAt, countStartedAt, transferMode, originType, passNumber, locationFirst, zeroStockCheck, " +
+                    "countMode, recountOf, priority, toleranceInfo, abcClass, freezeState, snapshotAt, sync_state, " +
+                    "local_modified_at, server_rec_id, etag, retry_count, last_error) VALUES " +
+                    "('CNT-1', 'COUNTING', 'Count', 'CNT-1', 'Cycle', 10, NULL, 'WH1', 'w', 'd', 'PENDING_POST', 0, NULL, " +
+                    "NULL, 5, 'DIRECT', 'SCHEDULED', 2, 1, 0, 'DOUBLE_BLIND', NULL, 3, 'tol', 'A', 'LOCATION_FROZEN', 7, " +
+                    "'PENDING', 11, NULL, NULL, 0, NULL), " +
+                    "('MOV-1', 'MOVEMENT', 'Move', NULL, NULL, 20, NULL, 'WH1', 'w', 'd', 'DRAFT', 0, NULL, " +
+                    "NULL, NULL, 'DMF', 'SCHEDULED', 1, 0, 0, 'SINGLE', NULL, 0, NULL, NULL, 'NONE', NULL, " +
+                    "'PENDING', 12, NULL, NULL, 0, NULL)",
+            )
+            db.execSQL(
+                "INSERT INTO invent_journal_line (journalLineId, journalId, lineNumber, itemId, itemName, quantity, " +
+                    "unitId, countedQuantity, siteId, warehouseId, locationId, batchId, serialId, inventDimId, " +
+                    "varianceOverridden, markedCounted, capturedAt, recount, locationType, verifyOnly) VALUES " +
+                    "('CNT-1-1', 'CNT-1', 1, 'ITEM1', 'Item 1', '', 'ea', '9', NULL, 'WH1', 'A-01', NULL, NULL, NULL, " +
+                    "0, 0, 0, 0, 'PHYSICAL', 0), " +
+                    "('MOV-1-1', 'MOV-1', 1, 'ITEM2', 'Item 2', '4', 'ea', NULL, NULL, 'WH1', 'A-02', NULL, NULL, NULL, " +
+                    "0, 0, 0, 0, 'PHYSICAL', 0)",
+            )
+            db.execSQL(
+                "INSERT INTO count_exception (clientId, journalId, itemId, locationId, quantity, capturedAt) " +
+                    "VALUES ('EX-1', 'CNT-1', 'ITEM9', 'A-01', '2', 3)",
+            )
+            db.execSQL(
+                "INSERT INTO count_line_attempt (journalLineId, attemptNo, journalId, countedBy, countedAt, quantity, " +
+                    "markedOnly) VALUES ('CNT-1-1', 2, 'CNT-1', 'w', 4, '9', 0)",
+            )
+            db.execSQL(
+                "INSERT INTO count_submission (journalId, submissionId, transferMode, state, error, message, " +
+                    "executionId, percent, userId, deviceId, originType, passNumber, startedAt, submittedAt, updatedAt, " +
+                    "attempts, countsDone, countsWarning, exceptionsOnly, resultNote, thirdCountNeeded) VALUES " +
+                    "('CNT-1', 'sub-1', 'DIRECT', 'QUEUED', NULL, NULL, NULL, NULL, 'w', 'd', 'SCHEDULED', 2, 5, 6, 6, " +
+                    "1, 0, NULL, 0, 'Sent for review', 1)",
+            )
+        }
+
+        val room = Room.databaseBuilder(context, D365Database::class.java, DB)
+            .addMigrations(*D365Database.MIGRATIONS)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val db = room.openHelper.writableDatabase
+            fun columns(table: String) = db.query("PRAGMA table_info(`$table`)").use { c ->
+                buildList { while (c.moveToNext()) add(c.getString(c.getColumnIndexOrThrow("name"))) }
+            }
+            assertThat(columns("invent_journal")).containsNoneOf("passNumber", "countMode", "freezeState", "snapshotAt")
+            assertThat(columns("count_submission")).containsNoneOf("passNumber", "thirdCountNeeded")
+            db.query("SELECT name FROM sqlite_master WHERE name = 'count_line_attempt'").use { c ->
+                assertThat(c.count).isEqualTo(0)
+            }
+            db.query("SELECT journalId, status, transferMode, priority, abcClass, sync_state FROM invent_journal ORDER BY journalId").use { c ->
+                assertThat(c.count).isEqualTo(2)
+                c.moveToFirst()
+                assertThat(c.getString(0)).isEqualTo("CNT-1")
+                assertThat(c.getString(1)).isEqualTo("PENDING_POST")
+                assertThat(c.getString(2)).isEqualTo("DIRECT")
+                assertThat(c.getInt(3)).isEqualTo(3)
+                assertThat(c.getString(4)).isEqualTo("A")
+                assertThat(c.getString(5)).isEqualTo("PENDING")
+                c.moveToNext()
+                assertThat(c.getString(0)).isEqualTo("MOV-1")
+            }
+            db.query("SELECT journalLineId, countedQuantity FROM invent_journal_line ORDER BY journalLineId").use { c ->
+                assertThat(c.count).isEqualTo(2)
+                c.moveToFirst()
+                assertThat(c.getString(1)).isEqualTo("9")
+            }
+            db.query("SELECT clientId FROM count_exception").use { c -> assertThat(c.count).isEqualTo(1) }
+            db.query("SELECT submissionId, state, attempts, resultNote FROM count_submission").use { c ->
+                assertThat(c.moveToFirst()).isTrue()
+                assertThat(c.getString(0)).isEqualTo("sub-1")
+                assertThat(c.getString(1)).isEqualTo("QUEUED")
+                assertThat(c.getInt(2)).isEqualTo(1)
+                assertThat(c.getString(3)).isEqualTo("Sent for review")
+            }
+            db.query("PRAGMA foreign_key_check").use { c -> assertThat(c.count).isEqualTo(0) }
         } finally {
             room.close()
         }

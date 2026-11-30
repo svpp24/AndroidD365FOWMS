@@ -64,7 +64,8 @@ client secrets made by an older version of this script.
 | `TENANT_ID` | The customer's tenant. |
 | `D365_URLS` | Comma-separated list of the D365FO environments this service may hand out tokens for. A request for any other URL is refused. |
 | `APP_REGISTRATIONS` | `["client-id", ...]` - not secret. (`[{"id","secret"}]` from an older setup still works.) |
-| `AzureWebJobsStorage` | Set by Azure. Holds the `UsedNonces` table that the replay check uses. A connection string, or the storage reached with the identity (`AzureWebJobsStorage__accountName`) - then the identity needs *Storage Table Data Contributor* on the account. |
+| `AzureWebJobsStorage` | Set by Azure. Holds the `UsedNonces` table that the replay check uses. A connection string, or the storage reached with the identity (`AzureWebJobsStorage__accountName`) - then the identity needs *Storage Table Data Contributor* and *Storage Blob Data Contributor* on the account. The hub's tables (`Hsmo*`) and its blob container `hsmo-hub` (feedback pictures and logs, large device work) live there too. |
+| `PUBLIC_BASE_URL` | Optional. The address devices reach this middleware at, when it is not the Function App's own (a custom domain). Goes into the setup QR codes the portal makes. |
 
 ## Staying inside the free grant
 

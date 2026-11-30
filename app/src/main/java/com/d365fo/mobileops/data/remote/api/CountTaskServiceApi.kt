@@ -89,16 +89,4 @@ interface CountTaskServiceApi {
     suspend fun submitExceptions(
         @Body body: com.d365fo.mobileops.data.remote.dto.CountExceptionsServiceRequest,
     ): Response<com.d365fo.mobileops.data.remote.dto.CountExceptionsServiceResponse>
-
-    /** Wall-to-wall: a location's counts are in; the server completes it, or says what is missing. */
-    @POST("HSMobileOpsServiceGroup/HSMobileOpsCountTaskSvc/completeLocation")
-    suspend fun completeLocation(
-        @Body body: com.d365fo.mobileops.data.remote.dto.CountLocationServiceRequest,
-    ): Response<com.d365fo.mobileops.data.remote.dto.CountLocationServiceResponse>
-
-    @POST("HSMobileOpsServiceGroup/HSMobileOpsCountTaskSvc/getFreezeStatus")
-    suspend fun getFreezeStatus(
-        @Body body: com.d365fo.mobileops.data.remote.dto.FreezeStatusServiceRequest,
-        @Tag tag: IdempotentRead = IdempotentRead,
-    ): Response<com.d365fo.mobileops.data.remote.dto.FreezeStatusServiceResponse>
 }

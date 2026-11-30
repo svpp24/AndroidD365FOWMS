@@ -90,7 +90,6 @@ class ReceivingFlowViewModel @Inject constructor(
     private val stagedLines: com.d365fo.mobileops.data.repository.StagedLineRepository,
     private val opportunityCounts: com.d365fo.mobileops.data.counting.OpportunityCounts,
     private val networkPreferences: com.d365fo.mobileops.data.security.NetworkPreferences,
-    private val freezes: com.d365fo.mobileops.data.repository.WarehouseFreezeRepository,
 ) : ViewModel() {
 
     init {
@@ -783,9 +782,6 @@ class ReceivingFlowViewModel @Inject constructor(
                         return fail("${order.purchId} is for $elsewhere, not $here")
                     }
                 }
-                // A wall-to-wall count freezes the warehouse: said now, not after the scanning.
-                freezes.frozenMessage(here ?: order.warehouseId)?.let { return fail(it) }
-
                 val open = order.lines.filter { it.hasOutstanding }
                 itemsOnOrder.clear()
                 open.mapTo(itemsOnOrder) { it.itemId.lowercase() }

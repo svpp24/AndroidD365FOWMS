@@ -52,7 +52,7 @@ import com.d365fo.mobileops.presentation.common.theme.WarehouseStatusColors
 /**
  * Inventory count (user, 8 Nov): the kinds of count as sub-menus. Not every count starts as a
  * journal - Store count is a free count that becomes a journal only once the supervisor transfers
- * it in the Stock count control center. Cycle and wall-to-wall each open their own journals.
+ * it in the Stock count control center. Cycle count opens its own journals.
  * There is no Spot count (user, 8 Nov): it is the same as Store count.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -72,8 +72,8 @@ fun CountingHubScreen(
             Modifier.weight(1f).verticalScroll(androidx.compose.foundation.rememberScrollState()),
         ) {
             // Three kinds of count only (user, 10 Nov 2026): none starts with a journal - counts go to
-            // the control center and the supervisor creates the journal. Cycle count, the journal
-            // wall-to-wall count and Count accuracy are no longer on this menu.
+            // the control center and the supervisor creates the journal. Cycle count and Count
+            // accuracy are no longer on this menu; the journal wall-to-wall count is gone (30 Nov 2026).
             com.d365fo.mobileops.presentation.common.focus.FocusListRow(
                 title = com.d365fo.mobileops.data.counting.CountType.HAZARD.label,
                 icon = Icons.Default.ReportProblem, chevron = true,

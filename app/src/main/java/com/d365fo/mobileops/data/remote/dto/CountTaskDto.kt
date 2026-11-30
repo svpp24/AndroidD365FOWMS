@@ -20,7 +20,7 @@ data class CountClaimRowDto(
     @SerialName("ExpiresUtc") val expiresUtc: String? = null,
 )
 
-/** One claimable location range of a wall-to-wall journal. */
+/** One claimable location range of a journal. */
 @Serializable
 data class CountRangeRowDto(
     @SerialName("RangeId") val rangeId: String = "",
@@ -87,49 +87,6 @@ data class JournalStateServiceResponse(
     @SerialName("State") val state: String? = null,
 )
 
-/** Wall-to-wall: one location of the count, to complete (or confirm empty). */
-@Serializable
-data class CountLocationServiceRequest(@SerialName("_request") val request: CountLocationRequestBody)
-
-@Serializable
-data class CountLocationRequestBody(
-    @SerialName("DataAreaId") val dataAreaId: String,
-    @SerialName("JournalId") val journalId: String,
-    @SerialName("UserId") val userId: String,
-    @SerialName("DeviceId") val deviceId: String,
-    @SerialName("LocationId") val locationId: String,
-)
-
-@Serializable
-data class CountLocationServiceResponse(
-    @SerialName("Success") val success: Boolean = false,
-    @SerialName("ErrorCode") val errorCode: String? = null,
-    @SerialName("Message") val message: String? = null,
-    /** Locations of the count not complete yet. */
-    @SerialName("OpenTasks") val openTasks: Int = 0,
-)
-
-/** Is a warehouse frozen for a wall-to-wall count? Asked before a stock movement starts. */
-@Serializable
-data class FreezeStatusServiceRequest(@SerialName("_request") val request: FreezeStatusRequestBody)
-
-@Serializable
-data class FreezeStatusRequestBody(
-    @SerialName("DataAreaId") val dataAreaId: String,
-    @SerialName("WarehouseId") val warehouseId: String,
-)
-
-@Serializable
-data class FreezeStatusServiceResponse(
-    @SerialName("Success") val success: Boolean = false,
-    @SerialName("ErrorCode") val errorCode: String? = null,
-    @SerialName("Frozen") val frozen: Boolean = false,
-    @SerialName("JournalId") val journalId: String? = null,
-    @SerialName("Status") val status: String? = null,
-    /** The text a refused movement shows, from D365FO. */
-    @SerialName("Message") val message: String? = null,
-)
-
 @Serializable
 data class DirectLinesServiceRequest(@SerialName("_request") val request: DirectLinesRequestBody)
 
@@ -140,9 +97,9 @@ data class DirectLinesRequestBody(
     @SerialName("ClaimToken") val claimToken: String? = null,
     @SerialName("LocationFrom") val locationFrom: String? = null,
     @SerialName("LocationTo") val locationTo: String? = null,
-    /** Dual count: whose lines these are, so a line they have counted is left out. */
+    /** Who is asking. */
     @SerialName("UserId") val userId: String? = null,
-    /** Dual count pages: the last line of the page before. */
+    /** Pages: the last line of the page before. */
     @SerialName("FromLine") val fromLine: Double = 0.0,
 )
 
@@ -211,7 +168,6 @@ data class DirectLineRowDto(
     @SerialName("SizeId") val sizeId: String? = null,
     @SerialName("ColorId") val colorId: String? = null,
     @SerialName("StyleId") val styleId: String? = null,
-    @SerialName("PassNumber") val passNumber: Int = 1,
     @SerialName("Recount") val recount: Boolean = false,
     @SerialName("LocationType") val locationType: String? = null,
     @SerialName("Owner") val owner: String? = null,
@@ -240,7 +196,8 @@ data class DirectSubmitRequestBody(
     @SerialName("DeviceId") val deviceId: String,
     @SerialName("StartedAtUtc") val startedAtUtc: String? = null,
     @SerialName("SubmittedAtUtc") val submittedAtUtc: String,
-    @SerialName("PassNumber") val passNumber: Int,
+    /** Always 1: there are no second passes. Kept so the request keeps its shape. */
+    @SerialName("PassNumber") val passNumber: Int = 1,
     @SerialName("OriginType") val originType: String,
     /** The counted lines: [rowsJson] of [DirectCountRowDto]s. */
     @SerialName("LinesJson") val linesJson: String,
@@ -262,12 +219,6 @@ data class DirectSubmitServiceResponse(
     @SerialName("ErrorCode") val errorCode: String? = null,
     @SerialName("Message") val message: String? = null,
     @SerialName("AcceptedLines") val acceptedLines: Int = 0,
-    @SerialName("MatchedLines") val matchedLines: Int = 0,
-    @SerialName("MismatchedLines") val mismatchedLines: Int = 0,
-    @SerialName("SameUserLines") val sameUserLines: Int = 0,
-    @SerialName("SettledLines") val settledLines: Int = 0,
-    @SerialName("ThirdCountNeeded") val thirdCountNeeded: Boolean = false,
-    @SerialName("PassResult") val passResult: String? = null,
 )
 
 @Serializable

@@ -4,7 +4,7 @@
 // A handheld set up with a device setup code holds no client secret. It holds an EC P-256 key in
 // its Keystore; D365FO holds the public key (HSMobileOpsDeviceSetupSvc). This service holds the
 // customer's app registrations and hands out D365FO access tokens to devices that prove they hold
-// their key and that D365FO still lists as active.
+// their key and that the middleware's device registry (Hub/DeviceRegistry.cs) lists as active.
 //
 // No secrets: each app registration trusts this Function App's managed identity (a federated
 // credential). The function gets its identity's token for api://AzureADTokenExchange and hands it
@@ -123,11 +123,15 @@ public sealed class TokenService(
     INonceStore nonces,
     IAssertionSource? identity,
     ILogger logger,
-    Func<DateTimeOffset>? clock = null)
+    Func<DateTimeOffset>? clock = null,
+    Hub.DeviceRegistry? registry = null,
+    Hub.WorkBook? work = null)
 {
     private readonly Func<DateTimeOffset> _clock = clock ?? (() => DateTimeOffset.UtcNow);
     private readonly ConcurrentDictionary<(int, string), (string Token, DateTimeOffset Expires)> _tokens = new();
-    private readonly ConcurrentDictionary<(string, string), (JsonObject Answer, DateTimeOffset Expires)> _keys = new();
+
+    /// <summary>The middleware's device registry (Hub/DeviceRegistry.cs): devices and their keys are the hub's since v2.</summary>
+    private Hub.DeviceRegistry Registry => registry ?? throw new UnavailableException("the device registry is not configured");
 
     /// <summary>Test hook: forget the cached app tokens.</summary>
     internal void ClearTokenCache() => _tokens.Clear();
@@ -220,15 +224,6 @@ public sealed class TokenService(
         return JsonNode.Parse(raw)!.AsObject();
     }
 
-    private async Task<JsonObject> DeviceKeyAsync(string resource, string deviceId, CancellationToken ct)
-    {
-        if (_keys.TryGetValue((resource, deviceId), out var cached) && cached.Expires > _clock())
-            return cached.Answer;
-        var answer = await D365Async(resource, deviceId, "getDeviceKey", new JsonObject { ["DeviceId"] = deviceId }, ct);
-        _keys[(resource, deviceId)] = (answer, _clock().AddSeconds(Protocol.DeviceKeyCacheSeconds));
-        return answer;
-    }
-
     public string? Allowed(string? url)
     {
         var normalized = Protocol.Normalize(url ?? "");
@@ -250,20 +245,11 @@ public sealed class TokenService(
             return Fail(400, "UNKNOWN_ENVIRONMENT", "This token service does not serve that D365FO environment.", success: false);
         if (!Protocol.VerifyDeviceSignature(publicKey, Protocol.RegisterText(code, deviceId, publicKey), signature))
             return Fail(400, "BAD_SIGNATURE", "The device key signature is not valid.", success: false);
-        JsonObject answer;
         try
         {
-            answer = await D365Async(resource, deviceId, "registerDeviceKey", new JsonObject
-            {
-                ["Code"] = code.Trim().ToUpperInvariant(),
-                ["DeviceId"] = deviceId,
-                ["PublicKey"] = publicKey,
-                ["DeviceBrand"] = Clip(Str(body, "deviceBrand"), 60),
-                ["DeviceModel"] = Clip(Str(body, "deviceModel"), 60),
-                ["Platform"] = Clip(Str(body, "platform"), 20),
-                ["PlatformVersion"] = Clip(Str(body, "platformVersion"), 20),
-                ["AppVersionName"] = Clip(Str(body, "appVersionName"), 40),
-            }, ct);
+            var answer = await Registry.RegisterAsync(code, deviceId, publicKey, Clip(Str(body, "deviceBrand"), 60), Clip(Str(body, "deviceModel"), 60),
+                Clip(Str(body, "platform"), 20), Clip(Str(body, "platformVersion"), 20), Clip(Str(body, "appVersionName"), 40), ct);
+            return new Result(200, answer);
         }
         catch (ThrottledException e)
         {
@@ -273,17 +259,6 @@ public sealed class TokenService(
         {
             return Fail(503, "D365_UNAVAILABLE", $"D365FO could not be reached: {e.Message}");
         }
-        _keys.TryRemove((resource, deviceId), out _);
-        return new Result(200, new JsonObject
-        {
-            ["success"] = Bool(answer, "Success"),
-            ["errorCode"] = Str(answer, "ErrorCode"),
-            ["message"] = Str(answer, "Message"),
-            ["company"] = Str(answer, "Company"),
-            ["deviceName"] = Str(answer, "DeviceName"),
-            ["activeDevices"] = Int(answer, "ActiveDevices"),
-            ["maxDevices"] = Int(answer, "MaxDevices"),
-        });
     }
 
     /// <summary>
@@ -306,10 +281,10 @@ public sealed class TokenService(
             return (Fail(400, "UNKNOWN_ENVIRONMENT", "This token service does not serve that D365FO environment."), deviceId, "");
         if (Math.Abs(_clock().ToUnixTimeSeconds() - timestamp) > Protocol.ClockSkewSeconds)
             return (Fail(401, "CLOCK_SKEW", "The device clock is wrong. Set the date and time automatically."), deviceId, "");
-        JsonObject device;
+        Hub.DeviceState device;
         try
         {
-            device = await DeviceKeyAsync(resource, deviceId, ct);
+            device = await Registry.CheckAsync(deviceId, ct);
         }
         catch (ThrottledException e)
         {
@@ -319,16 +294,14 @@ public sealed class TokenService(
         {
             return (Fail(503, "D365_UNAVAILABLE", $"D365FO could not be reached: {e.Message}"), deviceId, "");
         }
-        if (!Bool(device, "Success") && Str(device, "ErrorCode") == "DEVICE_UNKNOWN")
+        if (device.ErrorCode == "DEVICE_UNKNOWN")
             return (Fail(403, "DEVICE_UNKNOWN", "This device has not been set up. Scan a device setup code."), deviceId, "");
         // The device signs the resource exactly as it sent it (less a trailing slash).
         var signedResource = Str(body, "resource").Trim().TrimEnd('/');
-        if (!Protocol.VerifyDeviceSignature(Str(device, "PublicKey"), signedText(deviceId, signedResource, timestamp, nonce), signature))
+        if (!Protocol.VerifyDeviceSignature(device.Device!.PublicKey, signedText(deviceId, signedResource, timestamp, nonce), signature))
             return (Fail(401, "BAD_SIGNATURE", "The device key signature is not valid. Set the device up again."), deviceId, "");
-        if (!Bool(device, "IsActive"))
-            return (Fail(403, "DEVICE_INACTIVE", "This device has been deactivated in D365FO."), deviceId, "");
-        if (!Bool(device, "LicenseValid"))
-            return (Fail(403, Or(Str(device, "ErrorCode"), "LICENSE_INVALID"), Or(Str(device, "Message"), "The app's license is not valid.")), deviceId, "");
+        if (!device.Ok)
+            return (Fail(403, device.ErrorCode, device.Message), deviceId, "");
         if (!await nonces.UseAsync(deviceId, nonce, timestamp, ct))
             return (Fail(401, "REPLAY", "This request was already used."), deviceId, "");
         return (null, deviceId, resource);
@@ -375,13 +348,24 @@ public sealed class TokenService(
     }
 
     /// <summary>
-    /// Is this device still active and licensed? The cached D365FO answer (5 min), so a device
-    /// deactivated in D365FO loses the gateway within minutes, not when its session ends.
+    /// Is this device still active and licensed? The registry's answer, cached 30 seconds, so a
+    /// device deactivated in the portal loses the gateway within that, not when its session ends.
     /// </summary>
-    public async Task<bool> DeviceActiveAsync(string deviceId, string resource, CancellationToken ct)
+    public Task<Hub.DeviceState> DeviceStateAsync(string deviceId, CancellationToken ct) => Registry.CheckAsync(deviceId, ct, cached: true);
+
+    public async Task<bool> DeviceActiveAsync(string deviceId, string resource, CancellationToken ct) => (await DeviceStateAsync(deviceId, ct)).Ok;
+
+    /// <summary>A D365FO OData read the middleware makes itself (warehouse names).</summary>
+    public async Task<JsonObject> GetDataAsync(string url, CancellationToken ct)
     {
-        var device = await DeviceKeyAsync(resource, deviceId, ct);
-        return Bool(device, "IsActive") && Bool(device, "LicenseValid");
+        var (token, _) = await TokenForAsync("middleware", DefaultResource, ct);
+        using var message = new HttpRequestMessage(HttpMethod.Get, url);
+        message.Headers.Authorization = new("Bearer", token);
+        using var response = await http.SendAsync(message, ct);
+        var raw = await response.Content.ReadAsStringAsync(ct);
+        if (response.StatusCode == HttpStatusCode.TooManyRequests) throw new ThrottledException(RetryAfter(response));
+        if (response.StatusCode != HttpStatusCode.OK) throw new UnavailableException($"D365FO answered {(int)response.StatusCode}");
+        return JsonNode.Parse(raw)!.AsObject();
     }
 
     /// <summary>The first D365FO environment this middleware serves: where portal-made counts go.</summary>
@@ -435,57 +419,27 @@ public sealed class TokenService(
             return Fail(400, "UNKNOWN_ENVIRONMENT", "This token service does not serve that D365FO environment.", success: false);
         if (Math.Abs(_clock().ToUnixTimeSeconds() - timestamp) > Protocol.ClockSkewSeconds)
             return Fail(401, "CLOCK_SKEW", "The device clock is wrong. Set the date and time automatically.", success: false);
-        JsonObject device;
-        try
-        {
-            device = await DeviceKeyAsync(resource, deviceId, ct);
-        }
-        catch (ThrottledException e)
-        {
-            return Busy("The token service is busy.", e);
-        }
-        catch (UnavailableException e)
-        {
-            return Fail(503, "D365_UNAVAILABLE", $"D365FO could not be reached: {e.Message}", success: false);
-        }
-        if (Str(device, "PublicKey").Length == 0)
+        var device = await Registry.GetAsync(deviceId, ct);
+        if (device is null || device.PublicKey.Length == 0)
             return Fail(403, "DEVICE_UNKNOWN", "This device has not been set up with a setup code.", success: false);
         var signedResource = Str(body, "resource").Trim().TrimEnd('/');
-        if (!Protocol.VerifyDeviceSignature(Str(device, "PublicKey"),
+        if (!Protocol.VerifyDeviceSignature(device.PublicKey,
                 Protocol.BackupText(deviceId, signedResource, timestamp, nonce, backupDeviceId, dataAreaId, itemsJson), signature))
             return Fail(401, "BAD_SIGNATURE", "The device key signature is not valid.", success: false);
         if (!await nonces.UseAsync(deviceId, nonce, timestamp, ct))
             return Fail(401, "REPLAY", "This request was already used.", success: false);
-        JsonObject answer;
-        try
-        {
-            answer = await D365Async(resource, deviceId, "syncWork", new JsonObject
-            {
-                ["DataAreaId"] = dataAreaId,
-                ["DeviceId"] = backupDeviceId,
-                ["UserName"] = Or(Clip(Str(body, "userName"), 60), "device"),
-                ["AppVersion"] = Clip(Str(body, "appVersion"), 40),
-                ["DeviceModel"] = Clip(Str(body, "deviceModel"), 121),
-                ["ItemsJson"] = itemsJson,
-                ["Complete"] = false,
-            }, ct, Protocol.WorkServicePath);
-        }
-        catch (ThrottledException e)
-        {
-            return Busy("The token service is busy.", e);
-        }
-        catch (UnavailableException e)
-        {
-            return Fail(503, "D365_UNAVAILABLE", $"D365FO could not be reached: {e.Message}", success: false);
-        }
-        logger.LogWarning("final backup from {Device} as {BackupId}: success={Success} stored={Stored} active={Active}",
-            deviceId, backupDeviceId, Bool(answer, "Success"), Int(answer, "Stored"), Bool(device, "IsActive"));
+        if (work is null) return Fail(503, "NOT_CONFIGURED", "The middleware is not configured.", success: false);
+        // Kept in the hub's device work (not complete: adds or updates, never deletes).
+        var answer = await work.SyncAsync(dataAreaId.ToUpperInvariant(), backupDeviceId, Or(Clip(Str(body, "userName"), 60), "device"),
+            Clip(Str(body, "appVersion"), 40), Clip(Str(body, "deviceModel"), 121), itemsJson, complete: false, clearDeviceId: "", removedKeysJson: "", ct);
+        logger.LogWarning("final backup from {Device} as {BackupId}: stored={Stored} error={Error} active={Active}",
+            deviceId, backupDeviceId, answer.Stored, answer.ErrorCode, device.Active);
         return new Result(200, new JsonObject
         {
-            ["success"] = Bool(answer, "Success"),
-            ["stored"] = Int(answer, "Stored"),
-            ["errorCode"] = Str(answer, "ErrorCode"),
-            ["message"] = Str(answer, "Message"),
+            ["success"] = answer.ErrorCode.Length == 0,
+            ["stored"] = (long)answer.Stored,
+            ["errorCode"] = answer.ErrorCode,
+            ["message"] = answer.Message,
         });
     }
 

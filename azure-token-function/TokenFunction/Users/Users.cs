@@ -1,7 +1,8 @@
-// Hub users in the middleware (docs/middleware-spec.md, phase 2b). D365FO is the master: its batch
-// HSMobileOpsMiddlewareSyncBatch pushes them to /api/sync/users every few minutes and when a user is
-// saved. The middleware uses them to sign people in to the portal with the same user ID and PIN as
-// on the handheld; it never changes them, except its own count of wrong PINs (lockout).
+// Hub users in the middleware. Since middleware v2 (docs/middleware-v2.md, 30 Nov 2026) the
+// middleware is their master: imported once from D365FO (/admin/import), then edited in the portal
+// (Portal/HubAdmin.cs). Handhelds (Hub/AppApi.cs) and the portal sign in with the same user ID and
+// PIN; wrong PINs lock the user ID for both (5 wrong, 15 minutes). SyncAsync, D365FO's old push,
+// is kept only for tests and tools - /api/sync/users refuses pushes now.
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -28,6 +29,19 @@ public sealed class HubUser
     public List<string> Warehouses { get; set; } = [];
     public List<ModuleRight> Modules { get; set; } = [];
     public DateTimeOffset Received { get; set; }
+    // Since 30 Nov 2026 the hub is the master of users (docs/middleware-v2.md): the rest of HSMobileOpsUser.
+    public string PersonnelNumber { get; set; } = "";
+    public bool IsSupervisor { get; set; }
+    public bool ExternalCounter { get; set; }
+    public string CounterTeam { get; set; } = "";
+    /// <summary>The handheld menu (HubMenu); blank = the company's default menu.</summary>
+    public string MenuId { get; set; } = "";
+    public decimal MaxOverPercent { get; set; }
+    public decimal MaxOverQty { get; set; }
+    /// <summary>The site of each warehouse in Warehouses (HSMobileOpsUserWarehouse.SiteId).</summary>
+    public Dictionary<string, string> Sites { get; set; } = [];
+    public DateTimeOffset Modified { get; set; }
+    public string ModifiedBy { get; set; } = "";
 }
 
 public sealed class ModuleRight
@@ -186,6 +200,46 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
         s.LockedUntil = null;
         await store.SaveStateAsync(userId.Trim(), s, ct);
     }
+
+    /// <summary>The user in one company, or null.</summary>
+    public async Task<HubUser?> GetAsync(string company, string userId, CancellationToken ct) =>
+        (await store.FindAsync(userId.Trim(), ct)).FirstOrDefault(u => u.Company == company.Trim().ToUpperInvariant());
+
+    public Task SaveAsync(HubUser user, CancellationToken ct)
+    {
+        user.Company = user.Company.Trim().ToUpperInvariant();
+        user.UserId = user.UserId.Trim();
+        return store.UpsertAsync([user], ct);
+    }
+
+    public Task SaveStateAsync(string userId, SignInState state, CancellationToken ct) => store.SaveStateAsync(userId.Trim(), state, ct);
+
+    /// <summary>A wrong PIN (handheld or portal): 5 lock the user ID for 15 minutes. Answers the state after it.</summary>
+    public async Task<SignInState> RecordFailureAsync(string userId, CancellationToken ct)
+    {
+        var state = await store.GetStateAsync(userId.Trim(), ct);
+        state.FailedAttempts++;
+        if (state.FailedAttempts >= MaxFailedAttempts) { state.LockedUntil = _clock() + Lockout; state.FailedAttempts = 0; }
+        await store.SaveStateAsync(userId.Trim(), state, ct);
+        return state;
+    }
+
+    /// <summary>A new PIN as HSMobileOpsPassword sets one: a fresh 16-byte salt, 120000 iterations.</summary>
+    public static void SetPin(HubUser user, string pin)
+    {
+        user.PasswordSalt = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
+        user.HashIterations = DefaultIterations;
+        user.PasswordHash = Hash(pin, user.PasswordSalt, user.HashIterations);
+    }
+
+    public const int DefaultIterations = 120_000;
+
+    /// <summary>HSMobileOpsPassword::policyFailure: digits only, 3 to 128. Blank when fine.</summary>
+    public static string PinProblem(string pin) =>
+        pin.Length < 3 ? "The PIN must be at least 3 characters"
+        : pin.Length > 128 ? "The PIN must be at most 128 characters"
+        : !pin.All(char.IsAsciiDigit) ? "The PIN must be digits only"
+        : "";
 
     public Task<IReadOnlyList<HubUser>> ListAsync(string company, CancellationToken ct) => store.ListAsync(company.ToUpperInvariant(), ct);
     public Task<SignInState> StateAsync(string userId, CancellationToken ct) => store.GetStateAsync(userId.Trim(), ct);

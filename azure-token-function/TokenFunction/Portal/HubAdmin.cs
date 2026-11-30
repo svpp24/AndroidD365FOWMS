@@ -1,0 +1,456 @@
+// The portal's pages for what the hub is the master of (docs/middleware-v2.md section 3): devices,
+// licence, setup codes, users, menus, module switches, feedback, failed postings, device health and
+// the import. Admin only, except feedback (any portal user, their stores). PortalApi has already
+// checked the cookie and the company; each method answers null for a path it doesn't know.
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using HsMobileOps.TokenFunction.Hub;
+using HsMobileOps.TokenFunction.Users;
+
+namespace HsMobileOps.TokenFunction.Portal;
+
+public sealed record PortalCaller(string UserId, string Company, bool Admin, IReadOnlyList<string> Stores, string PublicBase);
+
+public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegistry registry, ID365Hub d365, Importer importer,
+    Func<string> d365Url, Func<string?> publicBaseSetting, Func<DateTimeOffset>? clock = null)
+{
+    /// <summary>HSMobileOpsModule, in the enum's order.</summary>
+    public static readonly string[] Modules =
+    [
+        "PO_RECEIVING", "TRANSFER_SHIP", "TRANSFER_RECEIVE", "INVENTORY_COUNT", "LOCATION_INQUIRY", "PO_OF_TODAY", "PO_LINES", "TRANSFER_ORDERS",
+        "TRANSFERS_BY_STORE", "PICKED_SERIALS", "PO_CREATE", "TO_CREATE", "PO_CONFIRM", "PURCHASE_RETURN", "ITEMS_BY_CATEGORY", "PRICE_CHECK",
+    ];
+
+    public static readonly string[] FeedbackStatuses = ["New", "InProgress", "Done", "WontDo"];
+
+    private static readonly JsonSerializerOptions Camel = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    private readonly Func<DateTimeOffset> _clock = clock ?? (() => DateTimeOffset.UtcNow);
+
+    // ---------- answers ----------
+
+    public static PortalAnswer Ok(object payload) =>
+        new(200, new Dictionary<string, string> { ["Content-Type"] = "application/json" }, JsonSerializer.SerializeToUtf8Bytes(payload, Camel));
+
+    public static PortalAnswer Fail(int status, string code, string message) =>
+        new(status, new Dictionary<string, string> { ["Content-Type"] = "application/json" },
+            JsonSerializer.SerializeToUtf8Bytes(new { success = false, errorCode = code, message }, Camel));
+
+    private static JsonObject Obj(string body) => string.IsNullOrWhiteSpace(body) ? [] : JsonNode.Parse(body) as JsonObject ?? throw new JsonException();
+    private static JsonArray Arr(string body) => JsonNode.Parse(string.IsNullOrWhiteSpace(body) ? "[]" : body) as JsonArray ?? throw new JsonException();
+    private static string Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s.Trim() : n?.ToString().Trim() ?? "";
+    private static bool Bool(JsonNode? n) => n is JsonValue v && (v.TryGetValue<bool>(out var b) ? b : bool.TryParse(v.ToString(), out b) && b);
+
+    private string PublicBase(PortalCaller c) => (publicBaseSetting() is { Length: > 0 } s ? s : c.PublicBase).TrimEnd('/');
+
+    // ---------- feedback: any portal user, their stores ----------
+
+    private static bool MayUse(PortalCaller c, string store) =>
+        c.Admin || c.Stores.Contains("*") || c.Stores.Contains(store, StringComparer.OrdinalIgnoreCase);
+
+    private async Task<HubFeedback?> VisibleFeedback(PortalCaller c, string id, CancellationToken ct)
+    {
+        var f = (await stores.Feedback.GetAsync(HubStores.FeedbackPk, id, ct))?.Value;
+        return f is not null && (f.Company.Length == 0 || f.Company == c.Company) && MayUse(c, f.WarehouseId) ? f : null;
+    }
+
+    public async Task<PortalAnswer?> FeedbackAsync(PortalCaller c, string m, string[] p, string body, IReadOnlyDictionary<string, string> query, CancellationToken ct)
+    {
+        string At(int i) => i < p.Length ? p[i] : "";
+        if (m == "GET" && p.Length == 1)
+            return Ok((await stores.Feedback.ListAsync(HubStores.FeedbackPk, ct)).Select(r => r.Value)
+                .Where(f => (f.Company.Length == 0 || f.Company == c.Company) && MayUse(c, f.WarehouseId))
+                .OrderByDescending(f => f.SubmittedUtc).Select(f => new
+                {
+                    feedbackId = f.FeedbackId, type = f.FeedbackType, screen = f.Screen, message = f.Message, status = f.Status, response = f.Response,
+                    user = f.UserName, warehouse = f.WarehouseId, appVersion = f.AppVersion, device = f.DeviceModel.Length > 0 ? f.DeviceModel : f.DeviceId,
+                    deviceId = f.DeviceId, submitted = f.SubmittedUtc, hasPicture = f.Pictures.Count > 0, pictures = f.Pictures, hasLogs = f.HasLogs,
+                }).ToList());
+        var f = await VisibleFeedback(c, At(1), ct);
+        if (f is null) return Fail(404, "NO_FEEDBACK", "That feedback was not found.");
+        if (m == "POST" && p.Length == 2)
+        {
+            var b = Obj(body);
+            var status = Str(b["status"]);
+            if (status.Length > 0 && !FeedbackStatuses.Contains(status)) return Fail(400, "INVALID_REQUEST", "Status must be New, InProgress, Done or WontDo.");
+            var row = (await stores.Feedback.GetAsync(HubStores.FeedbackPk, f.FeedbackId, ct))!;
+            if (status.Length > 0) row.Value.Status = status;
+            if (b.ContainsKey("response")) row.Value.Response = Str(b["response"]);
+            row.Value.RespondedBy = c.UserId;
+            await stores.Feedback.SaveAsync(HubStores.FeedbackPk, row.Rk, row.Value, ct, row.ETag);
+            return Ok(new { });
+        }
+        if (m == "GET" && At(2) == "picture")
+        {
+            var n = int.TryParse(query.GetValueOrDefault("n"), out var x) ? x : f.Pictures.FirstOrDefault();
+            if (!f.Pictures.Contains(n) || await stores.Blobs.GetAsync(AppDeviceServices.PicturePath(f.FeedbackId, n), ct) is not { } file)
+                return Fail(404, "NO_PICTURE", "This feedback has no picture.");
+            var type = file.Data.Length > 3 && file.Data[0] == 0x89 && file.Data[1] == 0x50 ? "image/png" : "image/jpeg";
+            return new PortalAnswer(200, new Dictionary<string, string> { ["Content-Type"] = type }, file.Data);
+        }
+        if (m == "GET" && At(2) == "logs")
+        {
+            var file = f.HasLogs ? await stores.Blobs.GetAsync(AppDeviceServices.LogsPath(f.FeedbackId), ct) : null;
+            return new PortalAnswer(200, new Dictionary<string, string> { ["Content-Type"] = "text/plain; charset=utf-8" }, file?.Data ?? []);
+        }
+        return null;
+    }
+
+    // ---------- admin ----------
+
+    /// <summary>/admin/{p[1]}/...; null when the path is not one of these.</summary>
+    public async Task<PortalAnswer?> AdminAsync(PortalCaller c, string m, string[] p, string body, IReadOnlyDictionary<string, string> query, CancellationToken ct)
+    {
+        string At(int i) => i < p.Length ? p[i] : "";
+        try
+        {
+            return (At(1), m) switch
+            {
+                ("devices", "GET") when p.Length == 2 => await DevicesAsync(ct),
+                ("devices", "GET") when p.Length == 3 => await DeviceAsync(At(2), ct),
+                ("devices", "POST") when At(3) == "rename" => await registry.RenameAsync(At(2), Str(Obj(body)["name"]), ct)
+                    ? Ok(new { }) : Fail(404, "NO_DEVICE", "That device was not found."),
+                ("devices", "POST") when At(3) == "active" => await SetActiveAsync(At(2), Bool(Obj(body)["active"]), ct),
+                ("licence", "GET") => await LicenceAsync(c, ct),
+                ("setup-codes", "GET") => Ok((await registry.CodesAsync(ct)).Where(x => x.Company == c.Company).Select(x => new
+                {
+                    id = x.Id, label = x.Label, company = x.Company, expiresUtc = x.ExpiresUtc, maxUses = x.MaxUses, uses = x.Uses,
+                    lastDeviceId = x.LastDeviceId, state = x.State(_clock()), created = x.Created, createdBy = x.CreatedBy,
+                }).ToList()),
+                ("setup-codes", "POST") when p.Length == 2 => await CreateCodeAsync(c, Obj(body), ct),
+                ("setup-codes", "POST") when At(3) == "regenerate" => await RegenerateAsync(c, At(2), ct),
+                ("setup-codes", "POST") when At(3) == "close" => await CodeOfCompany(c, At(2), ct) && await registry.CloseCodeAsync(At(2), ct)
+                    ? Ok(new { }) : Fail(404, "NO_CODE", "That setup code was not found."),
+                ("users", "GET") when p.Length == 2 => Ok(await UsersAsync(c.Company, ct)),
+                ("users", "POST") when p.Length == 2 => await SaveUserAsync(c, Obj(body), ct),
+                ("users", "POST") when At(3) == "pin" => await PinAsync(c, At(2), Obj(body), ct),
+                ("users", "POST") when At(3) == "unlock" => await UnlockAsync(At(2), ct),
+                ("users", "GET") when At(3) == "modules" => await ModulesAsync(c, At(2), ct),
+                ("users", "POST") when At(3) == "modules" => await SaveModulesAsync(c, At(2), Arr(body), ct),
+                ("menus", "GET") => Ok((await stores.Menus.ListAsync(c.Company, ct)).Select(r => MenuJson(r.Value)).ToList()),
+                ("menus", "POST") => await SaveMenuAsync(c, Obj(body), ct),
+                ("switches", "GET") => Ok(await SwitchesAsync(ct)),
+                ("switches", "POST") => await SaveSwitchesAsync(Arr(body), ct),
+                ("failed-postings", "GET") => await FailedPostingsAsync(c, query.GetValueOrDefault("state"), ct),
+                ("failed-postings", "POST") when At(3) is "retry" or "cancel" => await PostingActionAsync(c, At(2), At(3) == "retry", ct),
+                ("device-health", "GET") => await HealthAsync(c, ct),
+                ("import", "POST") => Ok(new { tables = (await importer.RunAsync(ct)).Select(t => new { table = t.Table, read = t.Read, stored = t.Stored, error = t.Error }).ToList() }),
+                _ => null,
+            };
+        }
+        catch (UnavailableException e)
+        {
+            return Fail(503, "D365_UNAVAILABLE", $"D365FO could not be reached: {e.Message}");
+        }
+        catch (ThrottledException)
+        {
+            return Fail(503, "BUSY", "D365FO is busy. Try again shortly.");
+        }
+        catch (Counting.ConcurrencyException)
+        {
+            return Fail(409, "CHANGED", "Someone else changed this at the same time. Open it again and retry.");
+        }
+    }
+
+    // ---------- devices and licence ----------
+
+    private async Task<PortalAnswer> DevicesAsync(CancellationToken ct) =>
+        Ok((await registry.ListAsync(ct)).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase).Select(DeviceJson).ToList());
+
+    private static object DeviceJson(HubDevice d) => new
+    {
+        deviceId = d.DeviceId, name = d.Name, brand = d.Brand, model = d.Model, platform = d.Platform, platformVersion = d.PlatformVersion,
+        appVersion = d.AppVersion, lastUser = d.LastUser, lastWarehouse = d.LastWarehouse, lastCompany = d.LastCompany, lastSignIn = d.LastSignIn,
+        firstSeen = d.FirstSeen, active = d.Active, keyRegistered = d.KeyRegistered, setUpWith = d.SetUpWith, waitingWork = d.WaitingWork,
+    };
+
+    private async Task<PortalAnswer> DeviceAsync(string id, CancellationToken ct)
+    {
+        var d = await registry.GetAsync(id, ct);
+        if (d is null) return Fail(404, "NO_DEVICE", "That device was not found.");
+        var signIns = (await stores.SignInLog.ListAsync(null, ct, "DeviceId", d.DeviceId)).Select(r => r.Value)
+            .OrderByDescending(e => e.SignInUtc).Take(50)
+            .Select(e => new { at = e.SignInUtc, user = e.UserName, warehouse = e.WarehouseId, appVersion = e.AppVersion, company = e.Company, signedOut = e.SignOutUtc })
+            .ToList();
+        return Ok(new { device = DeviceJson(d), signIns });
+    }
+
+    private async Task<PortalAnswer> SetActiveAsync(string id, bool active, CancellationToken ct) => await registry.SetActiveAsync(id, active, ct) switch
+    {
+        "" => Ok(new { }),
+        "NO_DEVICE" => Fail(404, "NO_DEVICE", "That device was not found."),
+        _ => Fail(409, "DEVICE_LIMIT_REACHED", "Every licensed device is already active. Deactivate another device first."),
+    };
+
+    /// <summary>Highest dotted version (1.5.30 above 1.5.9).</summary>
+    public static string Latest(IEnumerable<string> versions) => versions.Where(v => v.Length > 0)
+        .OrderBy(v => v, Comparer<string>.Create((a, b) =>
+        {
+            var x = a.Split('.', '-', ' ');
+            var y = b.Split('.', '-', ' ');
+            for (var i = 0; i < Math.Max(x.Length, y.Length); i++)
+            {
+                var p = i < x.Length && int.TryParse(x[i], out var n1) ? n1 : -1;
+                var q = i < y.Length && int.TryParse(y[i], out var n2) ? n2 : -1;
+                if (p != q) return p.CompareTo(q);
+            }
+            return string.CompareOrdinal(a, b);
+        })).LastOrDefault() ?? "";
+
+    private async Task<PortalAnswer> LicenceAsync(PortalCaller c, CancellationToken ct)
+    {
+        var l = await registry.LicenceAsync(c.Company, ct);
+        var devices = await registry.ListAsync(ct);
+        return Ok(new
+        {
+            valid = l.Valid, expiresUtc = l.ExpiresUtc, maxDevices = l.MaxDevices, activeDevices = devices.Count(d => d.Active), customer = l.Customer,
+            message = l.Message, errorCode = l.ErrorCode, latestAppVersion = Latest(devices.Select(d => d.AppVersion)),
+        });
+    }
+
+    // ---------- setup codes ----------
+
+    private async Task<bool> CodeOfCompany(PortalCaller c, string id, CancellationToken ct) =>
+        (await stores.SetupCodes.GetAsync(HubStores.CodePk, id, ct))?.Value.Company == c.Company;
+
+    private async Task<PortalAnswer> CreateCodeAsync(PortalCaller c, JsonObject b, CancellationToken ct)
+    {
+        int Num(string name, int fallback) => b[name] is JsonValue v && (v.TryGetValue<int>(out var n) || int.TryParse(v.ToString(), out n)) ? n : fallback;
+        var (code, qr) = await registry.CreateCodeAsync(Str(b["label"]), c.Company, Num("uses", 1), Num("days", 7), d365Url(), PublicBase(c), c.UserId, ct);
+        return Ok(new { id = code.Id, qrText = qr, expiresUtc = code.ExpiresUtc });
+    }
+
+    private async Task<PortalAnswer> RegenerateAsync(PortalCaller c, string id, CancellationToken ct)
+    {
+        if (!await CodeOfCompany(c, id, ct)) return Fail(404, "NO_CODE", "That setup code was not found.");
+        var qr = await registry.RegenerateAsync(id, d365Url(), PublicBase(c), ct);
+        return qr is null ? Fail(409, "CODE_NOT_OPEN", "This setup code has expired, been closed or set up all its devices. Make a new one.") : Ok(new { qrText = qr });
+    }
+
+    // ---------- users ----------
+
+    public async Task<List<object>> UsersAsync(string company, CancellationToken ct)
+    {
+        var list = new List<object>();
+        foreach (var u in (await users.ListAsync(company, ct)).OrderBy(u => u.UserId, StringComparer.OrdinalIgnoreCase))
+            list.Add(UserJson(u, await users.StateAsync(u.UserId, ct)));
+        return list;
+    }
+
+    private object UserJson(HubUser u, SignInState s) => new
+    {
+        userId = u.UserId, name = u.Name, personnelNumber = u.PersonnelNumber, active = u.Active, locked = s.LockedUntil > _clock(),
+        lockedUntil = s.LockedUntil > _clock() ? s.LockedUntil : null, portalAccess = u.PortalAccess, portalAdmin = u.PortalAdmin,
+        cycleCountSupervisor = u.CycleCountSupervisor, supervisor = u.IsSupervisor, externalCounter = u.ExternalCounter, menuId = u.MenuId,
+        mustChangePin = u.MustChangePassword, maxOverPercent = u.MaxOverPercent, maxOverQty = u.MaxOverQty, counterTeam = u.CounterTeam,
+        warehouses = u.Warehouses.Order(StringComparer.Ordinal).Select(w => new { id = w, @default = w == u.DefaultWarehouse }).ToList(),
+        lastSignIn = s.LastSignIn,
+    };
+
+    /// <summary>Creates or updates a user from the list's object (fields left out keep their value). A new user needs a PIN and must change it.</summary>
+    private async Task<PortalAnswer> SaveUserAsync(PortalCaller c, JsonObject b, CancellationToken ct)
+    {
+        var id = Str(b["userId"]);
+        if (id.Length == 0 || id.Length > 30) return Fail(400, "INVALID_REQUEST", "Enter a user ID of up to 30 characters.");
+        var user = await users.GetAsync(c.Company, id, ct);
+        var pin = b["pin"]?.ToString() ?? "";
+        if (user is null && pin.Length == 0) return Fail(400, "PIN_REQUIRED", "A new user needs a PIN.");
+        if (pin.Length > 0 && UserDirectory.PinProblem(pin) is { Length: > 0 } problem) return Fail(400, "POLICY", problem);
+        var menuId = b.ContainsKey("menuId") ? Str(b["menuId"]) : user?.MenuId ?? "";
+        if (menuId.Length > 0 && await stores.Menus.GetAsync(c.Company, menuId, ct) is null) return Fail(400, "NO_MENU", $"Menu {menuId} does not exist.");
+        user ??= new HubUser { Company = c.Company, UserId = id, Active = true, Received = _clock() };
+        if (b.ContainsKey("name")) user.Name = Str(b["name"]);
+        if (b.ContainsKey("personnelNumber")) user.PersonnelNumber = Str(b["personnelNumber"]);
+        if (b.ContainsKey("active")) user.Active = Bool(b["active"]);
+        if (b.ContainsKey("portalAccess")) user.PortalAccess = Bool(b["portalAccess"]);
+        if (b.ContainsKey("portalAdmin")) user.PortalAdmin = Bool(b["portalAdmin"]);
+        if (user.PortalAdmin) user.PortalAccess = true;
+        if (b.ContainsKey("cycleCountSupervisor")) user.CycleCountSupervisor = Bool(b["cycleCountSupervisor"]);
+        if (b.ContainsKey("supervisor")) user.IsSupervisor = Bool(b["supervisor"]);
+        if (b.ContainsKey("externalCounter")) user.ExternalCounter = Bool(b["externalCounter"]);
+        if (b.ContainsKey("counterTeam")) user.CounterTeam = Str(b["counterTeam"]);
+        if (b.ContainsKey("maxOverPercent")) user.MaxOverPercent = decimal.TryParse(Str(b["maxOverPercent"]), NumberStyles.Any, CultureInfo.InvariantCulture, out var mp) ? mp : 0;
+        if (b.ContainsKey("maxOverQty")) user.MaxOverQty = decimal.TryParse(Str(b["maxOverQty"]), NumberStyles.Any, CultureInfo.InvariantCulture, out var mq) ? mq : 0;
+        user.MenuId = menuId;
+        if (b["warehouses"] is JsonArray whs)
+        {
+            var list = whs.OfType<JsonObject>().Select(w => (Id: Str(w["id"]).ToUpperInvariant(), Default: Bool(w["default"]))).Where(w => w.Id.Length > 0).ToList();
+            user.Warehouses = list.Select(w => w.Id).Distinct().ToList();
+            user.DefaultWarehouse = list.FirstOrDefault(w => w.Default).Id ?? "";
+            var known = user.Warehouses.Any(w => !user.Sites.ContainsKey(w)) ? await d365.WarehousesAsync(c.Company, ct) : new Dictionary<string, Warehouse>();
+            user.Sites = user.Warehouses.ToDictionary(w => w, w => user.Sites.GetValueOrDefault(w) ?? known.GetValueOrDefault(w)?.SiteId ?? "");
+        }
+        if (pin.Length > 0)
+        {
+            UserDirectory.SetPin(user, pin);
+            user.MustChangePassword = true;
+        }
+        user.Modified = _clock();
+        user.ModifiedBy = c.UserId;
+        await users.SaveAsync(user, ct);
+        return Ok(UserJson(user, await users.StateAsync(user.UserId, ct)));
+    }
+
+    private async Task<PortalAnswer> PinAsync(PortalCaller c, string id, JsonObject b, CancellationToken ct)
+    {
+        var user = await users.GetAsync(c.Company, id, ct);
+        if (user is null) return Fail(404, "NO_USER", $"User {id} was not found.");
+        var pin = b["pin"]?.ToString() ?? "";
+        if (UserDirectory.PinProblem(pin) is { Length: > 0 } problem) return Fail(400, "POLICY", problem);
+        UserDirectory.SetPin(user, pin);
+        user.MustChangePassword = b["mustChange"] is null || Bool(b["mustChange"]);
+        user.Modified = _clock();
+        user.ModifiedBy = c.UserId;
+        await users.SaveAsync(user, ct);
+        await users.UnlockAsync(user.UserId, ct);
+        return Ok(new { });
+    }
+
+    private async Task<PortalAnswer> UnlockAsync(string id, CancellationToken ct)
+    {
+        await users.UnlockAsync(id, ct);
+        return Ok(new { });
+    }
+
+    /// <summary>Every module, allowed unless the user has it turned off (no row = allowed, as on the handheld).</summary>
+    private async Task<PortalAnswer> ModulesAsync(PortalCaller c, string id, CancellationToken ct)
+    {
+        var user = await users.GetAsync(c.Company, id, ct);
+        if (user is null) return Fail(404, "NO_USER", $"User {id} was not found.");
+        return Ok(Modules.Select(mod => new { module = mod, allowed = user.Modules.FirstOrDefault(x => x.Module == mod)?.Allowed ?? true }).ToList());
+    }
+
+    private async Task<PortalAnswer> SaveModulesAsync(PortalCaller c, string id, JsonArray list, CancellationToken ct)
+    {
+        var user = await users.GetAsync(c.Company, id, ct);
+        if (user is null) return Fail(404, "NO_USER", $"User {id} was not found.");
+        var rights = list.OfType<JsonObject>().Select(x => new ModuleRight { Module = Str(x["module"]), Allowed = Bool(x["allowed"]) }).ToList();
+        if (rights.FirstOrDefault(r => !Modules.Contains(r.Module)) is { } bad) return Fail(400, "INVALID_MODULE", $"{bad.Module} is not a module.");
+        foreach (var r in rights)
+        {
+            user.Modules.RemoveAll(x => x.Module == r.Module);
+            user.Modules.Add(r);
+        }
+        user.Modified = _clock();
+        user.ModifiedBy = c.UserId;
+        await users.SaveAsync(user, ct);
+        return Ok(new { });
+    }
+
+    // ---------- menus and switches ----------
+
+    private static JsonObject MenuJson(HubMenu m) => new()
+    {
+        ["menuId"] = m.MenuId, ["name"] = m.Name, ["isDefault"] = m.IsDefault,
+        ["lines"] = new JsonArray(m.Lines.OrderBy(l => l.LineNum).Select(l =>
+        {
+            var o = new JsonObject();
+            foreach (var (k, v) in l.Extra ?? []) o[k] = JsonNode.Parse(v.GetRawText());
+            o["lineNum"] = l.LineNum;
+            o["label"] = l.Label.Length > 0 ? l.Label : l.LineType == "SubMenu" ? l.SubMenuId : l.Module;
+            o["kind"] = l.LineType;
+            o["module"] = l.Module;
+            o["subMenuId"] = l.SubMenuId;
+            o["countLocationId"] = l.CountLocationId;
+            return (JsonNode)o;
+        }).ToArray()),
+    };
+
+    private static readonly HashSet<string> LineFields = ["lineNum", "label", "kind", "module", "subMenuId", "countLocationId"];
+
+    /// <summary>Saves one menu (new or changed). The default menu is one per company; sub-menus must exist.</summary>
+    private async Task<PortalAnswer> SaveMenuAsync(PortalCaller c, JsonObject b, CancellationToken ct)
+    {
+        var id = Str(b["menuId"]);
+        if (id.Length == 0 || id.Length > 20) return Fail(400, "INVALID_REQUEST", "Enter a menu ID of up to 20 characters.");
+        var all = (await stores.Menus.ListAsync(c.Company, ct)).Select(r => r.Value).ToDictionary(x => x.MenuId, StringComparer.OrdinalIgnoreCase);
+        var menu = new HubMenu { MenuId = all.TryGetValue(id, out var old) ? old.MenuId : id, Name = Str(b["name"]), IsDefault = Bool(b["isDefault"]) };
+        var n = 0m;
+        foreach (var x in (b["lines"] as JsonArray ?? []).OfType<JsonObject>())
+        {
+            var kind = Str(x["kind"]) == "SubMenu" ? "SubMenu" : "Module";
+            var line = new HubMenuLine
+            {
+                LineNum = decimal.TryParse(Str(x["lineNum"]), NumberStyles.Any, CultureInfo.InvariantCulture, out var ln) ? ln : ++n,
+                LineType = kind, Module = kind == "Module" ? Str(x["module"]) : "", SubMenuId = kind == "SubMenu" ? Str(x["subMenuId"]) : "",
+                CountLocationId = Str(x["countLocationId"]),
+                Extra = x.Where(kv => !LineFields.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => JsonSerializer.SerializeToElement(kv.Value)),
+            };
+            n = Math.Max(n, line.LineNum);
+            if (kind == "Module" && !Modules.Contains(line.Module)) return Fail(400, "INVALID_MODULE", $"{line.Module} is not a module.");
+            if (kind == "SubMenu")
+            {
+                if (line.SubMenuId.Length == 0) return Fail(400, "INVALID_REQUEST", "Select the menu this line opens.");
+                if (line.SubMenuId.Equals(id, StringComparison.OrdinalIgnoreCase)) return Fail(400, "INVALID_REQUEST", "A menu can't open itself.");
+                if (!all.TryGetValue(line.SubMenuId, out var sub)) return Fail(400, "NO_MENU", $"Menu {line.SubMenuId} does not exist.");
+                line.Label = $"{sub.MenuId} - {sub.Name}";
+            }
+            else
+            {
+                line.Label = Str(x["label"]).Length > 0 ? Str(x["label"]) : line.Module;
+            }
+            if (line.Extra.Count == 0) line.Extra = null;
+            menu.Lines.Add(line);
+        }
+        if (menu.IsDefault)
+            foreach (var other in all.Values.Where(o => o.IsDefault && !o.MenuId.Equals(id, StringComparison.OrdinalIgnoreCase)))
+            {
+                other.IsDefault = false;
+                await stores.Menus.SaveAsync(c.Company, other.MenuId, other, ct);
+            }
+        await stores.Menus.SaveAsync(c.Company, menu.MenuId, menu, ct);
+        return Ok(MenuJson(menu));
+    }
+
+    private async Task<List<object>> SwitchesAsync(CancellationToken ct)
+    {
+        var saved = (await stores.Switches.ListAsync(HubStores.SwitchPk, ct)).ToDictionary(r => r.Rk, r => r.Value);
+        return Modules.Concat(saved.Keys.Except(Modules)).Select(mod => saved.GetValueOrDefault(mod) ?? new ModuleSwitch { Module = mod })
+            .Select(s => (object)new { module = s.Module, disabled = s.Disabled, appVersions = s.AppVersions, message = s.Message }).ToList();
+    }
+
+    /// <summary>The whole list: modules left out are switched back on.</summary>
+    private async Task<PortalAnswer> SaveSwitchesAsync(JsonArray list, CancellationToken ct)
+    {
+        var rows = list.OfType<JsonObject>().Select(x => new ModuleSwitch
+        {
+            Module = Str(x["module"]), Disabled = Bool(x["disabled"]), AppVersions = Str(x["appVersions"]), Message = Str(x["message"]),
+        }).ToList();
+        if (rows.FirstOrDefault(r => !Modules.Contains(r.Module)) is { } bad) return Fail(400, "INVALID_MODULE", $"{bad.Module} is not a module.");
+        foreach (var r in rows) await stores.Switches.SaveAsync(HubStores.SwitchPk, r.Module, r, ct);
+        foreach (var old in await stores.Switches.ListAsync(HubStores.SwitchPk, ct))
+            if (rows.All(r => r.Module != old.Rk)) await stores.Switches.DeleteAsync(HubStores.SwitchPk, old.Rk, ct);
+        return Ok(new { });
+    }
+
+    // ---------- operations ----------
+
+    private async Task<PortalAnswer> FailedPostingsAsync(PortalCaller c, string? state, CancellationToken ct)
+    {
+        state = state is "Waiting" or "All" ? state : "Failed";
+        return Ok((await d365.PostQueueAsync(c.Company, state, 500, ct)).Select(q => new
+        {
+            id = q.Id, kind = q.Kind, reference = q.Reference, warehouse = q.WarehouseId, user = q.UserName, device = q.DeviceId,
+            queued = q.QueuedUtc, error = q.Error, state = q.State,
+        }).ToList());
+    }
+
+    private async Task<PortalAnswer> PostingActionAsync(PortalCaller c, string id, bool retry, CancellationToken ct)
+    {
+        var refusal = await d365.PostingActionAsync(c.Company, id, retry, $"Cancelled from the portal by {c.UserId}", ct);
+        return refusal.Length == 0 ? Ok(new { }) : Fail(409, "D365_REFUSED", refusal);
+    }
+
+    private async Task<PortalAnswer> HealthAsync(PortalCaller c, CancellationToken ct)
+    {
+        var devices = (await registry.ListAsync(ct)).ToDictionary(d => d.DeviceId);
+        return Ok((await stores.CheckIns.ListAsync(HubStores.CheckInPk, ct)).Select(r => r.Value)
+            .Where(h => h.Company.Length == 0 || h.Company == c.Company).OrderByDescending(h => h.LastCheckIn).Select(h => new
+            {
+                deviceId = h.DeviceId, name = devices.GetValueOrDefault(h.DeviceId)?.Name ?? h.DeviceId, warehouse = h.Warehouse.Length > 0 ? h.Warehouse
+                    : devices.GetValueOrDefault(h.DeviceId)?.LastWarehouse ?? "", user = h.UserName, lastCheckIn = h.LastCheckIn, queuePending = h.QueuePending,
+                queueFailed = h.QueueFailed, oldestQueuedSeconds = h.OldestQueuedSeconds, lastSync = h.LastSync, appVersion = h.AppVersion,
+                active = devices.GetValueOrDefault(h.DeviceId)?.Active ?? false,
+            }).ToList());
+    }
+}

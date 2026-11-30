@@ -123,9 +123,9 @@ public class GatewayTests
         var busy = await Gw(cloud, tokens, sessions).ForwardAsync(Post(session, "HSMobileOpsServiceGroup/HSMobileOpsInquirySvc/busy"), default);
         Assert.Equal(429, busy.Status);
         Assert.Equal("7", busy.Headers["Retry-After"]);
-        // Deactivated in D365FO: refused once the 5-minute device cache runs out, session or not.
-        cloud.Devices["dev-1"] = (cloud.Devices["dev-1"].PublicKey, false);
-        var later = Fixture.Now + 301;
+        // Deactivated in the portal: refused, session or not.
+        cloud.Hub.Deactivate("dev-1");
+        var later = Fixture.Now + 31;
         var lateTokens = Fixture.Service(cloud, clock: () => At(later));
         var refused = await new Gateway(lateTokens, sessions, new HttpClient(cloud), NullLogger.Instance, () => At(later))
             .ForwardAsync(Post(session, "HSMobileOpsServiceGroup/HSMobileOpsInquirySvc/getOnHand"), default);

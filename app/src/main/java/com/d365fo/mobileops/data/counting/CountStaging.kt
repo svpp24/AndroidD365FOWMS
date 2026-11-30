@@ -139,7 +139,6 @@ class CountStagingRepository @Inject constructor(
      */
     suspend fun submitJournal(journalId: String, audit: SubmissionAudit): TransportResult<StagedCount>? {
         val journal = journalDao.getJournal(journalId)?.journal ?: return null
-        if (journal.countMode == com.d365fo.mobileops.domain.model.COUNT_MODE_DOUBLE_BLIND) return null
         val warehouseId = journal.warehouseId?.takeIf { it.isNotBlank() } ?: return null
         when (val mode = stagesJournalCounts(warehouseId)) {
             is NetworkResult.Success -> if (!mode.data) return null

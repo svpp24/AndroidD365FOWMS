@@ -7,7 +7,9 @@
 //   POST /api/session   - a signed request from a set-up device -> {"session", "expires_in"} for the gateway
 //   GET  /api/portal/*      - the count control portal (React, from wwwroot/portal)
 //   *    /api/portal-api/*  - its API (Portal/PortalApi.cs, docs/portal-api.md)
-//   POST /api/sync/users - D365FO pushes Hub users (X-HSMO-Push-Key = PUSH_KEY)
+//   POST /api/sync/users - refused since v2 (410): the hub is the master of users
+//   The hub's own services (users, sessions, menus, licence, device work, sign-in log, feedback)
+//   are answered through the gateway (Hub/AppApi.cs); its portal pages are Portal/HubAdmin.cs.
 //   *    /api/services/*, /api/data/*  - the gateway: the app's D365FO calls, passed on (Gateway.cs)
 //   timer nonceCleanup  - hourly, drops replay-check rows older than an hour
 //
@@ -23,7 +25,7 @@ using Microsoft.Extensions.Logging;
 namespace HsMobileOps.TokenFunction;
 
 public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonces, Lazy<SessionTokens> sessions, Lazy<Gateway> gateway,
-    Lazy<Counting.CountService> counts, Lazy<Users.UserDirectory> users, Lazy<Portal.PortalApi> portal, ILogger<Functions> logger)
+    Lazy<Counting.CountService> counts, Lazy<Portal.PortalApi> portal, ILogger<Functions> logger)
 {
     [Function("register")]
     public Task<HttpResponseData> Register(
@@ -80,10 +82,10 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
         return response;
     }
 
-    /// <summary>Every 5 minutes: journals still waiting go to D365FO; journals posted there are noticed.</summary>
     /// <summary>
-    /// Hub users pushed by D365FO (HSMobileOpsMiddlewareSyncBatch). The push key (PUSH_KEY, made by
-    /// setup.ps1 and pasted into HSMobileOps middleware setup in D365FO) is the only credential.
+    /// Hub users used to be pushed by D365FO (HSMobileOpsMiddlewareSyncBatch). Since middleware v2 the
+    /// hub is their master (edited in the portal, imported once with /admin/import): a push would
+    /// overwrite those edits, so it is refused. The push key is still checked first.
     /// </summary>
     [Function("syncUsers")]
     public async Task<HttpResponseData> SyncUsers(
@@ -92,21 +94,12 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
         var sent = req.Headers.TryGetValues("X-HSMO-Push-Key", out var v) ? v.FirstOrDefault() : null;
         if (!Users.UserDirectory.PushKeyMatches(sent, Environment.GetEnvironmentVariable("PUSH_KEY")))
             return await WriteAsync(req, new Result(401, new JsonObject { ["success"] = false, ["errorCode"] = "BAD_PUSH_KEY", ["message"] = "The push key is not this middleware's." }));
-        JsonObject? body;
-        try { body = JsonNode.Parse(await req.ReadAsStringAsync() ?? "") as JsonObject; }
-        catch (JsonException) { body = null; }
-        if (body is null)
-            return await WriteAsync(req, new Result(400, new JsonObject { ["success"] = false, ["errorCode"] = "INVALID_REQUEST", ["message"] = "Body must be a JSON object." }));
-        try
+        logger.LogWarning("a D365FO user push was refused: the middleware is the master of users");
+        return await WriteAsync(req, new Result(410, new JsonObject
         {
-            var (stored, removed) = await users.Value.SyncAsync(body, ct);
-            logger.LogInformation("users pushed for {Company}: {Stored} stored, {Removed} removed", body["Company"]?.ToString(), stored, removed);
-            return await WriteAsync(req, new Result(200, new JsonObject { ["success"] = true, ["stored"] = stored, ["removed"] = removed }));
-        }
-        catch (Exception e) when (e is ArgumentException or JsonException)
-        {
-            return await WriteAsync(req, new Result(400, new JsonObject { ["success"] = false, ["errorCode"] = "INVALID_REQUEST", ["message"] = e.Message }));
-        }
+            ["success"] = false, ["errorCode"] = "MIDDLEWARE_IS_MASTER",
+            ["message"] = "Hub users are kept in the middleware now. Turn off the user push batch in D365FO; edit users in the portal.",
+        }));
     }
 
     [Function("portalApi")]
@@ -124,7 +117,8 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
         var q = query.AllKeys.Where(k => k is not null).ToDictionary(k => k!, k => query[k] ?? "", StringComparer.OrdinalIgnoreCase);
         var cookie = req.Headers.TryGetValues("Cookie", out var c) ? string.Join("; ", c) : null;
         var type = req.Headers.TryGetValues("Content-Type", out var t) ? t.FirstOrDefault() ?? "" : "";
-        var answer = await api.HandleAsync(new Portal.PortalRequest(req.Method, path ?? "", q, cookie, await req.ReadAsStringAsync() ?? "", type), ct);
+        var answer = await api.HandleAsync(new Portal.PortalRequest(req.Method, path ?? "", q, cookie, await req.ReadAsStringAsync() ?? "", type,
+            req.Url.GetLeftPart(UriPartial.Authority)), ct);
         var response = req.CreateResponse((HttpStatusCode)answer.Status);
         foreach (var (name, value) in answer.Headers) response.Headers.TryAddWithoutValidation(name, value);
         response.Headers.TryAddWithoutValidation("Cache-Control", "no-store");
@@ -159,6 +153,7 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
         return response;
     }
 
+    /// <summary>Every 5 minutes: journals still waiting go to D365FO; journals posted there are noticed.</summary>
     [Function("countSweep")]
     public async Task CountSweep([TimerTrigger("0 */5 * * * *")] TimerInfo timer, CancellationToken ct)
     {

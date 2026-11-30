@@ -62,7 +62,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.d365fo.mobileops.data.local.entity.CountClaimEntity
 import com.d365fo.mobileops.domain.model.CountRange
 import com.d365fo.mobileops.domain.model.CountingJournalSummary
-import com.d365fo.mobileops.domain.model.freezeBanner
 import com.d365fo.mobileops.domain.model.originLabel
 import com.d365fo.mobileops.domain.model.ExportJobStatus
 import com.d365fo.mobileops.presentation.common.components.ErrorBanner
@@ -88,7 +87,6 @@ fun CountingJournalListScreen(
     onViewLines: (String) -> Unit,
     onStartCounting: (String) -> Unit,
     onReviewVariance: (String) -> Unit = {},
-    onReviewDualCount: (String) -> Unit = {},
     /** A free count of the whole store, reviewed by the supervisor (Stock count control center). */
     onStoreCount: () -> Unit = {},
     onAccuracy: () -> Unit = {},
@@ -174,7 +172,6 @@ fun CountingJournalListScreen(
     com.d365fo.mobileops.presentation.common.focus.FocusScreen(
         title = when (kind) {
             com.d365fo.mobileops.domain.model.CountKind.CYCLE -> "Cycle count"
-            com.d365fo.mobileops.domain.model.CountKind.WALL_TO_WALL -> "Wall-to-wall count"
             null -> "Inventory count"
         },
         onBack = onBack,
@@ -216,14 +213,7 @@ fun CountingJournalListScreen(
                 shownFirst = firstJournal
             }
         }
-        val blindCountNotice by viewModel.blindCountNotice.collectAsStateWithLifecycle()
-        // 0 Cycle (or "To count" in a sub-menu), 1 Recount, 2 Wall-to-wall, 3 Done. A sub-menu
-        // lists its own kind only: cycle has To count / Recount / Done, wall-to-wall To count / Done.
-        val tabs = when (kind) {
-            null -> listOf(0, 1, 2, 3)
-            com.d365fo.mobileops.domain.model.CountKind.CYCLE -> listOf(0, 1, 3)
-            else -> listOf(0, 3)
-        }
+        // 0 Cycle (or "To count" in a sub-menu), 1 Done.
         var tab by rememberSaveable { mutableStateOf(0) }
         // Worked out again only when the journals or the done set change, not on every recomposition.
         val (openJournals, doneJournals) = androidx.compose.runtime.remember(state.journals, state.doneIds, kind) {
@@ -232,57 +222,14 @@ fun CountingJournalListScreen(
             // Open work is oldest first; finished work reads newest first.
             open to doneAny.sortedByDescending { it.journalDate ?: Long.MIN_VALUE }
         }
-        val tabJournals = if (tab == 3) doneJournals else openJournals.filter {
-            when (tab) {
-                1 -> it.onRecountTab
-                2 -> it.onWallToWallTab
-                else -> kind != null && kind != com.d365fo.mobileops.domain.model.CountKind.CYCLE || it.onCycleTab
-            }
-        }
-        val recountLineTotal = openJournals.filter { !it.isWallToWall }.sumOf { it.recountLines }
-        val wallToWallCount = openJournals.count { it.isWallToWall }
-        blindCountNotice?.let { notice ->
-            AlertDialog(
-                onDismissRequest = viewModel::dismissBlindCountNotice,
-                text = { Text(notice) },
-                confirmButton = {
-                    com.d365fo.mobileops.presentation.common.components.DialogButtonRow(
-                        dismiss = null,
-                        confirm = {
-                            com.d365fo.mobileops.presentation.common.components.ConfirmButton(
-                                onClick = viewModel::dismissBlindCountNotice,
-                                modifier = Modifier.weight(1f).heightIn(min = WarehouseDimens.MinTouchTarget),
-                            ) { Text("OK") }
-                        },
-                    )
-                },
-            )
-        }
+        val tabJournals = if (tab == 1) doneJournals else openJournals
         Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
             // Tabs under the bar, the same as Activity's (Harbour).
-            val shown = listOf(0) + listOfNotNull(1.takeIf { 1 in tabs }, 2.takeIf { 2 in tabs }) + 3
             com.d365fo.mobileops.presentation.common.components.SegmentTabs(
-                labels = shown.map {
-                    when (it) {
-                        0 -> if (kind == null) "Cycle" else "To count"
-                        1 -> "Recount"
-                        2 -> "Wall-to-wall"
-                        else -> "Done"
-                    }
-                },
-                selected = shown.indexOf(tab).coerceAtLeast(0),
-                onSelect = { tab = shown[it] },
-                badges = buildMap {
-                    shown.forEachIndexed { i, t ->
-                        val n = when (t) {
-                            1 -> recountLineTotal
-                            2 -> wallToWallCount
-                            3 -> doneJournals.size
-                            else -> 0
-                        }
-                        if (n > 0 && i > 0) put(i, n)
-                    }
-                },
+                labels = listOf(if (kind == null) "Cycle" else "To count", "Done"),
+                selected = tab.coerceIn(0, 1),
+                onSelect = { tab = it },
+                badges = buildMap { if (doneJournals.isNotEmpty()) put(1, doneJournals.size) },
             )
         Box(modifier = Modifier.fillMaxSize()) {
             when {
@@ -302,9 +249,7 @@ fun CountingJournalListScreen(
                 tabJournals.isEmpty() -> {
                     Text(
                         text = when {
-                            tab == 3 -> "No finished counts yet."
-                            tab == 1 -> "Nothing to recount."
-                            tab == 2 || kind == com.d365fo.mobileops.domain.model.CountKind.WALL_TO_WALL -> "No wall-to-wall count in progress."
+                            tab == 1 -> "No finished counts yet."
                             else -> state.warehouseId?.let { "No open counting journals in $it." } ?: "No open counting journals."
                         },
                         style = MaterialTheme.typography.bodyLarge,
@@ -358,7 +303,7 @@ fun CountingJournalListScreen(
                                 onEndCount = { viewModel.endCount(journal.journalId) },
                                 onResendExceptions = { viewModel.resendExceptions(journal.journalId) },
                                 onReviewVariance = {
-                                    if (journal.doubleBlind) onReviewDualCount(journal.journalId) else onReviewVariance(journal.journalId)
+                                    onReviewVariance(journal.journalId)
                                 }.takeIf { state.canReviewVariance && journal.doneNote == null },
                                 onReopen = { confirmReopenFor = journal.journalId },
                                 onExportCsv = {
@@ -457,8 +402,8 @@ private fun CountingJournalRow(
                         color = if (countState.total > 0 && countState.counted == countState.total) FocusColors.okIcon else FocusColors.muted,
                     )
                 }
-                // A supervisor sees a dual journal whose lines are all settled, to review it: there
-                // is nothing to fetch, and Review variance is in the menu.
+                // A supervisor sees a journal with no lines left to count, to review it: there is
+                // nothing to fetch, and Review variance is in the menu.
                 if (countState == null && exportStatus == null && journal.doneNote == null &&
                     !(journal.lineCount == 0 && onReviewVariance != null)
                 ) {
@@ -503,9 +448,6 @@ private fun CountingJournalRow(
                 Text(text = it, style = MaterialTheme.typography.bodyMedium, color = WarehouseStatusColors.green)
             }
             PassBadges(journal)
-            freezeBanner(journal.freezeState, journal.snapshotAt) { Formatters.clockTime(it) }?.let {
-                Text(text = it, style = MaterialTheme.typography.bodySmall, color = WarehouseStatusColors.amber)
-            }
             if (claimsEnabled) {
                 ClaimLine(journal = journal, myClaim = myClaim)
             }
@@ -591,7 +533,7 @@ private fun CountControls(
             finished -> {
                 // At a store that reviews journal counts, End count sends them to the supervisor,
                 // not into the journal - saying "submitted" there was wrong (13 Oct).
-                val sentForReview = countState.passNote?.let { it.startsWith(SENT_FOR_REVIEW_PREFIX) || it.startsWith(OLD_SENT_FOR_REVIEW_PREFIX) } == true
+                val sentForReview = countState.resultNote?.let { it.startsWith(SENT_FOR_REVIEW_PREFIX) || it.startsWith(OLD_SENT_FOR_REVIEW_PREFIX) } == true
                 Text(
                     text = if (sentForReview) "Sent for review" else "Submitted",
                     style = MaterialTheme.typography.bodySmall,
@@ -601,14 +543,6 @@ private fun CountControls(
                     val n = countState.failedExceptions
                     Text(
                         text = if (n > 0) "$n unexpected item${if (n == 1) "" else "s"} not sent" else "Some lines not accepted",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = WarehouseStatusColors.amber,
-                    )
-                }
-                // Only a third count needs saying here; the rest of the pass note is supervisor detail.
-                if (countState.thirdCountNeeded) {
-                    Text(
-                        text = "Third count needed",
                         style = MaterialTheme.typography.bodySmall,
                         color = WarehouseStatusColors.amber,
                     )
@@ -748,19 +682,17 @@ private fun ClaimLine(journal: CountingJournalSummary, myClaim: CountClaimEntity
         // This device's own claim needs no line - it's the normal case.
         myClaim != null && !myClaim.lost -> return
         journal.claims.isNotEmpty() -> journal.claims.joinToString("\n") { claim ->
-            // One location (a wall-to-wall task) once, not "A - A".
+            // One location once, not "A - A".
             val range = listOfNotNull(claim.locationFrom, claim.locationTo).filter { it.isNotBlank() }.distinct().joinToString(" - ")
             "Claimed by ${claim.claimedBy}" + if (range.isNotBlank()) " ($range)" else ""
-        } + if (journal.isWallToWall && journal.ranges.isNotEmpty()) "\n${locationsToCount(journal.ranges.size)}" else ""
-        journal.ranges.isNotEmpty() -> if (journal.isWallToWall) locationsToCount(journal.ranges.size) else "${journal.ranges.size} ranges to claim"
+        }
+        journal.ranges.isNotEmpty() -> "${journal.ranges.size} ranges to claim"
         else -> return
     }
     Text(text = text, style = MaterialTheme.typography.bodySmall, color = WarehouseStatusColors.text3)
 }
 
-private fun locationsToCount(n: Int) = if (n == 1) "1 location to count" else "$n locations to count"
-
-/** A wall-to-wall journal split by the planner: pick one range to claim and count. */
+/** A journal split by the planner: pick one range to claim and count. */
 @Composable
 private fun RangePickerDialog(
     journal: CountingJournalSummary,
@@ -775,7 +707,7 @@ private fun RangePickerDialog(
         holder.trim().endsWith("($currentUser)", ignoreCase = true)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (journal.isWallToWall) "Choose a location" else "Choose a range") },
+        title = { Text("Choose a range") },
         text = {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 items(journal.ranges, key = { it.rangeId }) { range ->
@@ -810,7 +742,7 @@ private fun RangePickerDialog(
     )
 }
 
-/** Recount / second pass / double-blind - what kind of count this is, from the server. */
+/** Origin and recount - what kind of count this is, from the server. */
 @Composable
 private fun PassBadges(journal: CountingJournalSummary) {
     val badges = listOfNotNull(
@@ -819,13 +751,10 @@ private fun PassBadges(journal: CountingJournalSummary) {
             // Not twice: a spot count's description already starts "Spot count · ...".
             ?.takeIf { label -> journal.description?.startsWith(label, ignoreCase = true) != true },
         journal.recountOf?.let { "Recount of $it" },
-        "Pass ${journal.passNumber}".takeIf { journal.passNumber > 1 && journal.recountOf == null },
-        // A wall-to-wall line needs a second count only by its counting group: not "double-blind" as such.
-        "Double-blind".takeIf { journal.doubleBlind && !journal.isWallToWall },
         // A control group repeats the same sample on a schedule; the analysis is server-side.
         (journal.repeatInfo ?: "Repeats").takeIf { journal.originType == "CONTROL_GROUP" },
     )
-    val blind = journal.passNumber > 1 || journal.doubleBlind || journal.recountOf != null
+    val blind = journal.recountOf != null
     if (badges.isNotEmpty()) {
         Text(
             text = badges.joinToString(" · ") + if (blind) " - counted blind" else "",

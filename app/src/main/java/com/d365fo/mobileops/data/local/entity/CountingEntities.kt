@@ -122,7 +122,6 @@ data class CountSubmissionEntity(
     val userId: String,
     val deviceId: String,
     val originType: String,
-    val passNumber: Int,
     val startedAt: Long?,
     val submittedAt: Long,
     val updatedAt: Long,
@@ -133,38 +132,8 @@ data class CountSubmissionEntity(
     val countsWarning: String? = null,
     /** A resend of unexpected items only - the counts went through earlier. */
     val exceptionsOnly: Boolean = false,
-    /** What the server said about this pass (double-blind), display only. */
+    /** What the server said about this submission (sent for review, a location note), display only. */
     val resultNote: String? = null,
-    /** Double-blind: the passes disagree and a third count is needed. */
-    val thirdCountNeeded: Boolean = false,
-)
-
-/**
- * One line's count as it stood when a pass was submitted - the per-line attempt history.
- * [attemptNo] is the pass number. Never shows a previous count to the next counter: it is
- * read only by the audit, not by any counting screen.
- */
-@Entity(
-    tableName = "count_line_attempt",
-    primaryKeys = ["journalLineId", "attemptNo"],
-    foreignKeys = [
-        ForeignKey(
-            entity = JournalEntity::class,
-            parentColumns = ["journalId"],
-            childColumns = ["journalId"],
-            onDelete = ForeignKey.CASCADE,
-        ),
-    ],
-    indices = [Index("journalId")],
-)
-data class CountLineAttemptEntity(
-    val journalLineId: String,
-    val attemptNo: Int,
-    val journalId: String,
-    val countedBy: String?,
-    val countedAt: Long?,
-    val quantity: String?,
-    val markedOnly: Boolean,
 )
 
 /**

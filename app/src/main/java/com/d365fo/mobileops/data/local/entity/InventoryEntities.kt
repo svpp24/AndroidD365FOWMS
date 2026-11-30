@@ -65,14 +65,10 @@ data class JournalEntity(
     val transferMode: TransferMode = TransferMode.DMF,
     /** Counting only: why this count exists (SCHEDULED, SPOT, RECOUNT, ...), for the audit. */
     val originType: String = "SCHEDULED",
-    /** Counting only: 1 for a first count, 2+ for a recount pass. */
-    val passNumber: Int = 1,
     /** Counting only: count location by location (scan a location, then its items). */
     val locationFirst: Boolean = false,
     /** Counting only: the system expects these locations to be empty. */
     val zeroStockCheck: Boolean = false,
-    /** Counting only: SINGLE or DOUBLE_BLIND (two independent passes by two users). */
-    val countMode: String = "SINGLE",
     /** Counting only: for a RECOUNT journal, the journal it recounts. */
     val recountOf: String? = null,
     /** Counting only: higher first - decided by the server. */
@@ -80,10 +76,6 @@ data class JournalEntity(
     /** Counting only: display-only tolerance text and ABC class from the server. */
     val toleranceInfo: String? = null,
     val abcClass: String? = null,
-    /** Counting only: NONE, LOCATION_FROZEN or SNAPSHOT_ONLY - decided by the server. */
-    val freezeState: String = "NONE",
-    /** Counting only: SNAPSHOT_ONLY - the moment the count is measured against. */
-    val snapshotAt: Long? = null,
     @Embedded val sync: SyncMeta = SyncMeta(),
 )
 

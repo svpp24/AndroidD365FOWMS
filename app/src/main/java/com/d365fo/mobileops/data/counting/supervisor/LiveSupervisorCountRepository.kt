@@ -111,66 +111,6 @@ class LiveSupervisorCountRepository @Inject constructor(
         )
     }.toResult()
 
-    override suspend fun dualCountReview(journalId: String): NetworkResult<com.d365fo.mobileops.domain.counting.supervisor.DualCountReview> {
-        val result = errorMapper.safeCall {
-            api.getVarianceSummary(VarianceServiceRequest(VarianceRequestBody(company(), journalId, userId())))
-        }
-        return when (result) {
-            is NetworkResult.Error -> result
-            NetworkResult.Loading -> NetworkResult.Error(AppFailure.Fatal("unexpected Loading"))
-            is NetworkResult.Success -> {
-                val body = result.data
-                if (!body.success) {
-                    NetworkResult.Error(AppFailure.BusinessRule(messageFor(refusalFor(body.errorCode), null), body.errorCode))
-                } else {
-                    NetworkResult.Success(
-                        com.d365fo.mobileops.domain.counting.supervisor.DualCountReview(
-                            total = body.totalLines,
-                            notCounted = body.openLines,
-                            firstCounted = body.firstCounted,
-                            matched = body.matched,
-                            mismatch = body.mismatch,
-                            recount = body.recount,
-                            approved = body.approved,
-                            emptyConfirmed = body.emptyConfirmed,
-                            truncated = body.truncated,
-                            lines = body.lines.map { line ->
-                                com.d365fo.mobileops.domain.counting.supervisor.DualCountLine(
-                                    lineNumber = line.lineNumber,
-                                    itemNumber = line.itemNumber,
-                                    itemName = line.itemName?.takeIf { it.isNotBlank() } ?: line.itemNumber,
-                                    where = listOf(line.locationId, line.batchId, line.serialId, line.configId, line.sizeId, line.colorId, line.styleId)
-                                        .filterNot { it.isNullOrBlank() }.joinToString(" · "),
-                                    status = line.status.orEmpty(),
-                                    systemQty = line.systemQty,
-                                    needsApproval = line.needsApproval,
-                                    attempts = line.attempts.map {
-                                        com.d365fo.mobileops.domain.counting.supervisor.CountAttempt(it.attemptNo, it.countedQty, it.userId.orEmpty())
-                                    },
-                                )
-                            },
-                        ),
-                    )
-                }
-            }
-        }
-    }
-
-    override suspend fun settleDualLine(journalId: String, lineNumber: Double, finalQty: Double?): SupervisorResult = errorMapper.safeCall {
-        api.approveLine(
-            com.d365fo.mobileops.data.remote.dto.ApproveLineServiceRequest(
-                com.d365fo.mobileops.data.remote.dto.ApproveLineRequestBody(
-                    dataAreaId = company(),
-                    journalId = journalId,
-                    userId = userId(),
-                    lineNumber = lineNumber,
-                    action = if (finalQty == null) "RECOUNT" else "APPROVE",
-                    finalQty = finalQty ?: 0.0,
-                ),
-            ),
-        )
-    }.toResult()
-
     override suspend fun post(journalId: String): SupervisorResult = errorMapper.safeCall {
         api.postJournal(PostJournalServiceRequest(PostJournalRequestBody(company(), journalId, userId())))
     }.toResult()

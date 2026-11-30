@@ -300,6 +300,12 @@ class WorkerSessionRepository @Inject constructor(
                                 "NO_LICENSE", "LICENSE_INVALID", "LICENSE_EXPIRED",
                                 "DEVICE_LIMIT_REACHED" ->
                                     body.message ?: "Not licensed - contact your administrator."
+                                // D365FO stops app versions that call it directly once the
+                                // middleware is in charge (docs/middleware-v2.md). Its message says
+                                // what to do, so it is shown as it is.
+                                "UPDATE_REQUIRED" ->
+                                    body.message?.takeIf { it.isNotBlank() }
+                                        ?: "Update Inventory hub to keep using it. Ask your administrator for the new version."
                                 else -> body.message ?: "Could not sign in"
                             },
                         ),

@@ -54,7 +54,6 @@ class CountSubmitRunnerTest {
         assertThat(audit.deviceId).isEqualTo("device-1")
         assertThat(audit.startedAt).isEqualTo(1_000L)
         assertThat(audit.submittedAt).isEqualTo(2_000L)
-        assertThat(audit.passNumber).isEqualTo(1)
         assertThat(audit.originType).isEqualTo("SCHEDULED")
     }
 
@@ -295,25 +294,6 @@ class CountSubmitRunnerTest {
         val row = store.rows["CNT-1"]!!
         assertThat(row.state).isEqualTo(CountSubmissionState.PARTIAL)
         assertThat(row.message).isEqualTo("1 line not accepted")
-    }
-
-    @Test
-    fun `double-blind pass reports that a third count is needed`() = runTest {
-        store.queue("CNT-1", mode = TransferMode.DIRECT)
-        transport.direct = TransportResult.Ok(
-            com.d365fo.mobileops.data.counting.DirectSubmitResult(
-                acceptedLines = 3,
-                thirdCountNeeded = true,
-                passResult = "Pass 2 differs from pass 1 on 2 lines.",
-            ),
-        )
-
-        assertThat(runner.run("CNT-1")).isEqualTo(RunResult.DONE)
-
-        val row = store.rows["CNT-1"]!!
-        assertThat(row.state).isEqualTo(CountSubmissionState.SUCCEEDED)
-        assertThat(row.thirdCountNeeded).isTrue()
-        assertThat(row.resultNote).isEqualTo("Pass 2 differs from pass 1 on 2 lines.")
     }
 
     @Test

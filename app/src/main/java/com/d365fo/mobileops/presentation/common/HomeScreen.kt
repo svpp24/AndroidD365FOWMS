@@ -177,8 +177,8 @@ internal val MODULES = listOf(
     ),
     ModuleTile(
         title = "Inventory count",
-        summary = "Store, cycle and wall-to-wall counts",
-        detail = "Store count needs no journal; cycle and wall-to-wall count a journal.",
+        summary = "Hazard, wall to wall and blind counts",
+        detail = "No count starts with a journal: counts go to the Stock count control center.",
         d365 = "InventJournalTable / InventJournalTrans - counts imported via DMF, posted in D365FO; store counts via the Stock count control center",
         icon = LineIcons.Count,
         route = Routes.COUNTING_HUB,
