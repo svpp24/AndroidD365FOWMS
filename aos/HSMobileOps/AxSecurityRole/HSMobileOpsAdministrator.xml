@@ -59,16 +59,10 @@
 			<Name>HSMobileOpsCountWarehouseMaintain</Name>
 		</AxSecurityPrivilegeReference>
 		<AxSecurityPrivilegeReference>
-			<Name>HSMobileOpsCountDualToleranceMaintain</Name>
-		</AxSecurityPrivilegeReference>
-		<AxSecurityPrivilegeReference>
 			<Name>HSMobileOpsCountBinMaintain</Name>
 		</AxSecurityPrivilegeReference>
 		<AxSecurityPrivilegeReference>
 			<Name>HSMobileOpsCountBinLineView</Name>
-		</AxSecurityPrivilegeReference>
-		<AxSecurityPrivilegeReference>
-			<Name>HSMobileOpsCountDualGroupMaintain</Name>
 		</AxSecurityPrivilegeReference>
 		<AxSecurityPrivilegeReference>
 			<Name>HSMobileOpsPostQueueView</Name>

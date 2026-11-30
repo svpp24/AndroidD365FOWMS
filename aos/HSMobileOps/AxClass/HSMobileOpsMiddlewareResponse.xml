@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsMiddlewareResponse</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// HSMobileOpsMiddlewareSvc's answer: Success, or ErrorCode and Message. By operation -
+/// licenceStatus: Valid, ExpiresUtc, MaxDevices, Customer (and ErrorCode and Message when not
+/// valid); exportTable: RowsJson, NextRecId, HasMore; postQueue: RowsJson; retryPosting and
+/// cancelPosting: Message, and RowsJson with the posting as it is now.
+/// </summary>
+[DataContractAttribute]
+class HSMobileOpsMiddlewareResponse
+{
+    boolean success;
+    str errorCode;
+    str message;
+    boolean valid;
+    str expiresUtc;
+    int maxDevices;
+    str customer;
+    str rowsJson;
+    int64 nextRecId;
+    boolean hasMore;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>parmSuccess</Name>
+				<Source><![CDATA[
+
+    [DataMemberAttribute('Success')]
+    public boolean parmSuccess(boolean _value = success)
+    {
+        success = _value;
+        return success;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmErrorCode</Name>
+				<Source><![CDATA[
+
+    [DataMemberAttribute('ErrorCode')]
+    public str parmErrorCode(str _value = errorCode)
+    {
+        errorCode = _value;
+        return errorCode;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmMessage</Name>
+				<Source><![CDATA[
+
+    [DataMemberAttribute('Message')]
+    public str parmMessage(str _value = message)
+    {
+        message = _value;
+        return message;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmValid</Name>
+				<Source><![CDATA[
+
+    /// <summary>licenceStatus: the licence passes the same checks as sign-in.</summary>
+    [DataMemberAttribute('Valid')]
+    public boolean parmValid(boolean _value = valid)
+    {
+        valid = _value;
+        return valid;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmExpiresUtc</Name>
+				<Source><![CDATA[
+
+    /// <summary>licenceStatus: the expiry date as the licence file has it (ISO 8601, UTC).</summary>
+    [DataMemberAttribute('ExpiresUtc')]
+    public str parmExpiresUtc(str _value = expiresUtc)
+    {
+        expiresUtc = _value;
+        return expiresUtc;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmMaxDevices</Name>
+				<Source><![CDATA[
+
+    /// <summary>licenceStatus: how many devices the licence allows.</summary>
+    [DataMemberAttribute('MaxDevices')]
+    public int parmMaxDevices(int _value = maxDevices)
+    {
+        maxDevices = _value;
+        return maxDevices;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCustomer</Name>
+				<Source><![CDATA[
+
+    /// <summary>licenceStatus: the customer the licence was issued to.</summary>
+    [DataMemberAttribute('Customer')]
+    public str parmCustomer(str _value = customer)
+    {
+        customer = _value;
+        return customer;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmRowsJson</Name>
+				<Source><![CDATA[
+
+    /// <summary>A JSON array of row objects.</summary>
+    [DataMemberAttribute('RowsJson')]
+    public str parmRowsJson(str _value = rowsJson)
+    {
+        rowsJson = _value;
+        return rowsJson;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmNextRecId</Name>
+				<Source><![CDATA[
+
+    /// <summary>exportTable: the last RecId on this page; send it as AfterRecId for the next one.</summary>
+    [DataMemberAttribute('NextRecId')]
+    public int64 parmNextRecId(int64 _value = nextRecId)
+    {
+        nextRecId = _value;
+        return nextRecId;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmHasMore</Name>
+				<Source><![CDATA[
+
+    /// <summary>exportTable: there are rows after this page.</summary>
+    [DataMemberAttribute('HasMore')]
+    public boolean parmHasMore(boolean _value = hasMore)
+    {
+        hasMore = _value;
+        return hasMore;
+    }
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

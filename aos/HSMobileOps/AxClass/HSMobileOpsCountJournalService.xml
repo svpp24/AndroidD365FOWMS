@@ -333,12 +333,12 @@ class HSMobileOpsCountJournalService
             catch (Exception::Error)
             {
                 return HSMobileOpsCountJournalService::refuse(response, 'WRITE_FAILED',
-                    infologLine() > infologFrom ? HSMobileOpsCountWallToWall::errorsSince(infologFrom) : 'D365FO gave no reason');
+                    infologLine() > infologFrom ? HSMobileOpsHelper::errorsSince(infologFrom) : 'D365FO gave no reason');
             }
             catch
             {
                 return HSMobileOpsCountJournalService::refuse(response, 'WRITE_FAILED',
-                    infologLine() > infologFrom ? HSMobileOpsCountWallToWall::errorsSince(infologFrom) : 'The journal could not be written.');
+                    infologLine() > infologFrom ? HSMobileOpsHelper::errorsSince(infologFrom) : 'The journal could not be written.');
             }
             response.parmJournalId(journalTable.JournalId);
             response.parmLineCount(journalTable.NumOfLines);
@@ -402,12 +402,12 @@ class HSMobileOpsCountJournalService
             catch (Exception::Error)
             {
                 return HSMobileOpsCountJournalService::refuse(response, 'POST_FAILED',
-                    infologLine() > infologFrom ? HSMobileOpsCountWallToWall::errorsSince(infologFrom) : 'D365FO gave no reason');
+                    infologLine() > infologFrom ? HSMobileOpsHelper::errorsSince(infologFrom) : 'D365FO gave no reason');
             }
             if (InventJournalTable::find(journalId).Posted != NoYes::Yes)
             {
                 return HSMobileOpsCountJournalService::refuse(response, 'POST_FAILED',
-                    infologLine() > infologFrom ? HSMobileOpsCountWallToWall::errorsSince(infologFrom)
+                    infologLine() > infologFrom ? HSMobileOpsHelper::errorsSince(infologFrom)
                                                 : strFmt('Counting journal %1 was not posted.', journalId));
             }
             response.parmPosted(true);

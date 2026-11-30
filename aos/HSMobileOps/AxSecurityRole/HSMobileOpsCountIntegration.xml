@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <AxSecurityRole xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
 	<Name>HSMobileOpsCountIntegration</Name>
-	<Description>The outside system's D365FO user (Microsoft Entra ID applications): may create, cancel and read hazard counts, and read on-hand and write, post and check counting journals (inventory hub); nothing else.</Description>
+	<Description>The outside system's D365FO user (Microsoft Entra ID applications): may create, cancel and read hazard counts, read on-hand and write, post and check counting journals, and the middleware's licence, table export and posting queue calls (inventory hub); nothing else.</Description>
 	<Label>Mobile operations hazard count integration</Label>
 	<DirectAccessPermissions />
 	<Duties />
@@ -11,6 +11,9 @@
 		</AxSecurityPrivilegeReference>
 		<AxSecurityPrivilegeReference>
 			<Name>HSMobileOpsCountJournalApi</Name>
+		</AxSecurityPrivilegeReference>
+		<AxSecurityPrivilegeReference>
+			<Name>HSMobileOpsMiddlewareApi</Name>
 		</AxSecurityPrivilegeReference>
 	</Privileges>
 	<SubRoles />

@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsMiddlewareRequest</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// HSMobileOpsMiddlewareSvc's request. By operation - licenceStatus: DataAreaId (optional, the
+/// licence is for the whole installation); exportTable: Table, AfterRecId, PageSize; postQueue:
+/// DataAreaId, State (Failed, Waiting or All) and Top; retryPosting and cancelPosting: DataAreaId
+/// and Id (the posting's RecId), and for cancelPosting an optional Reason.
+/// </summary>
+[DataContractAttribute]
+class HSMobileOpsMiddlewareRequest
+{
+    str dataAreaId;
+    str tableName;
+    int64 afterRecId;
+    int pageSize;
+    str stateFilter;
+    int topRows;
+    int64 id;
+    str reason;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>parmDataAreaId</Name>
+				<Source><![CDATA[
+
+    [DataMemberAttribute('DataAreaId')]
+    public str parmDataAreaId(str _value = dataAreaId)
+    {
+        dataAreaId = _value;
+        return dataAreaId;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmTable</Name>
+				<Source><![CDATA[
+
+    /// <summary>One of the tables exportTable allows, by its AOT name.</summary>
+    [DataMemberAttribute('Table')]
+    public str parmTable(str _value = tableName)
+    {
+        tableName = _value;
+        return tableName;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmAfterRecId</Name>
+				<Source><![CDATA[
+
+    /// <summary>exportTable: rows after this RecId; 0 for the first page.</summary>
+    [DataMemberAttribute('AfterRecId')]
+    public int64 parmAfterRecId(int64 _value = afterRecId)
+    {
+        afterRecId = _value;
+        return afterRecId;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmPageSize</Name>
+				<Source><![CDATA[
+
+    /// <summary>exportTable: rows per page; 0 means 500, at most 2000.</summary>
+    [DataMemberAttribute('PageSize')]
+    public int parmPageSize(int _value = pageSize)
+    {
+        pageSize = _value;
+        return pageSize;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmState</Name>
+				<Source><![CDATA[
+
+    /// <summary>postQueue: Failed, Waiting (pending or being worked) or All.</summary>
+    [DataMemberAttribute('State')]
+    public str parmState(str _value = stateFilter)
+    {
+        stateFilter = _value;
+        return stateFilter;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmTop</Name>
+				<Source><![CDATA[
+
+    /// <summary>postQueue: at most this many rows, newest first; 0 means 100, at most 1000.</summary>
+    [DataMemberAttribute('Top')]
+    public int parmTop(int _value = topRows)
+    {
+        topRows = _value;
+        return topRows;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmId</Name>
+				<Source><![CDATA[
+
+    /// <summary>retryPosting, cancelPosting: the posting's RecId, as postQueue gives it.</summary>
+    [DataMemberAttribute('Id')]
+    public int64 parmId(int64 _value = id)
+    {
+        id = _value;
+        return id;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmReason</Name>
+				<Source><![CDATA[
+
+    /// <summary>cancelPosting: why it is cancelled. Blank: "Cancelled from the portal".</summary>
+    [DataMemberAttribute('Reason')]
+    public str parmReason(str _value = reason)
+    {
+        reason = _value;
+        return reason;
+    }
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

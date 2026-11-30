@@ -175,16 +175,6 @@
 							<Name>HSMobileOpsCountBin</Name>
 							<MenuItemName>HSMobileOpsCountBin</MenuItemName>
 						</AxMenuElement>
-						<AxMenuElement xmlns=""
-							i:type="AxMenuElementMenuItem">
-							<Name>HSMobileOpsCountDualGroup</Name>
-							<MenuItemName>HSMobileOpsCountDualGroup</MenuItemName>
-						</AxMenuElement>
-						<AxMenuElement xmlns=""
-							i:type="AxMenuElementMenuItem">
-							<Name>HSMobileOpsCountDualTolerance</Name>
-							<MenuItemName>HSMobileOpsCountDualTolerance</MenuItemName>
-						</AxMenuElement>
 					</Elements>
 				</AxMenuElement>
 			</Elements>

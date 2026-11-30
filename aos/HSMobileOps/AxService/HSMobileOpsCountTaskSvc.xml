@@ -61,13 +61,5 @@
 			<Name>getLineAttributes</Name>
 			<Method>getLineAttributes</Method>
 		</AxServiceOperation>
-		<AxServiceOperation>
-			<Name>completeLocation</Name>
-			<Method>completeLocation</Method>
-		</AxServiceOperation>
-		<AxServiceOperation>
-			<Name>getFreezeStatus</Name>
-			<Method>getFreezeStatus</Method>
-		</AxServiceOperation>
 	</ServiceOperations>
 </AxService>

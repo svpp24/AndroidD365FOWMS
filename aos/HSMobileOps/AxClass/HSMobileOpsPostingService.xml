@@ -119,14 +119,6 @@ class HSMobileOpsPostingService
                 response.parmMessage(strFmt('No purchase order %1', _request.parmSourceId()));
                 return response;
             }
-            problem = HSMobileOpsWarehouseFreeze::frozenMessage(HSMobileOpsPostingService::warehouseOf('Registration', _request.parmSourceId()));
-            if (problem)
-            {
-                response.parmErrorCode('WAREHOUSE_FROZEN');
-                response.parmMessage(problem);
-                return response;
-            }
-
             try
             {
                 HSMobileOpsPostingService::stage(_request, 'Registration');
@@ -1068,12 +1060,6 @@ class HSMobileOpsPostingService
         select firstOnly postQueue
             where postQueue.RecId == _queueRecId;
 
-        // Staged before its warehouse was frozen: it waits, Pending, until the count is done.
-        if (postQueue.RecId && HSMobileOpsWarehouseFreeze::findActive(
-                HSMobileOpsPostingService::warehouseOf(postQueue.DocumentType, postQueue.SourceId)).RecId)
-        {
-            return;
-        }
         // Claimed, not just checked: the batch job and the button may both have selected it.
         if (!postQueue.RecId || !HSMobileOpsPostQueue::claim(postQueue.RecId))
         {
@@ -1704,15 +1690,6 @@ class HSMobileOpsPostingService
                 response.parmMessage(strFmt('No transfer order %1', _request.parmSourceId()));
                 return response;
             }
-            problem = HSMobileOpsWarehouseFreeze::frozenMessage(HSMobileOpsPostingService::warehouseOf(
-                _shipping ? 'TransferShipment' : 'TransferReceipt', _request.parmSourceId()));
-            if (problem)
-            {
-                response.parmErrorCode('WAREHOUSE_FROZEN');
-                response.parmMessage(problem);
-                return response;
-            }
-
             try
             {
                 HSMobileOpsPostingService::stage(
@@ -1793,12 +1770,6 @@ class HSMobileOpsPostingService
         select firstOnly postQueue
             where postQueue.RecId == _queueRecId;
 
-        // Staged before its warehouse was frozen: it waits, Pending, until the count is done.
-        if (postQueue.RecId && HSMobileOpsWarehouseFreeze::findActive(
-                HSMobileOpsPostingService::warehouseOf(postQueue.DocumentType, postQueue.SourceId)).RecId)
-        {
-            return;
-        }
         // Claimed, not just checked: the batch job and the button may both have selected it.
         if (!postQueue.RecId || !HSMobileOpsPostQueue::claim(postQueue.RecId))
         {
@@ -2125,13 +2096,6 @@ class HSMobileOpsPostingService
 
         changecompany (_request.parmDataAreaId())
         {
-            str frozen = HSMobileOpsWarehouseFreeze::frozenMessage(HSMobileOpsPostingService::warehouseOf('TransferShipment', _request.parmSourceId()));
-            if (frozen)
-            {
-                response.parmErrorCode('WAREHOUSE_FROZEN');
-                response.parmMessage(frozen);
-                return response;
-            }
             try
             {
                 ttsbegin;

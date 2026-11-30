@@ -67,6 +67,16 @@ class HSMobileOpsUserService
         response.parmWarehouses(new List(Types::Class));
         response.parmModulePermissions(new List(Types::Class));
 
+        // Middleware mode (docs/middleware-v2.md): the middleware answers sign-in now, so an app
+        // that still signs in here is an old version. Refused first, before the request is even
+        // read and before the license check, and no user row is touched: no lockout counter moves.
+        if (HSMobileOpsMiddlewareSetup::find().MiddlewareMode == NoYes::Yes)
+        {
+            response.parmErrorCode('UPDATE_REQUIRED');
+            response.parmMessage('Update Inventory hub to keep using it. Ask your administrator for the new version.');
+            return response;
+        }
+
         if (_request)
         {
             company  = _request.parmDataAreaId();

@@ -181,6 +181,15 @@ public class HSMobileOpsMiddlewareSetup extends FormRun
 						<DataField>PushEnabled</DataField>
 						<DataSource>HSMobileOpsMiddlewareSetup</DataSource>
 					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormCheckBoxControl">
+						<Name>HSMobileOpsMiddlewareSetup_MiddlewareMode</Name>
+						<Type>CheckBox</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>MiddlewareMode</DataField>
+						<DataSource>HSMobileOpsMiddlewareSetup</DataSource>
+					</AxFormControl>
 				</Controls>
 				<Caption>Middleware - every company</Caption>
 				<ColumnsMode>Fill</ColumnsMode>

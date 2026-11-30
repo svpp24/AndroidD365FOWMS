@@ -4,8 +4,8 @@
 	<SourceCode>
 		<Declaration><![CDATA[
 /// <summary>
-/// Dual count journals cannot post, or pass Validate, until every line is resolved. Here rather
-/// than only in the app's postJournal, so posting from the D365FO form is held to it too.
+/// A store count journal cannot post, or pass Validate, while a bin counted twice is undecided.
+/// Here rather than only in the app's postJournal, so posting from the D365FO form is held to it too.
 /// </summary>
 [ExtensionOf(classStr(JournalCheckPost))]
 final class HSMobileOpsJournalCheckPost_Extension
@@ -26,12 +26,8 @@ final class HSMobileOpsJournalCheckPost_Extension
 
         if (this.parmJournalTableId() == tableNum(InventJournalTable))
         {
-            ok = HSMobileOpsCountDualEngine::checkCanPost(this.parmJournalId());
-            // Wall-to-wall: every location complete; and no journal moves stock in a frozen warehouse.
-            ok = HSMobileOpsCountWallToWall::checkJournalCanPost(this.parmJournalId(),
-                this.parmJournalCheckPostType() == JournalCheckPostType::Post) && ok;
             // One journal per store: not while a bin counted twice is undecided.
-            ok = HSMobileOpsCountStoreJournalEngine::checkCanPost(this.parmJournalId()) && ok;
+            ok = HSMobileOpsCountStoreJournalEngine::checkCanPost(this.parmJournalId());
         }
         return next checkJournal(_journalTransList) && ok;
     }

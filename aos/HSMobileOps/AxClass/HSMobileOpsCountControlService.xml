@@ -6,7 +6,7 @@
 /// <summary>
 /// Count control in the handheld app (store supervisor): the store journal of the supervisor's
 /// store, its bins counted twice, counters, blind counts and lines with variance; deciding a bin;
-/// hold, release and post. Only a Cycle count supervisor (HSMobileOpsCountDualEngine::isSupervisor)
+/// hold, release and post. Only a Cycle count supervisor (HSMobileOpsHelper::isCountSupervisor)
 /// for the store that is their default warehouse - every call checks it here; hiding the module in
 /// the app is not enough. The decision goes through HSMobileOpsCountControl::decide, so it is
 /// logged the same as in the control center. New service only: no existing operation changes.
@@ -34,7 +34,7 @@ class HSMobileOpsCountControlService
             return 'INVALID_REQUEST';
         }
         user = HSMobileOpsUser::find(_request.parmUserName());
-        if (!HSMobileOpsCountDualEngine::isSupervisor(user))
+        if (!HSMobileOpsHelper::isCountSupervisor(user))
         {
             return 'NOT_SUPERVISOR';
         }
@@ -354,7 +354,7 @@ class HSMobileOpsCountControlService
             catch (Exception::Error)
             {
                 return HSMobileOpsCountControlService::refuse(response, 'DECIDE_FAILED',
-                    infologLine() > infologFrom ? HSMobileOpsCountWallToWall::errorsSince(infologFrom) : 'D365FO gave no reason');
+                    infologLine() > infologFrom ? HSMobileOpsHelper::errorsSince(infologFrom) : 'D365FO gave no reason');
             }
         }
         response.parmSuccess(true);
@@ -570,7 +570,7 @@ class HSMobileOpsCountControlService
             catch (Exception::Error)
             {
                 return HSMobileOpsCountControlService::refuse(response, _request.parmHold() ? 'ALREADY_ON_HOLD' : 'NOT_ON_HOLD',
-                    infologLine() > infologFrom ? HSMobileOpsCountWallToWall::errorsSince(infologFrom) : '');
+                    infologLine() > infologFrom ? HSMobileOpsHelper::errorsSince(infologFrom) : '');
             }
         }
         response.parmSuccess(true);
@@ -633,7 +633,7 @@ class HSMobileOpsCountControlService
             catch (Exception::Error)
             {
                 return HSMobileOpsCountControlService::refuse(response, 'POST_FAILED',
-                    infologLine() > infologFrom ? HSMobileOpsCountWallToWall::errorsSince(infologFrom) : 'D365FO gave no reason');
+                    infologLine() > infologFrom ? HSMobileOpsHelper::errorsSince(infologFrom) : 'D365FO gave no reason');
             }
             response.parmMessage(strFmt('Store journal %1 is posted.', storeJournal.JournalId));
         }

@@ -6,7 +6,7 @@
 			<Method>
 				<Name>classDeclaration</Name>
 				<Source><![CDATA[
-/// <summary>Count warehouses (Setup): wall-to-wall counting and assortment based counting per warehouse.</summary>
+/// <summary>Count warehouses (Setup): assortment based counting per warehouse.</summary>
 [Form]
 public class HSMobileOpsCountWarehouse extends FormRun
 {
@@ -35,63 +35,6 @@ public class HSMobileOpsCountWarehouse extends FormRun
 		<ViewEditMode xmlns="">Edit</ViewEditMode>
 		<Controls xmlns="">
 			<AxFormControl xmlns=""
-				i:type="AxFormActionPaneControl">
-				<Name>ActionPane</Name>
-				<Type>ActionPane</Type>
-				<FormControlExtension
-					i:nil="true" />
-				<Controls>
-					<AxFormControl xmlns=""
-						i:type="AxFormButtonGroupControl">
-						<Name>WallToWallGroup</Name>
-						<Type>ButtonGroup</Type>
-						<FormControlExtension
-							i:nil="true" />
-						<Controls>
-							<AxFormControl xmlns=""
-								i:type="AxFormMenuFunctionButtonControl">
-								<Name>W2WStartButton</Name>
-								<Type>MenuFunctionButton</Type>
-								<FormControlExtension
-									i:nil="true" />
-								<ButtonDisplay>TextOnly</ButtonDisplay>
-								<DataSource>HSMobileOpsCountWarehouse</DataSource>
-								<MenuItemName>HSMobileOpsCountW2WStart</MenuItemName>
-								<MenuItemType>Action</MenuItemType>
-								<Text>Start wall-to-wall</Text>
-							</AxFormControl>
-							<AxFormControl xmlns=""
-								i:type="AxFormMenuFunctionButtonControl">
-								<Name>W2WPostButton</Name>
-								<Type>MenuFunctionButton</Type>
-								<FormControlExtension
-									i:nil="true" />
-								<ButtonDisplay>TextOnly</ButtonDisplay>
-								<DataSource>HSMobileOpsCountWarehouse</DataSource>
-								<MenuItemName>HSMobileOpsCountW2WPost</MenuItemName>
-								<MenuItemType>Action</MenuItemType>
-								<Text>Post wall-to-wall</Text>
-							</AxFormControl>
-							<AxFormControl xmlns=""
-								i:type="AxFormMenuFunctionButtonControl">
-								<Name>W2WCancelButton</Name>
-								<Type>MenuFunctionButton</Type>
-								<FormControlExtension
-									i:nil="true" />
-								<ButtonDisplay>TextOnly</ButtonDisplay>
-								<DataSource>HSMobileOpsCountWarehouse</DataSource>
-								<MenuItemName>HSMobileOpsCountW2WCancel</MenuItemName>
-								<MenuItemType>Action</MenuItemType>
-								<Text>Cancel wall-to-wall</Text>
-							</AxFormControl>
-						</Controls>
-					</AxFormControl>
-				</Controls>
-				<AlignChild>No</AlignChild>
-				<AlignChildren>No</AlignChildren>
-				<ArrangeMethod>Vertical</ArrangeMethod>
-			</AxFormControl>
-			<AxFormControl xmlns=""
 				i:type="AxFormGridControl">
 				<Name>Grid</Name>
 				<Type>Grid</Type>
@@ -115,45 +58,6 @@ public class HSMobileOpsCountWarehouse extends FormRun
 							i:nil="true" />
 						<DataField>AssortmentBased</DataField>
 						<DataSource>HSMobileOpsCountWarehouse</DataSource>
-					</AxFormControl>
-					<AxFormControl xmlns=""
-						i:type="AxFormStringControl">
-						<Name>HSMobileOpsCountWarehouse_W2WJournalNameId</Name>
-						<Type>String</Type>
-						<FormControlExtension
-							i:nil="true" />
-						<DataField>W2WJournalNameId</DataField>
-						<DataSource>HSMobileOpsCountWarehouse</DataSource>
-					</AxFormControl>
-					<AxFormControl xmlns=""
-						i:type="AxFormStringControl">
-						<Name>W2WStatus</Name>
-						<Type>String</Type>
-						<FormControlExtension
-							i:nil="true" />
-						<DataMethod>w2wStatus</DataMethod>
-						<DataSource>HSMobileOpsCountWarehouse</DataSource>
-						<Label>Wall-to-wall</Label>
-					</AxFormControl>
-					<AxFormControl xmlns=""
-						i:type="AxFormStringControl">
-						<Name>W2WJournal</Name>
-						<Type>String</Type>
-						<FormControlExtension
-							i:nil="true" />
-						<DataMethod>w2wJournal</DataMethod>
-						<DataSource>HSMobileOpsCountWarehouse</DataSource>
-						<Label>Wall-to-wall journal</Label>
-					</AxFormControl>
-					<AxFormControl xmlns=""
-						i:type="AxFormStringControl">
-						<Name>W2WMessage</Name>
-						<Type>String</Type>
-						<FormControlExtension
-							i:nil="true" />
-						<DataMethod>w2wMessage</DataMethod>
-						<DataSource>HSMobileOpsCountWarehouse</DataSource>
-						<Label>Wall-to-wall result</Label>
 					</AxFormControl>
 				</Controls>
 				<DataSource>HSMobileOpsCountWarehouse</DataSource>

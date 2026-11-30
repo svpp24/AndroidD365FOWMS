@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxService xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsMiddlewareSvc</Name>
+	<Class>HSMobileOpsMiddlewareService</Class>
+	<ExternalName>MiddlewareService</ExternalName>
+	<Namespace>http://schemas.hs.com/mobileops</Namespace>
+	<ServiceOperations>
+		<AxServiceOperation>
+			<Name>licenceStatus</Name>
+			<Method>licenceStatus</Method>
+		</AxServiceOperation>
+		<AxServiceOperation>
+			<Name>exportTable</Name>
+			<Method>exportTable</Method>
+		</AxServiceOperation>
+		<AxServiceOperation>
+			<Name>postQueue</Name>
+			<Method>postQueue</Method>
+		</AxServiceOperation>
+		<AxServiceOperation>
+			<Name>retryPosting</Name>
+			<Method>retryPosting</Method>
+		</AxServiceOperation>
+		<AxServiceOperation>
+			<Name>cancelPosting</Name>
+			<Method>cancelPosting</Method>
+		</AxServiceOperation>
+	</ServiceOperations>
+</AxService>

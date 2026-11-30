@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsHelper</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Small helpers shared by the services. They lived in the wall-to-wall and dual count classes,
+/// which were removed on 30 Nov 2026 (middleware v2).
+/// </summary>
+class HSMobileOpsHelper
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>errorsSince</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// What D365FO said since the given infolog line, in order. Its last line is often only
+    /// "Update has been canceled"; the reason is the one before it.
+    /// </summary>
+    public static str errorsSince(int _fromLine)
+    {
+        str text;
+        int i;
+
+        for (i = _fromLine + 1; i <= infologLine(); i++)
+        {
+            text += (text ? ' ' : '') + strReplace(infolog.text(i), '	', ' ');
+        }
+        return text;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isCountSupervisor</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A cycle count supervisor: an active user with Cycle count supervisor ticked, who is not an
+    /// external counter.
+    /// </summary>
+    public static boolean isCountSupervisor(HSMobileOpsUser _user)
+    {
+        return _user.RecId && _user.IsActive && _user.IsCycleCountSupervisor && !_user.IsExternalCounter;
+    }
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

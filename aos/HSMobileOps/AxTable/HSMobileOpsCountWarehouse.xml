@@ -4,8 +4,7 @@
 	<SourceCode>
 		<Declaration><![CDATA[
 /// <summary>
-/// Per warehouse: where its wall-to-wall counts start (HSMobileOpsCountWallToWall), under which
-/// journal name, and whether its counts are assortment based (HSMobileOpsCountAssortment).
+/// Per warehouse: whether its counts are assortment based (HSMobileOpsCountAssortment).
 /// </summary>
 public class HSMobileOpsCountWarehouse extends common
 {
@@ -27,56 +26,11 @@ public class HSMobileOpsCountWarehouse extends common
     }
 ]]></Source>
 			</Method>
-			<Method>
-				<Name>w2wStatus</Name>
-				<Source><![CDATA[
-
-    /// <summary>The warehouse's wall-to-wall count, while it is frozen.</summary>
-    [SysClientCacheDataMethodAttribute(false)]
-    public display str 30 w2wStatus()
-    {
-        HSMobileOpsWarehouseFreeze freeze = HSMobileOpsWarehouseFreeze::findActive(this.Warehouse);
-
-        return freeze.RecId ? enum2Str(freeze.Status) : '';
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>w2wJournal</Name>
-				<Source><![CDATA[
-
-    [SysClientCacheDataMethodAttribute(false)]
-    public display InventJournalId w2wJournal()
-    {
-        return HSMobileOpsWarehouseFreeze::findActive(this.Warehouse).JournalId;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>w2wMessage</Name>
-				<Source><![CDATA[
-
-    /// <summary>What the current wall-to-wall count last did, else how the last one ended.</summary>
-    [SysClientCacheDataMethodAttribute(false)]
-    public display str 250 w2wMessage()
-    {
-        HSMobileOpsWarehouseFreeze freeze = HSMobileOpsWarehouseFreeze::findActive(this.Warehouse);
-
-        if (!freeze.RecId)
-        {
-            select firstOnly freeze
-                order by StartedUtc desc
-                where freeze.InventLocationId == this.Warehouse;
-        }
-        return freeze.Message;
-    }
-]]></Source>
-			</Method>
 		</Methods>
 	</SourceCode>
 	<Label>Count warehouses</Label>
 	<TitleField1>Warehouse</TitleField1>
-	<TitleField2>W2WJournalNameId</TitleField2>
+	<TitleField2>AssortmentBased</TitleField2>
 	<CacheLookup>NotInTTS</CacheLookup>
 	<ClusteredIndex>WarehouseIdx</ClusteredIndex>
 	<PrimaryIndex>WarehouseIdx</PrimaryIndex>
@@ -94,13 +48,6 @@ public class HSMobileOpsCountWarehouse extends common
 			<HelpText>Count every item in the store's retail assortment, with or without stock. Off, the journal holds the items due by their counting group.</HelpText>
 			<Label>Count by assortment</Label>
 			<EnumType>NoYes</EnumType>
-		</AxTableField>
-		<AxTableField xmlns=""
-			i:type="AxTableFieldString">
-			<Name>W2WJournalNameId</Name>
-			<ExtendedDataType>InventJournalNameId</ExtendedDataType>
-			<HelpText>The counting journal name for its wall-to-wall counts.</HelpText>
-			<Label>Wall-to-wall journal name</Label>
 		</AxTableField>
 	</Fields>
 	<FullTextIndexes />

@@ -158,7 +158,7 @@ class HSMobileOpsPriceCheckService
             catch
             {
                 response.parmErrorCode('PRICING_FAILED');
-                response.parmMessage(HSMobileOpsCountWallToWall::errorsSince(infoStart));
+                response.parmMessage(HSMobileOpsHelper::errorsSince(infoStart));
                 return response;
             }
 

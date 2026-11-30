@@ -12,6 +12,10 @@
 /// HSMobileOpsLicenseSetup: there is one middleware, and every company's users go to it with their
 /// company code. What was sent when is kept per company in HSMobileOpsMiddlewareSyncState.
 ///
+/// Middleware mode: the middleware is the master for Hub users and devices (docs/middleware-v2.md).
+/// While it is on, HSMobileOpsUserService.signIn refuses every sign-in with UPDATE_REQUIRED, so
+/// old app versions that call D365FO directly stop at sign-in.
+///
 /// The push key is stored encrypted (Global::editEncryptedField) and is write-only: the form shows
 /// only whether one is set. HSMobileOpsMiddlewareSync reads it with pushKey() when it sends.
 /// </summary>
@@ -182,6 +186,13 @@ public class HSMobileOpsMiddlewareSetup extends common
 			<Name>PushEnabled</Name>
 			<HelpText>Every 5 minutes, and whenever a Hub user is saved, the users that changed are sent to the middleware.</HelpText>
 			<Label>Push users</Label>
+			<EnumType>NoYes</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>MiddlewareMode</Name>
+			<HelpText>The middleware answers the app's sign-in. On, D365FO refuses every handheld sign-in with UPDATE_REQUIRED, so app versions that still call D365FO directly are told to update.</HelpText>
+			<Label>Middleware mode</Label>
 			<EnumType>NoYes</EnumType>
 		</AxTableField>
 	</Fields>

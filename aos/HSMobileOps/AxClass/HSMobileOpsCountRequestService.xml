@@ -921,7 +921,7 @@ class HSMobileOpsCountRequestService
         {
             user = HSMobileOpsUser::find(_request.parmUserName());
         }
-        if (!HSMobileOpsCountDualEngine::isSupervisor(user))
+        if (!HSMobileOpsHelper::isCountSupervisor(user))
         {
             response.parmErrorCode('NOT_SUPERVISOR');
             response.parmMessage(strFmt('%1 is not a cycle count supervisor.', _request.parmUserName()));

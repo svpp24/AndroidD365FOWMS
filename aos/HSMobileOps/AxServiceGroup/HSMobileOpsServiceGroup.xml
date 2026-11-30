@@ -119,5 +119,9 @@
 			<Name>HSMobileOpsCountJournalSvc</Name>
 			<Service>HSMobileOpsCountJournalSvc</Service>
 		</AxServiceGroupService>
+		<AxServiceGroupService>
+			<Name>HSMobileOpsMiddlewareSvc</Name>
+			<Service>HSMobileOpsMiddlewareSvc</Service>
+		</AxServiceGroupService>
 	</Services>
 </AxServiceGroup>

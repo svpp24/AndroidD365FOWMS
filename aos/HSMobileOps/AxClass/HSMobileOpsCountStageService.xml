@@ -70,12 +70,6 @@ class HSMobileOpsCountStageService
                     response.parmErrorCode(journal.RecId ? 'JOURNAL_POSTED' : 'JOURNAL_NOT_FOUND');
                     return response;
                 }
-                if (journal.HSMobileOpsDualCount)
-                {
-                    response.parmErrorCode('BLIND_JOURNAL');
-                    response.parmMessage('This journal is counted twice, blind. Its counts do not go through the control center.');
-                    return response;
-                }
             }
             select firstonly MasterId from master
                 where master.InventLocationId == _request.parmWarehouseId()

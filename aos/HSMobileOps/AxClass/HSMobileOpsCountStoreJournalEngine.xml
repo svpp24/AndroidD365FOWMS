@@ -1124,7 +1124,7 @@ class HSMobileOpsCountStoreJournalEngine
         }
         catch (Exception::Error)
         {
-            message = subStr(strFmt('Posting failed: %1', infologLine() > infologFrom ? HSMobileOpsCountWallToWall::errorsSince(infologFrom) : 'D365FO gave no reason'), 1, 250);
+            message = subStr(strFmt('Posting failed: %1', infologLine() > infologFrom ? HSMobileOpsHelper::errorsSince(infologFrom) : 'D365FO gave no reason'), 1, 250);
         }
         if (posted)
         {

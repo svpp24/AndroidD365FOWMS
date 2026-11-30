@@ -59,39 +59,11 @@ class HSMobileOpsCountTaskService
             return response;
         }
 
-        // The whole journal is claimed, except a wall-to-wall journal: there each location is a
-        // task, claimed on its own, and several counters work the journal at once.
+        // The whole journal is claimed, by one holder at a time.
         changecompany (_request.parmDataAreaId())
         {
             HSMobileOpsLineClaim claim;
             utcdatetime          now = DateTimeUtil::utcNow();
-            str                  taskError;
-
-            if (HSMobileOpsCountWallToWall::isWallToWall(_request.parmJournalId()))
-            {
-                if (_request.parmRangeId())
-                {
-                    taskError = HSMobileOpsCountWallToWall::claimTask(_request.parmJournalId(),
-                        HSMobileOpsCountWallToWall::locationOfRange(_request.parmRangeId()), _request.parmUserId(), response);
-                    if (taskError)
-                    {
-                        response.parmErrorCode(taskError);
-                    }
-                    return response;
-                }
-                if (HSMobileOpsCountTask::openTasks(_request.parmJournalId()))
-                {
-                    response.parmErrorCode('CHOOSE_RANGE');
-                    response.parmMessage('Choose a location to count.');
-                    return response;
-                }
-                // Every location is complete: second counts and recounts, journal-wide, unlocked.
-                response.parmSuccess(true);
-                response.parmClaimToken(HSMobileOpsCountWallToWall::taskToken(0));
-                response.parmExpiresUtc(DateTimeUtil::maxValue());
-                response.parmHeartbeatSeconds(HSMobileOpsCountTaskService::claimHeartbeatSeconds());
-                return response;
-            }
 
             try
             {
@@ -177,23 +149,6 @@ class HSMobileOpsCountTaskService
         {
             HSMobileOpsLineClaim claim;
             utcdatetime          now = DateTimeUtil::utcNow();
-            HSMobileOpsCountTask task;
-
-            if (strStartsWith(_request.parmClaimToken(), 'W2W-'))
-            {
-                task = HSMobileOpsCountWallToWall::taskOfToken(_request.parmClaimToken());
-                if (task.RecId && task.Status == HSMobileOpsCountTaskStatus::InProgress && task.AssignedUserId != _request.parmUserId())
-                {
-                    response.parmErrorCode('CLAIM_LOST');
-                    response.parmClaimedBy(task.AssignedUserId);
-                    return response;
-                }
-                response.parmSuccess(true);
-                response.parmClaimToken(_request.parmClaimToken());
-                response.parmExpiresUtc(DateTimeUtil::maxValue());
-                response.parmHeartbeatSeconds(HSMobileOpsCountTaskService::claimHeartbeatSeconds());
-                return response;
-            }
 
             ttsbegin;
             select forUpdate firstOnly claim
@@ -259,13 +214,6 @@ class HSMobileOpsCountTaskService
         changecompany (_request.parmDataAreaId())
         {
             HSMobileOpsLineClaim claim;
-
-            if (strStartsWith(_request.parmClaimToken(), 'W2W-'))
-            {
-                HSMobileOpsCountWallToWall::releaseTask(_request.parmClaimToken(), _request.parmUserId());
-                response.parmSuccess(true);
-                return response;
-            }
 
             ttsbegin;
             select forUpdate firstOnly claim
@@ -352,7 +300,7 @@ class HSMobileOpsCountTaskService
         }
         changecompany (_request.parmDataAreaId())
         {
-            if (!HSMobileOpsCountDualEngine::isSupervisor(HSMobileOpsUser::find(_request.parmUserId())))
+            if (!HSMobileOpsHelper::isCountSupervisor(HSMobileOpsUser::find(_request.parmUserId())))
             {
                 response.parmErrorCode('NOT_SUPERVISOR');
                 response.parmMessage('Only a supervisor can add a bin.');
@@ -597,12 +545,6 @@ class HSMobileOpsCountTaskService
 
         changecompany (_request.parmDataAreaId())
         {
-            if (HSMobileOpsCountDualEngine::isDual(_request.parmJournalId()))
-            {
-                HSMobileOpsCountDualEngine::journalLines(_request, response);
-                return response;
-            }
-
             while select LineNum, ItemId from inventJournalTrans
                 order by LineNum
                 where inventJournalTrans.JournalId == _request.parmJournalId()
@@ -711,12 +653,6 @@ class HSMobileOpsCountTaskService
             InventJournalTrans             journalTrans;
             int                            accepted;
             int                            unknown;
-
-            if (HSMobileOpsCountDualEngine::isDual(_request.parmJournalId()))
-            {
-                HSMobileOpsCountDualEngine::submitCounts(_request, response);
-                return response;
-            }
 
             if (!lines || !lines.elements())
             {
@@ -856,26 +792,9 @@ class HSMobileOpsCountTaskService
             int                           i;
             int                           accepted;
             int                           notPlaced;
-            boolean                       dual = HSMobileOpsCountDualEngine::isDual(_request.parmJournalId());
-            HSMobileOpsCountDualEngine    engine = new HSMobileOpsCountDualEngine();
-            boolean                       supervisor = HSMobileOpsCountDualEngine::isSupervisor(HSMobileOpsUser::find(_request.parmUserId()));
-            str                           emptyRefusals;
-
-            // Wall-to-wall: "Location is empty" settles the location's lines at 0 and completes it.
-            if (HSMobileOpsCountWallToWall::isWallToWall(_request.parmJournalId())
-             && _request.parmEmptyLocationsJson() && _request.parmEmptyLocationsJson() != '[]')
-            {
-                emptyRefusals = HSMobileOpsCountTaskService::confirmEmptyLocations(_request);
-            }
 
             if (!_request.parmExceptionsJson() || _request.parmExceptionsJson() == '[]')
             {
-                if (emptyRefusals)
-                {
-                    response.parmErrorCode('EMPTY_REFUSED');
-                    response.parmMessage(emptyRefusals);
-                    return response;
-                }
                 response.parmSuccess(true);
                 return response;
             }
@@ -962,24 +881,9 @@ class HSMobileOpsCountTaskService
                     if (!journalTrans.RecId)
                     {
                         lineNum++;
-                        HSMobileOpsCountControl::addLine(journalTable, lineNum, counted, store, dual ? 0 : e.currentValue());
-                        if (dual)
-                        {
-                            // Found where D365FO holds none: a second counter confirms it.
-                            select forUpdate firstOnly journalTrans
-                                where journalTrans.JournalId == journalTable.JournalId
-                                   && journalTrans.LineNum   == lineNum;
-                            journalTrans.HSMobileOpsDualRequired = NoYes::Yes;
-                            journalTrans.doUpdate();
-                        }
+                        HSMobileOpsCountControl::addLine(journalTable, lineNum, counted, store, e.currentValue());
                     }
-                    if (dual)
-                    {
-                        // A count like any other, by the dual count rules: never straight onto the line.
-                        engine.applyCount(journalTrans, e.currentValue(), _request.parmUserId(), _request.parmDeviceId(),
-                            _request.parmSubmissionId(), supervisor);
-                    }
-                    else if (journalTrans.RecId)
+                    else
                     {
                         journalTrans.Counted = e.currentValue();
                         journalTrans.modifiedField(fieldNum(InventJournalTrans, Counted));
@@ -1001,17 +905,7 @@ class HSMobileOpsCountTaskService
             }
 
             HSMobileOpsCountAssortment::flagUnexpected(_request.parmJournalId());
-            if (HSMobileOpsCountWallToWall::isWallToWall(_request.parmJournalId()))
-            {
-                HSMobileOpsCountWallToWall::refreshTasks(_request.parmJournalId());
-            }
             response.parmAccepted(accepted);
-            if (emptyRefusals)
-            {
-                response.parmErrorCode('EMPTY_REFUSED');
-                response.parmMessage(strFmt('%1 unexpected item(s) added. %2', accepted, emptyRefusals));
-                return response;
-            }
             if (notPlaced)
             {
                 // Kept on the device as not sent, so the counter sees which and can send again.
@@ -1022,142 +916,6 @@ class HSMobileOpsCountTaskService
             }
             response.parmSuccess(true);
             response.parmMessage(strFmt('%1 unexpected item(s) added to the journal', accepted));
-        }
-        return response;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>confirmEmptyLocations</Name>
-				<Source><![CDATA[
-
-    /// <summary>The locations a counter found empty. Answers the refusals, if any.</summary>
-    private static str confirmEmptyLocations(HSMobileOpsCountExceptionsRequest _request)
-    {
-        Newtonsoft.Json.Linq.JArray  jArray;
-        Newtonsoft.Json.Linq.JObject jRow;
-        str                          refusals;
-        str                          refusal;
-        int                          i;
-
-        try
-        {
-            jArray = Newtonsoft.Json.Linq.JArray::Parse(_request.parmEmptyLocationsJson());
-        }
-        catch (Exception::CLRError)
-        {
-            return 'The empty locations could not be read.';
-        }
-        for (i = 0; jArray != null && i < jArray.get_Count(); i++)
-        {
-            jRow = jArray.get_Item(i);
-            refusal = HSMobileOpsCountWallToWall::confirmEmpty(_request.parmJournalId(),
-                HSMobileOpsCountTaskService::jsonStr(jRow, 'LocationId'), _request.parmUserId());
-            if (refusal)
-            {
-                refusals += (refusals ? ' ' : '') + refusal;
-            }
-        }
-        return refusals;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>completeLocation</Name>
-				<Source><![CDATA[
-
-    /// <summary>
-    /// Wall-to-wall: a counter says a location is done, after its counts are in. Refused while
-    /// any line there has no count.
-    /// </summary>
-    [Wrappable(false), Hookable(false)]
-    public HSMobileOpsCountLocationResponse completeLocation(HSMobileOpsCountLocationRequest _request)
-    {
-        return HSMobileOpsCountTaskService::locationAction(_request, false);
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>locationAction</Name>
-				<Source><![CDATA[
-
-    private static HSMobileOpsCountLocationResponse locationAction(HSMobileOpsCountLocationRequest _request, boolean _empty)
-    {
-        HSMobileOpsCountLocationResponse response = new HSMobileOpsCountLocationResponse();
-        HSMobileOpsUser                  user;
-        str                              refusal;
-
-        response.parmSuccess(false);
-        if (!_request || !_request.parmDataAreaId() || !_request.parmJournalId() || !_request.parmUserId()
-            || !CompanyInfo::findDataArea(_request.parmDataAreaId()).RecId)
-        {
-            response.parmErrorCode('INVALID_REQUEST');
-            return response;
-        }
-        changecompany (_request.parmDataAreaId())
-        {
-            user = HSMobileOpsUser::find(_request.parmUserId());
-            if (!user.RecId || !user.IsActive)
-            {
-                response.parmErrorCode('NOT_ALLOWED');
-                return response;
-            }
-            if (!HSMobileOpsCountWallToWall::isWallToWall(_request.parmJournalId()))
-            {
-                response.parmErrorCode('NOT_WALL_TO_WALL');
-                response.parmMessage(strFmt('%1 is not a wall-to-wall count.', _request.parmJournalId()));
-                return response;
-            }
-            refusal = _empty
-                ? HSMobileOpsCountWallToWall::confirmEmpty(_request.parmJournalId(), _request.parmLocationId(), _request.parmUserId())
-                : HSMobileOpsCountWallToWall::completeLocation(_request.parmJournalId(), _request.parmLocationId(), _request.parmUserId());
-            response.parmOpenTasks(HSMobileOpsCountTask::openTasks(_request.parmJournalId()));
-            if (refusal)
-            {
-                response.parmErrorCode('LOCATION_REFUSED');
-                response.parmMessage(refusal);
-                return response;
-            }
-            response.parmSuccess(true);
-            response.parmMessage(strFmt('%1 is complete. %2 location(s) left.', _request.parmLocationId(), response.parmOpenTasks()));
-        }
-        return response;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>getFreezeStatus</Name>
-				<Source><![CDATA[
-
-    /// <summary>
-    /// Is the warehouse frozen for a wall-to-wall count? Asked by the handheld's movement screens
-    /// before work starts; the posting itself refuses too, whatever they were told.
-    /// </summary>
-    [Wrappable(false), Hookable(false)]
-    public HSMobileOpsFreezeStatusResponse getFreezeStatus(HSMobileOpsFreezeStatusRequest _request)
-    {
-        HSMobileOpsFreezeStatusResponse response = new HSMobileOpsFreezeStatusResponse();
-        HSMobileOpsWarehouseFreeze      freeze;
-
-        response.parmSuccess(false);
-        if (!_request || !_request.parmDataAreaId() || !_request.parmWarehouseId()
-            || !CompanyInfo::findDataArea(_request.parmDataAreaId()).RecId)
-        {
-            response.parmErrorCode('INVALID_REQUEST');
-            return response;
-        }
-        changecompany (_request.parmDataAreaId())
-        {
-            freeze = HSMobileOpsWarehouseFreeze::findActive(_request.parmWarehouseId());
-            response.parmFrozen(freeze.RecId != 0);
-            if (freeze.RecId)
-            {
-                response.parmJournalId(freeze.JournalId);
-                response.parmStatus(enum2Str(freeze.Status));
-                response.parmFrozenSinceUtc(freeze.StartedUtc);
-                response.parmMessage(HSMobileOpsWarehouseFreeze::frozenMessage(_request.parmWarehouseId()));
-            }
-            response.parmSuccess(true);
         }
         return response;
     }
