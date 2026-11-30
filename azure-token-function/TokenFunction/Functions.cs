@@ -5,6 +5,8 @@
 //   POST /api/token     - a signed request from a set-up device -> {"access_token", "expires_in"}
 //   POST /api/backup    - a deactivated device's signed, last copy of its unsent work (to D365FO)
 //   POST /api/session   - a signed request from a set-up device -> {"session", "expires_in"} for the gateway
+//   GET  /api/portal/*      - the count control portal (React, from wwwroot/portal)
+//   *    /api/portal-api/*  - its API (Portal/PortalApi.cs, docs/portal-api.md)
 //   POST /api/sync/users - D365FO pushes Hub users (X-HSMO-Push-Key = PUSH_KEY)
 //   *    /api/services/*, /api/data/*  - the gateway: the app's D365FO calls, passed on (Gateway.cs)
 //   timer nonceCleanup  - hourly, drops replay-check rows older than an hour
@@ -21,7 +23,7 @@ using Microsoft.Extensions.Logging;
 namespace HsMobileOps.TokenFunction;
 
 public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonces, Lazy<SessionTokens> sessions, Lazy<Gateway> gateway,
-    Lazy<Counting.CountService> counts, Lazy<Users.UserDirectory> users, ILogger<Functions> logger)
+    Lazy<Counting.CountService> counts, Lazy<Users.UserDirectory> users, Lazy<Portal.PortalApi> portal, ILogger<Functions> logger)
 {
     [Function("register")]
     public Task<HttpResponseData> Register(
@@ -107,6 +109,56 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
         }
     }
 
+    [Function("portalApi")]
+    public async Task<HttpResponseData> PortalApi(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "get", "post", Route = "portal-api/{*path}")] HttpRequestData req, string path, CancellationToken ct)
+    {
+        Portal.PortalApi api;
+        try { api = portal.Value; }
+        catch (Exception e)
+        {
+            logger.LogError(e, "portal is not configured");
+            return await WriteAsync(req, new Result(503, new JsonObject { ["success"] = false, ["errorCode"] = "NOT_CONFIGURED", ["message"] = "The middleware is not configured." }));
+        }
+        var query = System.Web.HttpUtility.ParseQueryString(req.Url.Query);
+        var q = query.AllKeys.Where(k => k is not null).ToDictionary(k => k!, k => query[k] ?? "", StringComparer.OrdinalIgnoreCase);
+        var cookie = req.Headers.TryGetValues("Cookie", out var c) ? string.Join("; ", c) : null;
+        var type = req.Headers.TryGetValues("Content-Type", out var t) ? t.FirstOrDefault() ?? "" : "";
+        var answer = await api.HandleAsync(new Portal.PortalRequest(req.Method, path ?? "", q, cookie, await req.ReadAsStringAsync() ?? "", type), ct);
+        var response = req.CreateResponse((HttpStatusCode)answer.Status);
+        foreach (var (name, value) in answer.Headers) response.Headers.TryAddWithoutValidation(name, value);
+        response.Headers.TryAddWithoutValidation("Cache-Control", "no-store");
+        await response.Body.WriteAsync(answer.Body, ct);
+        return response;
+    }
+
+    /// <summary>The portal's files. Unknown paths get index.html (the app's own pages).</summary>
+    [Function("portalFiles")]
+    public async Task<HttpResponseData> PortalFiles(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "portal/{*path}")] HttpRequestData req, string? path, CancellationToken ct)
+    {
+        var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "wwwroot", "portal"));
+        var rel = (path ?? "").Replace('\\', '/').TrimStart('/');
+        var file = rel.Length == 0 || rel.Contains("..") ? "" : Path.GetFullPath(Path.Combine(root, rel));
+        var isFile = file.Length > 0 && file.StartsWith(root, StringComparison.OrdinalIgnoreCase) && File.Exists(file);
+        if (!isFile) file = Path.Combine(root, "index.html");
+        if (!File.Exists(file)) return req.CreateResponse(HttpStatusCode.NotFound);
+        var response = req.CreateResponse(HttpStatusCode.OK);
+        response.Headers.Add("Content-Type", Path.GetExtension(file).ToLowerInvariant() switch
+        {
+            ".html" => "text/html; charset=utf-8", ".js" => "text/javascript; charset=utf-8", ".css" => "text/css; charset=utf-8",
+            ".svg" => "image/svg+xml", ".png" => "image/png", ".ico" => "image/x-icon", ".json" => "application/json", ".woff2" => "font/woff2",
+            _ => "application/octet-stream",
+        });
+        // Built files carry a hash in their name: cache them; index.html never, so a new build shows at once.
+        response.Headers.Add("Cache-Control", isFile && rel.StartsWith("assets/", StringComparison.Ordinal) ? "public, max-age=31536000, immutable" : "no-cache");
+        response.Headers.Add("X-Content-Type-Options", "nosniff");
+        response.Headers.Add("Referrer-Policy", "no-referrer");
+        await using var stream = File.OpenRead(file);
+        await stream.CopyToAsync(response.Body, ct);
+        return response;
+    }
+
     [Function("countSweep")]
     public async Task CountSweep([TimerTrigger("0 */5 * * * *")] TimerInfo timer, CancellationToken ct)
     {
@@ -118,17 +170,18 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
     }
 
     /// <summary>
-    /// Hourly; posts in the hour AUTO_POST_HOUR_UTC (default 20 = 23:00 in UTC+3) every journal not on
-    /// hold. The per-company time and per-type switches come with the portal's Setup page (phase 3).
+    /// Hourly; in each company's auto-post hour (portal Setup, default 20 UTC = 23:00 at UTC+3) posts
+    /// every created journal not on hold, for the count types set to auto-post.
     /// </summary>
     [Function("countAutoPost")]
     public async Task CountAutoPost([TimerTrigger("0 7 * * * *")] TimerInfo timer, CancellationToken ct)
     {
-        var hour = int.TryParse(Environment.GetEnvironmentVariable("AUTO_POST_HOUR_UTC"), out var h) ? h : 20;
-        if (DateTimeOffset.UtcNow.Hour != hour) return;
         foreach (var company in await counts.Value.CompaniesAsync(ct))
         {
-            var posted = await counts.Value.AutoPostAsync(company, _ => true, ct);
+            // Each company's Setup (portal): the hour, and which count types post themselves.
+            var setup = await portal.Value.Setup(company, ct);
+            if (DateTimeOffset.UtcNow.Hour != setup.AutoPostHourUtc) continue;
+            var posted = await counts.Value.AutoPostAsync(company, type => setup.AutoPost.GetValueOrDefault(type), ct);
             logger.LogInformation("auto-post {Company}: {Posted} journal(s)", company, posted);
         }
     }

@@ -34,9 +34,9 @@ public sealed class SessionTokens
         _key = key;
     }
 
-    public (string Token, DateTimeOffset Expires) Issue(string deviceId, string resource, DateTimeOffset now)
+    public (string Token, DateTimeOffset Expires) Issue(string deviceId, string resource, DateTimeOffset now, TimeSpan? lifetime = null)
     {
-        var expires = now + Lifetime;
+        var expires = now + (lifetime ?? Lifetime);
         var payload = B64(Encoding.UTF8.GetBytes(new JsonObject
         {
             ["d"] = deviceId, ["r"] = resource, ["e"] = expires.ToUnixTimeSeconds(),

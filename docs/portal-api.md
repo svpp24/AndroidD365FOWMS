@@ -1,0 +1,90 @@
+# Count control portal: API
+
+The portal is a React app served by the middleware at `/api/portal/` (files from the Function App's `wwwroot/portal`). It calls this API on the same origin.
+
+Base: `/api/portal-api`. JSON in and out.
+
+**Sign-in and session**
+- Sign-in sets the cookie `hsmo_portal`: HttpOnly, Secure, SameSite=Strict, 8 hours, sliding.
+- Every other call needs the cookie. Without it the answer is `401 {"success":false,"errorCode":"NOT_SIGNED_IN"}`.
+
+**Errors**
+- Every error is `{"success": false, "errorCode": "...", "message": "..."}`, optionally with `payload`.
+- Status 400, 401, 403, 404 or 409.
+- Show `message` to the person as it is.
+
+**Company and access**
+- Every call about counts takes `?company=BSP`.
+- The user must have that company. Unless they are admin there, the count's store must be one of their stores. Otherwise the answer is 403 `NO_ACCESS`.
+
+## Sign-in
+| Call | Body | Answer |
+|---|---|---|
+| `POST /signin` | `{userId, pin}` | `{success, user}` |
+| `POST /signout` | | `{success}` |
+| `GET /me` | | `{success, user}` or 401 |
+
+`user` = `{userId, name, defaultCompany, companies: {BSP: {admin: bool, stores: ["S0104", ...] or ["*"]}}}`
+
+Sign-in error codes: `INVALID_CREDENTIALS`, `LOCKED_OUT`, `NO_PORTAL_ACCESS`, `MUST_CHANGE_PIN`.
+
+## Counts
+| Call | Body | Answer |
+|---|---|---|
+| `GET /stores?company=` | | `[{id}]`: the stores the user can use (admin: every store seen in the company's users and counts) |
+| `GET /counts?company=&store=` | | `[CountSummary]`, newest first |
+| `POST /counts?company=` | `{store, type: "Blind"\|"Hazard"\|"WallToWall", location, description, due (ISO or null), bins: [{binId, location, description}], release: bool}` | `{countId, added, duplicates, errors: [str]}` |
+| `GET /counts/{id}?company=` | | `{count: CountSummary, bins: [Bin]}` |
+| `GET /counts/{id}/bins/{bin}/versions/{n}?company=` | | `[Line]` |
+| `GET /counts/{id}/log?company=` | | `[{at, who, where, what}]`, newest first |
+| `POST /counts/{id}/bins?company=` | `{bins: [{binId, location, description}], firstRow: 1}` | `{added, duplicates, errors}` |
+| `POST /counts/{id}/bins/upload?company=` | CSV text (`Content-Type: text/csv`), the template's columns | `{added, duplicates, errors}`. The portal turns an .xlsx into CSV in the browser before sending. |
+| `GET /bins-template` | | the CSV template (download) |
+| `POST /counts/{id}/bins/{bin}/delete?company=` | | `{removed: bool}`: true means deleted outright, false means the deleted marker |
+| `POST /counts/{id}/bins/{bin}/restore?company=` | | `{}` |
+| `POST /counts/{id}/release?company=` | | `{}` |
+| `POST /counts/{id}/cancel?company=` | | `{}` |
+| `POST /counts/{id}/recount?company=` | `{bins: ["F01", ...]}`, or `{bins: null}` for all | `{bins}` |
+| `POST /counts/{id}/bins/{bin}/accept?company=` | `{version}` | `{}` |
+| `POST /counts/{id}/accept-all?company=` | | `{accepted}` |
+| `GET /counts/{id}/overlaps?company=` | | `[Overlap]` |
+| `POST /counts/{id}/overlaps?company=` | `{stockKey, otherCountId, decision: "Sum"\|"This"\|"Other"}` | `{}` |
+| `POST /counts/{id}/journal?company=` | | `{journalId, lines}` |
+| `POST /counts/{id}/post?company=` | | `{}` |
+| `POST /counts/{id}/hold?company=` | `{hold: bool}` | `{}` |
+| `GET /log?company=` | | the last 200 entries over the user's counts: `[{countId, at, who, where, what}]` |
+
+`POST /counts/{id}/journal` can be refused with 409:
+- `OVERLAPS_UNDECIDED`, with `payload: [Overlap]`;
+- `WAITING_FOR_OTHER`;
+- `NOT_ACCEPTED`;
+- `JOURNAL_NOT_WRITTEN`. The count is then JournalWaiting and is sent again by the timer.
+
+## Admin
+These need `admin` in the company; otherwise 403.
+
+| Call | Body | Answer |
+|---|---|---|
+| `GET /admin/users?company=` | | `[{userId, name, active, portalAccess, portalAdmin, warehouses, lockedUntil, lastSignIn}]` |
+| `POST /admin/users/{userId}/unlock?company=` | | `{}` |
+| `GET /admin/status?company=` | | `{usersLastReceived, countsOpen, journalsWaiting: [CountSummary], journalsFailed: [{countId, error}], postedLast7Days}` |
+| `GET /admin/setup?company=` | | `{autoPost: {Blind: bool, Hazard: bool, WallToWall: bool}, autoPostHourUtc: int}` |
+| `POST /admin/setup?company=` | the same object | `{}` |
+
+## Shapes
+**CountSummary**
+`{countId, company, store, type, description, location, due, created, createdBy, state, released, hold, journalId, journalError, posted, binCounts: {total, notStarted, counting, counted, empty, recount, accepted, deleted}, varianceLines, recountBins: [str]}`
+- `state` is one of: `Draft`, `Counting`, `WaitingForRecounts`, `ToReview`, `Accepted`, `JournalWaiting`, `JournalCreated`, `Posted`, `Cancelled`.
+
+**Bin**
+`{binId, location, description, state, claimedBy, acceptedVersion, recountAskedBy, deletedBy, versions: [Version]}`
+- `state` is one of: `NotStarted`, `Counting`, `Counted`, `Empty`, `RecountRequested`, `Accepted`, `Deleted`.
+
+**Version**
+`{number, countedBy, deviceId, submitted, empty, lineCount, quantity, isRecount, varianceLines}`
+
+**Line**
+`{itemId, configId, inventSizeId, inventColorId, inventStyleId, inventBatchId, inventSerialId, wmsLocationId, quantity, unitId, countedAt, onHand (number or null)}`
+
+**Overlap**
+`{stockKey, itemId, otherCountId, otherAccepted, thisQuantity, thisBins, otherQuantity, otherBins, sameBin, decision}`

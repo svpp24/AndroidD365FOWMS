@@ -96,6 +96,8 @@ public sealed class BinVersion
     public int LineCount { get; set; }
     public decimal Quantity { get; set; }
     public bool IsRecount { get; set; }
+    /// <summary>Lines whose quantity differs from D365FO on-hand when the version arrived (lines without on-hand not counted).</summary>
+    public int VarianceLines { get; set; }
 }
 
 /// <summary>A counted item in a bin version. The stock key is what D365FO knows; the bin is not part of it.</summary>
@@ -130,3 +132,11 @@ public sealed class LogEntry
 
 /// <summary>A count with everything the screens need: header, bins and the state worked out from them.</summary>
 public sealed record CountView(CountHeader Header, IReadOnlyList<CountBin> Bins, string State);
+
+/// <summary>A company's count settings (the portal's Setup page).</summary>
+public sealed class CountSetup
+{
+    public Dictionary<string, bool> AutoPost { get; set; } = new() { [CountTypes.Blind] = true, [CountTypes.Hazard] = true, [CountTypes.WallToWall] = false };
+    /// <summary>The hour (UTC) the nightly auto-post runs. 20 = 23:00 at UTC+3.</summary>
+    public int AutoPostHourUtc { get; set; } = 20;
+}

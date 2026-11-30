@@ -167,6 +167,18 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
         return new(new PortalUser(first.UserId, first.Name, first.Company, companies), "", "");
     }
 
+    /// <summary>
+    /// A signed-in portal user as they are now (re-read on every portal call): Portal access taken
+    /// away, a deactivation or a forced PIN change in D365FO ends the portal session at the next push.
+    /// </summary>
+    public async Task<PortalUser?> CurrentAsync(string userId, CancellationToken ct)
+    {
+        var portal = (await store.FindAsync(userId.Trim(), ct)).Where(u => u.Active && u.PortalAccess && !u.MustChangePassword).ToList();
+        if (portal.Count == 0) return null;
+        return new PortalUser(portal[0].UserId, portal[0].Name, portal[0].Company,
+            portal.ToDictionary(u => u.Company, u => new PortalCompany(u.PortalAdmin, u.PortalAdmin ? ["*"] : u.Warehouses)));
+    }
+
     public async Task UnlockAsync(string userId, CancellationToken ct)
     {
         var s = await store.GetStateAsync(userId.Trim(), ct);

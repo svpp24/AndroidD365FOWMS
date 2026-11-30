@@ -150,6 +150,18 @@ public sealed class TableCountStore : ICountStore
         foreach (var batch in actions.Chunk(100)) await _lines.SubmitTransactionAsync(batch, ct);
     }
 
+    // ---------- setup ----------
+
+    public async Task<string?> GetSetupAsync(string company, CancellationToken ct)
+    {
+        var r = await _numbers.GetEntityIfExistsAsync<TableEntity>(Key(company), "~SETUP", cancellationToken: ct);
+        return r.HasValue ? r.Value!.GetString("Json") : null;
+    }
+
+    /// <summary>Kept in HsmoCountNumbers under RowKey ~SETUP (no store is called that).</summary>
+    public async Task SaveSetupAsync(string company, string json, CancellationToken ct) =>
+        await _numbers.UpsertEntityAsync(new TableEntity(Key(company), "~SETUP") { ["Json"] = json }, TableUpdateMode.Replace, ct);
+
     // ---------- log ----------
 
     public async Task AddLogAsync(string company, string countId, LogEntry entry, CancellationToken ct) =>

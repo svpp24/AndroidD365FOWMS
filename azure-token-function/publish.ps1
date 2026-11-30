@@ -7,6 +7,18 @@ $ErrorActionPreference = 'Stop'
 $out = Join-Path $PSScriptRoot 'publish'
 $zip = Join-Path $PSScriptRoot 'token-function.zip'
 Remove-Item $out, $zip -Recurse -Force -ErrorAction SilentlyContinue
+# The count control portal (../portal, React): built into TokenFunction/wwwroot/portal, which the
+# Function App serves at /api/portal/.
+$portal = Join-Path $PSScriptRoot '..\portal'
+if (Test-Path (Join-Path $portal 'package.json')) {
+    Push-Location $portal
+    try {
+        npm ci --no-fund --no-audit
+        if ($LASTEXITCODE -ne 0) { throw 'portal: npm ci failed' }
+        npm run build
+        if ($LASTEXITCODE -ne 0) { throw 'portal: build failed' }
+    } finally { Pop-Location }
+}
 dotnet test (Join-Path $PSScriptRoot 'TokenFunction.Tests') --nologo
 if ($LASTEXITCODE -ne 0) { throw 'tests failed - nothing published' }
 dotnet publish (Join-Path $PSScriptRoot 'TokenFunction') -c Release -o $out --nologo

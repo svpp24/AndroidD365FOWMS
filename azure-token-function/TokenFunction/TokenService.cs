@@ -384,6 +384,9 @@ public sealed class TokenService(
         return Bool(device, "IsActive") && Bool(device, "LicenseValid");
     }
 
+    /// <summary>The first D365FO environment this middleware serves: where portal-made counts go.</summary>
+    public string DefaultResource => config.D365Urls[0];
+
     /// <summary>
     /// A D365FO service call the middleware makes itself (counts: HSMobileOpsCountJournalSvc), with the
     /// app registration of the "middleware" key. Throws Unavailable/Throttled like the device calls.

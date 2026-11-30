@@ -196,6 +196,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             {
                 Number = number, CountedBy = who.User, DeviceId = deviceId, SubmissionId = submissionId, Submitted = Now, Empty = empty,
                 LineCount = keep.Count, Quantity = keep.Sum(l => l.Quantity), IsRecount = recount,
+                VarianceLines = keep.Count(l => l.OnHand is { } oh && oh != l.Quantity),
             });
             var late = b.State == BinStates.Accepted || v.Header.JournalRequested;
             if (!late) b.State = empty ? BinStates.Empty : BinStates.Counted;

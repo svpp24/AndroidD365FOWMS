@@ -1,0 +1,334 @@
+// The count control portal's API: /api/portal-api/* (contract: docs/portal-api.md).
+//
+// Sign-in with the Hub user ID and PIN (UserDirectory); the session is a cookie signed like the
+// device sessions but with its own key, so neither can stand in for the other. Every call works
+// in one company (?company=) and checks, on every request, that the user still has that company
+// and the count's store - access taken away in D365FO stops working within one user push.
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using HsMobileOps.TokenFunction.Counting;
+using HsMobileOps.TokenFunction.Users;
+
+namespace HsMobileOps.TokenFunction.Portal;
+
+public sealed record PortalRequest(string Method, string Path, IReadOnlyDictionary<string, string> Query, string? Cookie, string Body, string ContentType);
+
+public sealed record PortalAnswer(int Status, IReadOnlyDictionary<string, string> Headers, byte[] Body);
+
+public sealed class PortalApi(UserDirectory users, CountService counts, ICountStore store, SessionTokens sessions, Func<string> defaultResource,
+    Func<DateTimeOffset>? clock = null)
+{
+    public const string CookieName = "hsmo_portal";
+    public static readonly TimeSpan Lifetime = TimeSpan.FromHours(8);
+    private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    private readonly Func<DateTimeOffset> _clock = clock ?? (() => DateTimeOffset.UtcNow);
+
+    private sealed record Ctx(PortalUser User, string Company, PortalCompany Access, Actor Actor);
+
+    public async Task<PortalAnswer> HandleAsync(PortalRequest req, CancellationToken ct)
+    {
+        try
+        {
+            return await Route(req, ct);
+        }
+        catch (JsonException)
+        {
+            return Fail(400, "INVALID_REQUEST", "The request body is not valid JSON.");
+        }
+        catch (ArgumentException e)
+        {
+            return Fail(400, "INVALID_REQUEST", e.Message);
+        }
+    }
+
+    private async Task<PortalAnswer> Route(PortalRequest req, CancellationToken ct)
+    {
+        var p = req.Path.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var m = req.Method.ToUpperInvariant();
+        string At(int i) => i < p.Length ? Uri.UnescapeDataString(p[i]) : "";
+
+        if (m == "POST" && At(0) == "signin" && p.Length == 1) return await SignIn(req, ct);
+        if (m == "POST" && At(0) == "signout" && p.Length == 1)
+            return new PortalAnswer(200, new Dictionary<string, string> { ["Content-Type"] = "application/json", ["Set-Cookie"] = Cookie("", TimeSpan.Zero) }, Ok(new { success = true }).Body);
+        if (m == "GET" && At(0) == "bins-template")
+            return new PortalAnswer(200, new Dictionary<string, string> { ["Content-Type"] = "text/csv; charset=utf-8", ["Content-Disposition"] = "attachment; filename=bins-template.csv" },
+                Encoding.UTF8.GetBytes(CountRules.TemplateCsv));
+
+        // Everything else needs a signed-in user.
+        var userId = SignedIn(req.Cookie);
+        if (userId is null) return Fail(401, "NOT_SIGNED_IN", "Sign in again.");
+        var user = await users.CurrentAsync(userId, ct);
+        if (user is null) return Fail(401, "NOT_SIGNED_IN", "You no longer have portal access. Sign in again.", clearCookie: true);
+        var renewed = Cookie(sessions.Issue("portal:" + user.UserId, "portal", _clock(), Lifetime).Token, Lifetime);
+
+        PortalAnswer answer;
+        if (m == "GET" && At(0) == "me" && p.Length == 1) answer = Ok(new { success = true, user = UserJson(user) });
+        else
+        {
+            var company = (req.Query.GetValueOrDefault("company") ?? "").Trim().ToUpperInvariant();
+            if (!user.Companies.TryGetValue(company, out var access))
+                return Fail(403, "NO_ACCESS", company.Length == 0 ? "Choose a legal entity." : $"You have no portal access in {company}.");
+            var ctx = new Ctx(user, company, access, new Actor(user.UserId, "Portal"));
+            answer = await Company(ctx, m, p.Select(Uri.UnescapeDataString).ToArray(), req, ct);
+        }
+        var headers = new Dictionary<string, string>(answer.Headers) { ["Set-Cookie"] = renewed };
+        return answer with { Headers = headers };
+    }
+
+    private async Task<PortalAnswer> Company(Ctx c, string m, string[] p, PortalRequest req, CancellationToken ct)
+    {
+        string At(int i) => i < p.Length ? p[i] : "";
+        JsonObject Body() => string.IsNullOrWhiteSpace(req.Body) ? [] : JsonNode.Parse(req.Body) as JsonObject ?? throw new JsonException();
+
+        switch (At(0))
+        {
+            case "stores" when m == "GET":
+                return Ok(await Stores(c, ct));
+            case "log" when m == "GET":
+            {
+                var rows = new List<(string CountId, LogEntry Entry)>();
+                foreach (var v in await Visible(c, null, ct))
+                    rows.AddRange((await store.GetLogAsync(c.Company, v.Header.CountId, ct)).Select(e => (v.Header.CountId, e)));
+                return Ok(rows.OrderByDescending(r => r.Entry.At).Take(200)
+                    .Select(r => new { countId = r.CountId, at = r.Entry.At, who = r.Entry.Who, where = r.Entry.Where, what = r.Entry.What }).ToList());
+            }
+            case "admin":
+                return await Admin(c, m, p, req, ct);
+            case "counts":
+                break;
+            default:
+                return Fail(404, "NOT_FOUND", "No such call.");
+        }
+
+        if (p.Length == 1)
+        {
+            if (m == "GET") return Ok((await Visible(c, req.Query.GetValueOrDefault("store"), ct)).Select(Summary).ToList());
+            if (m != "POST") return Fail(404, "NOT_FOUND", "No such call.");
+            var b = Body();
+            var storeId = (b["store"]?.ToString() ?? "").Trim().ToUpperInvariant();
+            if (!MayUse(c, storeId)) return Fail(403, "NO_ACCESS", $"You can't make counts in {storeId}.");
+            DateTimeOffset? due = DateTimeOffset.TryParse(b["due"]?.ToString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var d) ? d : null;
+            return Result(await counts.CreateAsync(defaultResource(), c.Company, storeId, b["type"]?.ToString() ?? "", b["location"]?.ToString() ?? "",
+                b["description"]?.ToString() ?? "", due, Bins(b), b["release"]?.GetValue<bool>() == true, c.Actor, ct));
+        }
+
+        var countId = At(1).ToUpperInvariant();
+        var view = await counts.ViewAsync(c.Company, countId, ct);
+        if (view is null || !MayUse(c, view.Header.Store)) return Fail(404, "NO_COUNT", $"Count {countId} was not found.");
+        var op = At(2);
+
+        if (m == "GET")
+        {
+            switch (op)
+            {
+                case "" when p.Length == 2:
+                    return Ok(new { count = Summary(view), bins = view.Bins.Select(BinJson).ToList() });
+                case "log":
+                    return Ok((await store.GetLogAsync(c.Company, countId, ct)).OrderByDescending(e => e.At).Select(e => new { at = e.At, who = e.Who, where = e.Where, what = e.What }).ToList());
+                case "overlaps":
+                    return Ok((await counts.OverlapsAsync(c.Company, countId, ct)).Overlaps);
+                case "bins" when At(4) == "versions" && int.TryParse(At(5), out var n):
+                    return Ok(await store.GetLinesAsync(c.Company, countId, At(3).ToUpperInvariant(), n, ct));
+            }
+            return Fail(404, "NOT_FOUND", "No such call.");
+        }
+        if (m != "POST") return Fail(404, "NOT_FOUND", "No such call.");
+
+        switch (op)
+        {
+            case "bins" when p.Length == 3:
+            {
+                var b = Body();
+                return Result(await counts.AddBinsAsync(c.Company, countId, Bins(b), b["firstRow"]?.GetValue<int>() ?? 1, c.Actor, ct));
+            }
+            case "bins" when At(3) == "upload":
+            {
+                IReadOnlyList<BinInput> rows;
+                try { rows = CountRules.ParseCsv(req.Body); }
+                catch (ArgumentException e) { return Fail(400, "BAD_FILE", e.Message); }
+                return Result(await counts.AddBinsAsync(c.Company, countId, rows, 2, c.Actor, ct));
+            }
+            case "bins" when At(4) == "delete":
+                return Result(await counts.DeleteBinAsync(c.Company, countId, At(3), c.Actor, ct));
+            case "bins" when At(4) == "restore":
+                return Result(await counts.RestoreBinAsync(c.Company, countId, At(3), c.Actor, ct));
+            case "bins" when At(4) == "accept":
+                return Result(await counts.AcceptAsync(c.Company, countId, At(3), Body()["version"]?.GetValue<int>() ?? 0, c.Actor, ct));
+            case "release":
+                return Result(await counts.ReleaseAsync(c.Company, countId, c.Actor, ct));
+            case "cancel":
+                return Result(await counts.CancelAsync(c.Company, countId, c.Actor, ct));
+            case "recount":
+            {
+                var bins = Body()["bins"] is JsonArray a ? a.Select(x => x!.ToString()).ToList() : null;
+                return Result(await counts.RecountAsync(c.Company, countId, bins, c.Actor, ct));
+            }
+            case "accept-all":
+                return Result(await counts.AcceptAllAsync(c.Company, countId, c.Actor, ct));
+            case "overlaps":
+            {
+                var b = Body();
+                return Result(await counts.DecideOverlapAsync(c.Company, countId, b["stockKey"]?.ToString() ?? "", (b["otherCountId"]?.ToString() ?? "").ToUpperInvariant(),
+                    b["decision"]?.ToString() ?? "", c.Actor, ct));
+            }
+            case "journal":
+                return Result(await counts.CreateJournalAsync(c.Company, countId, c.Actor, ct), conflict: true);
+            case "post":
+                return Result(await counts.PostAsync(c.Company, countId, c.Actor, ct), conflict: true);
+            case "hold":
+                return Result(await counts.HoldAsync(c.Company, countId, Body()["hold"]?.GetValue<bool>() == true, c.Actor, ct));
+        }
+        return Fail(404, "NOT_FOUND", "No such call.");
+    }
+
+    private async Task<PortalAnswer> Admin(Ctx c, string m, string[] p, PortalRequest req, CancellationToken ct)
+    {
+        if (!c.Access.Admin) return Fail(403, "NO_ACCESS", "Only portal admins can open this.");
+        string At(int i) => i < p.Length ? p[i] : "";
+        switch (At(1))
+        {
+            case "users" when m == "GET" && p.Length == 2:
+            {
+                var list = new List<object>();
+                foreach (var u in (await users.ListAsync(c.Company, ct)).OrderBy(u => u.UserId))
+                {
+                    var s = await users.StateAsync(u.UserId, ct);
+                    list.Add(new
+                    {
+                        userId = u.UserId, name = u.Name, active = u.Active, portalAccess = u.PortalAccess, portalAdmin = u.PortalAdmin,
+                        warehouses = u.Warehouses, lockedUntil = s.LockedUntil > _clock() ? s.LockedUntil : null, lastSignIn = s.LastSignIn,
+                    });
+                }
+                return Ok(list);
+            }
+            case "users" when m == "POST" && At(3) == "unlock":
+                await users.UnlockAsync(At(2), ct);
+                return Ok(new { });
+            case "status" when m == "GET":
+            {
+                var all = await counts.ListAsync(c.Company, null, ct);
+                return Ok(new
+                {
+                    usersLastReceived = await users.LastReceivedAsync(ct),
+                    countsOpen = all.Count(v => CountRules.IsOpen(v.State)),
+                    journalsWaiting = all.Where(v => v.State == CountStates.JournalWaiting).Select(Summary).ToList(),
+                    journalsFailed = all.Where(v => v.Header.JournalError.Length > 0).Select(v => new { countId = v.Header.CountId, error = v.Header.JournalError }).ToList(),
+                    postedLast7Days = all.Count(v => v.Header.Posted > _clock().AddDays(-7)),
+                });
+            }
+            case "setup" when m == "GET":
+                return Ok(await Setup(c.Company, ct));
+            case "setup" when m == "POST":
+            {
+                var s = JsonSerializer.Deserialize<CountSetup>(req.Body, Json) ?? throw new JsonException();
+                if (s.AutoPostHourUtc is < 0 or > 23) return Fail(400, "INVALID_REQUEST", "The auto-post hour must be 0 to 23.");
+                await store.SaveSetupAsync(c.Company, JsonSerializer.Serialize(s, Json), ct);
+                return Ok(new { });
+            }
+        }
+        return Fail(404, "NOT_FOUND", "No such call.");
+    }
+
+    public async Task<CountSetup> Setup(string company, CancellationToken ct) =>
+        await store.GetSetupAsync(company, ct) is { } json ? JsonSerializer.Deserialize<CountSetup>(json, Json) ?? new CountSetup() : new CountSetup();
+
+    // ---------- sign-in ----------
+
+    private async Task<PortalAnswer> SignIn(PortalRequest req, CancellationToken ct)
+    {
+        var b = JsonNode.Parse(string.IsNullOrWhiteSpace(req.Body) ? "{}" : req.Body) as JsonObject ?? [];
+        var r = await users.SignInAsync(b["userId"]?.ToString() ?? "", b["pin"]?.ToString() ?? "", ct);
+        if (r.User is null) return Fail(r.ErrorCode == "LOCKED_OUT" ? 403 : 401, r.ErrorCode, r.Message);
+        var token = sessions.Issue("portal:" + r.User.UserId, "portal", _clock(), Lifetime).Token;
+        return new PortalAnswer(200, new Dictionary<string, string> { ["Content-Type"] = "application/json", ["Set-Cookie"] = Cookie(token, Lifetime) },
+            Ok(new { success = true, user = UserJson(r.User) }).Body);
+    }
+
+    private string? SignedIn(string? cookieHeader)
+    {
+        var token = (cookieHeader ?? "").Split(';').Select(x => x.Trim()).FirstOrDefault(x => x.StartsWith(CookieName + "=", StringComparison.Ordinal))?[(CookieName.Length + 1)..];
+        var s = sessions.Check(token, _clock());
+        return s is not null && s.Resource == "portal" && s.DeviceId.StartsWith("portal:", StringComparison.Ordinal) ? s.DeviceId["portal:".Length..] : null;
+    }
+
+    private static string Cookie(string value, TimeSpan life) =>
+        $"{CookieName}={value}; Path=/api/; HttpOnly; Secure; SameSite=Strict; Max-Age={(int)life.TotalSeconds}";
+
+    private static object UserJson(PortalUser u) => new
+    {
+        userId = u.UserId, name = u.Name, defaultCompany = u.DefaultCompany,
+        companies = u.Companies.ToDictionary(kv => kv.Key, kv => new { admin = kv.Value.Admin, stores = kv.Value.Stores }),
+    };
+
+    // ---------- helpers ----------
+
+    private static bool MayUse(Ctx c, string storeId) =>
+        c.Access.Admin || c.Access.Stores.Contains("*") || c.Access.Stores.Contains(storeId, StringComparer.OrdinalIgnoreCase);
+
+    private async Task<IReadOnlyList<CountView>> Visible(Ctx c, string? storeId, CancellationToken ct) =>
+        (await counts.ListAsync(c.Company, string.IsNullOrWhiteSpace(storeId) ? null : storeId.Trim().ToUpperInvariant(), ct)).Where(v => MayUse(c, v.Header.Store)).ToList();
+
+    private async Task<List<object>> Stores(Ctx c, CancellationToken ct)
+    {
+        IEnumerable<string> ids = c.Access.Stores.Where(s => s != "*");
+        if (c.Access.Admin || c.Access.Stores.Contains("*"))
+        {
+            var fromUsers = (await users.ListAsync(c.Company, ct)).SelectMany(u => u.Warehouses);
+            var fromCounts = (await counts.ListAsync(c.Company, null, ct)).Select(v => v.Header.Store);
+            ids = ids.Concat(fromUsers).Concat(fromCounts);
+        }
+        return ids.Select(s => s.ToUpperInvariant()).Distinct().Order(StringComparer.Ordinal).Select(s => (object)new { id = s }).ToList();
+    }
+
+    private static List<BinInput> Bins(JsonObject b) =>
+        (b["bins"] as JsonArray ?? []).Select(x => new BinInput(x?["binId"]?.ToString() ?? "", x?["location"]?.ToString() ?? "", x?["description"]?.ToString() ?? "")).ToList();
+
+    public static object Summary(CountView v)
+    {
+        var live = v.Bins.Where(b => !b.IsDeleted).ToList();
+        int N(string s) => live.Count(b => b.State == s);
+        return new
+        {
+            countId = v.Header.CountId, company = v.Header.Company, store = v.Header.Store, type = v.Header.Type, description = v.Header.Description,
+            location = v.Header.Location, due = v.Header.Due, created = v.Header.Created, createdBy = v.Header.CreatedBy, state = v.State,
+            released = v.Header.Released, hold = v.Header.Hold, journalId = v.Header.JournalId, journalError = v.Header.JournalError, posted = v.Header.Posted,
+            binCounts = new
+            {
+                total = live.Count, notStarted = N(BinStates.NotStarted), counting = N(BinStates.Counting), counted = N(BinStates.Counted), empty = N(BinStates.Empty),
+                recount = N(BinStates.RecountRequested), accepted = N(BinStates.Accepted), deleted = v.Bins.Count(b => b.IsDeleted),
+            },
+            varianceLines = live.Sum(b => (b.Accepted ?? b.Latest)?.VarianceLines ?? 0),
+            recountBins = live.Where(b => b.State == BinStates.RecountRequested).Select(b => b.BinId).ToList(),
+        };
+    }
+
+    private static object BinJson(CountBin b) => new
+    {
+        binId = b.BinId, location = b.Location, description = b.Description, state = b.State, claimedBy = b.ClaimedBy, acceptedVersion = b.AcceptedVersion,
+        recountAskedBy = b.RecountAskedBy, deletedBy = b.DeletedBy,
+        versions = b.Versions.Select(v => new
+        {
+            number = v.Number, countedBy = v.CountedBy, deviceId = v.DeviceId, submitted = v.Submitted, empty = v.Empty, lineCount = v.LineCount,
+            quantity = v.Quantity, isRecount = v.IsRecount, varianceLines = v.VarianceLines,
+        }).ToList(),
+    };
+
+    private static PortalAnswer Ok(object payload) =>
+        new(200, new Dictionary<string, string> { ["Content-Type"] = "application/json" }, JsonSerializer.SerializeToUtf8Bytes(payload, Json));
+
+    private static PortalAnswer Result(CountResult r, bool conflict = false)
+    {
+        if (r.Success) return Ok(r.Payload ?? new { });
+        var status = r.ErrorCode is "NO_COUNT" or "NO_BIN" or "NO_VERSION" ? 404 : conflict ? 409 : 400;
+        return Fail(status, r.ErrorCode, r.Message, r.Payload);
+    }
+
+    private static PortalAnswer Fail(int status, string code, string message, object? payload = null, bool clearCookie = false)
+    {
+        var headers = new Dictionary<string, string> { ["Content-Type"] = "application/json" };
+        if (clearCookie) headers["Set-Cookie"] = Cookie("", TimeSpan.Zero);
+        return new(status, headers, JsonSerializer.SerializeToUtf8Bytes(new { success = false, errorCode = code, message, payload }, Json));
+    }
+}
