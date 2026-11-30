@@ -161,16 +161,12 @@ class HSMobileOpsCountingService
                 row.parmJournalDate(DateTimeUtil::date(inventJournalTable.CreatedDateTime));
                 row.parmLineCount(lineCount);
                 // TODO (X++ owner): choose DIRECT for small journals (spot, opportunity,
-                // recount, triggered) and fill Ranges once location ranges exist.
+                // recount, triggered).
                 row.parmTransferMode('DMF');
                 row.parmClaims(HSMobileOpsCountingService::journalClaims(company, inventJournalTable.JournalId, _request.parmUserId()));
-                row.parmRanges(new List(Types::Class));
                 // TODO (X++ owner): per-journal counting mode and zero-stock verification flag.
                 row.parmLocationFirst(false);
                 row.parmZeroStockCheck(false);
-                // Single counting only: dual counting was removed (middleware v2, 30 Nov 2026).
-                row.parmCountMode('SINGLE');
-                row.parmPassNumber(1);
                 row.parmRecountLines(0);
                 row.parmRecountOf('');
                 // TODO (X++ owner): origin from the count plan / trigger that created the journal,
@@ -192,14 +188,12 @@ class HSMobileOpsCountingService
                 row.parmPriority(0);
                 row.parmToleranceInfo('');
                 row.parmAbcClass('');
-                // No freeze: the wall-to-wall posting freeze was removed (middleware v2, 30 Nov 2026).
-                row.parmFreezeState('NONE');
                 // TODO (X++ owner): for CONTROL_GROUP journals, the sample they repeat and a
                 // display-only repeat description.
                 row.parmControlGroupId('');
                 row.parmRepeatInfo('');
                 // TODO (X++ owner): when _request.parmUserId() is an external counter
-                // (HSMobileOpsUser.IsExternalCounter), skip journals not assigned to their
+                // (the Hub user's ExternalCounter), skip journals not assigned to their
                 // CounterTeam.
 
                 rows.addEnd(row);
@@ -551,7 +545,7 @@ class HSMobileOpsCountingService
         }
 
         // TODO (X++ owner): dedupe on _request.parmSubmissionId(), and store the audit fields
-        // (UserId, DeviceId, StartedAtUtc, SubmittedAtUtc, PassNumber, OriginType).
+        // (UserId, DeviceId, StartedAtUtc, SubmittedAtUtc, OriginType).
 
         changecompany (company)
         {
@@ -640,12 +634,8 @@ class HSMobileOpsCountingService
             row.parmLineCount(journalTable.NumOfLines);
             row.parmTransferMode('DMF');
             row.parmClaims(new List(Types::Class));
-            row.parmRanges(new List(Types::Class));
-            row.parmCountMode('SINGLE');
-            row.parmPassNumber(1);
             row.parmRecountOf('');
             row.parmOriginType('SCHEDULED');
-            row.parmFreezeState('NONE');
             row.parmDoneNote(journalTable.PostedDateTime == DateTimeUtil::minValue() ? 'Posted' : strFmt('Posted %1 %2',
                 date2Str(DateTimeUtil::date(local), 123, DateDay::Digits1or2, DateSeparator::Space, DateMonth::Short, DateSeparator::Space, DateYear::Digits4),
                 strLTrim(time2StrHM(DateTimeUtil::time(local)))));

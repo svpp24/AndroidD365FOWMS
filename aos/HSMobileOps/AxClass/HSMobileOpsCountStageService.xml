@@ -85,7 +85,8 @@ class HSMobileOpsCountStageService
             {
                 ttsbegin;
                 master = HSMobileOpsCountControl::openMaster(_request.parmWarehouseId(), _request.parmSourceJournalId(), _request.parmUserName());
-                stage  = HSMobileOpsCountControl::openStage(master, _request.parmUserName(), _request.parmDeviceId());
+                stage  = HSMobileOpsCountControl::openStage(master, _request.parmUserName(), _request.parmDeviceId(),
+                    HSMobileOpsCaller::fromJson(_request.parmCallerJson()).displayName());
                 ttscommit;
             }
             catch (Exception::DuplicateKeyException)
@@ -416,7 +417,8 @@ class HSMobileOpsCountStageService
             return _response;
         }
         ttsbegin;
-        stage = HSMobileOpsCountControl::openStage(master, _request.parmUserName(), _request.parmDeviceId());
+        stage = HSMobileOpsCountControl::openStage(master, _request.parmUserName(), _request.parmDeviceId(),
+                    HSMobileOpsCaller::fromJson(_request.parmCallerJson()).displayName());
         ttscommit;
         HSMobileOpsCountControl::refresh(master.RecId, false);
         master = HSMobileOpsCountControl::masterOf(master.RecId);
@@ -468,8 +470,6 @@ class HSMobileOpsCountStageService
     private static HSMobileOpsCountStageResponse validate(HSMobileOpsCountStageRequest _request)
     {
         HSMobileOpsCountStageResponse response = new HSMobileOpsCountStageResponse();
-        HSMobileOpsUser               user;
-
         response.parmSuccess(false);
         if (!_request || !_request.parmDataAreaId() || !_request.parmUserName() || !_request.parmDeviceId()
             || !CompanyInfo::findDataArea(_request.parmDataAreaId()).RecId)
@@ -477,11 +477,7 @@ class HSMobileOpsCountStageService
             response.parmErrorCode('INVALID_REQUEST');
             return response;
         }
-        changecompany (_request.parmDataAreaId())
-        {
-            user = HSMobileOpsUser::find(_request.parmUserName());
-        }
-        if (!user.RecId || !user.IsActive)
+        if (!HSMobileOpsCaller::fromJson(_request.parmCallerJson()).isActive())
         {
             response.parmErrorCode('NOT_ALLOWED');
             response.parmMessage(strFmt('%1 is not an active mobile user', _request.parmUserName()));

@@ -91,7 +91,7 @@ class HSMobileOpsCountTaskService
                     claim.LineNumber  = 0;
                 }
                 claim.ClaimedByUserName    = _request.parmUserId();
-                claim.ClaimedByDisplayName = HSMobileOpsUser::find(_request.parmUserId()).DisplayName;
+                claim.ClaimedByDisplayName = HSMobileOpsCaller::fromJson(_request.parmCallerJson()).displayName();
                 claim.DeviceId             = _request.parmDeviceId();
                 claim.ClaimedAtUtc         = now;
                 claim.ClaimExpiresUtc      = DateTimeUtil::addSeconds(now, HSMobileOpsCountTaskService::claimTtlSeconds());
@@ -300,7 +300,7 @@ class HSMobileOpsCountTaskService
         }
         changecompany (_request.parmDataAreaId())
         {
-            if (!HSMobileOpsHelper::isCountSupervisor(HSMobileOpsUser::find(_request.parmUserId())))
+            if (!HSMobileOpsHelper::isCountSupervisor(HSMobileOpsCaller::fromJson(_request.parmCallerJson())))
             {
                 response.parmErrorCode('NOT_SUPERVISOR');
                 response.parmMessage('Only a supervisor can add a bin.');
@@ -582,7 +582,6 @@ class HSMobileOpsCountTaskService
                 row.parmSizeId(inventDim.InventSizeId);
                 row.parmColorId(inventDim.InventColorId);
                 row.parmStyleId(inventDim.InventStyleId);
-                row.parmPassNumber(1);
                 row.parmRecount(false);
                 // TODO (X++ owner): location type / owner / verify-only, as getLineAttributes.
                 row.parmLocationType('PHYSICAL');
@@ -939,9 +938,8 @@ class HSMobileOpsCountTaskService
     /// than writing the stock off.
     /// </summary>
     private static void createSpotJournal(HSMobileOpsCountSpotResponse _response, str _userId, InventLocationId _warehouseId,
-        ItemId _itemId, WMSLocationId _locationId, str _purpose)
+        ItemId _itemId, WMSLocationId _locationId, str _purpose, HSMobileOpsCaller _caller)
     {
-        HSMobileOpsUser     user = HSMobileOpsUser::find(_userId);
         InventJournalName   journalName;
         InventJournalTable  journalTable;
         JournalTableData    journalTableData;
@@ -950,7 +948,7 @@ class HSMobileOpsCountTaskService
         InventDim           lineDim;
         LineNum             lineNum;
 
-        if (!user.RecId || !user.IsActive)
+        if (!_caller.isActive())
         {
             _response.parmErrorCode('NOT_ALLOWED');
             _response.parmMessage(strFmt('%1 is not an active mobile user', _userId));
@@ -1156,7 +1154,8 @@ class HSMobileOpsCountTaskService
             {
                 HSMobileOpsCountTaskService::createSpotJournal(spot, _request.parmUserId(), _request.parmWarehouseId(),
                     _request.parmItemNumber(), _request.parmLocationId(),
-                    strFmt('Discrepancy %1%2', _request.parmReason(), _request.parmNote() ? ': ' + _request.parmNote() : ''));
+                    strFmt('Discrepancy %1%2', _request.parmReason(), _request.parmNote() ? ': ' + _request.parmNote() : ''),
+                    HSMobileOpsCaller::fromJson(_request.parmCallerJson()));
             }
             catch (Exception::Error)
             {
@@ -1183,7 +1182,7 @@ class HSMobileOpsCountTaskService
     public HSMobileOpsCountProfileResponse getCounterProfile(HSMobileOpsCountProfileRequest _request)
     {
         HSMobileOpsCountProfileResponse response = new HSMobileOpsCountProfileResponse();
-        HSMobileOpsUser                 user;
+        HSMobileOpsCaller               caller;
 
         response.parmSuccess(false);
 
@@ -1194,21 +1193,18 @@ class HSMobileOpsCountTaskService
             return response;
         }
 
-        // HSMobileOpsUser is per company - looked up in the request's company, as signIn does.
-        changecompany (_request.parmDataAreaId())
-        {
-            user = HSMobileOpsUser::find(_request.parmUserId());
-        }
-        if (!user.RecId || !user.IsActive)
+        // The signed-in Hub user, from the middleware.
+        caller = HSMobileOpsCaller::fromJson(_request.parmCallerJson());
+        if (!caller.isActive())
         {
             response.parmErrorCode('USER_NOT_FOUND');
             return response;
         }
 
-        response.parmIsExternalCounter(user.IsExternalCounter == NoYes::Yes);
-        response.parmCounterTeam(user.CounterTeam);
+        response.parmIsExternalCounter(caller.isExternalCounter());
+        response.parmCounterTeam(caller.counterTeam());
         // An external counter never gets supervisor rights, whatever else is ticked.
-        response.parmIsCycleCountSupervisor(user.IsCycleCountSupervisor == NoYes::Yes && user.IsExternalCounter == NoYes::No);
+        response.parmIsCycleCountSupervisor(caller.isCountSupervisor());
         response.parmSuccess(true);
         return response;
     }

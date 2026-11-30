@@ -5,19 +5,14 @@
 		<Declaration><![CDATA[
 /// <summary>
 /// The launch-time half of the certificate-chain licensing design - called before any worker has
-/// signed in, unlike HSMobileOpsUserService::signIn's own license/device gate which only ever
-/// runs once someone is already attempting to sign in.
+/// signed in.
 ///
 /// **getLicense** hands back the raw signed license string; the app verifies it itself against
 /// its own already-activated, root-verified certificate - this service never asserts "the
 /// license is valid," only "here is what is on file," the same "app is the primary verifier"
 /// design HSMobileOpsLicense's own class doc describes.
 ///
-/// **registerDevice** is this design's explicit device-limit gate, called by the app once per
-/// launch - HSMobileOpsUserService::signIn keeps its own inline gate too (see that method's own
-/// doc), so a device that has never called this at all is still caught there the first time a
-/// worker actually tries to sign in. The two share one implementation
-/// (HSMobileOpsDevice::checkDeviceLimit) so they can never disagree.
+/// Devices and the device limit are the middleware's (1 Dec 2026); registerDevice went with them.
 /// </summary>
 class HSMobileOpsLicenseService
 {
@@ -78,75 +73,6 @@ class HSMobileOpsLicenseService
         response.parmCertificate(setup.CertificateString);
         response.parmSuccess(true);
 
-        return response;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>registerDevice</Name>
-				<Source><![CDATA[
-
-    /// <summary>
-    /// The app's own launch-time device-registration call, before any worker has signed in - see
-    /// the class doc. Re-verifies the license (HSMobileOpsLicense::verifyAtSignIn - a device
-    /// with no valid license should not be able to consume a device slot at all), checks the device-limit gate, and on success upserts the device row
-    /// via HSMobileOpsDevice::registerSignIn with a blank user/site/warehouse - those three get
-    /// filled in properly the first time a worker actually signs in on this device.
-    ///
-    /// `[Wrappable(false), Hookable(false)]` and `final` - same reasoning as getLicense.
-    /// </summary>
-    [Wrappable(false), Hookable(false)]
-    public final HSMobileOpsRegisterDeviceResponse registerDevice(HSMobileOpsRegisterDeviceRequest _request)
-    {
-        HSMobileOpsRegisterDeviceResponse response = new HSMobileOpsRegisterDeviceResponse();
-        HSMobileOpsLicenseStatus          license;
-        DataAreaId                        company;
-        str                                deviceId;
-
-        response.parmSuccess(false);
-
-        if (_request)
-        {
-            company  = _request.parmDataAreaId();
-            deviceId = _request.parmDeviceId();
-        }
-
-        if (!company || !deviceId || !CompanyInfo::findDataArea(company).RecId)
-        {
-            response.parmErrorCode('INVALID_REQUEST');
-            response.parmMessage('Company and device id are required');
-            return response;
-        }
-
-        license = HSMobileOpsLicense::verifyAtSignIn();
-        if (!license.parmValid())
-        {
-            response.parmErrorCode(license.parmErrorCode());
-            response.parmMessage(license.parmMessage());
-            return response;
-        }
-
-        if (!HSMobileOpsDevice::checkDeviceLimit(deviceId, license.parmMaxDevices()))
-        {
-            response.parmErrorCode('DEVICE_LIMIT_REACHED');
-            response.parmMessage(strFmt(
-                'This app is licensed for %1 device(s), and that many are already active. Contact your administrator.',
-                license.parmMaxDevices()));
-            return response;
-        }
-
-        HSMobileOpsDevice::registerSignIn(
-            deviceId,
-            _request.parmDeviceBrand(),
-            _request.parmDeviceModel(),
-            _request.parmPlatform(),
-            _request.parmPlatformVersion(),
-            _request.parmAppVersionName(),
-            '',
-            '',
-            '');
-
-        response.parmSuccess(true);
         return response;
     }
 ]]></Source>

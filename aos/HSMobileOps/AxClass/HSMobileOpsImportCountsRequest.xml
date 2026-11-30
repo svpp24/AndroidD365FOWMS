@@ -22,9 +22,9 @@ class HSMobileOpsImportCountsRequest
     str             deviceId;
     str             startedAtUtc;
     str             submittedAtUtc;
-    int             passNumber;
     str             originType;
 
+    str callerJson;
 }
 ]]></Declaration>
 		<Methods>
@@ -137,18 +137,6 @@ class HSMobileOpsImportCountsRequest
 ]]></Source>
 			</Method>
 			<Method>
-				<Name>parmPassNumber</Name>
-				<Source><![CDATA[
-
-    [DataMemberAttribute('PassNumber')]
-    public int parmPassNumber(int _value = passNumber)
-    {
-        passNumber = _value;
-        return passNumber;
-    }
-]]></Source>
-			</Method>
-			<Method>
 				<Name>parmOriginType</Name>
 				<Source><![CDATA[
 
@@ -157,6 +145,22 @@ class HSMobileOpsImportCountsRequest
     {
         originType = _value;
         return originType;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCallerJson</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The signed-in Hub user, as JSON - set by the middleware on every forwarded call, never by
+    /// the device. Read with HSMobileOpsCaller::fromJson.
+    /// </summary>
+    [DataMemberAttribute('CallerJson')]
+    public str parmCallerJson(str _value = callerJson)
+    {
+        callerJson = _value;
+        return callerJson;
     }
 ]]></Source>
 			</Method>

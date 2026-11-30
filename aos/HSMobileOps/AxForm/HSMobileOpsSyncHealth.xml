@@ -430,26 +430,6 @@ public class HSMobileOpsSyncHealth extends FormRun
 								</AxFormControl>
 								<AxFormControl xmlns=""
 									i:type="AxFormStringControl">
-									<Name>D_Name</Name>
-									<Type>String</Type>
-									<FormControlExtension
-										i:nil="true" />
-									<DataMethod>deviceName</DataMethod>
-									<DataSource>HSMobileOpsDeviceSync</DataSource>
-									<Label>Device</Label>
-								</AxFormControl>
-								<AxFormControl xmlns=""
-									i:type="AxFormStringControl">
-									<Name>D_User</Name>
-									<Type>String</Type>
-									<FormControlExtension
-										i:nil="true" />
-									<DataMethod>lastUser</DataMethod>
-									<DataSource>HSMobileOpsDeviceSync</DataSource>
-									<Label>Last user</Label>
-								</AxFormControl>
-								<AxFormControl xmlns=""
-									i:type="AxFormStringControl">
 									<Name>D_Warehouse</Name>
 									<Type>String</Type>
 									<FormControlExtension

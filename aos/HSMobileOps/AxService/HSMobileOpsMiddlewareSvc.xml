@@ -10,10 +10,6 @@
 			<Method>licenceStatus</Method>
 		</AxServiceOperation>
 		<AxServiceOperation>
-			<Name>exportTable</Name>
-			<Method>exportTable</Method>
-		</AxServiceOperation>
-		<AxServiceOperation>
 			<Name>postQueue</Name>
 			<Method>postQueue</Method>
 		</AxServiceOperation>

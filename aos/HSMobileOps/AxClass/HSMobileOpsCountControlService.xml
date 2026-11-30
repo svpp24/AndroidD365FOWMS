@@ -26,20 +26,18 @@ class HSMobileOpsCountControlService
     /// </summary>
     private static str refusal(HSMobileOpsCountCtlRequest _request)
     {
-        HSMobileOpsUser          user;
-        HSMobileOpsUserWarehouse defaultWarehouse;
+        HSMobileOpsCaller caller;
 
         if (!_request.parmUserName() || !_request.parmWarehouseId())
         {
             return 'INVALID_REQUEST';
         }
-        user = HSMobileOpsUser::find(_request.parmUserName());
-        if (!HSMobileOpsHelper::isCountSupervisor(user))
+        caller = HSMobileOpsCaller::fromJson(_request.parmCallerJson());
+        if (!HSMobileOpsHelper::isCountSupervisor(caller))
         {
             return 'NOT_SUPERVISOR';
         }
-        defaultWarehouse = HSMobileOpsUserWarehouse::findDefault(user.RecId);
-        if (!defaultWarehouse.RecId || strUpr(defaultWarehouse.WarehouseId) != strUpr(_request.parmWarehouseId()))
+        if (!caller.defaultWarehouse() || strUpr(caller.defaultWarehouse()) != strUpr(_request.parmWarehouseId()))
         {
             return 'NOT_DEFAULT_WAREHOUSE';
         }

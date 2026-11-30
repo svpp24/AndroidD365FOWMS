@@ -11,6 +11,7 @@ class HSMobileOpsJournalListRequest
 
     str userId;
     boolean includeDone;
+    str callerJson;
 }
 ]]></Declaration>
 		<Methods>
@@ -31,7 +32,7 @@ class HSMobileOpsJournalListRequest
 				<Source><![CDATA[
 
     /// <summary>
-    /// The worker's assigned warehouse - see HSMobileOpsUserWarehouse. Required, unlike
+    /// The worker's assigned warehouse - see the Hub user's warehouses (middleware). Required, unlike
     /// HSMobileOpsOnHandRequest's optional warehouse filter: a counting journal list with no
     /// warehouse scope at all would be every open count in the company, which is not a question
     /// this screen ever means to ask.
@@ -72,6 +73,22 @@ class HSMobileOpsJournalListRequest
     {
         includeDone = _value;
         return includeDone;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCallerJson</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The signed-in Hub user, as JSON - set by the middleware on every forwarded call, never by
+    /// the device. Read with HSMobileOpsCaller::fromJson.
+    /// </summary>
+    [DataMemberAttribute('CallerJson')]
+    public str parmCallerJson(str _value = callerJson)
+    {
+        callerJson = _value;
+        return callerJson;
     }
 ]]></Source>
 			</Method>

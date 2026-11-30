@@ -9,7 +9,7 @@
 /// can ever return system quantities or values.
 ///
 /// Every operation checks that UserId is an active cycle-count supervisor
-/// (HSMobileOpsUser.IsCycleCountSupervisor) - the app hides these screens from everyone else,
+/// (the caller's CycleCountSupervisor, HSMobileOpsCaller) - the app hides these screens from everyone else,
 /// but that is cosmetic; this check is the boundary.
 ///
 /// Line status (MATCH, MINOR_VARIANCE, RECOUNT_REQUIRED, CONFIRMATION_REQUIRED, INVESTIGATE,
@@ -45,7 +45,8 @@ class HSMobileOpsCountSupervisorService
         response.parmLines(lines);
 
         refusal = HSMobileOpsCountSupervisorService::refusal(_request ? _request.parmDataAreaId() : '',
-            _request ? _request.parmJournalId() : '', _request ? _request.parmUserId() : '', true);
+            _request ? _request.parmJournalId() : '', _request ? _request.parmUserId() : '',
+            _request ? _request.parmCallerJson() : '', true);
         if (refusal)
         {
             response.parmErrorCode(refusal);
@@ -129,7 +130,8 @@ class HSMobileOpsCountSupervisorService
         response.parmSuccess(false);
 
         refusal = HSMobileOpsCountSupervisorService::refusal(_request ? _request.parmDataAreaId() : '',
-            _request ? _request.parmJournalId() : '', _request ? _request.parmUserId() : '', true);
+            _request ? _request.parmJournalId() : '', _request ? _request.parmUserId() : '',
+            _request ? _request.parmCallerJson() : '', true);
         if (refusal)
         {
             response.parmErrorCode(refusal);
@@ -229,7 +231,8 @@ class HSMobileOpsCountSupervisorService
         response.parmSuccess(false);
 
         refusal = HSMobileOpsCountSupervisorService::refusal(_request ? _request.parmDataAreaId() : '',
-            _request ? _request.parmJournalId() : '', _request ? _request.parmUserId() : '', true);
+            _request ? _request.parmJournalId() : '', _request ? _request.parmUserId() : '',
+            _request ? _request.parmCallerJson() : '', true);
         if (refusal)
         {
             response.parmErrorCode(refusal);
@@ -295,7 +298,6 @@ class HSMobileOpsCountSupervisorService
         InventJournalTrans               inventJournalTrans;
         InventJournalTable               inventJournalTable;
         InventDim                        inventDim;
-        HSMobileOpsUser                  user;
         container                        totals;
         str                              groupBy;
         str                              key;
@@ -317,12 +319,8 @@ class HSMobileOpsCountSupervisorService
             return response;
         }
 
-        // HSMobileOpsUser is per company - looked up in the request's company, as signIn does.
-        changecompany (_request.parmDataAreaId())
-        {
-            user = HSMobileOpsUser::find(_request.parmUserId());
-        }
-        if (!user.RecId || !user.IsActive || !user.IsCycleCountSupervisor || user.IsExternalCounter)
+        // The signed-in Hub user, from the middleware.
+        if (!HSMobileOpsCaller::fromJson(_request.parmCallerJson()).isCountSupervisor())
         {
             response.parmErrorCode('NOT_SUPERVISOR');
             return response;
@@ -527,9 +525,8 @@ class HSMobileOpsCountSupervisorService
     /// <summary>
     /// The error code that ends a supervisor request before it starts, or '' to go ahead.
     /// </summary>
-    private static str refusal(DataAreaId _company, InventJournalId _journalId, str _userId, boolean _mustBeOpen)
+    private static str refusal(DataAreaId _company, InventJournalId _journalId, str _userId, str _callerJson, boolean _mustBeOpen)
     {
-        HSMobileOpsUser user;
         str             state;
 
         if (!_company || !_journalId || !_userId || !CompanyInfo::findDataArea(_company).RecId)
@@ -537,13 +534,9 @@ class HSMobileOpsCountSupervisorService
             return 'INVALID_REQUEST';
         }
 
-        // HSMobileOpsUser is per company - looked up in the request's company, as signIn does.
-        changecompany (_company)
-        {
-            user = HSMobileOpsUser::find(_userId);
-        }
-        // An external counter is never a supervisor, whatever else is ticked.
-        if (!user.RecId || !user.IsActive || !user.IsCycleCountSupervisor || user.IsExternalCounter)
+        // The signed-in Hub user, from the middleware. An external counter is never a supervisor,
+        // whatever else is ticked.
+        if (!HSMobileOpsCaller::fromJson(_callerJson).isCountSupervisor())
         {
             return 'NOT_SUPERVISOR';
         }

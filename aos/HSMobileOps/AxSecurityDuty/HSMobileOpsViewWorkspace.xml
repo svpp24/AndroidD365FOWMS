@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <AxSecurityDuty xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
 	<Name>HSMobileOpsViewWorkspace</Name>
-	<Description>Open the Mobile operations workspace and look at postings, counts, devices, users and feedback, without changing anything.</Description>
+	<Description>Open the Mobile operations workspace and look at postings, the posting log and counts, without changing anything.</Description>
 	<Label>View mobile operations workspace</Label>
 	<Privileges>
 		<AxSecurityPrivilegeReference>
@@ -17,10 +17,7 @@
 			<Name>HSMobileOpsCycleWarehouseInquire</Name>
 		</AxSecurityPrivilegeReference>
 		<AxSecurityPrivilegeReference>
-			<Name>HSMobileOpsFeedbackInquire</Name>
-		</AxSecurityPrivilegeReference>
-		<AxSecurityPrivilegeReference>
-			<Name>HSMobileOpsDeviceWorkInquire</Name>
+			<Name>HSMobileOpsPostLogView</Name>
 		</AxSecurityPrivilegeReference>
 	</Privileges>
 </AxSecurityDuty>

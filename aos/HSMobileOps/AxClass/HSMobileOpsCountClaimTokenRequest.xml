@@ -15,6 +15,7 @@ class HSMobileOpsCountClaimTokenRequest
     str             userId;
     str             deviceId;
 
+    str callerJson;
 }
 ]]></Declaration>
 		<Methods>
@@ -75,6 +76,22 @@ class HSMobileOpsCountClaimTokenRequest
     {
         deviceId = _value;
         return deviceId;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCallerJson</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The signed-in Hub user, as JSON - set by the middleware on every forwarded call, never by
+    /// the device. Read with HSMobileOpsCaller::fromJson.
+    /// </summary>
+    [DataMemberAttribute('CallerJson')]
+    public str parmCallerJson(str _value = callerJson)
+    {
+        callerJson = _value;
+        return callerJson;
     }
 ]]></Source>
 			</Method>

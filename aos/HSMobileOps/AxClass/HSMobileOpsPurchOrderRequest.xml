@@ -17,6 +17,7 @@ class HSMobileOpsPurchOrderRequest
     PurchId             purchId;
     InventLocationId    warehouseId;
 
+    str callerJson;
 }
 ]]></Declaration>
 		<Methods>
@@ -60,6 +61,22 @@ class HSMobileOpsPurchOrderRequest
     {
         warehouseId = _value;
         return warehouseId;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCallerJson</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The signed-in Hub user, as JSON - set by the middleware on every forwarded call, never by
+    /// the device. Read with HSMobileOpsCaller::fromJson.
+    /// </summary>
+    [DataMemberAttribute('CallerJson')]
+    public str parmCallerJson(str _value = callerJson)
+    {
+        callerJson = _value;
+        return callerJson;
     }
 ]]></Source>
 			</Method>

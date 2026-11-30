@@ -9,9 +9,5 @@
 			<Name>getLicense</Name>
 			<Method>getLicense</Method>
 		</AxServiceOperation>
-		<AxServiceOperation>
-			<Name>registerDevice</Name>
-			<Method>registerDevice</Method>
-		</AxServiceOperation>
 	</ServiceOperations>
 </AxService>

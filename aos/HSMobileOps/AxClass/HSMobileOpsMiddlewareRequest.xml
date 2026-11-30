@@ -5,7 +5,7 @@
 		<Declaration><![CDATA[
 /// <summary>
 /// HSMobileOpsMiddlewareSvc's request. By operation - licenceStatus: DataAreaId (optional, the
-/// licence is for the whole installation); exportTable: Table, AfterRecId, PageSize; postQueue:
+/// licence is for the whole installation); postQueue:
 /// DataAreaId, State (Failed, Waiting or All) and Top; retryPosting and cancelPosting: DataAreaId
 /// and Id (the posting's RecId), and for cancelPosting an optional Reason.
 /// </summary>
@@ -13,13 +13,11 @@
 class HSMobileOpsMiddlewareRequest
 {
     str dataAreaId;
-    str tableName;
-    int64 afterRecId;
-    int pageSize;
     str stateFilter;
     int topRows;
     int64 id;
     str reason;
+    str callerJson;
 }
 ]]></Declaration>
 		<Methods>
@@ -32,45 +30,6 @@ class HSMobileOpsMiddlewareRequest
     {
         dataAreaId = _value;
         return dataAreaId;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>parmTable</Name>
-				<Source><![CDATA[
-
-    /// <summary>One of the tables exportTable allows, by its AOT name.</summary>
-    [DataMemberAttribute('Table')]
-    public str parmTable(str _value = tableName)
-    {
-        tableName = _value;
-        return tableName;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>parmAfterRecId</Name>
-				<Source><![CDATA[
-
-    /// <summary>exportTable: rows after this RecId; 0 for the first page.</summary>
-    [DataMemberAttribute('AfterRecId')]
-    public int64 parmAfterRecId(int64 _value = afterRecId)
-    {
-        afterRecId = _value;
-        return afterRecId;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>parmPageSize</Name>
-				<Source><![CDATA[
-
-    /// <summary>exportTable: rows per page; 0 means 500, at most 2000.</summary>
-    [DataMemberAttribute('PageSize')]
-    public int parmPageSize(int _value = pageSize)
-    {
-        pageSize = _value;
-        return pageSize;
     }
 ]]></Source>
 			</Method>
@@ -123,6 +82,22 @@ class HSMobileOpsMiddlewareRequest
     {
         reason = _value;
         return reason;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCallerJson</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The signed-in Hub user, as JSON - set by the middleware on every forwarded call, never by
+    /// the device. Read with HSMobileOpsCaller::fromJson.
+    /// </summary>
+    [DataMemberAttribute('CallerJson')]
+    public str parmCallerJson(str _value = callerJson)
+    {
+        callerJson = _value;
+        return callerJson;
     }
 ]]></Source>
 			</Method>

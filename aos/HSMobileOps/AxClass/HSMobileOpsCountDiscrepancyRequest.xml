@@ -19,6 +19,7 @@ class HSMobileOpsCountDiscrepancyRequest
     str        reason;
     str        note;
 
+    str callerJson;
 }
 ]]></Declaration>
 		<Methods>
@@ -115,6 +116,22 @@ class HSMobileOpsCountDiscrepancyRequest
     {
         note = _value;
         return note;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCallerJson</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The signed-in Hub user, as JSON - set by the middleware on every forwarded call, never by
+    /// the device. Read with HSMobileOpsCaller::fromJson.
+    /// </summary>
+    [DataMemberAttribute('CallerJson')]
+    public str parmCallerJson(str _value = callerJson)
+    {
+        callerJson = _value;
+        return callerJson;
     }
 ]]></Source>
 			</Method>

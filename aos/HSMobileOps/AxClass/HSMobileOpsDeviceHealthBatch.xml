@@ -74,7 +74,7 @@ class HSMobileOpsDeviceHealthBatch extends RunBaseBatch
                             newlyBad++;
                             if (newlyBad <= 10)
                             {
-                                turned += strFmt('%1%2 (%3): %4', turned ? '; ' : '', row.deviceName() ? row.deviceName() : row.DeviceId, dataArea.Id, row.health());
+                                turned += strFmt('%1%2 (%3): %4', turned ? '; ' : '', row.DeviceId, dataArea.Id, row.health());
                             }
                         }
                         ttsbegin;

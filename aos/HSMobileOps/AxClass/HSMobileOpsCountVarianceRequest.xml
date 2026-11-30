@@ -5,7 +5,7 @@
 		<Declaration><![CDATA[
 /// <summary>
 /// getVariance's request (supervisor only). UserId must be a cycle-count supervisor
-/// (HSMobileOpsUser.IsCycleCountSupervisor).
+/// (the caller's CycleCountSupervisor, HSMobileOpsCaller).
 /// </summary>
 [DataContractAttribute]
 class HSMobileOpsCountVarianceRequest
@@ -14,6 +14,7 @@ class HSMobileOpsCountVarianceRequest
     InventJournalId journalId;
     str             userId;
 
+    str callerJson;
 }
 ]]></Declaration>
 		<Methods>
@@ -50,6 +51,22 @@ class HSMobileOpsCountVarianceRequest
     {
         userId = _value;
         return userId;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCallerJson</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The signed-in Hub user, as JSON - set by the middleware on every forwarded call, never by
+    /// the device. Read with HSMobileOpsCaller::fromJson.
+    /// </summary>
+    [DataMemberAttribute('CallerJson')]
+    public str parmCallerJson(str _value = callerJson)
+    {
+        callerJson = _value;
+        return callerJson;
     }
 ]]></Source>
 			</Method>

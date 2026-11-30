@@ -13,7 +13,7 @@
 ///
 /// **Prices are D365FO's, set at creation.** createLine searches trade agreements (vendor, price
 /// group, all) the way the purchase order form does; priceLines shows the same result in advance
-/// while the device is online. A supervisor's price override (Hub users > IsSupervisor)
+/// while the device is online. A supervisor's price override (the caller's IsSupervisor, from the middleware)
 /// replaces it on that line only.
 ///
 /// **Both creates need explicit Menu access** (PO_CREATE, TO_CREATE): unlike the other modules,
@@ -31,55 +31,6 @@ class HSMobileOpsOrderCreateService
 }
 ]]></Declaration>
 		<Methods>
-			<Method>
-				<Name>getModulePermissions</Name>
-				<Source><![CDATA[
-
-    /// <summary>
-    /// The worker's Menu access rows, so the app picks up a change without a new sign-in.
-    /// </summary>
-    public HSMobileOpsOrderResponse getModulePermissions(HSMobileOpsOrderRequest _request)
-    {
-        HSMobileOpsOrderResponse        response = HSMobileOpsOrderCreateService::newResponse();
-        HSMobileOpsUser                 user;
-        HSMobileOpsUserModulePermission permission;
-        HSMobileOpsModulePermission     contract;
-        str                             code;
-
-        if (!HSMobileOpsOrderCreateService::validCompany(_request) || !_request.parmUserName())
-        {
-            response.parmErrorCode('INVALID_REQUEST');
-            return response;
-        }
-
-        changecompany (_request.parmDataAreaId())
-        {
-            user = HSMobileOpsUser::find(_request.parmUserName());
-            if (!user.RecId)
-            {
-                response.parmErrorCode('USER_NOT_FOUND');
-                return response;
-            }
-
-            while select Module, IsAllowed from permission
-                where permission.UserRecId == user.RecId
-            {
-                code = HSMobileOpsOrderCreateService::moduleCode(permission.Module);
-                if (code)
-                {
-                    contract = new HSMobileOpsModulePermission();
-                    contract.parmModule(code);
-                    contract.parmIsAllowed(permission.IsAllowed == NoYes::Yes);
-                    response.parmPermissions().addEnd(contract);
-                }
-            }
-        }
-
-        response.parmSuccess(true);
-        return response;
-    }
-]]></Source>
-			</Method>
 			<Method>
 				<Name>listVendors</Name>
 				<Source><![CDATA[
@@ -494,7 +445,7 @@ class HSMobileOpsOrderCreateService
         // The license is checked on the work itself too, not only at sign-in (HSMobileOpsLicense).
         HSMobileOpsLicense::requireForWork();
         HSMobileOpsOrderResponse response = HSMobileOpsOrderCreateService::newResponse();
-        HSMobileOpsUser          user;
+        HSMobileOpsCaller        user;
         HSMobileOpsPostLog       existing;
         VendTable                vendTable;
         PurchTable               purchTable;
@@ -526,7 +477,7 @@ class HSMobileOpsOrderCreateService
                 return response;
             }
 
-            user = HSMobileOpsUser::find(_request.parmUserName());
+            user = HSMobileOpsCaller::fromJson(_request.parmCallerJson());
             if (!HSMobileOpsOrderCreateService::mayCreate(user, HSMobileOpsModule::PO_CREATE))
             {
                 response.parmErrorCode('NOT_PERMITTED');
@@ -580,7 +531,7 @@ class HSMobileOpsOrderCreateService
                     // order form runs them; the item fields were initialised just above.
                     purchLine.createLine(true, false, false, true, true, true);
 
-                    if (line.parmPriceOverride() && user.IsSupervisor && line.parmPrice() > 0)
+                    if (line.parmPriceOverride() && user.isSupervisor() && line.parmPrice() > 0)
                     {
                         purchLine.selectForUpdate(true);
                         purchLine.PurchPrice = line.parmPrice();
@@ -716,7 +667,7 @@ class HSMobileOpsOrderCreateService
         // The license is checked on the work itself too, not only at sign-in (HSMobileOpsLicense).
         HSMobileOpsLicense::requireForWork();
         HSMobileOpsOrderResponse response = HSMobileOpsOrderCreateService::newResponse();
-        HSMobileOpsUser          user;
+        HSMobileOpsCaller        user;
         HSMobileOpsPostLog       existing;
         InventLocation           fromLocation;
         InventLocation           toLocation;
@@ -749,7 +700,7 @@ class HSMobileOpsOrderCreateService
                 return response;
             }
 
-            user = HSMobileOpsUser::find(_request.parmUserName());
+            user = HSMobileOpsCaller::fromJson(_request.parmCallerJson());
             if (!HSMobileOpsOrderCreateService::mayCreate(user, HSMobileOpsModule::TO_CREATE))
             {
                 response.parmErrorCode('NOT_PERMITTED');
@@ -1171,18 +1122,9 @@ class HSMobileOpsOrderCreateService
     /// Whether the worker has explicit Menu access to a creation module - no row means no, unlike
     /// the other modules (see the class doc).
     /// </summary>
-    private static boolean mayCreate(HSMobileOpsUser _user, HSMobileOpsModule _module)
+    private static boolean mayCreate(HSMobileOpsCaller _caller, HSMobileOpsModule _module)
     {
-        HSMobileOpsUserModulePermission permission;
-
-        if (!_user.RecId || !_user.IsActive)
-        {
-            return false;
-        }
-        select firstonly IsAllowed from permission
-            where permission.UserRecId == _user.RecId
-               && permission.Module    == _module;
-        return permission.RecId && permission.IsAllowed == NoYes::Yes;
+        return _caller.isActive() && _caller.moduleAllowed(_module);
     }
 ]]></Source>
 			</Method>
@@ -1190,14 +1132,9 @@ class HSMobileOpsOrderCreateService
 				<Name>isAssigned</Name>
 				<Source><![CDATA[
 
-    private static boolean isAssigned(HSMobileOpsUser _user, InventLocationId _warehouseId)
+    private static boolean isAssigned(HSMobileOpsCaller _caller, InventLocationId _warehouseId)
     {
-        HSMobileOpsUserWarehouse assignment;
-
-        select firstonly RecId from assignment
-            where assignment.UserRecId   == _user.RecId
-               && assignment.WarehouseId == _warehouseId;
-        return assignment.RecId != 0;
+        return _caller.isActive() && _caller.hasWarehouse(_warehouseId);
     }
 ]]></Source>
 			</Method>
@@ -1270,7 +1207,6 @@ class HSMobileOpsOrderCreateService
         response.parmItem(item);
         response.parmVendors(new List(Types::Class));
         response.parmLines(new List(Types::Class));
-        response.parmPermissions(new List(Types::Class));
         response.parmOrders(new List(Types::Class));
         response.parmReasons(new List(Types::Class));
         response.parmActions(new List(Types::Class));
@@ -1335,39 +1271,6 @@ class HSMobileOpsOrderCreateService
 ]]></Source>
 			</Method>
 			<Method>
-				<Name>moduleCode</Name>
-				<Source><![CDATA[
-
-    /// <summary>
-    /// HSMobileOpsModule -> the app's WarehouseWorkflow name. An explicit switch, as in
-    /// HSMobileOpsUserService, so a reordered enum cannot silently change the wire format.
-    /// </summary>
-    private static str moduleCode(HSMobileOpsModule _module)
-    {
-        switch (_module)
-        {
-            case HSMobileOpsModule::PO_RECEIVING:       return 'PO_RECEIVING';
-            case HSMobileOpsModule::TRANSFER_SHIP:      return 'TRANSFER_SHIP';
-            case HSMobileOpsModule::TRANSFER_RECEIVE:   return 'TRANSFER_RECEIVE';
-            case HSMobileOpsModule::INVENTORY_COUNT:    return 'INVENTORY_COUNT';
-            case HSMobileOpsModule::LOCATION_INQUIRY:   return 'LOCATION_INQUIRY';
-            case HSMobileOpsModule::PO_OF_TODAY:        return 'PO_OF_TODAY';
-            case HSMobileOpsModule::PO_LINES:           return 'PO_LINES';
-            case HSMobileOpsModule::TRANSFER_ORDERS:    return 'TRANSFER_ORDERS';
-            case HSMobileOpsModule::TRANSFERS_BY_STORE: return 'TRANSFERS_BY_STORE';
-            case HSMobileOpsModule::PICKED_SERIALS:     return 'PICKED_SERIALS';
-            case HSMobileOpsModule::PO_CREATE:          return 'PO_CREATE';
-            case HSMobileOpsModule::TO_CREATE:          return 'TO_CREATE';
-            case HSMobileOpsModule::PO_CONFIRM:         return 'PO_CONFIRM';
-            case HSMobileOpsModule::PURCHASE_RETURN:    return 'PURCHASE_RETURN';
-            case HSMobileOpsModule::ITEMS_BY_CATEGORY:  return 'ITEMS_BY_CATEGORY';
-            case HSMobileOpsModule::PRICE_CHECK:        return 'PRICE_CHECK';
-            default:                                    return '';
-        }
-    }
-]]></Source>
-			</Method>
-			<Method>
 				<Name>listPurchaseOrdersToConfirm</Name>
 				<Source><![CDATA[
 
@@ -1378,7 +1281,7 @@ class HSMobileOpsOrderCreateService
     public HSMobileOpsOrderResponse listPurchaseOrdersToConfirm(HSMobileOpsOrderRequest _request)
     {
         HSMobileOpsOrderResponse response = HSMobileOpsOrderCreateService::newResponse();
-        HSMobileOpsUser          user;
+        HSMobileOpsCaller        user;
         PurchTable               purchTable;
         int                      skip;
         int                      take;
@@ -1396,8 +1299,8 @@ class HSMobileOpsOrderCreateService
 
         changecompany (_request.parmDataAreaId())
         {
-            user = HSMobileOpsUser::find(_request.parmUserName());
-            if (!user.RecId)
+            user = HSMobileOpsCaller::fromJson(_request.parmCallerJson());
+            if (!user.isActive())
             {
                 response.parmErrorCode('USER_NOT_FOUND');
                 return response;
@@ -1447,7 +1350,7 @@ class HSMobileOpsOrderCreateService
     public HSMobileOpsOrderResponse getPurchaseOrder(HSMobileOpsOrderRequest _request)
     {
         HSMobileOpsOrderResponse response = HSMobileOpsOrderCreateService::newResponse();
-        HSMobileOpsUser          user;
+        HSMobileOpsCaller        user;
         PurchTable               purchTable;
         PurchLine                purchLine;
         InventDim                dim;
@@ -1462,7 +1365,7 @@ class HSMobileOpsOrderCreateService
 
         changecompany (_request.parmDataAreaId())
         {
-            user       = HSMobileOpsUser::find(_request.parmUserName());
+            user       = HSMobileOpsCaller::fromJson(_request.parmCallerJson());
             purchTable = PurchTable::find(_request.parmPurchId());
             if (!purchTable.RecId)
             {
@@ -1470,7 +1373,7 @@ class HSMobileOpsOrderCreateService
                 response.parmMessage(strFmt('No purchase order %1', _request.parmPurchId()));
                 return response;
             }
-            if (!user.RecId || !HSMobileOpsOrderCreateService::isAssigned(user, purchTable.InventLocationId))
+            if (!user.isActive() || !HSMobileOpsOrderCreateService::isAssigned(user, purchTable.InventLocationId))
             {
                 response.parmErrorCode('WAREHOUSE_NOT_ASSIGNED');
                 response.parmMessage(strFmt('%1 is for warehouse %2, which is not assigned to you', purchTable.PurchId, purchTable.InventLocationId));
@@ -1530,7 +1433,7 @@ class HSMobileOpsOrderCreateService
         // The license is checked on the work itself too, not only at sign-in (HSMobileOpsLicense).
         HSMobileOpsLicense::requireForWork();
         HSMobileOpsOrderResponse response = HSMobileOpsOrderCreateService::newResponse();
-        HSMobileOpsUser          user;
+        HSMobileOpsCaller        user;
         HSMobileOpsPostLog       existing;
         PurchTable               purchTable;
         PurchFormLetter          purchFormLetter;
@@ -1555,7 +1458,7 @@ class HSMobileOpsOrderCreateService
                 return response;
             }
 
-            user = HSMobileOpsUser::find(_request.parmUserName());
+            user = HSMobileOpsCaller::fromJson(_request.parmCallerJson());
             if (!HSMobileOpsOrderCreateService::mayCreate(user, HSMobileOpsModule::PO_CONFIRM))
             {
                 response.parmErrorCode('NOT_PERMITTED');
@@ -1706,7 +1609,7 @@ class HSMobileOpsOrderCreateService
         // The license is checked on the work itself too, not only at sign-in (HSMobileOpsLicense).
         HSMobileOpsLicense::requireForWork();
         HSMobileOpsOrderResponse response = HSMobileOpsOrderCreateService::newResponse();
-        HSMobileOpsUser          user;
+        HSMobileOpsCaller        user;
         HSMobileOpsPostLog       existing;
         VendTable                vendTable;
         PurchTable               purchTable;
@@ -1740,7 +1643,7 @@ class HSMobileOpsOrderCreateService
                 return response;
             }
 
-            user = HSMobileOpsUser::find(_request.parmUserName());
+            user = HSMobileOpsCaller::fromJson(_request.parmCallerJson());
             if (!HSMobileOpsOrderCreateService::mayCreate(user, HSMobileOpsModule::PURCHASE_RETURN))
             {
                 response.parmErrorCode('NOT_PERMITTED');

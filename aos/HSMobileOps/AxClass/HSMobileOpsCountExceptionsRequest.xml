@@ -23,6 +23,7 @@ class HSMobileOpsCountExceptionsRequest
     List            emptyLocations;
     List            confirmations;
 
+    str callerJson;
 }
 ]]></Declaration>
 		<Methods>
@@ -322,6 +323,22 @@ class HSMobileOpsCountExceptionsRequest
         str value = HSMobileOpsCountExceptionsRequest::jsonStr(_obj, _property);
 
         return value ? str2num(value) : 0;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCallerJson</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The signed-in Hub user, as JSON - set by the middleware on every forwarded call, never by
+    /// the device. Read with HSMobileOpsCaller::fromJson.
+    /// </summary>
+    [DataMemberAttribute('CallerJson')]
+    public str parmCallerJson(str _value = callerJson)
+    {
+        callerJson = _value;
+        return callerJson;
     }
 ]]></Source>
 			</Method>

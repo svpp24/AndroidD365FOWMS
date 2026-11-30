@@ -13,20 +13,15 @@ class HSMobileOpsJournalSummaryRow
     int                  lineCount;
     str                  transferMode;
     List                 claims;
-    List                 ranges;
     boolean              locationFirst;
     boolean              zeroStockCheck;
 
-    str countMode;
-    int passNumber;
     int recountLines;
     str recountOf;
     str originType;
     int priority;
     str toleranceInfo;
     str abcClass;
-    str freezeState;
-    utcdatetime snapshotAtUtc;
     str controlGroupId;
     str repeatInfo;
     str doneNote;
@@ -140,19 +135,6 @@ class HSMobileOpsJournalSummaryRow
 ]]></Source>
 			</Method>
 			<Method>
-				<Name>parmRanges</Name>
-				<Source><![CDATA[
-
-    [DataMemberAttribute('Ranges'),
-     DataCollectionAttribute(Types::Class, classStr(HSMobileOpsCountRangeRow))]
-    public List parmRanges(List _value = ranges)
-    {
-        ranges = _value;
-        return ranges;
-    }
-]]></Source>
-			</Method>
-			<Method>
 				<Name>parmLocationFirst</Name>
 				<Source><![CDATA[
 
@@ -180,37 +162,6 @@ class HSMobileOpsJournalSummaryRow
     {
         zeroStockCheck = _value;
         return zeroStockCheck;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>parmCountMode</Name>
-				<Source><![CDATA[
-
-    /// <summary>
-    /// SINGLE, or DOUBLE_BLIND: two independent passes by two users, kept by the
-    /// server in its attempt table. Decided here, never on the device.
-    /// </summary>
-    [DataMemberAttribute('CountMode')]
-    public str parmCountMode(str _value = countMode)
-    {
-        countMode = _value;
-        return countMode;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>parmPassNumber</Name>
-				<Source><![CDATA[
-
-    /// <summary>
-    /// 1 for a first count, 2+ for a recount or second pass.
-    /// </summary>
-    [DataMemberAttribute('PassNumber')]
-    public int parmPassNumber(int _value = passNumber)
-    {
-        passNumber = _value;
-        return passNumber;
     }
 ]]></Source>
 			</Method>
@@ -286,37 +237,6 @@ class HSMobileOpsJournalSummaryRow
     {
         abcClass = _value;
         return abcClass;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>parmFreezeState</Name>
-				<Source><![CDATA[
-
-    /// <summary>
-    /// NONE, LOCATION_FROZEN (stock movements blocked at the counted locations) or SNAPSHOT_ONLY
-    /// (the count is measured against stock at SnapshotAtUtc).
-    /// </summary>
-    [DataMemberAttribute('FreezeState')]
-    public str parmFreezeState(str _value = freezeState)
-    {
-        freezeState = _value;
-        return freezeState;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>parmSnapshotAtUtc</Name>
-				<Source><![CDATA[
-
-    /// <summary>
-    /// SNAPSHOT_ONLY: the moment the count is measured against.
-    /// </summary>
-    [DataMemberAttribute('SnapshotAtUtc')]
-    public utcdatetime parmSnapshotAtUtc(utcdatetime _value = snapshotAtUtc)
-    {
-        snapshotAtUtc = _value;
-        return snapshotAtUtc;
     }
 ]]></Source>
 			</Method>

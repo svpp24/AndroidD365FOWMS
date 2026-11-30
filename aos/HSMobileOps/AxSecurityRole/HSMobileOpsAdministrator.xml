@@ -1,16 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <AxSecurityRole xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
 	<Name>HSMobileOpsAdministrator</Name>
-	<Description>Sets up and maintains handheld users. Typically a warehouse manager or supervisor, not an IT administrator - the people who know which workers exist and which warehouses they cover.</Description>
+	<Description>Sets up Mobile operations in D365FO: licence, counting, item sync, clean-up and the posting queue. Hub users, devices and menus are managed in the middleware portal.</Description>
 	<Label>Mobile operations administrator</Label>
 	<DirectAccessPermissions />
 	<Duties>
-		<AxSecurityDutyReference>
-			<Name>HSMobileOpsMaintainUsers</Name>
-		</AxSecurityDutyReference>
-		<AxSecurityDutyReference>
-			<Name>HSMobileOpsMaintainDevices</Name>
-		</AxSecurityDutyReference>
 		<AxSecurityDutyReference>
 			<Name>HSMobileOpsMaintainLicense</Name>
 		</AxSecurityDutyReference>
@@ -29,15 +23,6 @@
 			<Name>HSMobileOpsCountTypeSetupMaintain</Name>
 		</AxSecurityPrivilegeReference>
 		<AxSecurityPrivilegeReference>
-			<Name>HSMobileOpsFeedbackMaintain</Name>
-		</AxSecurityPrivilegeReference>
-		<AxSecurityPrivilegeReference>
-			<Name>HSMobileOpsDeviceWorkView</Name>
-		</AxSecurityPrivilegeReference>
-		<AxSecurityPrivilegeReference>
-			<Name>HSMobileOpsModuleSwitchMaintain</Name>
-		</AxSecurityPrivilegeReference>
-		<AxSecurityPrivilegeReference>
 			<Name>HSMobileOpsCleanupSetupMaintain</Name>
 		</AxSecurityPrivilegeReference>
 		<AxSecurityPrivilegeReference>
@@ -48,9 +33,6 @@
 		</AxSecurityPrivilegeReference>
 		<AxSecurityPrivilegeReference>
 			<Name>HSMobileOpsSyncHealthView</Name>
-		</AxSecurityPrivilegeReference>
-		<AxSecurityPrivilegeReference>
-			<Name>HSMobileOpsDeviceSetupCodeMaintain</Name>
 		</AxSecurityPrivilegeReference>
 		<AxSecurityPrivilegeReference>
 			<Name>HSMobileOpsProcessSetupMaintain</Name>
@@ -69,9 +51,6 @@
 		</AxSecurityPrivilegeReference>
 		<AxSecurityPrivilegeReference>
 			<Name>HSMobileOpsPostQueueManage</Name>
-		</AxSecurityPrivilegeReference>
-		<AxSecurityPrivilegeReference>
-			<Name>HSMobileOpsMiddlewareSetupMaintain</Name>
 		</AxSecurityPrivilegeReference>
 	</Privileges>
 	<SubRoles />

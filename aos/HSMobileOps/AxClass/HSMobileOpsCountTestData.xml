@@ -70,9 +70,6 @@ class HSMobileOpsCountTestData
             countStore.SupervisorUserId = curUserId();
             countStore.insert();
         }
-        HSMobileOpsCountTestData::counter('ZZCCTEST1', 'Ravi (test)');
-        HSMobileOpsCountTestData::counter('ZZCCTEST2', 'Sara (test)');
-        HSMobileOpsCountTestData::counter('ZZCCTEST3', 'Ahmed (test)');
 
         m1 = HSMobileOpsCountTestData::blind('1');
         m2 = HSMobileOpsCountTestData::blind('2');
@@ -119,23 +116,6 @@ class HSMobileOpsCountTestData
 ]]></Source>
 			</Method>
 			<Method>
-				<Name>counter</Name>
-				<Source><![CDATA[
-    private static void counter(str _userName, str _displayName)
-    {
-        HSMobileOpsUser user = HSMobileOpsUser::find(_userName, true);
-        if (!user.RecId)
-        {
-            user.UserName    = _userName;
-            user.DisplayName = _displayName;
-            user.PersonnelNumber = _userName;
-            user.IsActive    = NoYes::Yes;
-            user.insert();
-        }
-    }
-]]></Source>
-			</Method>
-			<Method>
 				<Name>blind</Name>
 				<Source><![CDATA[
     private static str blind(str _n)
@@ -173,6 +153,8 @@ class HSMobileOpsCountTestData
         request.parmDataAreaId(curExt());
         request.parmUserName(_userName);
         request.parmDeviceId(_deviceId);
+        // The middleware's caller: an active Hub user (users live in the middleware now).
+        request.parmCallerJson(strFmt('{"UserId":"%1","DisplayName":"%1","Active":true}', _userName));
         request.parmWarehouseId(#Store);
         request.parmMasterId(_masterId);
         response = service.openStage(request);

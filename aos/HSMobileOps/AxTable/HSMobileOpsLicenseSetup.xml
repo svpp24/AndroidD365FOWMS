@@ -184,33 +184,6 @@ public class HSMobileOpsLicenseSetup extends common
     }
 ]]></Source>
 			</Method>
-			<Method>
-				<Name>deviceUsage</Name>
-				<Source><![CDATA[
-
-    /// <summary>
-    /// "N of M devices in use", read from the same HSMobileOpsLicense::verify() call as
-    /// licenseStatus() and from HSMobileOpsDevice::activeDeviceCount() - the same count
-    /// HSMobileOpsUserService::signIn() itself compares against the license's device limit.
-    ///
-    /// maxDevices is only ever meaningful once a license has actually been parsed - never for
-    /// NO_LICENSE (nothing imported) or a LICENSE_INVALID key (bad certificate/signature/expiry,
-    /// none of which get as far as reading a device limit out of it) - so this shows a dash
-    /// rather than a misleading "0 of 0" for either of those.
-    /// </summary>
-    display str deviceUsage()
-    {
-        HSMobileOpsLicenseStatus status = HSMobileOpsLicense::verify();
-
-        if (!status.parmValid() && status.parmErrorCode() != 'LICENSE_EXPIRED')
-        {
-            return '-';
-        }
-
-        return strFmt('%1 of %2 devices in use', HSMobileOpsDevice::activeDeviceCount(), status.parmMaxDevices());
-    }
-]]></Source>
-			</Method>
 		</Methods>
 	</SourceCode>
 	<Label>License</Label>

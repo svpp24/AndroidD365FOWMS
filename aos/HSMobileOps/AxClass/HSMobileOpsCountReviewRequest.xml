@@ -20,6 +20,7 @@ class HSMobileOpsCountReviewRequest
     List            lineNumbers;
 
     str     reasonCode;
+    str callerJson;
 }
 ]]></Declaration>
 		<Methods>
@@ -163,6 +164,22 @@ class HSMobileOpsCountReviewRequest
     {
         reasonCode = _value;
         return reasonCode;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCallerJson</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The signed-in Hub user, as JSON - set by the middleware on every forwarded call, never by
+    /// the device. Read with HSMobileOpsCaller::fromJson.
+    /// </summary>
+    [DataMemberAttribute('CallerJson')]
+    public str parmCallerJson(str _value = callerJson)
+    {
+        callerJson = _value;
+        return callerJson;
     }
 ]]></Source>
 			</Method>

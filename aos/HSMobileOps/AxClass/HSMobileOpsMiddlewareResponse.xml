@@ -6,7 +6,7 @@
 /// <summary>
 /// HSMobileOpsMiddlewareSvc's answer: Success, or ErrorCode and Message. By operation -
 /// licenceStatus: Valid, ExpiresUtc, MaxDevices, Customer (and ErrorCode and Message when not
-/// valid); exportTable: RowsJson, NextRecId, HasMore; postQueue: RowsJson; retryPosting and
+/// valid); postQueue: RowsJson; retryPosting and
 /// cancelPosting: Message, and RowsJson with the posting as it is now.
 /// </summary>
 [DataContractAttribute]
@@ -20,8 +20,6 @@ class HSMobileOpsMiddlewareResponse
     int maxDevices;
     str customer;
     str rowsJson;
-    int64 nextRecId;
-    boolean hasMore;
 }
 ]]></Declaration>
 		<Methods>
@@ -123,32 +121,6 @@ class HSMobileOpsMiddlewareResponse
     {
         rowsJson = _value;
         return rowsJson;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>parmNextRecId</Name>
-				<Source><![CDATA[
-
-    /// <summary>exportTable: the last RecId on this page; send it as AfterRecId for the next one.</summary>
-    [DataMemberAttribute('NextRecId')]
-    public int64 parmNextRecId(int64 _value = nextRecId)
-    {
-        nextRecId = _value;
-        return nextRecId;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>parmHasMore</Name>
-				<Source><![CDATA[
-
-    /// <summary>exportTable: there are rows after this page.</summary>
-    [DataMemberAttribute('HasMore')]
-    public boolean parmHasMore(boolean _value = hasMore)
-    {
-        hasMore = _value;
-        return hasMore;
     }
 ]]></Source>
 			</Method>

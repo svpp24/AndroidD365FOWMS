@@ -11,6 +11,7 @@ class HSMobileOpsTransferLineRequest
     ItemId     itemId;
     str        mode;
 
+    str callerJson;
 }
 ]]></Declaration>
 		<Methods>
@@ -59,6 +60,22 @@ class HSMobileOpsTransferLineRequest
     {
         mode = _value;
         return mode;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCallerJson</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The signed-in Hub user, as JSON - set by the middleware on every forwarded call, never by
+    /// the device. Read with HSMobileOpsCaller::fromJson.
+    /// </summary>
+    [DataMemberAttribute('CallerJson')]
+    public str parmCallerJson(str _value = callerJson)
+    {
+        callerJson = _value;
+        return callerJson;
     }
 ]]></Source>
 			</Method>

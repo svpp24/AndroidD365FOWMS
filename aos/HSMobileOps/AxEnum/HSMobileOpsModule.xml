@@ -2,7 +2,7 @@
 <AxEnum xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
 	<Name>HSMobileOpsModule</Name>
 	<Label>Mobile module</Label>
-	<HelpText>A handheld app menu (module) an administrator allows or blocks per worker, on the Hub users form (Menu access). Element names are also the wire format - see HSMobileOpsModulePermission::parmModule and the app's own WarehouseWorkflow enum, which matches these names exactly rather than translating between the two.</HelpText>
+	<HelpText>A handheld app menu (module) an administrator allows or blocks per worker in the middleware portal. Element names are also the wire format (the caller's Modules[].Module, see HSMobileOpsCaller::moduleAllowed) and match the app's WarehouseWorkflow enum.</HelpText>
 	<EnumValues>
 		<AxEnumValue>
 			<Name>PO_RECEIVING</Name>

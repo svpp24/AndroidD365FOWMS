@@ -26,7 +26,6 @@ class HSMobileOpsOrderResponse
     HSMobileOpsOrderItem item;
     List vendors;
     List lines;
-    List permissions;
 }
 ]]></Declaration>
 		<Methods>
@@ -173,19 +172,6 @@ class HSMobileOpsOrderResponse
     {
         lines = _value;
         return lines;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>parmPermissions</Name>
-				<Source><![CDATA[
-
-    [DataMemberAttribute('Permissions'),
-     DataCollectionAttribute(Types::Class, classStr(HSMobileOpsModulePermission))]
-    public List parmPermissions(List _value = permissions)
-    {
-        permissions = _value;
-        return permissions;
     }
 ]]></Source>
 			</Method>

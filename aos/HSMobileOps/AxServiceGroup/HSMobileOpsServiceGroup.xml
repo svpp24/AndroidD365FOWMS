@@ -4,24 +4,8 @@
 	<AutoDeploy>Yes</AutoDeploy>
 	<Services>
 		<AxServiceGroupService>
-			<Name>HSMobileOpsDeviceSetupSvc</Name>
-			<Service>HSMobileOpsDeviceSetupSvc</Service>
-		</AxServiceGroupService>
-		<AxServiceGroupService>
 			<Name>HSMobileOpsSkuPageSvc</Name>
 			<Service>HSMobileOpsSkuPageSvc</Service>
-		</AxServiceGroupService>
-		<AxServiceGroupService>
-			<Name>HSMobileOpsSignInLogSvc</Name>
-			<Service>HSMobileOpsSignInLogSvc</Service>
-		</AxServiceGroupService>
-		<AxServiceGroupService>
-			<Name>HSMobileOpsMenuSvc</Name>
-			<Service>HSMobileOpsMenuSvc</Service>
-		</AxServiceGroupService>
-		<AxServiceGroupService>
-			<Name>HSMobileOpsSessionSvc</Name>
-			<Service>HSMobileOpsSessionSvc</Service>
 		</AxServiceGroupService>
 		<AxServiceGroupService>
 			<Name>HSMobileOpsCountStageSvc</Name>
@@ -34,10 +18,6 @@
 		<AxServiceGroupService>
 			<Name>HSMobileOpsInquirySvc</Name>
 			<Service>HSMobileOpsInquirySvc</Service>
-		</AxServiceGroupService>
-		<AxServiceGroupService>
-			<Name>HSMobileOpsUserSvc</Name>
-			<Service>HSMobileOpsUserSvc</Service>
 		</AxServiceGroupService>
 		<AxServiceGroupService>
 			<Name>HSMobileOpsTransferSvc</Name>
@@ -84,24 +64,12 @@
 			<Service>HSMobileOpsSearchSvc</Service>
 		</AxServiceGroupService>
 		<AxServiceGroupService>
-			<Name>HSMobileOpsDeviceWorkSvc</Name>
-			<Service>HSMobileOpsDeviceWorkSvc</Service>
-		</AxServiceGroupService>
-		<AxServiceGroupService>
 			<Name>HSMobileOpsTransferListSvc</Name>
 			<Service>HSMobileOpsTransferListSvc</Service>
 		</AxServiceGroupService>
 		<AxServiceGroupService>
-			<Name>HSMobileOpsUserWarehouseSvc</Name>
-			<Service>HSMobileOpsUserWarehouseSvc</Service>
-		</AxServiceGroupService>
-		<AxServiceGroupService>
 			<Name>HSMobileOpsOrderCreateSvc</Name>
 			<Service>HSMobileOpsOrderCreateSvc</Service>
-		</AxServiceGroupService>
-		<AxServiceGroupService>
-			<Name>HSMobileOpsFeedbackSvc</Name>
-			<Service>HSMobileOpsFeedbackSvc</Service>
 		</AxServiceGroupService>
 		<AxServiceGroupService>
 			<Name>HSMobileOpsUnitSvc</Name>

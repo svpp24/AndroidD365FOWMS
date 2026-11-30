@@ -6,10 +6,6 @@
 	<Namespace>http://schemas.hs.com/mobileops</Namespace>
 	<ServiceOperations>
 		<AxServiceOperation>
-			<Name>getModulePermissions</Name>
-			<Method>getModulePermissions</Method>
-		</AxServiceOperation>
-		<AxServiceOperation>
 			<Name>listVendors</Name>
 			<Method>listVendors</Method>
 		</AxServiceOperation>

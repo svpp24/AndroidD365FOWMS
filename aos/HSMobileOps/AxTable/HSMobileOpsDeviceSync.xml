@@ -133,22 +133,15 @@ public class HSMobileOpsDeviceSync extends common
 				<Name>computeHealth</Name>
 				<Source><![CDATA[
     /// <summary>
-    /// The device's health now (16 Nov 2026), the worst first: retired (Hub devices, not active),
-    /// failing (last sync failed), postings stuck (any refused, or one waiting over stuckMinutes),
+    /// The device's health now (16 Nov 2026), the worst first (Retired is no longer set: Hub
+    /// devices live in the middleware since 1 Dec 2026): failing (last sync failed), postings stuck (any refused, or one waiting over stuckMinutes),
     /// no sync yet, stale (no successful sync for staleHours), not seen (nothing for offlineHours).
     /// </summary>
     public HSMobileOpsDeviceHealth computeHealth()
     {
-        HSMobileOpsDevice device;
         utcdatetime       now = DateTimeUtil::utcNow();
         utcdatetime       seen = this.lastSeen();
 
-        select firstOnly RecId, IsActive from device
-            where device.DeviceId == this.DeviceId;
-        if (device.RecId && device.IsActive == NoYes::No)
-        {
-            return HSMobileOpsDeviceHealth::Retired;
-        }
         if (this.isFailing())
         {
             return HSMobileOpsDeviceHealth::Failing;
@@ -243,32 +236,6 @@ public class HSMobileOpsDeviceSync extends common
             row.insert();
         }
         ttscommit;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>deviceName</Name>
-				<Source><![CDATA[
-
-    public display Name deviceName()
-    {
-        HSMobileOpsDevice device;
-
-        select firstOnly FriendlyName from device where device.DeviceId == this.DeviceId;
-        return device.FriendlyName;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>lastUser</Name>
-				<Source><![CDATA[
-
-    public display HSMobileOpsUserName lastUser()
-    {
-        HSMobileOpsDevice device;
-
-        select firstOnly LastUserName from device where device.DeviceId == this.DeviceId;
-        return device.LastUserName;
     }
 ]]></Source>
 			</Method>

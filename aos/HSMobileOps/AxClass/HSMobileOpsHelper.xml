@@ -41,9 +41,9 @@ class HSMobileOpsHelper
     /// A cycle count supervisor: an active user with Cycle count supervisor ticked, who is not an
     /// external counter.
     /// </summary>
-    public static boolean isCountSupervisor(HSMobileOpsUser _user)
+    public static boolean isCountSupervisor(HSMobileOpsCaller _caller)
     {
-        return _user.RecId && _user.IsActive && _user.IsCycleCountSupervisor && !_user.IsExternalCounter;
+        return _caller && _caller.isCountSupervisor();
     }
 ]]></Source>
 			</Method>

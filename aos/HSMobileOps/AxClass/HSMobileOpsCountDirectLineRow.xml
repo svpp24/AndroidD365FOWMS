@@ -18,7 +18,6 @@ class HSMobileOpsCountDirectLineRow
     str  locationId;
     str  batchId;
     str  serialId;
-    int  passNumber;
     str  unitId;
     str  configId;
     str  sizeId;
@@ -185,18 +184,6 @@ class HSMobileOpsCountDirectLineRow
     {
         serialId = _value;
         return serialId;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>parmPassNumber</Name>
-				<Source><![CDATA[
-
-    [DataMemberAttribute('PassNumber')]
-    public int parmPassNumber(int _value = passNumber)
-    {
-        passNumber = _value;
-        return passNumber;
     }
 ]]></Source>
 			</Method>

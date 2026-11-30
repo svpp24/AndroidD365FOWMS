@@ -19,11 +19,11 @@ class HSMobileOpsCountDirectSubmitRequest
     str             deviceId;
     str             startedAtUtc;
     str             submittedAtUtc;
-    int             passNumber;
     str             originType;
     str             linesJson;
     List            lines;
 
+    str callerJson;
 }
 ]]></Declaration>
 		<Methods>
@@ -120,18 +120,6 @@ class HSMobileOpsCountDirectSubmitRequest
     {
         submittedAtUtc = _value;
         return submittedAtUtc;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>parmPassNumber</Name>
-				<Source><![CDATA[
-
-    [DataMemberAttribute('PassNumber')]
-    public int parmPassNumber(int _value = passNumber)
-    {
-        passNumber = _value;
-        return passNumber;
     }
 ]]></Source>
 			</Method>
@@ -256,6 +244,22 @@ class HSMobileOpsCountDirectSubmitRequest
         str value = HSMobileOpsCountDirectSubmitRequest::jsonStr(_obj, _property);
 
         return value ? str2num(value) : 0;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCallerJson</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The signed-in Hub user, as JSON - set by the middleware on every forwarded call, never by
+    /// the device. Read with HSMobileOpsCaller::fromJson.
+    /// </summary>
+    [DataMemberAttribute('CallerJson')]
+    public str parmCallerJson(str _value = callerJson)
+    {
+        callerJson = _value;
+        return callerJson;
     }
 ]]></Source>
 			</Method>

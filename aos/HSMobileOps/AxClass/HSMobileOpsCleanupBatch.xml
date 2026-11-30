@@ -6,8 +6,7 @@
 /// <summary>
 /// Clean-up: once a day, removes Mobile ops records older than their days on Clean-up
 /// (HSMobileOpsCleanupSetup) - registered and failed postings in the posting queue of every
-/// company, the sign-in log, closed feedback, the counted lines of transferred or cancelled stock
-/// counts - and marks unsent work from handhelds that stopped reporting. 0 days skips a kind.
+/// company and the counted lines of transferred or cancelled stock counts. 0 days skips a kind.
 ///
 /// "Run clean-up now" on the form runs it at once and schedules the daily job if there is none.
 /// Withholding or changing the job under System administration > Batch jobs is respected.
@@ -57,13 +56,10 @@ class HSMobileOpsCleanupBatch extends RunBaseBatch
         }
         else
         {
-            result = strFmt('Removed: %1 registered and %2 failed postings, %3 sign-ins, %4 feedback, %5 counted lines. %6 unsent work marked device not seen.',
+            result = strFmt('Removed: %1 registered and %2 failed postings, %3 counted lines.',
                 HSMobileOpsCleanupBatch::purgePostQueue(HSMobileOpsPostQueue::statusRegistered(), setup.PostQueueRegisteredDays),
                 HSMobileOpsCleanupBatch::purgePostQueue(HSMobileOpsPostQueue::statusFailed(), setup.PostQueueFailedDays),
-                HSMobileOpsCleanupBatch::purgeSignInLog(setup.SignInLogDays),
-                HSMobileOpsCleanupBatch::purgeFeedback(setup.FeedbackClosedDays),
-                HSMobileOpsCleanupBatch::purgeCountStage(setup.CountStageDays),
-                HSMobileOpsCleanupBatch::markStaleWork(setup.DeviceWorkStaleDays));
+                HSMobileOpsCleanupBatch::purgeCountStage(setup.CountStageDays));
         }
         HSMobileOpsCleanupBatch::record(result);
         return result;
@@ -155,69 +151,6 @@ class HSMobileOpsCleanupBatch extends RunBaseBatch
 ]]></Source>
 			</Method>
 			<Method>
-				<Name>purgeSignInLog</Name>
-				<Source><![CDATA[
-
-    private static int purgeSignInLog(int _days)
-    {
-        HSMobileOpsSignInLog log;
-        utcdatetime          before;
-        int                  removed;
-
-        if (_days <= 0)
-        {
-            return 0;
-        }
-        before = HSMobileOpsCleanupBatch::cutoff(_days);
-        select count(RecId) from log where log.SignInUtc < before;
-        removed = any2Int(log.RecId);
-        if (removed)
-        {
-            log = null;
-            ttsbegin;
-            delete_from log where log.SignInUtc < before;
-            ttscommit;
-        }
-        return removed;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>purgeFeedback</Name>
-				<Source><![CDATA[
-
-    /// <summary>
-    /// Feedback marked Done or Won't do, sent more than _days ago. Open feedback always stays.
-    /// </summary>
-    private static int purgeFeedback(int _days)
-    {
-        HSMobileOpsFeedback feedback;
-        utcdatetime         before;
-        int                 removed;
-
-        if (_days <= 0)
-        {
-            return 0;
-        }
-        before = HSMobileOpsCleanupBatch::cutoff(_days);
-        select count(RecId) from feedback
-            where (feedback.Status == HSMobileOpsFeedbackStatus::Done || feedback.Status == HSMobileOpsFeedbackStatus::WontDo)
-               && feedback.SubmittedUtc < before;
-        removed = any2Int(feedback.RecId);
-        if (removed)
-        {
-            feedback = null;
-            ttsbegin;
-            delete_from feedback
-                where (feedback.Status == HSMobileOpsFeedbackStatus::Done || feedback.Status == HSMobileOpsFeedbackStatus::WontDo)
-                   && feedback.SubmittedUtc < before;
-            ttscommit;
-        }
-        return removed;
-    }
-]]></Source>
-			</Method>
-			<Method>
 				<Name>purgeCountStage</Name>
 				<Source><![CDATA[
 
@@ -270,45 +203,6 @@ class HSMobileOpsCleanupBatch extends RunBaseBatch
             }
         }
         return removed;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>markStaleWork</Name>
-				<Source><![CDATA[
-
-    /// <summary>
-    /// Unsent work from handhelds that have not reported for _days: marked Device not seen, not
-    /// deleted - a supervisor decides whether it is still wanted.
-    /// </summary>
-    private static int markStaleWork(int _days)
-    {
-        HSMobileOpsDeviceWork work;
-        utcdatetime           before;
-        int                   marked;
-
-        if (_days <= 0)
-        {
-            return 0;
-        }
-        before = HSMobileOpsCleanupBatch::cutoff(_days);
-        select count(RecId) from work
-            where work.Stale      == NoYes::No
-               && work.Archived   == NoYes::No
-               && work.UpdatedUtc <  before;
-        marked = any2Int(work.RecId);
-        if (marked)
-        {
-            work = null;
-            ttsbegin;
-            update_recordset work
-                setting Stale = NoYes::Yes
-                where work.Stale      == NoYes::No
-                   && work.Archived   == NoYes::No
-                   && work.UpdatedUtc <  before;
-            ttscommit;
-        }
-        return marked;
     }
 ]]></Source>
 			</Method>

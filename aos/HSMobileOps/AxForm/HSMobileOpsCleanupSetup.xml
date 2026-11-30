@@ -7,8 +7,8 @@
 				<Name>classDeclaration</Name>
 				<Source><![CDATA[
 /// <summary>
-/// Clean-up (Setup): how many days Mobile ops records are kept, in D365FO and on the
-/// handhelds. One row; InsertIfEmpty creates it with the defaults. 0 days means never.
+/// Clean-up (Setup): how many days Mobile ops records are kept in D365FO
+/// (handheld clean-up is the middleware's). One row; InsertIfEmpty creates it with the defaults. 0 days means never.
 /// </summary>
 [Form]
 public class HSMobileOpsCleanupSetup extends FormRun
@@ -139,24 +139,6 @@ public class HSMobileOpsCleanupSetup extends FormRun
 					</AxFormControl>
 					<AxFormControl xmlns=""
 						i:type="AxFormIntegerControl">
-						<Name>HSMobileOpsCleanupSetup_SignInLogDays</Name>
-						<Type>Integer</Type>
-						<FormControlExtension
-							i:nil="true" />
-						<DataField>SignInLogDays</DataField>
-						<DataSource>HSMobileOpsCleanupSetup</DataSource>
-					</AxFormControl>
-					<AxFormControl xmlns=""
-						i:type="AxFormIntegerControl">
-						<Name>HSMobileOpsCleanupSetup_FeedbackClosedDays</Name>
-						<Type>Integer</Type>
-						<FormControlExtension
-							i:nil="true" />
-						<DataField>FeedbackClosedDays</DataField>
-						<DataSource>HSMobileOpsCleanupSetup</DataSource>
-					</AxFormControl>
-					<AxFormControl xmlns=""
-						i:type="AxFormIntegerControl">
 						<Name>HSMobileOpsCleanupSetup_CountStageDays</Name>
 						<Type>Integer</Type>
 						<FormControlExtension
@@ -164,66 +146,8 @@ public class HSMobileOpsCleanupSetup extends FormRun
 						<DataField>CountStageDays</DataField>
 						<DataSource>HSMobileOpsCleanupSetup</DataSource>
 					</AxFormControl>
-					<AxFormControl xmlns=""
-						i:type="AxFormIntegerControl">
-						<Name>HSMobileOpsCleanupSetup_DeviceWorkStaleDays</Name>
-						<Type>Integer</Type>
-						<FormControlExtension
-							i:nil="true" />
-						<DataField>DeviceWorkStaleDays</DataField>
-						<DataSource>HSMobileOpsCleanupSetup</DataSource>
-					</AxFormControl>
 				</Controls>
 				<Caption>D365FO - kept for (days)</Caption>
-				<ColumnsMode>Fill</ColumnsMode>
-				<FrameType>None</FrameType>
-			</AxFormControl>
-			<AxFormControl xmlns=""
-				i:type="AxFormGroupControl">
-				<Name>Device</Name>
-				<Type>Group</Type>
-				<WidthMode>SizeToAvailable</WidthMode>
-				<FormControlExtension
-					i:nil="true" />
-				<Controls>
-					<AxFormControl xmlns=""
-						i:type="AxFormCheckBoxControl">
-						<Name>HSMobileOpsCleanupSetup_DeviceCleanup</Name>
-						<Type>CheckBox</Type>
-						<FormControlExtension
-							i:nil="true" />
-						<DataField>DeviceCleanup</DataField>
-						<DataSource>HSMobileOpsCleanupSetup</DataSource>
-					</AxFormControl>
-					<AxFormControl xmlns=""
-						i:type="AxFormIntegerControl">
-						<Name>HSMobileOpsCleanupSetup_DeviceFinishedJournalDays</Name>
-						<Type>Integer</Type>
-						<FormControlExtension
-							i:nil="true" />
-						<DataField>DeviceFinishedJournalDays</DataField>
-						<DataSource>HSMobileOpsCleanupSetup</DataSource>
-					</AxFormControl>
-					<AxFormControl xmlns=""
-						i:type="AxFormIntegerControl">
-						<Name>HSMobileOpsCleanupSetup_DeviceOrderHistoryDays</Name>
-						<Type>Integer</Type>
-						<FormControlExtension
-							i:nil="true" />
-						<DataField>DeviceOrderHistoryDays</DataField>
-						<DataSource>HSMobileOpsCleanupSetup</DataSource>
-					</AxFormControl>
-					<AxFormControl xmlns=""
-						i:type="AxFormIntegerControl">
-						<Name>HSMobileOpsCleanupSetup_DeviceOldWorkDays</Name>
-						<Type>Integer</Type>
-						<FormControlExtension
-							i:nil="true" />
-						<DataField>DeviceOldWorkDays</DataField>
-						<DataSource>HSMobileOpsCleanupSetup</DataSource>
-					</AxFormControl>
-				</Controls>
-				<Caption>Handhelds - kept for (days)</Caption>
 				<ColumnsMode>Fill</ColumnsMode>
 				<FrameType>None</FrameType>
 			</AxFormControl>

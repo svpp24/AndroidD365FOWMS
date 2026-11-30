@@ -44,23 +44,8 @@
 				</AxMenuElement>
 				<AxMenuElement xmlns=""
 					i:type="AxMenuElementMenuItem">
-					<Name>HSMobileOpsDeviceWork</Name>
-					<MenuItemName>HSMobileOpsDeviceWork</MenuItemName>
-				</AxMenuElement>
-				<AxMenuElement xmlns=""
-					i:type="AxMenuElementMenuItem">
 					<Name>HSMobileOpsSyncHealth</Name>
 					<MenuItemName>HSMobileOpsSyncHealth</MenuItemName>
-				</AxMenuElement>
-				<AxMenuElement xmlns=""
-					i:type="AxMenuElementMenuItem">
-					<Name>HSMobileOpsSignInLog</Name>
-					<MenuItemName>HSMobileOpsSignInLog</MenuItemName>
-				</AxMenuElement>
-				<AxMenuElement xmlns=""
-					i:type="AxMenuElementMenuItem">
-					<Name>HSMobileOpsFeedback</Name>
-					<MenuItemName>HSMobileOpsFeedback</MenuItemName>
 				</AxMenuElement>
 			</Elements>
 		</AxMenuElement>
@@ -72,28 +57,8 @@
 				<AxMenuElement xmlns=""
 					i:type="AxMenuElementSubMenu">
 					<Name>SetupUsersDevices</Name>
-					<Label>Users and devices</Label>
+					<Label>Licence</Label>
 					<Elements>
-						<AxMenuElement xmlns=""
-							i:type="AxMenuElementMenuItem">
-							<Name>HSMobileOpsUser</Name>
-							<MenuItemName>HSMobileOpsUser</MenuItemName>
-						</AxMenuElement>
-						<AxMenuElement xmlns=""
-							i:type="AxMenuElementMenuItem">
-							<Name>HSMobileOpsMenu</Name>
-							<MenuItemName>HSMobileOpsMenu</MenuItemName>
-						</AxMenuElement>
-						<AxMenuElement xmlns=""
-							i:type="AxMenuElementMenuItem">
-							<Name>HSMobileOpsDevice</Name>
-							<MenuItemName>HSMobileOpsDevice</MenuItemName>
-						</AxMenuElement>
-						<AxMenuElement xmlns=""
-							i:type="AxMenuElementMenuItem">
-							<Name>HSMobileOpsDeviceSetupCodes</Name>
-							<MenuItemName>HSMobileOpsDeviceSetupCodes</MenuItemName>
-						</AxMenuElement>
 						<AxMenuElement xmlns=""
 							i:type="AxMenuElementMenuItem">
 							<Name>HSMobileOpsLicenseSetup</Name>
@@ -113,18 +78,8 @@
 						</AxMenuElement>
 						<AxMenuElement xmlns=""
 							i:type="AxMenuElementMenuItem">
-							<Name>HSMobileOpsModuleSwitch</Name>
-							<MenuItemName>HSMobileOpsModuleSwitch</MenuItemName>
-						</AxMenuElement>
-						<AxMenuElement xmlns=""
-							i:type="AxMenuElementMenuItem">
 							<Name>HSMobileOpsCleanupSetup</Name>
 							<MenuItemName>HSMobileOpsCleanupSetup</MenuItemName>
-						</AxMenuElement>
-						<AxMenuElement xmlns=""
-							i:type="AxMenuElementMenuItem">
-							<Name>HSMobileOpsMiddlewareSetup</Name>
-							<MenuItemName>HSMobileOpsMiddlewareSetup</MenuItemName>
 						</AxMenuElement>
 					</Elements>
 				</AxMenuElement>

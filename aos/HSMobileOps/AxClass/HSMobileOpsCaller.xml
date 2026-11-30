@@ -1,0 +1,392 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsCaller</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// The signed-in Hub user the middleware puts into every forwarded service call, as the request
+/// contract's CallerJson (a JSON string the middleware always overwrites):
+///   {"UserId","DisplayName","Active","IsSupervisor","CycleCountSupervisor","ExternalCounter",
+///    "CounterTeam","DefaultWarehouse","Warehouses":[...],"Modules":[{"Module","Allowed"}],
+///    "MaxOverPercent","MaxOverQty","DeviceId"}
+/// With no valid session UserId is blank and Active false. The middleware is the master of Hub
+/// users, their warehouses and module rights since 1 Dec 2026; D365FO keeps no copy.
+/// Blank or unparseable JSON gives an inactive caller.
+/// </summary>
+class HSMobileOpsCaller
+{
+    str     vUserId;
+    str     vDisplayName;
+    boolean vActive;
+    boolean vIsSupervisor;
+    boolean vCycleCountSupervisor;
+    boolean vExternalCounter;
+    str     vCounterTeam;
+    str     vDefaultWarehouse;
+    str     vDeviceId;
+    real    vMaxOverPercent;
+    real    vMaxOverQty;
+    Set     vWarehouses;
+    Map     vModules;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>new</Name>
+				<Source><![CDATA[
+
+    protected void new()
+    {
+        vWarehouses = new Set(Types::String);
+        vModules    = new Map(Types::String, Types::Integer);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>fromJson</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The caller from the request's CallerJson; inactive when blank or not JSON.
+    /// </summary>
+    public static HSMobileOpsCaller fromJson(str _json)
+    {
+        HSMobileOpsCaller caller = new HSMobileOpsCaller();
+
+        caller.initFromJson(_json);
+        return caller;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>initFromJson</Name>
+				<Source><![CDATA[
+
+    private void initFromJson(str _json)
+    {
+        System.Object                parsed;
+        Newtonsoft.Json.Linq.JObject obj;
+        Newtonsoft.Json.Linq.JArray  jList;
+        Newtonsoft.Json.Linq.JToken  token;
+        Newtonsoft.Json.Linq.JObject row;
+        int                          rowCount;
+        int                          i;
+        str                          value;
+
+        if (!_json)
+        {
+            return;
+        }
+        try
+        {
+            parsed = Newtonsoft.Json.Linq.JObject::Parse(_json);
+        }
+        catch (Exception::CLRError)
+        {
+            return;
+        }
+        obj = parsed;
+        if (obj == null)
+        {
+            return;
+        }
+
+        vUserId               = HSMobileOpsCaller::jsonStr(obj, 'UserId');
+        vDisplayName          = HSMobileOpsCaller::jsonStr(obj, 'DisplayName');
+        vActive               = HSMobileOpsCaller::jsonBool(obj, 'Active');
+        vIsSupervisor         = HSMobileOpsCaller::jsonBool(obj, 'IsSupervisor');
+        vCycleCountSupervisor = HSMobileOpsCaller::jsonBool(obj, 'CycleCountSupervisor');
+        vExternalCounter      = HSMobileOpsCaller::jsonBool(obj, 'ExternalCounter');
+        vCounterTeam          = HSMobileOpsCaller::jsonStr(obj, 'CounterTeam');
+        vDefaultWarehouse     = HSMobileOpsCaller::jsonStr(obj, 'DefaultWarehouse');
+        vDeviceId             = HSMobileOpsCaller::jsonStr(obj, 'DeviceId');
+        vMaxOverPercent       = HSMobileOpsCaller::jsonNum(obj, 'MaxOverPercent');
+        vMaxOverQty           = HSMobileOpsCaller::jsonNum(obj, 'MaxOverQty');
+
+        token = obj.get_Item('Warehouses');
+        if (token != null && token.get_Type() == Newtonsoft.Json.Linq.JTokenType::Array)
+        {
+            jList     = token;
+            rowCount = jList.get_Count();
+            for (i = 0; i < rowCount; i++)
+            {
+                token = jList.get_Item(i);
+                value = token == null ? '' : strLTrim(strRTrim(token.ToString()));
+                if (value)
+                {
+                    vWarehouses.add(strUpr(value));
+                }
+            }
+        }
+
+        token = obj.get_Item('Modules');
+        if (token != null && token.get_Type() == Newtonsoft.Json.Linq.JTokenType::Array)
+        {
+            jList     = token;
+            rowCount = jList.get_Count();
+            for (i = 0; i < rowCount; i++)
+            {
+                token = jList.get_Item(i);
+                if (token == null || token.get_Type() != Newtonsoft.Json.Linq.JTokenType::Object)
+                {
+                    continue;
+                }
+                row   = token;
+                value = strUpr(HSMobileOpsCaller::jsonStr(row, 'Module'));
+                if (value)
+                {
+                    vModules.insert(value, HSMobileOpsCaller::jsonBool(row, 'Allowed') ? 1 : 0);
+                }
+            }
+        }
+        return;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>jsonStr</Name>
+				<Source><![CDATA[
+
+    private static str jsonStr(Newtonsoft.Json.Linq.JObject _obj, str _property)
+    {
+        Newtonsoft.Json.Linq.JToken token;
+
+        if (_obj == null)
+        {
+            return '';
+        }
+        token = _obj.get_Item(_property);
+        if (token == null || token.get_Type() == Newtonsoft.Json.Linq.JTokenType::Null)
+        {
+            return '';
+        }
+        return strLTrim(strRTrim(token.ToString()));
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>jsonBool</Name>
+				<Source><![CDATA[
+
+    private static boolean jsonBool(Newtonsoft.Json.Linq.JObject _obj, str _property)
+    {
+        str value = strLwr(HSMobileOpsCaller::jsonStr(_obj, _property));
+
+        return value == 'true' || value == '1' || value == 'yes';
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>jsonNum</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A JSON number (or a number sent as a string), read whatever the server's culture; 0 when
+    /// missing or not a number.
+    /// </summary>
+    private static real jsonNum(Newtonsoft.Json.Linq.JObject _obj, str _property)
+    {
+        Newtonsoft.Json.Linq.JToken token;
+        real                        value;
+
+        if (_obj == null)
+        {
+            return 0;
+        }
+        token = _obj.get_Item(_property);
+        if (token == null || token.get_Type() == Newtonsoft.Json.Linq.JTokenType::Null)
+        {
+            return 0;
+        }
+        try
+        {
+            value = System.Convert::ToDecimal(token, System.Globalization.CultureInfo::get_InvariantCulture());
+        }
+        catch (Exception::CLRError)
+        {
+            return 0;
+        }
+        return value;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>userId</Name>
+				<Source><![CDATA[
+
+    public str userId()
+    {
+        return vUserId;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>displayName</Name>
+				<Source><![CDATA[
+
+    public str displayName()
+    {
+        return vDisplayName;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isActive</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A signed-in, vActive Hub user.
+    /// </summary>
+    public boolean isActive()
+    {
+        return vActive && vUserId != '';
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isSupervisor</Name>
+				<Source><![CDATA[
+
+    public boolean isSupervisor()
+    {
+        return this.isActive() && vIsSupervisor;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isCycleCountSupervisor</Name>
+				<Source><![CDATA[
+
+    public boolean isCycleCountSupervisor()
+    {
+        return vCycleCountSupervisor;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isExternalCounter</Name>
+				<Source><![CDATA[
+
+    public boolean isExternalCounter()
+    {
+        return vExternalCounter;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isCountSupervisor</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A cycle count supervisor: an vActive user with Cycle count supervisor ticked, who is not an
+    /// external counter.
+    /// </summary>
+    public boolean isCountSupervisor()
+    {
+        return this.isActive() && vCycleCountSupervisor && !vExternalCounter;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>counterTeam</Name>
+				<Source><![CDATA[
+
+    public str counterTeam()
+    {
+        return vCounterTeam;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>defaultWarehouse</Name>
+				<Source><![CDATA[
+
+    public str defaultWarehouse()
+    {
+        return vDefaultWarehouse;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>deviceId</Name>
+				<Source><![CDATA[
+
+    public str deviceId()
+    {
+        return vDeviceId;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>hasWarehouse</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Whether the warehouse is assigned to the caller (case-insensitive).
+    /// </summary>
+    public boolean hasWarehouse(str _warehouseId)
+    {
+        return _warehouseId != '' && vWarehouses.in(strUpr(_warehouseId));
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>warehouses</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The caller's assigned warehouses, upper case.
+    /// </summary>
+    public Set warehouses()
+    {
+        return vWarehouses;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>moduleAllowed</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Whether the caller has a module row allowing the module - no row means no.
+    /// </summary>
+    public boolean moduleAllowed(HSMobileOpsModule _module)
+    {
+        str code = strUpr(enum2Symbol(enumNum(HSMobileOpsModule), enum2int(_module)));
+
+        if (!this.isActive())
+        {
+            return false;
+        }
+        if (vModules.exists(code))
+        {
+            return vModules.lookup(code) == 1;
+        }
+        code = int2Str(enum2int(_module));
+        return vModules.exists(code) && vModules.lookup(code) == 1;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>maxOverPercent</Name>
+				<Source><![CDATA[
+
+    public real maxOverPercent()
+    {
+        return vMaxOverPercent;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>maxOverQty</Name>
+				<Source><![CDATA[
+
+    public real maxOverQty()
+    {
+        return vMaxOverQty;
+    }
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

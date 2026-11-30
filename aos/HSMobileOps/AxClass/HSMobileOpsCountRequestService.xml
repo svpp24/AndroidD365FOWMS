@@ -578,7 +578,7 @@ class HSMobileOpsCountRequestService
     private static HSMobileOpsCountReqResponse validateUser(HSMobileOpsCountReqRequest _request)
     {
         HSMobileOpsCountReqResponse response = new HSMobileOpsCountReqResponse();
-        HSMobileOpsUser             user;
+        HSMobileOpsCaller           caller;
 
         response.parmSuccess(false);
         if (!_request || !_request.parmDataAreaId() || !_request.parmUserName()
@@ -588,11 +588,8 @@ class HSMobileOpsCountRequestService
             response.parmErrorCode('INVALID_REQUEST');
             return response;
         }
-        changecompany (_request.parmDataAreaId())
-        {
-            user = HSMobileOpsUser::find(_request.parmUserName());
-        }
-        if (!user.RecId || !user.IsActive)
+        caller = HSMobileOpsCaller::fromJson(_request.parmCallerJson());
+        if (!caller.isActive())
         {
             response.parmErrorCode('NOT_ALLOWED');
             response.parmMessage(strFmt('%1 is not an active mobile user', _request.parmUserName()));
@@ -911,17 +908,11 @@ class HSMobileOpsCountRequestService
     private static HSMobileOpsCountReqResponse validateSupervisor(HSMobileOpsCountReqRequest _request)
     {
         HSMobileOpsCountReqResponse response = HSMobileOpsCountRequestService::validateUser(_request);
-        HSMobileOpsUser             user;
-
         if (response.parmErrorCode())
         {
             return response;
         }
-        changecompany (_request.parmDataAreaId())
-        {
-            user = HSMobileOpsUser::find(_request.parmUserName());
-        }
-        if (!HSMobileOpsHelper::isCountSupervisor(user))
+        if (!HSMobileOpsHelper::isCountSupervisor(HSMobileOpsCaller::fromJson(_request.parmCallerJson())))
         {
             response.parmErrorCode('NOT_SUPERVISOR');
             response.parmMessage(strFmt('%1 is not a cycle count supervisor.', _request.parmUserName()));

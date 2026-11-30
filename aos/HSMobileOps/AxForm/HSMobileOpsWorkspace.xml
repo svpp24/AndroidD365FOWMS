@@ -9,7 +9,7 @@
 /// <summary>
 /// Mobile operations workspace: one landing page for what needs attention in the handheld app.
 /// Each tile counts the query of its menu item; the same query opens the list, so the number
-/// equals the rows. The queries are scoped to the user's stores by HSMobileOpsWorkspaceScope.
+/// equals the rows. The warehouse filter is applied by HSMobileOpsWorkspaceScope.
 /// </summary>
 [Form]
 public class HSMobileOpsWorkspace extends FormRun implements SysIFilterProvider
@@ -27,12 +27,7 @@ public class HSMobileOpsWorkspace extends FormRun implements SysIFilterProvider
 
         FilterStringControl.text(HSMobileOpsWorkspaceFilter::current());
         changeEvent = SysFilterChangeEvent::newFromFormControl(FilterStringControl);
-        WorkspaceWarehouseFilter.visible(HSMobileOpsWorkspaceScope::isAllStores() || HSMobileOpsWorkspaceScope::warehouses().elements() > 1);
-
-        if (!HSMobileOpsWorkspaceScope::hasAnyStore())
-        {
-            warning("No store is assigned to you, so nothing is shown. Ask an administrator to link your worker to a handheld user with a warehouse.");
-        }
+        WorkspaceWarehouseFilter.visible(true);
     }
 ]]></Source>
 			</Method>
@@ -124,7 +119,7 @@ public class HSMobileOpsWorkspace extends FormRun implements SysIFilterProvider
 										<FormControlExtension
 											i:nil="true" />
 										<ExtendedDataType>InventLocationId</ExtendedDataType>
-										<HelpText>Show one warehouse. Leave empty to show every store you can see.</HelpText>
+										<HelpText>Show one warehouse. Leave empty to show every store.</HelpText>
 										<LookupButton>Always</LookupButton>
 										<ShowLabel>No</ShowLabel>
 									</AxFormControl>
@@ -205,27 +200,6 @@ public class HSMobileOpsWorkspace extends FormRun implements SysIFilterProvider
 															<Name>tile</Name>
 															<Type>String</Type>
 															<Value>HSMobileOpsWorkspacePostCorrectedTile</Value>
-														</AxFormControlExtensionProperty>
-														<AxFormControlExtensionProperty>
-															<Name>tileDisplay</Name>
-															<Type>Enum</Type>
-															<TypeName>TileDisplay</TypeName>
-														</AxFormControlExtensionProperty>
-													</ExtensionProperties>
-												</FormControlExtension>
-											</AxFormControl>
-											<AxFormControl xmlns=""
-												i:type="AxFormMenuFunctionButtonControl">
-												<Name>TileDeviceWorkUnsent</Name>
-												<Type>MenuFunctionButton</Type>
-												<FormControlExtension>
-													<Name>TileButtonControl</Name>
-													<ExtensionComponents />
-													<ExtensionProperties>
-														<AxFormControlExtensionProperty>
-															<Name>tile</Name>
-															<Type>String</Type>
-															<Value>HSMobileOpsWorkspaceDeviceWorkUnsentTile</Value>
 														</AxFormControlExtensionProperty>
 														<AxFormControlExtensionProperty>
 															<Name>tileDisplay</Name>
@@ -328,90 +302,6 @@ public class HSMobileOpsWorkspace extends FormRun implements SysIFilterProvider
 										<Controls>
 											<AxFormControl xmlns=""
 												i:type="AxFormMenuFunctionButtonControl">
-												<Name>TileUserLocked</Name>
-												<Type>MenuFunctionButton</Type>
-												<FormControlExtension>
-													<Name>TileButtonControl</Name>
-													<ExtensionComponents />
-													<ExtensionProperties>
-														<AxFormControlExtensionProperty>
-															<Name>tile</Name>
-															<Type>String</Type>
-															<Value>HSMobileOpsWorkspaceUserLockedTile</Value>
-														</AxFormControlExtensionProperty>
-														<AxFormControlExtensionProperty>
-															<Name>tileDisplay</Name>
-															<Type>Enum</Type>
-															<TypeName>TileDisplay</TypeName>
-														</AxFormControlExtensionProperty>
-													</ExtensionProperties>
-												</FormControlExtension>
-											</AxFormControl>
-											<AxFormControl xmlns=""
-												i:type="AxFormMenuFunctionButtonControl">
-												<Name>TileUserActive</Name>
-												<Type>MenuFunctionButton</Type>
-												<FormControlExtension>
-													<Name>TileButtonControl</Name>
-													<ExtensionComponents />
-													<ExtensionProperties>
-														<AxFormControlExtensionProperty>
-															<Name>tile</Name>
-															<Type>String</Type>
-															<Value>HSMobileOpsWorkspaceUserActiveTile</Value>
-														</AxFormControlExtensionProperty>
-														<AxFormControlExtensionProperty>
-															<Name>tileDisplay</Name>
-															<Type>Enum</Type>
-															<TypeName>TileDisplay</TypeName>
-														</AxFormControlExtensionProperty>
-													</ExtensionProperties>
-												</FormControlExtension>
-											</AxFormControl>
-											<AxFormControl xmlns=""
-												i:type="AxFormMenuFunctionButtonControl">
-												<Name>TileDeviceNotSeen</Name>
-												<Type>MenuFunctionButton</Type>
-												<FormControlExtension>
-													<Name>TileButtonControl</Name>
-													<ExtensionComponents />
-													<ExtensionProperties>
-														<AxFormControlExtensionProperty>
-															<Name>tile</Name>
-															<Type>String</Type>
-															<Value>HSMobileOpsWorkspaceDeviceNotSeenTile</Value>
-														</AxFormControlExtensionProperty>
-														<AxFormControlExtensionProperty>
-															<Name>tileDisplay</Name>
-															<Type>Enum</Type>
-															<TypeName>TileDisplay</TypeName>
-														</AxFormControlExtensionProperty>
-													</ExtensionProperties>
-												</FormControlExtension>
-											</AxFormControl>
-											<AxFormControl xmlns=""
-												i:type="AxFormMenuFunctionButtonControl">
-												<Name>TileDeviceActive</Name>
-												<Type>MenuFunctionButton</Type>
-												<FormControlExtension>
-													<Name>TileButtonControl</Name>
-													<ExtensionComponents />
-													<ExtensionProperties>
-														<AxFormControlExtensionProperty>
-															<Name>tile</Name>
-															<Type>String</Type>
-															<Value>HSMobileOpsWorkspaceDeviceActiveTile</Value>
-														</AxFormControlExtensionProperty>
-														<AxFormControlExtensionProperty>
-															<Name>tileDisplay</Name>
-															<Type>Enum</Type>
-															<TypeName>TileDisplay</TypeName>
-														</AxFormControlExtensionProperty>
-													</ExtensionProperties>
-												</FormControlExtension>
-											</AxFormControl>
-											<AxFormControl xmlns=""
-												i:type="AxFormMenuFunctionButtonControl">
 												<Name>TileLicence</Name>
 												<Type>MenuFunctionButton</Type>
 												<FormControlExtension>
@@ -433,42 +323,7 @@ public class HSMobileOpsWorkspace extends FormRun implements SysIFilterProvider
 											</AxFormControl>
 										</Controls>
 										<ArrangeMethod>HorizontalLeft</ArrangeMethod>
-										<Caption>Devices and users</Caption>
-									</AxFormControl>
-									<AxFormControl xmlns=""
-										i:type="AxFormTabPageControl">
-										<Name>TilesFeedback</Name>
-										<ExtendedStyle>workspace_tileLayout</ExtendedStyle>
-										<Pattern>SectionTiles</Pattern>
-										<PatternVersion>1.1</PatternVersion>
-										<Type>TabPage</Type>
-										<FormControlExtension
-											i:nil="true" />
-										<Controls>
-											<AxFormControl xmlns=""
-												i:type="AxFormMenuFunctionButtonControl">
-												<Name>TileFeedbackNew</Name>
-												<Type>MenuFunctionButton</Type>
-												<FormControlExtension>
-													<Name>TileButtonControl</Name>
-													<ExtensionComponents />
-													<ExtensionProperties>
-														<AxFormControlExtensionProperty>
-															<Name>tile</Name>
-															<Type>String</Type>
-															<Value>HSMobileOpsWorkspaceFeedbackNewTile</Value>
-														</AxFormControlExtensionProperty>
-														<AxFormControlExtensionProperty>
-															<Name>tileDisplay</Name>
-															<Type>Enum</Type>
-															<TypeName>TileDisplay</TypeName>
-														</AxFormControlExtensionProperty>
-													</ExtensionProperties>
-												</FormControlExtension>
-											</AxFormControl>
-										</Controls>
-										<ArrangeMethod>HorizontalLeft</ArrangeMethod>
-										<Caption>Feedback</Caption>
+										<Caption>Licence</Caption>
 									</AxFormControl>
 								</Controls>
 							</AxFormControl>

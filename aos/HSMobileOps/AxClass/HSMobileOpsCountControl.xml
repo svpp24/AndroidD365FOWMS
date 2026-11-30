@@ -130,7 +130,7 @@ class HSMobileOpsCountControl
     /// The counter's staging journal in the stock count, created when there is none; a submitted
     /// one opens again when the counter counts more. Called inside changecompany and a transaction.
     /// </summary>
-    public static HSMobileOpsCountStage openStage(HSMobileOpsCountMaster _master, str _userName, str _deviceId)
+    public static HSMobileOpsCountStage openStage(HSMobileOpsCountMaster _master, str _userName, str _deviceId, str _displayName = '')
     {
         HSMobileOpsCountStage stage;
 
@@ -142,7 +142,7 @@ class HSMobileOpsCountControl
             stage.clear();
             stage.MasterRecId = _master.RecId;
             stage.UserName    = _userName;
-            stage.DisplayName = HSMobileOpsUser::find(_userName).DisplayName;
+            stage.DisplayName = _displayName;
             stage.DeviceId    = _deviceId;
             stage.Status      = HSMobileOpsCountStageStatus::Counting;
             stage.StartedUtc  = DateTimeUtil::utcNow();

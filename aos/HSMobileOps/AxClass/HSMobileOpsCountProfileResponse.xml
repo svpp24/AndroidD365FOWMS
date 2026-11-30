@@ -4,7 +4,7 @@
 	<SourceCode>
 		<Declaration><![CDATA[
 /// <summary>
-/// What kind of counter UserId is (HSMobileOpsUser). The app hides screens accordingly; every counting
+/// What kind of counter UserId is (the middleware's Hub user, HSMobileOpsCaller). The app hides screens accordingly; every counting
 /// service enforces the same rules server-side.
 /// </summary>
 [DataContractAttribute]
