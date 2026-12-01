@@ -75,6 +75,18 @@ Azure admin --(function key)----> /api/backup-admin/*                 backups an
   Auto-post on by default, like blind counts.
 - **Hazard counts** from an outside system: `POST /api/counts/hazard` makes a Draft count with the
   requested items (same reference = the same count); `GET /api/counts/hazard/{reference}` its state.
+- **Hazard queue and webhooks** (1 Dec 2026). A request from an app with a webhook switched on, or
+  with more than 1,000 bins and items, is answered `202 queued` with a `requestId`
+  (`GET /api/counts/hazard/requests/{requestId}` its state). The body waits in blob storage
+  (`hazard/requests/`), the request in `HsmoHazardRequests`; the `hazardQueue` timer (every minute)
+  makes the count with the same rules as a direct call, then POSTs `count.created` or `count.failed`
+  to the app's webhook (`HsmoHazardWebhooks`, set on the portal's Webhooks page). Each call is signed:
+  `X-InventoryHub-Signature: sha256=HMAC-SHA256(secret, "{X-InventoryHub-Timestamp}.{body}")`, plus
+  `X-InventoryHub-Event` and `X-InventoryHub-Delivery` (the request ID). No 2xx: tried again after 1, 5,
+  15 minutes, 1 and 6 hours, then "Not delivered" (Send again in the portal). The secret is shown once.
+- **Blind counts are gone** (1 Dec 2026): new counts are Hazard, Wall to wall or Cycle; a hazard count
+  is the same count and can also come from another system. Old blind counts finish as before and
+  follow Hazard's auto-post switch.
 
 ## Data sync (portal page; the item copy - the middleware builds the snapshots; D365FO keeps none - 1 Dec 2026)
 - **The copy.** The middleware keeps its own copy of the company's items, barcodes, variants and

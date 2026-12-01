@@ -76,7 +76,8 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         DateTimeOffset? due, IReadOnlyList<BinInput> bins, bool release, Actor who, CancellationToken ct, string externalRef = "",
         IReadOnlyList<RequestedItem>? requested = null, IReadOnlyList<string>? cycleItems = null, IReadOnlyList<string>? categories = null)
     {
-        if (!CountTypes.All.Contains(type)) return CountResult.No("BAD_TYPE", "Count type must be Blind, Hazard, Wall to wall or Cycle count.");
+        if (type == CountTypes.Blind) return CountResult.No("BAD_TYPE", "Blind counts are now hazard counts: choose Hazard.");
+        if (!CountTypes.New.Contains(type)) return CountResult.No("BAD_TYPE", "Count type must be Hazard, Wall to wall or Cycle count.");
         var items = type == CountTypes.Cycle ? (cycleItems ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToList() : [];
         if (type == CountTypes.Cycle && items.Count == 0) return CountResult.No("NO_ITEMS", "Choose the items or categories this cycle count counts.");
         if (items.Count > ItemPicks.MaxItems) return CountResult.No("TOO_MANY_ITEMS", $"A cycle count can have at most {ItemPicks.MaxItems:N0} items; this one has {items.Count:N0}. Choose fewer categories.");

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api.js'
 import { Chip, Loaded, Switch, Tiles } from '../components.jsx'
 import { useLoad } from '../hooks.js'
-import { COUNT_TYPE, when } from '../labels.js'
+import { NEW_COUNT_TYPE, when } from '../labels.js'
 
 const pad = (n) => String(n).padStart(2, '0')
 const localHour = (utcHour) => { const d = new Date(); d.setUTCHours(utcHour, 0, 0, 0); return `${pad(d.getHours())}:${pad(d.getMinutes())}` }
@@ -21,7 +21,7 @@ function SetupForm({ company, initial, run, reload }) {
   const save = async () => { setBusy(true); await run(() => api.saveSetup(company, { autoPost: s.autoPost || {}, autoPostHourUtc: hour }), `Saved for ${company}.`); setBusy(false); reload() }
   return (<>
     <div className="card scroll"><table><thead><tr><th>Count type</th><th>Auto-post at night</th></tr></thead><tbody>
-      {Object.entries(COUNT_TYPE).map(([k, l]) => <tr key={k}><td>{l}</td><td><input type="checkbox" aria-label={`Auto-post ${l}`} checked={!!s.autoPost?.[k]} onChange={(e) => setS({ ...s, autoPost: { ...(s.autoPost || {}), [k]: e.target.checked } })} /></td></tr>)}
+      {Object.entries(NEW_COUNT_TYPE).map(([k, l]) => <tr key={k}><td>{k === 'Hazard' ? 'Hazard (and blind counts made before)' : l}</td><td><input type="checkbox" aria-label={`Auto-post ${l}`} checked={!!s.autoPost?.[k]} onChange={(e) => setS({ ...s, autoPost: { ...(s.autoPost || {}), [k]: e.target.checked } })} /></td></tr>)}
     </tbody></table></div>
     <div className="card pad form">
       <label>Auto-post time (UTC)<select value={hour} onChange={(e) => setS({ ...s, autoPostHourUtc: +e.target.value })}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{pad(h)}:00 UTC ({localHour(h)} your time)</option>)}</select></label>

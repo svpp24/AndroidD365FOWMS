@@ -44,10 +44,10 @@ public class CleanupTests
 
         // A count cancelled long ago goes with its bins; an open one stays.
         _now = _now.AddDays(-120);
-        await counts.CreateAsync("r", "BSP", "AAC", CountTypes.Blind, "", "", null, [new BinInput("A1")], true, new Actor("S", "P"), default);
+        await counts.CreateAsync("r", "BSP", "AAC", CountTypes.Hazard, "", "", null, [new BinInput("A1")], true, new Actor("S", "P"), default);
         _now = _now.AddDays(120);
         await counts.CancelAsync("BSP", "AAC-C-0001", new Actor("S", "P"), default);
-        await counts.CreateAsync("r", "BSP", "AAC", CountTypes.Blind, "", "", null, [new BinInput("B1")], true, new Actor("S", "P"), default);
+        await counts.CreateAsync("r", "BSP", "AAC", CountTypes.Hazard, "", "", null, [new BinInput("B1")], true, new Actor("S", "P"), default);
 
         var result = await svc.RunAsync("BSP", default);
         Assert.Contains("1 sign-ins, 1 feedback, 1 finished counts", result);

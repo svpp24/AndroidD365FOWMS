@@ -36,6 +36,8 @@ export const REVIEW_BIN_STATE = {
 }
 
 export const COUNT_TYPE = { Blind: 'Blind', Hazard: 'Hazard', WallToWall: 'Wall to wall', Cycle: 'Cycle count' }
+// New counts: Blind is gone (user, 1 Dec 2026) - Hazard is the same count. Old blind counts still show as Blind.
+export const NEW_COUNT_TYPE = { Hazard: 'Hazard', WallToWall: 'Wall to wall', Cycle: 'Cycle count' }
 export const typeLabel = (t) => COUNT_TYPE[t] || t
 
 export const REVIEWABLE = ['ToReview', 'WaitingForRecounts', 'Accepted']

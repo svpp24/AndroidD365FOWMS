@@ -12,7 +12,7 @@ export const Logo = () => <span className="logo" aria-hidden="true"><b>IH</b></s
 
 /** Line icons in the app's style (stroke, round caps). */
 export const ICONS = {
-  home: 'M3 11l9-7 9 7v9H3zM9 20v-6h6v6', count: 'M9 4h6v3H9zM6 6h12v15H6zM9 11h6M9 15h6',
+  home: 'M3 11l9-7 9 7v9H3zM9 20v-6h6v6', link: 'M10 13a5 5 0 007 0l3-3a5 5 0 00-7-7l-1 1M14 11a5 5 0 00-7 0l-3 3a5 5 0 007 7l1-1', count: 'M9 4h6v3H9zM6 6h12v15H6zM9 11h6M9 15h6',
   review: 'M9 11l3 3 8-8M20 12v7a2 2 0 01-2 2H6a2 2 0 01-2-2V5a2 2 0 012-2h9',
   redo: 'M1 4v6h6M23 20v-6h-6M20.49 9A9 9 0 005.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 013.51 15',
   users: 'M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8',

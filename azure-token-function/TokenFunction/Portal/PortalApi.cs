@@ -21,7 +21,7 @@ public sealed record PortalAnswer(int Status, IReadOnlyDictionary<string, string
 
 public sealed class PortalApi(UserDirectory users, CountService counts, ICountStore store, SessionTokens sessions, Func<string> defaultResource,
     Func<DateTimeOffset>? clock = null, HubAdmin? hub = null, Sku.SkuBuilder? sku = null, Cleanup.CleanupService? cleanup = null,
-    Push.PushService? push = null, IItemCatalog? catalog = null, Sku.SkuInquiry? inquiry = null)
+    Push.PushService? push = null, IItemCatalog? catalog = null, Sku.SkuInquiry? inquiry = null, HazardApi? hazard = null)
 {
     public const string CookieName = "hsmo_portal";
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(8);
@@ -245,6 +245,66 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         return Fail(404, "NOT_FOUND", "No such call.");
     }
 
+    /// <summary>
+    /// The Webhooks page: one webhook per calling app (its Entra client ID), the secret shown only
+    /// when made, a test call, and the queued requests with Send again.
+    /// </summary>
+    private async Task<PortalAnswer> WebhooksAsync(Ctx c, string m, string a2, string a3, string body, CancellationToken ct)
+    {
+        var hooks = hazard!.Hooks!;
+        static object View(HazardWebhook h) => new
+        {
+            clientId = h.ClientId, name = h.Name, url = h.Url, enabled = h.Enabled, secretSet = h.Secret.Length > 0,
+            secretMade = h.SecretMade, updated = h.Updated, updatedBy = h.UpdatedBy,
+        };
+        switch (m, a2, a3)
+        {
+            case ("GET", "", ""):
+            {
+                var saved = await hooks.HooksAsync(ct);
+                var allowed = hazard.Clients.Select(x => x.ToLowerInvariant()).ToHashSet();
+                var apps = saved.Select(h => (object)new { hook = View(h), allowed = allowed.Contains(h.ClientId) })
+                    .Concat(allowed.Where(id => saved.All(h => h.ClientId != id)).Order().Select(id => (object)new { hook = (object?)null, clientId = id, allowed = true }))
+                    .ToList();
+                var requests = (await hooks.RecentAsync(100, ct)).Select(r => new
+                {
+                    r.RequestId, r.Client, r.Company, r.Store, r.Reference, r.Lines, r.State, r.CountId, r.ErrorCode, r.Message,
+                    r.Received, r.Done, r.Delivery, r.DeliveryTries, r.NextDelivery, r.Delivered, r.DeliveryError,
+                }).ToList();
+                return Ok(new { apps, requests, largeRequest = HazardHooks.LargeRequest });
+            }
+            case ("POST", "", ""):
+            {
+                var b = JsonNode.Parse(body.Length == 0 ? "{}" : body) as JsonObject ?? [];
+                var clientId = b["clientId"]?.ToString().Trim() ?? "";
+                var url = b["url"]?.ToString().Trim() ?? "";
+                if (!Guid.TryParse(clientId, out _)) return Fail(400, "INVALID_REQUEST", "The app's client ID is a GUID, as in Entra.");
+                if (HazardHooks.UrlProblem(url) is { } problem) return Fail(400, "INVALID_URL", problem);
+                var (hook, secret) = await hooks.SaveHookAsync(clientId, b["name"]?.ToString() ?? "", url, b["enabled"]?.GetValue<bool>() ?? true, c.User.UserId, ct);
+                return Ok(new { hook = View(hook), secret });
+            }
+            case ("POST", "requests", _) when a3.Length > 0:
+            {
+                var r = await hooks.ResendAsync(a3, ct);
+                return r is null ? Fail(404, "NO_REQUEST", $"{a3} is not a finished request.") : Ok(new { });
+            }
+            case ("POST", _, "secret"):
+            {
+                var secret = await hooks.NewSecretAsync(a2, c.User.UserId, ct);
+                return secret is null ? Fail(404, "NO_WEBHOOK", "No webhook for this app.") : Ok(new { secret });
+            }
+            case ("POST", _, "ping"):
+            {
+                var (status, error) = await hooks.PingAsync(a2, ct);
+                return Ok(new { status, error, ok = status is >= 200 and < 300 });
+            }
+            case ("POST", _, "delete"):
+                await hooks.DeleteHookAsync(a2, ct);
+                return Ok(new { });
+        }
+        return Fail(404, "NOT_FOUND", "No such call.");
+    }
+
     private async Task<PortalAnswer> Admin(Ctx c, string m, string[] p, PortalRequest req, CancellationToken ct)
     {
         if (!c.Access.Admin) return Fail(403, "NO_ACCESS", "Only portal admins can open this.");
@@ -315,6 +375,9 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 await cleanup.SaveAsync(c.Company, s, ct);
                 return Ok(new { });
             }
+            // Hazard API webhooks (1 Dec 2026): environment-wide, one per calling app.
+            case "webhooks" when hazard?.Hooks is not null:
+                return await WebhooksAsync(c, m, At(2), At(3), req.Body, ct);
             case "setup" when m == "GET":
                 return Ok(await Setup(c.Company, ct));
             case "setup" when m == "POST":

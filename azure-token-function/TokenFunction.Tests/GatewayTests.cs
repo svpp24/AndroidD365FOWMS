@@ -205,7 +205,7 @@ public class GatewayTests
         var (cloud, tokens, sessions, session) = await SetUp();
         var store = new Counting.MemoryCountStore();
         var svc = new Counting.CountService(store, new FakeD365Counting(), NullLogger.Instance);
-        await svc.CreateAsync(Fixture.D365, "BSP", "S0104", Counting.CountTypes.Blind, "", "test", null, [new Counting.BinInput("F01")], true, new Counting.Actor("SAHMED", "Portal"), default);
+        await svc.CreateAsync(Fixture.D365, "BSP", "S0104", Counting.CountTypes.Hazard, "", "test", null, [new Counting.BinInput("F01")], true, new Counting.Actor("SAHMED", "Portal"), default);
         var gw = new Gateway(tokens, sessions, new HttpClient(cloud), NullLogger.Instance, () => At(Fixture.Now), new Counting.CountBinApi(svc));
         var list = await gw.ForwardAsync(Post(session, Counting.CountBinApi.Prefix + "listCounts", """{"_request":{"DataAreaId":"bsp","UserName":"002","WarehouseId":"S0104"}}"""), default);
         Assert.Equal(200, list.Status);

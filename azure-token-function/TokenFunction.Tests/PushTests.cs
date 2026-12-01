@@ -43,7 +43,7 @@ public class PushTests
         await push.RegisterAsync(Co, "S0104", "dev-2", "Lena", "tok-2", "com.d365fo.mobileops.debug", default);
         await push.RegisterAsync(Co, "S0200", "dev-3", "Ravi", "tok-3", "com.d365fo.mobileops.debug", default);
 
-        var draft = await counts.CreateAsync(D365, Co, "S0104", CountTypes.Blind, "", "Front", null, [new BinInput("F01"), new BinInput("F02")], false, Sup, default);
+        var draft = await counts.CreateAsync(D365, Co, "S0104", CountTypes.Hazard, "", "Front", null, [new BinInput("F01"), new BinInput("F02")], false, Sup, default);
         var id = (string)draft.Payload!.GetType().GetProperty("CountId")!.GetValue(draft.Payload)!;
         Assert.Empty(fcm.Sent); // a draft is not on the handhelds
         await counts.ReleaseAsync(Co, id, Sup, default);

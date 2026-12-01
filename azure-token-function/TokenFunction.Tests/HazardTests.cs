@@ -78,4 +78,102 @@ public class HazardTests
         var off = new HazardApi(counts, null, () => "r");
         Assert.Equal(503, (await off.HandleAsync("POST", "", new Dictionary<string, string>(), Token(), Body, default)).Status);
     }
+
+    private sealed class FakeSender : IWebhookSender
+    {
+        public List<(string Url, string Body, IReadOnlyDictionary<string, string> Headers)> Calls { get; } = [];
+        public int Answer { get; set; } = 200;
+        public Task<(int Status, string Error)> PostAsync(string url, string body, IReadOnlyDictionary<string, string> headers, CancellationToken ct)
+        {
+            Calls.Add((url, body, headers));
+            return Task.FromResult((Answer, Answer == 200 ? "" : $"HTTP {Answer}"));
+        }
+    }
+
+    private (HazardApi Api, CountService Counts, FakeSender Sender, Func<DateTimeOffset, DateTimeOffset> Move) NewQueued()
+    {
+        var now = _now;
+        var check = new EntraTokenCheck(Tenant, Audience, new HashSet<string> { Client }, new HttpClient(), () => now);
+        check.AddKey("k1", _key);
+        var counts = new CountService(new MemoryCountStore(), new FakeD365Counting(), NullLogger.Instance, () => now);
+        var sender = new FakeSender();
+        var hooks = new HazardHooks(new HsMobileOps.TokenFunction.Hub.MemoryRows<HazardWebhook>(),
+            new HsMobileOps.TokenFunction.Hub.MemoryRows<HazardRequest>(HazardHooks.Columns), new HsMobileOps.TokenFunction.Hub.MemoryBlobs(), sender, () => now);
+        return (new HazardApi(counts, check, () => "https://contoso.operations.dynamics.com", hooks), counts, sender, t => now = t);
+    }
+
+    [Fact]
+    public async Task With_a_webhook_the_request_is_queued_made_by_the_timer_and_the_app_is_called_signed()
+    {
+        var (api, counts, sender, _) = NewQueued();
+        var (_, secret) = await api.Hooks!.SaveHookAsync(Client, "Hazard system", "https://hazard.example.com/hook", true, "001", default);
+        Assert.StartsWith("whsec_", secret);
+        var made = await api.HandleAsync("POST", "", new Dictionary<string, string>(), Token(), Body, default);
+        Assert.Equal(202, made.Status);
+        var id = JsonSerializer.SerializeToNode(made.Body)!["requestId"]!.ToString();
+        Assert.Empty(await counts.ListAsync("BSP", null, default));
+        // The same reference while queued: the same request.
+        var again = await api.HandleAsync("POST", "", new Dictionary<string, string>(), Token(), Body, default);
+        Assert.Equal(id, JsonSerializer.SerializeToNode(again.Body)!["requestId"]!.ToString());
+
+        Assert.Equal(1, await api.RunQueueAsync(default));
+        var v = Assert.Single(await counts.ListAsync("BSP", null, default));
+        Assert.Equal("HZ-1001", v.Header.ExternalRef);
+        var call = Assert.Single(sender.Calls);
+        Assert.Equal("count.created", call.Headers["X-InventoryHub-Event"]);
+        Assert.Contains($"\"countId\":\"{v.Header.CountId}\"", call.Body);
+        var expected = "sha256=" + Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret!),
+            Encoding.UTF8.GetBytes(call.Headers["X-InventoryHub-Timestamp"] + "." + call.Body))).ToLowerInvariant();
+        Assert.Equal(expected, call.Headers["X-InventoryHub-Signature"]);
+
+        var status = await api.HandleAsync("GET", "requests/" + id, new Dictionary<string, string>(), Token(), "", default);
+        Assert.Contains("\"state\":\"Created\"", JsonSerializer.Serialize(status.Body));
+        Assert.Equal(0, await api.RunQueueAsync(default));
+    }
+
+    [Fact]
+    public async Task A_webhook_that_does_not_answer_is_tried_again_later_then_marked_failed()
+    {
+        var (api, _, sender, move) = NewQueued();
+        await api.Hooks!.SaveHookAsync(Client, "", "https://hazard.example.com/hook", true, "001", default);
+        sender.Answer = 500;
+        await api.HandleAsync("POST", "", new Dictionary<string, string>(), Token(), Body, default);
+        await api.RunQueueAsync(default);
+        Assert.Single(sender.Calls);
+        await api.RunQueueAsync(default);
+        Assert.Single(sender.Calls); // not due yet
+        var t = _now;
+        foreach (var wait in new[] { 1, 5, 15, 60, 360 })
+        {
+            t = t.AddMinutes(wait);
+            move(t);
+            await api.RunQueueAsync(default);
+        }
+        Assert.Equal(6, sender.Calls.Count);
+        var r = Assert.Single(await api.Hooks.RecentAsync(10, default));
+        Assert.Equal((HazardHooks.Created, HazardHooks.DeliveryFailed), (r.State, r.Delivery));
+        sender.Answer = 200;
+        await api.Hooks.ResendAsync(r.RequestId, default);
+        await api.RunQueueAsync(default);
+        Assert.Equal(HazardHooks.DeliveryDone, (await api.Hooks.RequestAsync(r.RequestId, default))!.Delivery);
+    }
+
+    [Fact]
+    public async Task Without_a_webhook_small_requests_stay_direct_and_bad_ones_fail_in_the_queue_with_a_reason()
+    {
+        var (api, counts, _, _) = NewQueued();
+        Assert.Equal(201, (await api.HandleAsync("POST", "", new Dictionary<string, string>(), Token(), Body, default)).Status);
+        await api.Hooks!.SaveHookAsync(Client, "", "https://hazard.example.com/hook", true, "001", default);
+        var bad = Body.Replace("HZ-1001", "HZ-2");
+        Assert.Equal(202, (await api.HandleAsync("POST", "", new Dictionary<string, string>(), Token(), bad, default)).Status);
+        // A request the count rules refuse: Failed, with D365's reason, and the app told.
+        await api.Hooks.RunAsync((_, _, _) => Task.FromResult(new HazardAnswer(400, new { success = false, errorCode = "NO_STORE", message = "Choose a store." })), default);
+        var r = (await api.Hooks.RecentAsync(10, default)).Single();
+        Assert.Equal(HazardHooks.Failed, r.State);
+        Assert.Equal("NO_STORE", r.ErrorCode);
+        Assert.Single(await counts.ListAsync("BSP", null, default));
+        Assert.Null(HazardHooks.UrlProblem("https://a.example.com/x"));
+        Assert.NotNull(HazardHooks.UrlProblem("http://a.example.com/x"));
+        Assert.NotNull(HazardHooks.UrlProblem("https://localhost/x"));
+    }
 }

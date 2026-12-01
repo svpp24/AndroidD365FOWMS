@@ -11,6 +11,13 @@ public static class CountTypes
 {
     public const string Blind = "Blind", Hazard = "Hazard", WallToWall = "WallToWall", Cycle = "Cycle";
     public static readonly string[] All = [Blind, Hazard, WallToWall, Cycle];
+    /// <summary>
+    /// What a new count can be. Blind is gone (user, 1 Dec 2026): a hazard count is the same count,
+    /// and can also come from another system. Blind counts made before still finish as before.
+    /// </summary>
+    public static readonly string[] New = [Hazard, WallToWall, Cycle];
+    /// <summary>The auto-post switch a count follows: an old blind count follows Hazard's.</summary>
+    public static string AutoPostType(string type) => type == Blind ? Hazard : type;
 }
 
 /// <summary>What a count's state is, worked out from its bins (CountRules.Status).</summary>

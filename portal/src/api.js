@@ -81,6 +81,12 @@ export const api = {
   log: (company) => call('GET', '/log', { company }),
 
   // admin: Hub users (the middleware is the master; docs/middleware-v2.md section 3)
+  webhooks: (company) => call('GET', '/admin/webhooks', { company }),
+  saveWebhook: (company, body) => call('POST', '/admin/webhooks', { company, body }),
+  webhookSecret: (company, id) => call('POST', `/admin/webhooks/${enc(id)}/secret`, { company }),
+  pingWebhook: (company, id) => call('POST', `/admin/webhooks/${enc(id)}/ping`, { company }),
+  deleteWebhook: (company, id) => call('POST', `/admin/webhooks/${enc(id)}/delete`, { company }),
+  resendWebhook: (company, id) => call('POST', `/admin/webhooks/requests/${enc(id)}/resend`, { company }),
   users: (company) => call('GET', '/admin/users', { company }),
   saveUser: (company, user) => call('POST', '/admin/users', { company, body: user }),
   setPin: (company, userId, pin, mustChange) => call('POST', `/admin/users/${enc(userId)}/pin`, { company, body: { pin, mustChange } }),

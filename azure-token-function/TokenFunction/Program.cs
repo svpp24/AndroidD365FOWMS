@@ -79,8 +79,14 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.
     var check = clients.Count > 0 && audience.Length > 0 && tenant.Length > 0
         ? new HsMobileOps.TokenFunction.Counting.EntraTokenCheck(tenant, audience, clients, sp.GetRequiredService<IHttpClientFactory>().CreateClient("entra"))
         : null;
+    var tables = TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable);
+    var hooks = new HsMobileOps.TokenFunction.Counting.HazardHooks(
+        new HsMobileOps.TokenFunction.Hub.TableRows<HsMobileOps.TokenFunction.Counting.HazardWebhook>(tables, "HsmoHazardWebhooks"),
+        new HsMobileOps.TokenFunction.Hub.TableRows<HsMobileOps.TokenFunction.Counting.HazardRequest>(tables, "HsmoHazardRequests", HsMobileOps.TokenFunction.Counting.HazardHooks.Columns),
+        HsMobileOps.TokenFunction.Hub.AzureBlobs.FromSettings(Environment.GetEnvironmentVariable),
+        new HsMobileOps.TokenFunction.Counting.HttpWebhookSender(sp.GetRequiredService<IHttpClientFactory>().CreateClient("webhooks")));
     return new HsMobileOps.TokenFunction.Counting.HazardApi(sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountService>>().Value, check,
-        () => sp.GetRequiredService<Lazy<TokenService>>().Value.DefaultResource);
+        () => sp.GetRequiredService<Lazy<TokenService>>().Value.DefaultResource, hooks);
 }));
 // Clean-up (moved from D365FO): daily, per company; settings in the portal.
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Cleanup.CleanupService>(() => new HsMobileOps.TokenFunction.Cleanup.CleanupService(
@@ -104,6 +110,7 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Portal.Po
         hub: Hub(sp), sku: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Sku.SkuBuilder>>().Value,
         cleanup: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Cleanup.CleanupService>>().Value,
         push: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Push.PushService>>().Value,
+        hazard: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.HazardApi>>().Value,
         catalog: sp.GetRequiredService<HsMobileOps.TokenFunction.Counting.SkuItemCatalog>(),
         inquiry: new HsMobileOps.TokenFunction.Sku.SkuInquiry(sp.GetRequiredService<HsMobileOps.TokenFunction.Sku.SkuStore>()));
 }));

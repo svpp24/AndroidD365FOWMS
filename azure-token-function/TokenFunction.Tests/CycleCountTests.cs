@@ -91,7 +91,7 @@ public class CycleCountTests
         Assert.Equal((2, "Health Care > Vitamins"), (h.ItemCount, h.Categories.Single()));
         Assert.Equal(["8000010", "8000011"], await store.GetItemsAsync(Co, Id(r), default));
         // Other types carry no list.
-        var blind = await svc.CreateAsync(D365, Co, "S0104", CountTypes.Blind, "", "", null, [new BinInput("F01")], true, Sup, default, cycleItems: ["8000010"]);
+        var blind = await svc.CreateAsync(D365, Co, "S0104", CountTypes.Hazard, "", "", null, [new BinInput("F01")], true, Sup, default, cycleItems: ["8000010"]);
         Assert.Empty(await store.GetItemsAsync(Co, Id(blind), default));
     }
 

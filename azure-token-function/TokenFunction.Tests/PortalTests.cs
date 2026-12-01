@@ -87,12 +87,12 @@ public class PortalTests
         await w.Push("BSP", "SAHMED", false, "S0104");
         await w.Call("POST", "signin", new { userId = "SAHMED", pin = "1234" });
         Assert.Equal(403, (await w.Call("GET", "counts", company: "BSR")).Status);
-        Assert.Equal(403, (await w.Call("POST", "counts", new { store = "S0117", type = "Blind", bins = new[] { new { binId = "F01" } }, release = true })).Status);
+        Assert.Equal(403, (await w.Call("POST", "counts", new { store = "S0117", type = "Hazard", bins = new[] { new { binId = "F01" } }, release = true })).Status);
         Assert.Equal(403, (await w.Call("GET", "admin/users")).Status);
-        var created = await w.Call("POST", "counts", new { store = "S0104", type = "Blind", description = "x", bins = new[] { new { binId = "F01" } }, release = true });
+        var created = await w.Call("POST", "counts", new { store = "S0104", type = "Hazard", description = "x", bins = new[] { new { binId = "F01" } }, release = true });
         Assert.Equal(200, created.Status);
         // Someone else's store: invisible, as if it didn't exist.
-        await w.Counts.CreateAsync("r", "BSP", "S0117", CountTypes.Blind, "", "", null, [new BinInput("X1")], true, new Actor("HO", "Portal"), default);
+        await w.Counts.CreateAsync("r", "BSP", "S0117", CountTypes.Hazard, "", "", null, [new BinInput("X1")], true, new Actor("HO", "Portal"), default);
         Assert.Single((await w.Call("GET", "counts")).Body!.AsArray());
         Assert.Equal(404, (await w.Call("GET", "counts/S0117-C-0001")).Status);
         // Not an admin (user, 1 Dec 2026): only their own store anywhere - the store list and the count log too.
@@ -111,7 +111,7 @@ public class PortalTests
         var w = new World();
         await w.Push("BSP", "HOADMIN", true);
         await w.Call("POST", "signin", new { userId = "HOADMIN", pin = "1234" });
-        var id = (await w.Call("POST", "counts", new { store = "S0104", type = "Blind", description = "front", bins = Array.Empty<object>(), release = false })).Body!["countId"]!.GetValue<string>();
+        var id = (await w.Call("POST", "counts", new { store = "S0104", type = "Hazard", description = "front", bins = Array.Empty<object>(), release = false })).Body!["countId"]!.GetValue<string>();
         var up = await w.Call("POST", $"counts/{id}/bins/upload", raw: "Bin,Location,Description\nF01,A-01,x\nF02,,\nbad bin,,\n");
         Assert.Equal(2, up.Body!["added"]!.GetValue<int>());
         Assert.Single(up.Body["errors"]!.AsArray());
@@ -129,7 +129,7 @@ public class PortalTests
         await w.Call("POST", $"counts/{id}/accept-all");
 
         // Another open count in the store counted the same item: 409 until decided.
-        var other = (await w.Call("POST", "counts", new { store = "S0104", type = "Blind", bins = new[] { new { binId = "B01" } }, release = true })).Body!["countId"]!.GetValue<string>();
+        var other = (await w.Call("POST", "counts", new { store = "S0104", type = "Hazard", bins = new[] { new { binId = "B01" } }, release = true })).Body!["countId"]!.GetValue<string>();
         await w.Counts.SubmitBinAsync("BSP", other, "B01", "o1", false, [new CountLine { ItemId = "40115", Quantity = 2 }], "d2", new Actor("V", "Handheld d2"), default);
         var blocked = await w.Call("POST", $"counts/{id}/journal");
         Assert.Equal((409, "OVERLAPS_UNDECIDED"), (blocked.Status, blocked.Body!["errorCode"]!.GetValue<string>()));

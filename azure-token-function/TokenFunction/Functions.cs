@@ -49,7 +49,7 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
     /// <summary>Hazard counts from an outside system (Counting/HazardApi.cs), signed in with its own Entra app.</summary>
     [Function("hazardCount")]
     public async Task<HttpResponseData> HazardCount(
-        [HttpTrigger(AuthorizationLevel.Anonymous, "get", "post", Route = "counts/hazard/{reference?}")] HttpRequestData req, string? reference, CancellationToken ct)
+        [HttpTrigger(AuthorizationLevel.Anonymous, "get", "post", Route = "counts/hazard/{*reference}")] HttpRequestData req, string? reference, CancellationToken ct)
     {
         var query = System.Web.HttpUtility.ParseQueryString(req.Url.Query);
         var q = query.AllKeys.Where(k => k is not null).ToDictionary(k => k!, k => query[k] ?? "", StringComparer.OrdinalIgnoreCase);
@@ -148,6 +148,14 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
         return response;
     }
 
+    /// <summary>Every minute: queued hazard requests made into counts, their webhooks called (Counting/HazardHooks.cs).</summary>
+    [Function("hazardQueue")]
+    public async Task HazardQueue([TimerTrigger("0 */1 * * * *")] TimerInfo timer, CancellationToken ct)
+    {
+        var n = await hazard.Value.RunQueueAsync(ct);
+        if (n > 0) logger.LogInformation("hazard queue: {Requests} request(s) handled", n);
+    }
+
     /// <summary>Every 5 minutes: journals still waiting go to D365FO; journals posted there are noticed.</summary>
     [Function("countSweep")]
     public async Task CountSweep([TimerTrigger("0 */5 * * * *")] TimerInfo timer, CancellationToken ct)
@@ -171,7 +179,7 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
             // Each company's Setup (portal): the hour, and which count types post themselves.
             var setup = await portal.Value.Setup(company, ct);
             if (DateTimeOffset.UtcNow.Hour != setup.AutoPostHourUtc) continue;
-            var posted = await counts.Value.AutoPostAsync(company, type => setup.AutoPost.GetValueOrDefault(type), ct);
+            var posted = await counts.Value.AutoPostAsync(company, type => setup.AutoPost.GetValueOrDefault(HsMobileOps.TokenFunction.Counting.CountTypes.AutoPostType(type)), ct);
             logger.LogInformation("auto-post {Company}: {Posted} journal(s)", company, posted);
         }
     }

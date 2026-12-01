@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api, templateUrl } from '../api.js'
 import { Chip, Loaded } from '../components.jsx'
 import { useLoad } from '../hooks.js'
-import { BIN_RE, COUNT_TYPE, binId, csvToBins, dueToIso, fileToCsv, typeLabel } from '../labels.js'
+import { BIN_RE, NEW_COUNT_TYPE, binId, csvToBins, dueToIso, fileToCsv, typeLabel } from '../labels.js'
 
 const pad = (n) => String(n).padStart(2, '0')
 function tomorrow6pm() {
@@ -31,7 +31,7 @@ export default function NewCount({ company, go, say, run }) {
 
 function Wizard({ company, stores, go, say, run }) {
   const [step, setStep] = useState(1)
-  const [f, setF] = useState({ type: 'Blind', store: stores[0], location: '', due: tomorrow6pm(), desc: '' })
+  const [f, setF] = useState({ type: 'Hazard', store: stores[0], location: '', due: tomorrow6pm(), desc: '' })
   // A cycle count counts only chosen items: picked one by one, or every item of the chosen categories.
   const [picked, setPicked] = useState([])
   const [cats, setCats] = useState([])
@@ -96,7 +96,7 @@ function Wizard({ company, stores, go, say, run }) {
 
     {step === 1 && (<><h1>New count</h1><p className="sub">Step 1 of {steps.length} · {company}</p>
       <div className="card pad"><div className="form">
-        <label>Count type<select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{Object.entries(COUNT_TYPE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+        <label>Count type<select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{Object.entries(NEW_COUNT_TYPE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
         <label>Store<select value={f.store} onChange={(e) => { setF({ ...f, store: e.target.value, location: '' }); setPicked([]); setCats([]) }}>{stores.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>
         <label>Location<select value={f.location} disabled={locations.loading} onChange={(e) => setF({ ...f, location: e.target.value })}>
           <option value="">{locations.loading ? 'Loading locations…' : 'All locations'}</option>

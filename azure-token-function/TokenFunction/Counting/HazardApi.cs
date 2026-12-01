@@ -39,6 +39,8 @@ public sealed class EntraTokenCheck(string tenantId, string audience, IReadOnlyS
     private readonly ConcurrentDictionary<string, RSA> _keys = new();
     private DateTimeOffset _keysAt = DateTimeOffset.MinValue;
     private DateTimeOffset Now => (clock ?? (() => DateTimeOffset.UtcNow))();
+    public IReadOnlyCollection<string> Clients => allowedClients;
+
     /// <summary>For tests: keys known without fetching.</summary>
     public void AddKey(string kid, RSA key) { _keys[kid] = key; _keysAt = Now; }
 
@@ -90,8 +92,13 @@ public sealed class EntraTokenCheck(string tenantId, string audience, IReadOnlyS
     }
 }
 
-public sealed class HazardApi(CountService counts, EntraTokenCheck? tokens, Func<string> defaultResource)
+public sealed class HazardApi(CountService counts, EntraTokenCheck? tokens, Func<string> defaultResource, HazardHooks? hooks = null)
 {
+    /// <summary>The queue and webhooks, when set up (HazardHooks.cs).</summary>
+    public HazardHooks? Hooks => hooks;
+    /// <summary>The apps allowed to call (HAZARD_API_CLIENTS).</summary>
+    public IReadOnlyCollection<string> Clients => tokens?.Clients ?? [];
+
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     private static HazardAnswer Fail(int status, string code, string message) => new(status, new { success = false, errorCode = code, message });
@@ -103,13 +110,28 @@ public sealed class HazardApi(CountService counts, EntraTokenCheck? tokens, Func
         if (client is null) return Fail(401, "NOT_ALLOWED", problem);
         return method switch
         {
-            "POST" when reference.Length == 0 => await CreateAsync(client, body, ct),
-            "GET" when reference.Length > 0 => await StatusAsync(query.GetValueOrDefault("company")?.ToUpperInvariant() ?? "", reference, ct),
-            _ => Fail(404, "NOT_FOUND", "POST /api/counts/hazard or GET /api/counts/hazard/{reference}?company=..."),
+            "POST" when reference.Length == 0 => await CreateAsync(client, body, ct, mayQueue: true),
+            "GET" when reference.StartsWith("requests/", StringComparison.OrdinalIgnoreCase) => await RequestStatusAsync(client, reference["requests/".Length..], ct),
+            "GET" when reference.Length > 0 && !reference.Contains('/') => await StatusAsync(query.GetValueOrDefault("company")?.ToUpperInvariant() ?? "", reference, ct),
+            _ => Fail(404, "NOT_FOUND", "POST /api/counts/hazard, GET /api/counts/hazard/{reference}?company=... or GET /api/counts/hazard/requests/{requestId}"),
         };
     }
 
-    private async Task<HazardAnswer> CreateAsync(string client, string body, CancellationToken ct)
+    /// <summary>A queued request's state - only to the app that sent it.</summary>
+    private async Task<HazardAnswer> RequestStatusAsync(string client, string id, CancellationToken ct)
+    {
+        var r = hooks is null ? null : await hooks.RequestAsync(id, ct);
+        if (r is null || !string.Equals(r.Client, client, StringComparison.OrdinalIgnoreCase)) return Fail(404, "NO_REQUEST", $"No queued request {id}.");
+        return new(200, HazardHooks.Payload(r));
+    }
+
+    /// <summary>The queue's create: the same rules as a direct call, never queued again.</summary>
+    public Task<HazardAnswer> CreateQueuedAsync(string client, string body, CancellationToken ct) => CreateAsync(client, body, ct, mayQueue: false);
+
+    /// <summary>The hazardQueue timer: queued counts made, webhooks called.</summary>
+    public Task<int> RunQueueAsync(CancellationToken ct) => hooks is null ? Task.FromResult(0) : hooks.RunAsync(CreateQueuedAsync, ct);
+
+    private async Task<HazardAnswer> CreateAsync(string client, string body, CancellationToken ct, bool mayQueue)
     {
         JsonObject b;
         try { b = JsonNode.Parse(body) as JsonObject ?? throw new JsonException(); }
@@ -130,6 +152,13 @@ public sealed class HazardApi(CountService counts, EntraTokenCheck? tokens, Func
         if (items.Any(i => string.IsNullOrWhiteSpace(i.ItemId))) return Fail(400, "INVALID_REQUEST", "Every item needs an itemId.");
         var bins = (b["bins"] as JsonArray ?? []).OfType<JsonObject>()
             .Select(x => new BinInput(x["binId"]?.ToString() ?? "", x["location"]?.ToString() ?? "", x["description"]?.ToString() ?? "")).ToList();
+        // Big, or the app has a webhook: "queued" now, the count made by the hazardQueue timer.
+        if (mayQueue && hooks is not null && await hooks.ShouldQueueAsync(client, bins.Count + items.Count, ct))
+        {
+            var waiting = await hooks.WaitingAsync(company, reference, ct)
+                ?? await hooks.EnqueueAsync(client, company, store, reference, bins.Count + items.Count, body, ct);
+            return new(202, new { success = true, queued = true, requestId = waiting.RequestId, state = waiting.State, statusUrl = $"/api/counts/hazard/requests/{waiting.RequestId}" });
+        }
         var who = new Actor("App " + client, "Hazard API");
         var description = S("description").Length > 0 ? S("description") : "Hazard " + reference;
         var r = await counts.CreateAsync(defaultResource(), company, store, CountTypes.Hazard, S("location"), description, due, bins, false, who, ct,

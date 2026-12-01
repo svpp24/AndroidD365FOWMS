@@ -56,7 +56,7 @@ public class CountTests
 
     private static async Task<string> Released(CountService svc, params string[] bins)
     {
-        var r = await svc.CreateAsync(D365, Co, "S0104", CountTypes.Blind, "", "test", null, bins.Select(b => new BinInput(b)).ToList(), true, Sup, default);
+        var r = await svc.CreateAsync(D365, Co, "S0104", CountTypes.Hazard, "", "test", null, bins.Select(b => new BinInput(b)).ToList(), true, Sup, default);
         Assert.True(r.Success, r.Message);
         return (string)r.Payload!.GetType().GetProperty("CountId")!.GetValue(r.Payload)!;
     }
