@@ -51,6 +51,13 @@ export default function CountPage({ company, route, go, say, run }) {
         <div className="titlerow"><Chip>{c.store}</Chip><h1><span className="code cid">{c.countId}</span> · {typeLabel(c.type)}</h1><Pill s={st} />{c.hold && <span className="st grey">On hold</span>}</div>
         <p className="sub">{[c.description, c.due && `due ${when(c.due)}`, c.location || 'All locations', c.createdBy && `created by ${c.createdBy} ${when(c.created)}`].filter(Boolean).join(' · ')}</p>
         {q.error && <LoadError error={q.error} />}
+        {(c.externalRef || c.requested?.length > 0) && (
+          <div className="card mb"><header><h2>Asked for{c.externalRef ? ` · reference ${c.externalRef}` : ''}</h2></header>
+            {c.requested?.length > 0 ? <div className="scroll"><table><thead><tr><th>Item</th><th>Variant</th><th>Batch</th></tr></thead><tbody>
+              {c.requested.map((r, i) => <tr key={i}><td className="code">{r.itemId}</td><td>{[r.configId, r.inventSizeId, r.inventColorId, r.inventStyleId].filter(Boolean).join(' / ') || 'Any'}</td><td>{r.inventBatchId || 'Any'}</td></tr>)}
+            </tbody></table></div> : <p className="note pad">Any item in the bins.</p>}
+          </div>
+        )}
         {st === 'Draft' && <div className="warn mb acts"><span className="grow">Draft: not on the handhelds yet.</span><button className="btn o" disabled={busy || !live.length} onClick={() => act(() => api.release(company, c.countId), 'Released. Handhelds notified.')}>Release to store</button></div>}
         {st === 'JournalWaiting' && <div className="warn mb">Journal waiting to be written to D365FO.{c.journalError ? ` D365FO said: ${c.journalError}` : ''}</div>}
         <Tiles items={[['Bins', live.length], ['Counted', n('Counted', 'Accepted'), 'green'], ['Empty', n('Empty')], ['Counting now', n('Counting')], ['Not started', n('NotStarted')], ['Recount out', n('RecountRequested'), 'violet'], ['Deleted', bins.length - live.length]]} />

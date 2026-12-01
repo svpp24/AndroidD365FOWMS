@@ -92,3 +92,20 @@ These need `admin` in the company; otherwise 403. The hub's admin pages (devices
 
 **Overlap**
 `{stockKey, itemId, otherCountId, otherAccepted, thisQuantity, thisBins, otherQuantity, otherBins, sameBin, decision}`
+
+## Added 1 Dec 2026
+| Call | Body | Answer |
+|---|---|---|
+| `GET /admin/item-sync?company=` | | `[{company, scope, builtAtUtc, files, filesCopied, bytes, rows, checked, error}]` |
+| `POST /admin/item-sync/refresh?company=` | `{scope}` | the snapshot after asking D365FO again |
+| `GET /admin/workers?company=` | | `[{personnelNumber, name}]` - D365FO workers, an hour old at most |
+| `GET /admin/warehouses?company=` | | `[{id, name, isStore}]` - the store's name when a store uses the warehouse |
+| `GET /admin/cleanup?company=` / `POST` | the clean-up settings | days to keep per kind, last run |
+| `POST /admin/cleanup/run?company=` | | `{result}` |
+| `GET /admin/push-status?company=` | | `{configured, how, googleSignIn, projectId, androidApps, apiKeySet, azureIdentity}` |
+
+Counts carry `externalRef` and `requested` (a hazard count's reference and items). Bin versions carry
+`value` and `varianceValue`; version lines carry `onHand` and `unitCost`, read when the review opens.
+
+Outside the portal: `POST /api/counts/hazard` and `GET /api/counts/hazard/{reference}?company=`
+(Entra app token) - see `docs/middleware-spec.md`.

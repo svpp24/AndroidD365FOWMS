@@ -26,6 +26,20 @@
   The code: token-function.zip next to this script (built with publish.ps1), else it publishes
   TokenFunction with the .NET 10 SDK.
 
+  Optional, push notifications (new counts, recounts) - Firebase Cloud Messaging, no key anywhere:
+  -FirebaseProjectId, -FirebaseProjectNumber and -FirebaseAndroidApps
+  ("com.d365fo.mobileops=<app id>;com.d365fo.mobileops.debug=<app id>") from the Firebase project,
+  and -FirebaseApiKey (the project's Android API key, not secret). The Function App's identity signs
+  in to Google through workload identity federation: with gcloud installed and signed in to Google,
+  this script makes the pool, provider and the fcm-sender service account; otherwise it prints the
+  gcloud commands for the Google admin.
+
+  Optional, hazard counts from an outside system: -HazardClients (the calling apps' client IDs) and
+  -HazardAudience (the token audience those apps ask for, e.g. this middleware's app ID URI).
+
+  Storage: the item sync cache (hsmo-sku) and the hub's files (hsmo-hub) are blob containers the
+  code makes itself in the Function App's storage account; tables likewise.
+
 .EXAMPLE
   ./setup.ps1 -Name func-contoso-mobileops-token-prod-weu -ResourceGroup rg-contoso-mobileops-prod-weu -Location westeurope -D365Urls https://contoso.operations.dynamics.com -AppCount 3
 #>
@@ -36,7 +50,13 @@ param(
     [ValidateRange(1, 10)] [int] $AppCount = 2,
     [string] $ResourceGroup = "$Name-rg",
     [ValidateRange(1, 100)] [int] $MaxInstances = 10,
-    [switch] $RemoveSecrets
+    [switch] $RemoveSecrets,
+    [string] $FirebaseProjectId,
+    [string] $FirebaseProjectNumber,
+    [string] $FirebaseAndroidApps,
+    [string] $FirebaseApiKey,
+    [string[]] $HazardClients,
+    [string] $HazardAudience
 )
 $ErrorActionPreference = 'Stop'
 function Az { $out = & az @args; if ($LASTEXITCODE -ne 0) { throw "az $($args -join ' ') failed" }; $out }
@@ -109,6 +129,38 @@ if ($hasKey -ne '1') {
     Az functionapp config appsettings set -n $Name -g $ResourceGroup -o none --settings "SESSION_KEY=$([Convert]::ToBase64String($bytes))"
 }
 
+# Push notifications (optional): FCM with the Function App's identity - no Google key anywhere.
+if ($FirebaseProjectId) {
+    if (-not $FirebaseProjectNumber -or -not $FirebaseAndroidApps) { throw '-FirebaseProjectId needs -FirebaseProjectNumber and -FirebaseAndroidApps too.' }
+    $pool = 'inventory-hub-azure'; $providerId = 'middleware'; $sa = "fcm-sender@$FirebaseProjectId.iam.gserviceaccount.com"
+    $provider = "//iam.googleapis.com/projects/$FirebaseProjectNumber/locations/global/workloadIdentityPools/$pool/providers/$providerId"
+    $exchangeApp = 'fb60f99c-7a34-4190-8149-302f77469936' # the audience of Azure managed identity tokens for api://AzureADTokenExchange
+    $google = @(
+        "gcloud services enable iamcredentials.googleapis.com sts.googleapis.com fcm.googleapis.com --project $FirebaseProjectId",
+        "gcloud iam service-accounts create fcm-sender --display-name=`"Inventory hub push sender`" --project $FirebaseProjectId",
+        "gcloud projects add-iam-policy-binding $FirebaseProjectId --member=serviceAccount:$sa --role=roles/firebasecloudmessaging.admin --condition=None",
+        "gcloud iam workload-identity-pools create $pool --location=global --display-name=`"Inventory hub middleware`" --project $FirebaseProjectId",
+        "gcloud iam workload-identity-pools providers create-oidc $providerId --location=global --workload-identity-pool=$pool --issuer-uri=https://login.microsoftonline.com/$tenant/v2.0 --allowed-audiences=$exchangeApp --attribute-mapping=google.subject=assertion.sub --attribute-condition=`"assertion.sub=='$principal'`" --project $FirebaseProjectId",
+        "gcloud iam service-accounts add-iam-policy-binding $sa --role=roles/iam.workloadIdentityUser --member=principal://iam.googleapis.com/projects/$FirebaseProjectNumber/locations/global/workloadIdentityPools/$pool/subject/$principal --project $FirebaseProjectId"
+    )
+    if (Get-Command gcloud -ErrorAction SilentlyContinue) {
+        # Each step may already exist from an earlier run: carry on.
+        foreach ($c in $google) { Write-Host "> $c"; Invoke-Expression "$c 2>&1" | Out-Null }
+    } else {
+        Write-Host "gcloud is not installed here. The Google admin runs these (Cloud Shell works):" -ForegroundColor Yellow
+        $google | ForEach-Object { Write-Host "  $_" }
+    }
+    $push = @("FCM_PROJECT_ID=$FirebaseProjectId", "FCM_WIF_PROVIDER=$provider", "FCM_SERVICE_ACCOUNT_EMAIL=$sa", "FCM_ANDROID_APPS=$FirebaseAndroidApps")
+    if ($FirebaseApiKey) { $push += "FCM_API_KEY=$FirebaseApiKey" } else { Write-Host 'No -FirebaseApiKey: push stays off until FCM_API_KEY is set.' -ForegroundColor Yellow }
+    Az functionapp config appsettings set -n $Name -g $ResourceGroup -o none --settings @push
+}
+
+# Hazard counts from an outside system (optional).
+if ($HazardClients) {
+    if (-not $HazardAudience) { throw '-HazardClients needs -HazardAudience too.' }
+    Az functionapp config appsettings set -n $Name -g $ResourceGroup -o none --settings "HAZARD_API_CLIENTS=$($HazardClients -join ',')" "HAZARD_API_AUDIENCE=$HazardAudience"
+}
+
 # Deploy the built code (token-function.zip, or publish it now).
 $zip = Join-Path $PSScriptRoot 'token-function.zip'
 if (-not (Test-Path $zip)) { & (Join-Path $PSScriptRoot 'publish.ps1') }
@@ -121,3 +173,5 @@ Write-Host "  - make device setup codes in the portal: $url/api/portal"
 Write-Host "App registrations to add in D365FO > System administration > Microsoft Entra applications:"
 $apps | ForEach-Object { Write-Host "  $_" }
 Write-Host "Check: POST $url/api/session with {} should answer 400 INVALID_REQUEST."
+if ($FirebaseProjectId) { Write-Host "Push: the portal's GET $url/api/portal-api/admin/push-status (signed in as an admin) shows googleSignIn ok when Google is set up." }
+if ($HazardClients) { Write-Host "Hazard counts: POST $url/api/counts/hazard with a token for $HazardAudience from one of: $($HazardClients -join ', ')." }
