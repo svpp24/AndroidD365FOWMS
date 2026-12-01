@@ -44,10 +44,20 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
     private string PublicBase(PortalCaller c) => (publicBaseSetting() is { Length: > 0 } s ? s : c.PublicBase).TrimEnd('/');
 
     /// <summary>Store names (the store's own where a store uses the warehouse, else the warehouse's), D365FO's list kept a day.</summary>
+    /// <remarks>
+    /// Never waits on D365FO for long (the portal's header asks on every page load): at most 2.5 s, after
+    /// that the IDs alone, and the read finishes in the background so the next load has the names.
+    /// </remarks>
     public async Task<IReadOnlyDictionary<string, string>> StoreNamesAsync(string company, CancellationToken ct)
     {
-        try { return (await d365.StoreChoicesAsync(company, ct)).ToDictionary(s => s.Id.ToUpperInvariant(), s => s.Name); }
-        catch (Exception e) when (e is UnavailableException or ThrottledException) { return new Dictionary<string, string>(); }
+        var read = d365.StoreChoicesAsync(company, CancellationToken.None);
+        if (await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(2.5), ct)) != read)
+        {
+            _ = read.ContinueWith(x => _ = x.Exception, TaskContinuationOptions.OnlyOnFaulted); // read later; its failure is not this call's
+            return new Dictionary<string, string>();
+        }
+        try { return (await read).ToDictionary(s => s.Id.ToUpperInvariant(), s => s.Name, StringComparer.OrdinalIgnoreCase); }
+        catch (Exception e) when (e is UnavailableException or ThrottledException or HttpRequestException) { return new Dictionary<string, string>(); }
     }
 
     // ---------- the New count form: a store's locations (any portal user, their stores) ----------
