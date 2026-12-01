@@ -80,4 +80,19 @@ public class UserTests
         Assert.Equal("MUST_CHANGE_PIN", (await dir.SignInAsync("W3", "1234", default)).ErrorCode);
         Assert.Equal("INVALID_CREDENTIALS", (await dir.SignInAsync("NOBODY", "1234", default)).ErrorCode);
     }
+
+    [Fact]
+    public async Task A_forced_PIN_change_at_the_portal_sets_the_new_PIN_and_signs_in()
+    {
+        var dir = Dir(out _);
+        await Seed(dir, "BSP", User("W3", "1234", mustChange: true));
+        Assert.Equal("INVALID_CREDENTIALS", (await dir.ChangePinAndSignInAsync("W3", "9999", "5678", default)).ErrorCode);
+        Assert.Equal("POLICY", (await dir.ChangePinAndSignInAsync("W3", "1234", "1234", default)).ErrorCode);
+        Assert.Equal("POLICY", (await dir.ChangePinAndSignInAsync("W3", "1234", "ab", default)).ErrorCode);
+        var r = await dir.ChangePinAndSignInAsync("W3", "1234", "5678", default);
+        Assert.Equal(("", "W3"), (r.ErrorCode, r.User!.UserId));
+        Assert.Equal("INVALID_CREDENTIALS", (await dir.SignInAsync("W3", "1234", default)).ErrorCode);
+        Assert.Equal("", (await dir.SignInAsync("W3", "5678", default)).ErrorCode);
+        Assert.False((await dir.GetAsync("BSP", "W3", default))!.MustChangePassword);
+    }
 }

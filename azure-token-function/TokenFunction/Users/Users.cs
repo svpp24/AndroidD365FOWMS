@@ -143,7 +143,7 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
         if (portal.All(u => u.MustChangePassword))
         {
             await store.SaveStateAsync(id, state, ct);
-            return new(null, "MUST_CHANGE_PIN", "Your PIN must be changed. Change it on a handheld first, then sign in here.");
+            return new(null, "MUST_CHANGE_PIN", "Your PIN must be changed. Choose a new PIN below.");
         }
         state.LastSignIn = now;
         await store.SaveStateAsync(id, state, ct);
@@ -151,6 +151,30 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
             u => new PortalCompany(u.PortalAdmin, u.PortalAdmin ? ["*"] : u.Warehouses));
         var first = portal.First(u => companies.ContainsKey(u.Company));
         return new(new PortalUser(first.UserId, first.Name, first.Company, companies), "", "");
+    }
+
+    /// <summary>
+    /// A forced PIN change at the portal's sign-in (user, 1 Dec 2026): the current PIN is checked as a
+    /// sign-in is (wrong PINs count towards the lock-out); every record of this user ID with that PIN
+    /// gets the new one, and the user is signed in with it.
+    /// </summary>
+    public async Task<SignInResult> ChangePinAndSignInAsync(string userId, string pin, string newPin, CancellationToken ct)
+    {
+        var first = await SignInAsync(userId, pin, ct);
+        if (first.ErrorCode != "MUST_CHANGE_PIN") return first;
+        var problem = PinProblem(newPin);
+        if (problem.Length > 0) return new(null, "POLICY", problem);
+        if (newPin == pin) return new(null, "POLICY", "The new PIN must be different from the old one.");
+        var id = userId.Trim();
+        foreach (var u in (await store.FindAsync(id, ct)).Where(u => u.Active && Verify(pin, u)))
+        {
+            SetPin(u, newPin);
+            u.MustChangePassword = false;
+            u.Modified = DateTimeOffset.UtcNow;
+            u.ModifiedBy = u.UserId;
+            await store.UpsertAsync([u], ct);
+        }
+        return await SignInAsync(id, newPin, ct);
     }
 
     /// <summary>

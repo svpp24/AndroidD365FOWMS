@@ -401,7 +401,10 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
     private async Task<PortalAnswer> SignIn(PortalRequest req, CancellationToken ct)
     {
         var b = JsonNode.Parse(string.IsNullOrWhiteSpace(req.Body) ? "{}" : req.Body) as JsonObject ?? [];
-        var r = await users.SignInAsync(b["userId"]?.ToString() ?? "", b["pin"]?.ToString() ?? "", ct);
+        var newPin = b["newPin"]?.ToString() ?? "";
+        var r = newPin.Length > 0
+            ? await users.ChangePinAndSignInAsync(b["userId"]?.ToString() ?? "", b["pin"]?.ToString() ?? "", newPin, ct)
+            : await users.SignInAsync(b["userId"]?.ToString() ?? "", b["pin"]?.ToString() ?? "", ct);
         if (r.User is null) return Fail(r.ErrorCode == "LOCKED_OUT" ? 403 : 401, r.ErrorCode, r.Message);
         var token = sessions.Issue("portal:" + r.User.UserId, "portal", _clock(), Lifetime).Token;
         return new PortalAnswer(200, new Dictionary<string, string> { ["Content-Type"] = "application/json", ["Set-Cookie"] = Cookie(token, Lifetime) },

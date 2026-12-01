@@ -43,7 +43,7 @@ const cp = (id) => `/counts/${enc(id)}`
 export const api = {
   // sign-in
   me: () => call('GET', '/me'),
-  signIn: (userId, pin) => call('POST', '/signin', { body: { userId, pin } }),
+  signIn: (userId, pin, newPin) => call('POST', '/signin', { body: newPin ? { userId, pin, newPin } : { userId, pin } }),
   signOut: () => call('POST', '/signout'),
 
   // counts
