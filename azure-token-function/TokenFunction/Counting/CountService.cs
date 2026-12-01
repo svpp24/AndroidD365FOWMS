@@ -12,11 +12,28 @@ public sealed record CountResult(bool Success, string ErrorCode = "", string Mes
     public static CountResult No(string code, string message, object? payload = null) => new(false, code, message, payload);
 }
 
+/// <summary>What the store's handhelds are told about (push notifications, Push/Push.cs). None may stop the count's own action.</summary>
+public interface ICountEvents
+{
+    Task ReleasedAsync(CountHeader count, int bins, CancellationToken ct);
+    Task RecountAsync(CountHeader count, IReadOnlyCollection<string> bins, CancellationToken ct);
+    Task BinsAddedAsync(CountHeader count, IReadOnlyCollection<string> bins, CancellationToken ct);
+    Task CancelledAsync(CountHeader count, CancellationToken ct);
+}
+
 /// <summary>Who did it, and from where - for the count log.</summary>
 public sealed record Actor(string User, string Where);
 
-public sealed class CountService(ICountStore store, ID365Counting d365, ILogger logger, Func<DateTimeOffset>? clock = null)
+public sealed class CountService(ICountStore store, ID365Counting d365, ILogger logger, Func<DateTimeOffset>? clock = null, ICountEvents? events = null)
 {
+    /// <summary>Push to the handhelds, once the action itself is saved.</summary>
+    private async Task Tell(Func<ICountEvents, Task> what)
+    {
+        if (events is null) return;
+        try { await what(events); }
+        catch (Exception e) { logger.LogWarning("count event not sent: {Error}", e.Message); }
+    }
+
     private readonly Func<DateTimeOffset> _clock = clock ?? (() => DateTimeOffset.UtcNow);
     private DateTimeOffset Now => _clock();
 
@@ -69,6 +86,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         foreach (var b in add.Added)
             await store.SaveBinAsync(company, h.CountId, new CountBin { BinId = b.BinId, Location = b.Location, Description = b.Description }, ct);
         await Log(company, h.CountId, who, $"Created with {add.Added.Count} bins{(release ? "; released" : " (draft)")}", ct);
+        if (release) await Tell(e => e.ReleasedAsync(h, add.Added.Count, ct));
         return CountResult.Ok(new { h.CountId, Added = add.Added.Count, add.Duplicates, add.Errors });
     }
 
@@ -80,26 +98,41 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         var add = CountRules.Add(v.Bins, rows, firstRow);
         foreach (var b in add.Added)
             await store.SaveBinAsync(company, countId, new CountBin { BinId = b.BinId, Location = b.Location, Description = b.Description }, ct);
+        // Bins added to a count already on the handhelds: they are told.
+        if (add.Added.Count > 0 && v.Header.Released && v.State != CountStates.Draft)
+            await Tell(e => e.BinsAddedAsync(v.Header, add.Added.Select(b => b.BinId).ToList(), ct));
         if (add.Added.Count > 0) await Log(company, countId, who, $"{add.Added.Count} bins added ({string.Join(", ", add.Added.Take(5).Select(b => b.BinId))}{(add.Added.Count > 5 ? ", ..." : "")})", ct);
         return CountResult.Ok(new { Added = add.Added.Count, add.Duplicates, add.Errors });
     }
 
-    public async Task<CountResult> ReleaseAsync(string company, string countId, Actor who, CancellationToken ct) =>
-        await UpdateHeader(company, countId, who, ct, (v, h) =>
+    public async Task<CountResult> ReleaseAsync(string company, string countId, Actor who, CancellationToken ct)
+    {
+        (CountHeader H, int Bins)? released = null;
+        var r = await UpdateHeader(company, countId, who, ct, (v, h) =>
         {
             if (h.Released) return CountResult.Ok();
             if (v.Bins.All(b => b.IsDeleted)) return CountResult.No("NO_BINS", "Add at least one bin before releasing the count.");
             h.Released = true;
+            released = (h, v.Bins.Count(b => !b.IsDeleted));
             return null;
         }, "Released");
+        if (r.Success && released is { } x) await Tell(e => e.ReleasedAsync(x.H, x.Bins, ct));
+        return r;
+    }
 
-    public async Task<CountResult> CancelAsync(string company, string countId, Actor who, CancellationToken ct) =>
-        await UpdateHeader(company, countId, who, ct, (v, h) =>
+    public async Task<CountResult> CancelAsync(string company, string countId, Actor who, CancellationToken ct)
+    {
+        CountHeader? cancelled = null;
+        var r = await UpdateHeader(company, countId, who, ct, (v, h) =>
         {
             if (v.State is CountStates.JournalCreated or CountStates.Posted) return CountResult.No("JOURNAL_EXISTS", "The journal is made; cancel it in D365FO.");
+            if (!h.Cancelled && h.Released) cancelled = h;
             h.Cancelled = true;
             return null;
         }, "Cancelled");
+        if (r.Success && cancelled is { } c) await Tell(e => e.CancelledAsync(c, ct));
+        return r;
+    }
 
     /// <summary>× on a bin: nobody started it - removed; otherwise a deleted marker, its versions kept.</summary>
     public async Task<CountResult> DeleteBinAsync(string company, string countId, string binId, Actor who, CancellationToken ct)
@@ -397,6 +430,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             await store.SaveBinAsync(company, countId, b, ct);
         }
         await Log(company, countId, who, $"Recount asked: {string.Join(", ", picked.Select(b => b.BinId))}", ct);
+        await Tell(e => e.RecountAsync(v.Header, picked.Select(b => b.BinId).ToList(), ct));
         return CountResult.Ok(new { Bins = picked.Select(b => b.BinId).ToList() });
     }
 

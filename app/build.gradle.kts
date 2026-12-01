@@ -323,6 +323,10 @@ dependencies {
 
     implementation(libs.mlkit.barcode)
     implementation(libs.play.integrity)
+    // Push (new counts, recounts): started at runtime with the ids the middleware gives - no
+    // google-services.json, so one build serves every customer's own Firebase project.
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
     // "Update the app" on opening, when Google Play has a newer version (18 Nov 2026).
     implementation(libs.play.app.update)
     implementation(libs.camerax.core)

@@ -59,6 +59,11 @@ class MainActivity : ComponentActivity() {
     /** Set by AppRoot once its first screen is a real one, not the "checking" spinner. */
     @Volatile private var firstScreenReady = false
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        com.d365fo.mobileops.data.push.PendingOpen.set(intent.getStringExtra(com.d365fo.mobileops.data.push.PendingOpen.EXTRA))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // The launch screen stays until AppRoot knows what to show - the device check, and the
         // license check after it - instead of a blank spinner in between (performance plan,
@@ -67,6 +72,8 @@ class MainActivity : ComponentActivity() {
         // stuck. The condition is asked before each frame, so it has to stay this cheap.
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        // A count notification tapped: the list it is about opens once the worker is signed in.
+        com.d365fo.mobileops.data.push.PendingOpen.set(intent?.getStringExtra(com.d365fo.mobileops.data.push.PendingOpen.EXTRA))
         val shownAt = SystemClock.uptimeMillis()
         splash.setKeepOnScreenCondition {
             val keep = !firstScreenReady && SystemClock.uptimeMillis() - shownAt < MAX_SPLASH_MS

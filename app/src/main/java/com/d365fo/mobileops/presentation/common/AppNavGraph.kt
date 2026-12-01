@@ -333,6 +333,20 @@ fun AppNavGraph(
         // everything else has a back arrow.
         Scaffold { innerPadding ->
 
+            // A count notification tapped (push): open the Counts list, the count, or Recount.
+            val pendingOpen by com.d365fo.mobileops.data.push.PendingOpen.target.collectAsState()
+            LaunchedEffect(pendingOpen) {
+                when (val open = pendingOpen?.let { com.d365fo.mobileops.data.push.PendingOpen.consume() }) {
+                    null -> Unit
+                    "recount" -> navController.navigate(Routes.binCounts(recount = true)) { launchSingleTop = true }
+                    "counts" -> navController.navigate(Routes.binCounts(recount = false)) { launchSingleTop = true }
+                    else -> if (open.startsWith("count:")) {
+                        navController.navigate(Routes.binCounts(recount = false)) { launchSingleTop = true }
+                        navController.navigate(Routes.binCount(open.removePrefix("count:")))
+                    }
+                }
+            }
+
             NavHost(
                 navController = navController,
                 startDestination = Routes.HOME,

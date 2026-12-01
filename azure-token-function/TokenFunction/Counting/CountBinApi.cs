@@ -10,7 +10,7 @@ using System.Text.Json.Nodes;
 
 namespace HsMobileOps.TokenFunction.Counting;
 
-public sealed class CountBinApi(CountService counts)
+public sealed class CountBinApi(CountService counts, Push.PushService? push = null)
 {
     public const string Prefix = "HSMobileOpsServiceGroup/HSMobileOpsCountBinSvc/";
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = null };
@@ -46,8 +46,10 @@ public sealed class CountBinApi(CountService counts)
             "saveProgress" => Lines(S("LinesJson"), out var progress) is { } bad ? bad
                 : await counts.SaveProgressAsync(company, S("CountId"), S("BinId"), S("ClaimId"), progress, session.DeviceId, who, ct),
             "releaseClaim" => await counts.ReleaseClaimAsync(company, S("CountId"), S("BinId"), S("ClaimId"), who, ct),
-            // Notifications: not built yet (polling is used); accepted so the app can call it.
-            "registerDevice" => CountResult.Ok(),
+            // Push (Push/Push.cs): the Firebase ids to start with, and this handheld's token for its store.
+            "pushConfig" => CountResult.Ok(push?.ConfigFor(S("Package")) ?? new { Enabled = false }),
+            "registerDevice" => push is null ? CountResult.Ok(new { Registered = false })
+                : await push.RegisterAsync(company, S("WarehouseId").ToUpperInvariant(), session.DeviceId, who.User, S("FcmToken"), S("Package"), ct),
             _ => null,
         };
         return result is null

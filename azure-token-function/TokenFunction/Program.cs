@@ -49,11 +49,20 @@ builder.Services.AddSingleton(sp => new Lazy<SessionTokens>(() => new SessionTok
 // Hub users: the middleware is their master (v2); the portal and the handhelds sign in with them.
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Users.UserDirectory>(() => new HsMobileOps.TokenFunction.Users.UserDirectory(
     new HsMobileOps.TokenFunction.Users.TableUserStore(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)))));
+// Push to the handhelds (Push/Push.cs): off until FCM_SERVICE_ACCOUNT, FCM_ANDROID_APPS and FCM_API_KEY are set.
+builder.Services.AddHttpClient("fcm", c => c.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Push.PushService>(() => new HsMobileOps.TokenFunction.Push.PushService(
+    new HsMobileOps.TokenFunction.Push.FcmSender(Environment.GetEnvironmentVariable("FCM_SERVICE_ACCOUNT"),
+        sp.GetRequiredService<IHttpClientFactory>().CreateClient("fcm"), sp.GetRequiredService<ILoggerFactory>().CreateLogger("Push")),
+    new HsMobileOps.TokenFunction.Push.TablePushTokens(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)),
+    sp.GetRequiredService<ILoggerFactory>().CreateLogger("Push"),
+    Environment.GetEnvironmentVariable("FCM_ANDROID_APPS") ?? "", Environment.GetEnvironmentVariable("FCM_API_KEY") ?? "")));
 // Bin counts (phase 2): Table Storage in the same account as the replay check.
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.CountService>(() => new HsMobileOps.TokenFunction.Counting.CountService(
     new HsMobileOps.TokenFunction.Counting.TableCountStore(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)),
     new HsMobileOps.TokenFunction.Counting.D365Counting(sp.GetRequiredService<Lazy<TokenService>>().Value),
-    sp.GetRequiredService<ILoggerFactory>().CreateLogger("Counts"))));
+    sp.GetRequiredService<ILoggerFactory>().CreateLogger("Counts"),
+    events: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Push.PushService>>().Value)));
 // The portal (phase 3): its sessions are signed with a key derived from SESSION_KEY, so a device
 // session can't be used as a portal cookie, or the other way round.
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Portal.PortalApi>(() =>
@@ -79,7 +88,8 @@ builder.Services.AddSingleton(sp => new Lazy<Gateway>(() => new Gateway(
     sp.GetRequiredService<Lazy<SessionTokens>>().Value,
     sp.GetRequiredService<IHttpClientFactory>().CreateClient("gateway"),
     sp.GetRequiredService<ILoggerFactory>().CreateLogger<Gateway>(),
-    countBins: new HsMobileOps.TokenFunction.Counting.CountBinApi(sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountService>>().Value),
+    countBins: new HsMobileOps.TokenFunction.Counting.CountBinApi(sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountService>>().Value,
+        sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Push.PushService>>().Value),
     app: AppApi(sp),
     sku: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Sku.SkuCache>>().Value)));
 

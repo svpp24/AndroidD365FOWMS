@@ -51,6 +51,15 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             tools:node="remove" />
 
+        <!-- Push: new counts and recounts from the middleware (Firebase Cloud Messaging). -->
+        <service
+            android:name=".data.push.HubMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
         <!-- Hilt supplies WorkerFactory; the default initializer is removed. -->
         <provider
             android:name="androidx.startup.InitializationProvider"

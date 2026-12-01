@@ -72,6 +72,14 @@ interface CountBinServiceApi {
 
     @POST("HSMobileOpsServiceGroup/HSMobileOpsCountBinSvc/releaseClaim")
     suspend fun releaseClaim(@Body body: BinCountServiceRequest): Response<BinCountServiceResponse>
+
+    /** The Firebase ids to start push with (none secret); Enabled false when the middleware has no push set up. */
+    @POST("HSMobileOpsServiceGroup/HSMobileOpsCountBinSvc/pushConfig")
+    suspend fun pushConfig(@Body body: BinCountServiceRequest): Response<BinCountServiceResponse>
+
+    /** This handheld's FCM token, for the store it is signed in to. */
+    @POST("HSMobileOpsServiceGroup/HSMobileOpsCountBinSvc/registerDevice")
+    suspend fun registerDevice(@Body body: BinCountServiceRequest): Response<BinCountServiceResponse>
 }
 
 @Serializable
@@ -89,6 +97,19 @@ data class BinCountRequestBody(
     @SerialName("LinesJson") val linesJson: String = "",
     /** The claim this handheld holds on the bin (claimBin's answer); blank when counted offline. */
     @SerialName("ClaimId") val claimId: String = "",
+    @SerialName("FcmToken") val fcmToken: String = "",
+    /** The app's package: the middleware picks the matching Firebase app id. */
+    @SerialName("Package") val packageName: String = "",
+)
+
+/** pushConfig's answer. */
+@Serializable
+data class PushConfig(
+    @SerialName("Enabled") val enabled: Boolean = false,
+    @SerialName("ProjectId") val projectId: String = "",
+    @SerialName("ApplicationId") val applicationId: String = "",
+    @SerialName("ApiKey") val apiKey: String = "",
+    @SerialName("SenderId") val senderId: String = "",
 )
 
 /** claimBin's answer: the bin is this worker's until submitted, left untouched, or released in the portal. */
@@ -314,6 +335,20 @@ class BinCountRepository @Inject constructor(
         val request = BinCountServiceRequest(BinCountRequestBody(dataAreaId = company(), userName = userName(), countId = countId, binId = binId, claimId = claimId))
         scope.launch { runCatching { errorMapper.safeCall { api.releaseClaim(request) } } }
     }
+
+    suspend fun pushConfig(packageName: String): NetworkResult<PushConfig> =
+        errorMapper.safeCall {
+            api.pushConfig(BinCountServiceRequest(BinCountRequestBody(dataAreaId = company(), userName = userName(), packageName = packageName)))
+        }.payload(PushConfig.serializer())
+
+    suspend fun registerPush(warehouseId: String, token: String, packageName: String): NetworkResult<Unit> =
+        errorMapper.safeCall {
+            api.registerDevice(
+                BinCountServiceRequest(
+                    BinCountRequestBody(dataAreaId = company(), userName = userName(), warehouseId = warehouseId, fcmToken = token, packageName = packageName),
+                ),
+            )
+        }.payload<Unit>(null)
 
     /** The supervisor released the bin: this device's lines for it go (the portal decided what to keep). */
     fun dropDraft(countId: String, binId: String) = secureStore.remove(draftKey(countId, binId))

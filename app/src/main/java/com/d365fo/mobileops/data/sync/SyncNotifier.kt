@@ -69,6 +69,16 @@ class SyncNotifier @Inject constructor(
 
         manager.createNotificationChannel(
             NotificationChannel(
+                COUNTS_PUSH_CHANNEL_ID,
+                "New counts and recounts",
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = "A count released to your store, bins to recount, a count cancelled"
+            },
+        )
+
+        manager.createNotificationChannel(
+            NotificationChannel(
                 COUNT_CHANNEL_ID,
                 "Count submission",
                 NotificationManager.IMPORTANCE_LOW,
@@ -76,6 +86,30 @@ class SyncNotifier @Inject constructor(
                 description = "Counted quantities being sent to D365FO"
             },
         )
+    }
+
+    /** A push from the middleware: a new count, a recount, bins added, a count cancelled. Tap opens [open]. */
+    fun notifyCountPush(id: Int, title: String, body: String, open: String) {
+        if (!hasNotificationPermission()) return
+        val openApp = PendingIntent.getActivity(
+            context,
+            id,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(com.d365fo.mobileops.data.push.PendingOpen.EXTRA, open)
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification = NotificationCompat.Builder(context, COUNTS_PUSH_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(openApp)
+            .build()
+        safeNotify(id, notification)
     }
 
     /** A new TRIGGERED count for this warehouse - high priority, it jumps the queue. */
@@ -220,6 +254,7 @@ class SyncNotifier @Inject constructor(
         const val CHANNEL_ID = "posting_failures"
         const val PROGRESS_CHANNEL_ID = "receiving_progress"
         const val COUNT_CHANNEL_ID = "count_submission"
+        const val COUNTS_PUSH_CHANNEL_ID = "counts_push"
 
         // Fixed rather than hashed per line: a second "line added" notification is meant to
         // replace the first in the shade, not stack up one per item on a fifty-line order.
