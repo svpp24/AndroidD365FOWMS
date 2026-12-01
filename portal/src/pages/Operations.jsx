@@ -253,3 +253,61 @@ export function ItemSyncPage({ company, run }) {
     }}</Loaded>
   </>)
 }
+
+// ---------------- Data inquiry (admins): the middleware's copy of the item data ----------------
+
+const DATA_AREAS = [['ITEMS', 'Items'], ['BARCODES', 'Barcodes'], ['VARIANTS', 'Variants'], ['UNITS', 'Units'], ['CATEGORIES', 'Categories']]
+
+export function DataInquiryPage({ company }) {
+  const stores = useLoad(() => api.warehouses(company).catch(() => []), [company])
+  const [f, setF] = useState({ area: 'ITEMS', q: '', category: '', store: '', page: 0 })
+  const [typed, setTyped] = useState({ q: '', category: '' })
+  const q = useLoad(() => api.dataInquiry(company, { area: f.area, q: f.q, category: f.category, store: f.store, page: f.page })
+    .catch((e) => (e.status === 409 ? null : Promise.reject(e))), [company, f.area, f.q, f.category, f.store, f.page])
+  const apply = () => setF({ ...f, q: typed.q.trim(), category: typed.category.trim(), page: 0 })
+  const clear = () => { setTyped({ q: '', category: '' }); setF({ ...f, q: '', category: '', page: 0 }) }
+  // A category row opens its items.
+  const openCategory = (cat) => { setTyped({ q: '', category: cat }); setF({ ...f, area: 'ITEMS', q: '', category: cat, page: 0 }) }
+  const enter = (e) => { if (e.key === 'Enter') apply() }
+
+  return (<>
+    <PageHead caption={`${company} · devices`} title="Data inquiry" />
+    <div className="card pad">
+      <div className="seg">{DATA_AREAS.map(([k, l]) => <button key={k} className={f.area === k ? 'on' : ''} onClick={() => setF({ ...f, area: k, page: 0 })}>{l}</button>)}</div>
+      <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+        <label className="field" style={{ flex: '1 1 240px' }}><span>Search (every word, any column)</span>
+          <input value={typed.q} placeholder="e.g. vitamin 1000 or a barcode" onChange={(e) => setTyped({ ...typed, q: e.target.value })} onKeyDown={enter} /></label>
+        <label className="field" style={{ flex: '1 1 240px' }}><span>Category (with its sub-categories)</span>
+          <input value={typed.category} placeholder="e.g. Health Care" onChange={(e) => setTyped({ ...typed, category: e.target.value })} onKeyDown={enter} /></label>
+        <label className="field" style={{ flex: '1 1 200px' }}><span>Store</span>
+          <select value={f.store} onChange={(e) => setF({ ...f, store: e.target.value, page: 0 })}>
+            <option value="">Whole company</option>
+            {(stores.data || []).map((w) => <option key={w.id} value={w.id}>{w.id}{w.name ? ' · ' + w.name : ''}</option>)}
+          </select></label>
+        <button className="btn p" onClick={apply}>Search</button>
+        {(f.q || f.category) && <button className="btn" onClick={clear}>Clear</button>}
+      </div>
+    </div>
+    <Loaded q={q}>{(a) => {
+      if (!a) return <div className="card pad"><p className="mtext"><b>No item data yet.</b> Read it from D365FO on the Data sync page.</p></div>
+      const from = a.total ? a.page * a.pageSize + 1 : 0
+      const to = a.page * a.pageSize + a.rows.length
+      const last = Math.max(0, Math.ceil(a.total / a.pageSize) - 1)
+      return (<div className="card">
+        <header><h2>{DATA_AREAS.find(([k]) => k === a.area)?.[1]} · {a.total.toLocaleString()}</h2><span className="grow" />
+          <span className="note">{a.store ? (a.storeByAssortment ? `as ${a.store}'s handhelds get it (its assortment)` : `${a.store}: every item (not by assortment)`) : 'whole company'} · data as of {when(a.builtAtUtc + 'Z')}</span></header>
+        <div className="scroll"><table><thead><tr>{a.columns.map((c, i) => <th key={i} className={a.area === 'CATEGORIES' && i > 0 ? 'num' : ''}>{c}</th>)}</tr></thead><tbody>
+          {a.rows.map((r, n) => <tr key={n}>{a.columns.map((_, i) => {
+            const v = r[i] ?? ''
+            if (a.area === 'CATEGORIES' && i === 0) return <td key={i}><button className="link" onClick={() => openCategory(v)} title="Show its items">{v}</button></td>
+            return <td key={i} className={a.area === 'CATEGORIES' && i > 0 ? 'num' : i === 0 ? 'code' : ''}>{v === '' ? '—' : v}</td>
+          })}</tr>)}
+          {!a.rows.length && <tr><td colSpan={a.columns.length} className="empty">Nothing matches.</td></tr>}
+        </tbody></table></div>
+        <div className="pad acts"><span className="note grow">{a.total ? `${from.toLocaleString()}–${to.toLocaleString()} of ${a.total.toLocaleString()}` : ''}</span>
+          <button className="btn" disabled={a.page === 0} onClick={() => setF({ ...f, page: a.page - 1 })}>Previous</button>
+          <button className="btn" disabled={a.page >= last} onClick={() => setF({ ...f, page: a.page + 1 })}>Next</button></div>
+      </div>)
+    }}</Loaded>
+  </>)
+}

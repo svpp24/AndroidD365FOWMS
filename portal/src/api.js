@@ -115,6 +115,8 @@ export const api = {
   cancelPosting: (company, id) => call('POST', `/admin/failed-postings/${enc(id)}/cancel`, { company }),
   deviceHealth: (company) => call('GET', '/admin/device-health', { company }),
   itemSync: (company) => call('GET', '/admin/item-sync', { company }),
+  // Data inquiry: one page of the item copy's rows (area ITEMS, BARCODES, VARIANTS, UNITS, CATEGORIES).
+  dataInquiry: (company, query) => call('GET', '/admin/data', { company, query }),
   readItems: (company, kind, store) => call('POST', '/admin/item-sync/read', { company, body: { kind, store } }),
   status: (company) => call('GET', '/admin/status', { company }),
   setup: (company) => call('GET', '/admin/setup', { company }),

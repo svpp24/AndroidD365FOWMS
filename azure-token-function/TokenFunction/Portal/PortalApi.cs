@@ -21,7 +21,7 @@ public sealed record PortalAnswer(int Status, IReadOnlyDictionary<string, string
 
 public sealed class PortalApi(UserDirectory users, CountService counts, ICountStore store, SessionTokens sessions, Func<string> defaultResource,
     Func<DateTimeOffset>? clock = null, HubAdmin? hub = null, Sku.SkuBuilder? sku = null, Cleanup.CleanupService? cleanup = null,
-    Push.PushService? push = null, IItemCatalog? catalog = null)
+    Push.PushService? push = null, IItemCatalog? catalog = null, Sku.SkuInquiry? inquiry = null)
 {
     public const string CookieName = "hsmo_portal";
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(8);
@@ -280,6 +280,15 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                     journalsFailed = all.Where(v => v.Header.JournalError.Length > 0).Select(v => new { countId = v.Header.CountId, error = v.Header.JournalError }).ToList(),
                     postedLast7Days = all.Count(v => v.Header.Posted > _clock().AddDays(-7)),
                 });
+            }
+            // Data inquiry (1 Dec 2026): the item copy's rows, filtered, a page at a time.
+            case "data" when m == "GET" && inquiry is not null:
+            {
+                var q = req.Query;
+                var page = int.TryParse(q.GetValueOrDefault("page"), out var pg) ? pg : 0;
+                var a = await inquiry.QueryAsync(defaultResource(), c.Company, q.GetValueOrDefault("area") ?? "ITEMS", q.GetValueOrDefault("q"),
+                    q.GetValueOrDefault("category"), q.GetValueOrDefault("store"), page, ct);
+                return a is null ? Fail(409, "NO_ITEM_COPY", "The middleware has no copy of the items yet. Read them on the Data sync page first.") : Ok(a);
             }
             // Item sync (1 Dec 2026): the middleware's copy of the items, its snapshots, and Full / Incremental read for a store or all.
             case "item-sync" when m == "GET" && sku is not null:

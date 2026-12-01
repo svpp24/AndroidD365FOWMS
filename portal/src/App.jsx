@@ -17,22 +17,22 @@ import { CleanupPage, Setup, StoresPage, StatusPage } from './pages/Admin.jsx'
 import { DevicesPage, DevicePage, SetupCodesPage, LicencePage } from './pages/Devices.jsx'
 import { HubUsersPage } from './pages/HubUsers.jsx'
 import { MenusPage } from './pages/Menus.jsx'
-import { FeedbackPage, FailedPostingsPage, DeviceHealthPage, ItemSyncPage } from './pages/Operations.jsx'
+import { FeedbackPage, FailedPostingsPage, DeviceHealthPage, ItemSyncPage, DataInquiryPage } from './pages/Operations.jsx'
 
 const PAGES = {
   overview: Overview, counts: CountsPage, new: NewCount, count: CountPage, queue: Queue, review: Review, bin: BinVersions,
   overlap: Overlap, journal: Journal, counters: Counters, log: LogPage, setup: Setup, cleanup: CleanupPage, stores: StoresPage, users: HubUsersPage, status: StatusPage,
   devices: DevicesPage, device: DevicePage, codes: SetupCodesPage, licence: LicencePage, menus: MenusPage,
-  feedback: FeedbackPage, failed: FailedPostingsPage, health: DeviceHealthPage, itemsync: ItemSyncPage,
+  feedback: FeedbackPage, failed: FailedPostingsPage, health: DeviceHealthPage, itemsync: ItemSyncPage, data: DataInquiryPage,
 }
-const ADMIN_PAGES = ['setup', 'cleanup', 'stores', 'users', 'status', 'devices', 'device', 'codes', 'licence', 'menus', 'failed', 'health', 'itemsync']
+const ADMIN_PAGES = ['setup', 'cleanup', 'stores', 'users', 'status', 'devices', 'device', 'codes', 'licence', 'menus', 'failed', 'health', 'itemsync', 'data']
 // Home-row menu, grouped as in the portal mock: [caption, [[page, label, icon, badge key, admin only]]].
 const NAV = [
-  ['Counting', [['overview', 'Overview', 'home'], ['counts', 'Counts', 'count', 'open'], ['queue', 'To review', 'review', 'toReview'], ['counters', 'Counters', 'users'], ['log', 'Count log', 'log']]],
+  ['Counting', [['overview', 'Overview', 'home'], ['counts', 'Counts', 'count', 'open'], ['queue', 'To review', 'review', 'toReview'], ['counters', 'Counters', 'badge'], ['log', 'Count log', 'log']]],
   ['Operations', [['failed', 'Failed postings', 'alert', 'failed', true], ['feedback', 'Feedback', 'msg', 'feedback']]],
-  ['Devices', [['devices', 'Devices', 'phone', 'devices', true], ['codes', 'Setup codes', 'qr', 'codes', true], ['health', 'Device health', 'pulse', null, true], ['itemsync', 'Data sync', 'sync', null, true]]],
-  ['People', [['users', 'Users', 'users', 'users', true], ['menus', 'Menus and switches', 'menu', null, true]]],
-  ['Admin', [['setup', 'Count setup', 'gear', null, true], ['cleanup', 'Clean-up', 'trash', null, true], ['stores', 'Stores', 'store', null, true], ['licence', 'Licence', 'key', null, true], ['status', 'System status', 'pulse', null, true]]],
+  ['Devices', [['devices', 'Devices', 'phone', 'devices', true], ['codes', 'Setup codes', 'qr', 'codes', true], ['health', 'Device health', 'pulse', null, true], ['itemsync', 'Data sync', 'sync', null, true], ['data', 'Data inquiry', 'data', null, true]]],
+  ['People', [['users', 'Users', 'users', 'users', true], ['menus', 'Menus and switches', 'sliders', null, true]]],
+  ['Admin', [['setup', 'Count setup', 'gear', null, true], ['cleanup', 'Clean-up', 'trash', null, true], ['stores', 'Stores', 'store', null, true], ['licence', 'Licence', 'key', null, true], ['status', 'System status', 'server', null, true]]],
 ]
 const count = (p, f) => p.then((r) => (Array.isArray(r) ? r.filter(f).length : undefined)).catch(() => undefined)
 const COMPANY_KEY = 'countControl.company'

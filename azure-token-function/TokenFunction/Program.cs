@@ -104,7 +104,8 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Portal.Po
         hub: Hub(sp), sku: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Sku.SkuBuilder>>().Value,
         cleanup: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Cleanup.CleanupService>>().Value,
         push: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Push.PushService>>().Value,
-        catalog: sp.GetRequiredService<HsMobileOps.TokenFunction.Counting.SkuItemCatalog>());
+        catalog: sp.GetRequiredService<HsMobileOps.TokenFunction.Counting.SkuItemCatalog>(),
+        inquiry: new HsMobileOps.TokenFunction.Sku.SkuInquiry(sp.GetRequiredService<HsMobileOps.TokenFunction.Sku.SkuStore>()));
 }));
 // The item sync (phase 4a; the middleware builds the snapshots, 1 Dec 2026): files in the hsmo-sku container.
 builder.Services.AddSingleton(sp => new HsMobileOps.TokenFunction.Sku.SkuStore(HsMobileOps.TokenFunction.Sku.AzureSkuFiles.FromSettings(Environment.GetEnvironmentVariable)));

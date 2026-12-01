@@ -152,6 +152,14 @@ function Wizard({ company, stores, go, say, run }) {
 
 // ---------------- Cycle count: which items ----------------
 
+/** A category's own name: D365FO repeats the parent in it ("Beauty Care > Beauty Care.Skin Care" is "Skin Care"). */
+export function shortName(path) {
+  const parts = path.split(' > ')
+  const own = parts[parts.length - 1]
+  const parent = parts[parts.length - 2]
+  return parent && own.startsWith(parent + '.') ? own.slice(parent.length + 1) : own
+}
+
 /** Pick items (search, or paste item numbers) or whole categories of the store's items. */
 function ItemsStep({ company, store, picked, setPicked, cats, setCats, say, back, next }) {
   const [mode, setMode] = useState('items')
@@ -200,7 +208,7 @@ function ItemsStep({ company, store, picked, setPicked, cats, setCats, say, back
             const inParent = covered(c.category) && !cats.includes(c.category)
             return <tr key={c.category}><td><label style={{ display: 'flex', gap: 8, alignItems: 'center', paddingLeft: depth * 20 }}>
               <input type="checkbox" checked={covered(c.category)} disabled={inParent} onChange={() => toggle(c.category)} />
-              <span>{c.category.split(' > ').pop()}{inParent && <span className="note"> (in {cats.find((x) => c.category.startsWith(x + ' > '))})</span>}</span></label></td>
+              <span>{shortName(c.category)}{inParent && <span className="note"> (in {cats.find((x) => c.category.startsWith(x + ' > '))})</span>}</span></label></td>
               <td className="num">{c.items.toLocaleString()}</td></tr>
           })}
           {!list.length && <tr><td colSpan="2" className="empty">No categories in the item copy yet.</td></tr>}

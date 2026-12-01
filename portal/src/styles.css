@@ -473,3 +473,7 @@ td .cid{font-size:14px;font-weight:600;color:var(--sec)}
 
 /* The header's store filter: next to the company, on the dark bar. */
 .hdr .storepick{height:32px;margin-left:8px;padding:0 28px 0 10px;background:var(--hdrHover);color:var(--hdrT);border:1px solid var(--hdrSep);font:inherit;font-size:14px;width:auto;max-width:none;flex-shrink:0}
+
+/* A button that reads as a link (Data inquiry: a category opens its items) */
+button.link{background:none;border:0;padding:0;min-height:0;color:var(--sec);cursor:pointer;text-align:left;font:inherit;overflow-wrap:anywhere}
+button.link:hover{text-decoration:underline}
