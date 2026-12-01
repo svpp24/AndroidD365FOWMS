@@ -243,7 +243,6 @@ class HSMobileOpsMiddlewareService
         HSMobileOpsMiddlewareResponse response = HSMobileOpsMiddlewareService::checkCompany(_request);
         int                           posted;
         int                           failed;
-        int                           countLines;
 
         if (response.parmErrorCode())
         {
@@ -253,10 +252,9 @@ class HSMobileOpsMiddlewareService
         {
             posted     = HSMobileOpsCleanup::purgePostQueue(HSMobileOpsPostQueue::statusRegistered(), _request.parmPostedDays());
             failed     = HSMobileOpsCleanup::purgePostQueue(HSMobileOpsPostQueue::statusFailed(), _request.parmFailedDays());
-            countLines = HSMobileOpsCleanup::purgeCountStage(_request.parmCountStageDays());
         }
-        response.parmRowsJson(strFmt('{"Posted":%1,"Failed":%2,"CountLines":%3}', posted, failed, countLines));
-        response.parmMessage(strFmt('Removed: %1 posted and %2 failed postings, %3 counted lines.', posted, failed, countLines));
+        response.parmRowsJson(strFmt('{"Posted":%1,"Failed":%2}', posted, failed));
+        response.parmMessage(strFmt('Removed: %1 posted and %2 failed postings.', posted, failed));
         response.parmSuccess(true);
         return response;
     }

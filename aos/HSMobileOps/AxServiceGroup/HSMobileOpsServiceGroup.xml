@@ -8,10 +8,6 @@
 			<Service>HSMobileOpsSkuPageSvc</Service>
 		</AxServiceGroupService>
 		<AxServiceGroupService>
-			<Name>HSMobileOpsCountStageSvc</Name>
-			<Service>HSMobileOpsCountStageSvc</Service>
-		</AxServiceGroupService>
-		<AxServiceGroupService>
 			<Name>HSMobileOpsReceivingSvc</Name>
 			<Service>HSMobileOpsReceivingSvc</Service>
 		</AxServiceGroupService>
@@ -28,28 +24,8 @@
 			<Service>HSMobileOpsPostingSvc</Service>
 		</AxServiceGroupService>
 		<AxServiceGroupService>
-			<Name>HSMobileOpsCountingSvc</Name>
-			<Service>HSMobileOpsCountingSvc</Service>
-		</AxServiceGroupService>
-		<AxServiceGroupService>
-			<Name>HSMobileOpsCountTaskSvc</Name>
-			<Service>HSMobileOpsCountTaskSvc</Service>
-		</AxServiceGroupService>
-		<AxServiceGroupService>
-			<Name>HSMobileOpsCountSupervisorSvc</Name>
-			<Service>HSMobileOpsCountSupervisorSvc</Service>
-		</AxServiceGroupService>
-		<AxServiceGroupService>
-			<Name>HSMobileOpsCountControlSvc</Name>
-			<Service>HSMobileOpsCountControlSvc</Service>
-		</AxServiceGroupService>
-		<AxServiceGroupService>
 			<Name>HSMobileOpsLicenseSvc</Name>
 			<Service>HSMobileOpsLicenseSvc</Service>
-		</AxServiceGroupService>
-		<AxServiceGroupService>
-			<Name>HSMobileOpsDmfSvc</Name>
-			<Service>HSMobileOpsDmfSvc</Service>
 		</AxServiceGroupService>
 		<AxServiceGroupService>
 			<Name>HSMobileOpsPriceCheckSvc</Name>
@@ -58,10 +34,6 @@
 		<AxServiceGroupService>
 			<Name>HSMobileOpsPurchListSvc</Name>
 			<Service>HSMobileOpsPurchListSvc</Service>
-		</AxServiceGroupService>
-		<AxServiceGroupService>
-			<Name>HSMobileOpsSearchSvc</Name>
-			<Service>HSMobileOpsSearchSvc</Service>
 		</AxServiceGroupService>
 		<AxServiceGroupService>
 			<Name>HSMobileOpsTransferListSvc</Name>
@@ -78,10 +50,6 @@
 		<AxServiceGroupService>
 			<Name>HSMobileOpsItemSvc</Name>
 			<Service>HSMobileOpsItemSvc</Service>
-		</AxServiceGroupService>
-	<AxServiceGroupService>
-			<Name>HSMobileOpsCountRequestSvc</Name>
-			<Service>HSMobileOpsCountRequestSvc</Service>
 		</AxServiceGroupService>
 		<AxServiceGroupService>
 			<Name>HSMobileOpsCountJournalSvc</Name>

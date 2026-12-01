@@ -41,33 +41,6 @@
 			<ObjectType>MenuItemDisplay</ObjectType>
 			<Forms />
 		</AxSecurityEntryPointReference>
-		<AxSecurityEntryPointReference>
-			<Name>HSMobileOpsCountOpen</Name>
-			<Grant>
-				<Read>Allow</Read>
-			</Grant>
-			<ObjectName>HSMobileOpsCountOpen</ObjectName>
-			<ObjectType>MenuItemDisplay</ObjectType>
-			<Forms />
-		</AxSecurityEntryPointReference>
-		<AxSecurityEntryPointReference>
-			<Name>HSMobileOpsCountTransferring</Name>
-			<Grant>
-				<Read>Allow</Read>
-			</Grant>
-			<ObjectName>HSMobileOpsCountTransferring</ObjectName>
-			<ObjectType>MenuItemDisplay</ObjectType>
-			<Forms />
-		</AxSecurityEntryPointReference>
-		<AxSecurityEntryPointReference>
-			<Name>HSMobileOpsCountDuplicates</Name>
-			<Grant>
-				<Read>Allow</Read>
-			</Grant>
-			<ObjectName>HSMobileOpsCountDuplicates</ObjectName>
-			<ObjectType>MenuItemDisplay</ObjectType>
-			<Forms />
-		</AxSecurityEntryPointReference>
 	</EntryPoints>
 	<FormControlOverrides />
 </AxSecurityPrivilege>

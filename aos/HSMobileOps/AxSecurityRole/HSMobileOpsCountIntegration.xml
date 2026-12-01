@@ -7,9 +7,6 @@
 	<Duties />
 	<Privileges>
 		<AxSecurityPrivilegeReference>
-			<Name>HSMobileOpsCountRequestApi</Name>
-		</AxSecurityPrivilegeReference>
-		<AxSecurityPrivilegeReference>
 			<Name>HSMobileOpsCountJournalApi</Name>
 		</AxSecurityPrivilegeReference>
 		<AxSecurityPrivilegeReference>

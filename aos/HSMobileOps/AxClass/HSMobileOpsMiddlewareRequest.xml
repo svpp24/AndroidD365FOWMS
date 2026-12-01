@@ -8,7 +8,7 @@
 /// licence is for the whole installation); postQueue:
 /// DataAreaId, State (Failed, Waiting or All) and Top; retryPosting and cancelPosting: DataAreaId
 /// and Id (the posting's RecId), and for cancelPosting an optional Reason; cleanUp: DataAreaId,
-/// PostedDays, FailedDays and CountStageDays (0 skips a kind).
+/// PostedDays and FailedDays (0 skips a kind).
 /// </summary>
 [DataContractAttribute]
 class HSMobileOpsMiddlewareRequest
@@ -112,19 +112,6 @@ class HSMobileOpsMiddlewareRequest
     {
         failedDays = _value;
         return failedDays;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>parmCountStageDays</Name>
-				<Source><![CDATA[
-
-    /// <summary>cleanUp: days the counted lines of a transferred or cancelled stock count stay; 0 keeps them.</summary>
-    [DataMemberAttribute('CountStageDays')]
-    public int parmCountStageDays(int _value = countStageDays)
-    {
-        countStageDays = _value;
-        return countStageDays;
     }
 ]]></Source>
 			</Method>

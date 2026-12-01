@@ -133,63 +133,6 @@ class HSMobileOpsSkuPageService
 ]]></Source>
 			</Method>
 			<Method>
-				<Name>reportSync</Name>
-				<Source><![CDATA[
-
-    /// <summary>
-    /// A handheld's report at the end of an item sync, finished or failed - what Mobile sync
-    /// health shows (HSMobileOpsDeviceSync). Bookkeeping only: it never changes what a device gets.
-    /// </summary>
-    public HSMobileOpsSkuPageResponse reportSync(HSMobileOpsSkuSyncReport _request)
-    {
-        HSMobileOpsSkuPageResponse response = new HSMobileOpsSkuPageResponse();
-
-        response.parmSuccess(false);
-        response.parmServerUtc(DateTimeUtil::toStr(DateTimeUtil::utcNow()));
-        if (!_request || !_request.parmDeviceId() || strLen(_request.parmDeviceId()) > 64
-            || !_request.parmDataAreaId() || !CompanyInfo::findDataArea(_request.parmDataAreaId()).RecId)
-        {
-            response.parmErrorCode('INVALID_REQUEST');
-            return response;
-        }
-        changecompany (_request.parmDataAreaId())
-        {
-            HSMobileOpsDeviceSync::report(_request);
-        }
-        response.parmSuccess(true);
-        return response;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>heartbeat</Name>
-				<Source><![CDATA[
-    /// <summary>
-    /// A handheld's check-in, every 15 minutes or so (16 Nov 2026): seen now, and its posting queue -
-    /// what Sync health shows. Bookkeeping only.
-    /// </summary>
-    public HSMobileOpsSkuPageResponse heartbeat(HSMobileOpsDeviceHeartbeat _request)
-    {
-        HSMobileOpsSkuPageResponse response = new HSMobileOpsSkuPageResponse();
-
-        response.parmSuccess(false);
-        response.parmServerUtc(DateTimeUtil::toStr(DateTimeUtil::utcNow()));
-        if (!_request || !_request.parmDeviceId() || strLen(_request.parmDeviceId()) > 64
-            || !_request.parmDataAreaId() || !CompanyInfo::findDataArea(_request.parmDataAreaId()).RecId)
-        {
-            response.parmErrorCode('INVALID_REQUEST');
-            return response;
-        }
-        changecompany (_request.parmDataAreaId())
-        {
-            HSMobileOpsDeviceSync::heartbeat(_request);
-        }
-        response.parmSuccess(true);
-        return response;
-    }
-]]></Source>
-			</Method>
-			<Method>
 				<Name>storesPage</Name>
 				<Source><![CDATA[
 
@@ -1126,12 +1069,11 @@ class HSMobileOpsSkuPageService
         container               coded;
         boolean                 own;
 
-        while select FromUnitOfMeasure, ToUnitOfMeasure from conversion
+        while select FromUnitOfMeasure, ToUnitOfMeasure, Factor, Numerator, Denominator, InnerOffset, OuterOffset from conversion
             where conversion.Product == _inventTable.Product
         {
             own = true;
-            ownUnits += [HSMobileOpsSkuPageService::symbolOf(conversion.FromUnitOfMeasure, _symbols),
-                         HSMobileOpsSkuPageService::symbolOf(conversion.ToUnitOfMeasure, _symbols)];
+            ownUnits += [HSMobileOpsSkuPageService::ownConversion(conversion, _symbols)];
         }
         while select UnitID from barcode
             group by barcode.UnitID
@@ -1146,12 +1088,75 @@ class HSMobileOpsSkuPageService
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>ownConversion</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// [from, to, factor] of a product-specific conversion: 1 from = factor to. Factor 0 when it is not
+    /// a plain factor (offsets, or a fraction) - only D365FO's converter works those out.
+    /// </summary>
+    private static container ownConversion(UnitOfMeasureConversion _conversion, Map _symbols)
+    {
+        boolean plain = _conversion.Factor > 0 && !_conversion.InnerOffset && !_conversion.OuterOffset
+            && _conversion.Numerator == _conversion.Denominator;
+
+        return [HSMobileOpsSkuPageService::symbolOf(_conversion.FromUnitOfMeasure, _symbols),
+                HSMobileOpsSkuPageService::symbolOf(_conversion.ToUnitOfMeasure, _symbols),
+                plain ? _conversion.Factor : 0];
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>ownFactor</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// 1 _from = ? _to by the item's own conversion between exactly these two units (either way
+    /// round). 0 when there is none, it is not a plain factor, or it is not exact at _to's decimals
+    /// (D365FO's converter would round it): the caller then asks the converter, as before.
+    /// </summary>
+    private static real ownFactor(container _own, str _from, str _to, Map _decimals)
+    {
+        container conv;
+        real      factor;
+        int       i;
+
+        for (i = 1; i <= conLen(_own); i++)
+        {
+            conv = conPeek(_own, i);
+            if (conPeek(conv, 3) <= 0)
+            {
+                continue;
+            }
+            if (conPeek(conv, 1) == _from && conPeek(conv, 2) == _to)
+            {
+                factor = conPeek(conv, 3);
+            }
+            else if (conPeek(conv, 1) == _to && conPeek(conv, 2) == _from)
+            {
+                factor = 1 / conPeek(conv, 3);
+            }
+            else
+            {
+                continue;
+            }
+            if (!_decimals.exists(_to))
+            {
+                _decimals.insert(_to, UnitOfMeasure::findBySymbol(_to).DecimalPrecision);
+            }
+            return abs(decRound(factor, _decimals.lookup(_to)) - factor) < 0.0000000001 ? factor : 0;
+        }
+        return 0;
+    }
+]]></Source>
+			</Method>
+			<Method>
 				<Name>ownUnitsBetween</Name>
 				<Source><![CDATA[
 
     /// <summary>
-    /// The units of each item's own (product-specific) conversions, for the items from _first to
-    /// _last: item -> [unit, unit, ...]. Items with none are not in the map.
+    /// The item's own (product-specific) conversions, for the items from _first to _last:
+    /// item -> [[from, to, factor], ...] (ownConversion). Items with none are not in the map.
     /// </summary>
     private static Map ownUnitsBetween(ItemId _first, ItemId _last, Map _symbols)
     {
@@ -1163,12 +1168,11 @@ class HSMobileOpsSkuPageService
         while select ItemId from inventTable
             where inventTable.ItemId >= _first
                && inventTable.ItemId <= _last
-            join FromUnitOfMeasure, ToUnitOfMeasure from conversion
+            join FromUnitOfMeasure, ToUnitOfMeasure, Factor, Numerator, Denominator, InnerOffset, OuterOffset from conversion
                 where conversion.Product == inventTable.Product
         {
             units = own.exists(inventTable.ItemId) ? own.lookup(inventTable.ItemId) : conNull();
-            units += [HSMobileOpsSkuPageService::symbolOf(conversion.FromUnitOfMeasure, _symbols),
-                      HSMobileOpsSkuPageService::symbolOf(conversion.ToUnitOfMeasure, _symbols)];
+            units += [HSMobileOpsSkuPageService::ownConversion(conversion, _symbols)];
             own.insert(inventTable.ItemId, units);
         }
         return own;
@@ -1236,6 +1240,7 @@ class HSMobileOpsSkuPageService
         str                         key;
         real                        factor;
         real                        inverse;
+        container                   ownConv;
         int                         units;
         int                         i;
 
@@ -1244,7 +1249,9 @@ class HSMobileOpsSkuPageService
         candidates.add(_salesUnit);
         for (i = 1; i <= conLen(_ownUnits); i++)
         {
-            candidates.add(conPeek(_ownUnits, i));
+            ownConv = conPeek(_ownUnits, i);
+            candidates.add(conPeek(ownConv, 1));
+            candidates.add(conPeek(ownConv, 2));
         }
         for (i = 1; i <= conLen(_barcodeUnits); i++)
         {
@@ -1272,7 +1279,23 @@ class HSMobileOpsSkuPageService
             else
             {
                 key = unit + '>' + inventUnit;
-                if (!_own && _factors.exists(key))
+                if (_own)
+                {
+                    // The item's own conversion between the two units, read with the page, instead of
+                    // D365FO's converter (a few queries per unit; 1 Dec 2026: most of a full UNITS read).
+                    // Only when it is exact: anything else still goes to the converter below.
+                    factor = HSMobileOpsSkuPageService::ownFactor(_ownUnits, unit, inventUnit, _decimals);
+                    if (factor > 0 && factor < 1)
+                    {
+                        inverse = HSMobileOpsSkuPageService::ownFactor(_ownUnits, inventUnit, unit, _decimals);
+                        factor = inverse > 0 ? 1 / inverse : 0;
+                    }
+                }
+                if (factor > 0)
+                {
+                    // the item's own conversion, exact
+                }
+                else if (!_own && _factors.exists(key))
                 {
                     factor = _factors.lookup(key);
                 }

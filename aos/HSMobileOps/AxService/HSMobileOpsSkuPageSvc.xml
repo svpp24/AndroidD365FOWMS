@@ -9,13 +9,5 @@
 			<Name>getSkuPage</Name>
 			<Method>getSkuPage</Method>
 		</AxServiceOperation>
-		<AxServiceOperation>
-			<Name>reportSync</Name>
-			<Method>reportSync</Method>
-		</AxServiceOperation>
-		<AxServiceOperation>
-			<Name>heartbeat</Name>
-			<Method>heartbeat</Method>
-		</AxServiceOperation>
 	</ServiceOperations>
 </AxService>

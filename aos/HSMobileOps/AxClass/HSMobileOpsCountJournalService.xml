@@ -9,11 +9,11 @@
 /// are not D365FO dimensions - and sends one total per stock (item, product dimensions, batch,
 /// serial, location) for one store.
 ///
-/// getOnHand: D365FO's on-hand of each stock, as HSMobileOpsCountControl::onHand reads it, and
+/// getOnHand: D365FO's on-hand of each stock, as HSMobileOpsCountJournalWriter::onHand reads it, and
 /// the item's unit cost price at the store (InventTable.costPcsPrice), in one call for a whole count.
 /// writeJournal: the totals into a new counting journal, or into the given one in place of its
 /// lines (a retry writes the same journal again), each written as the store journal writes a
-/// stock's kept counts (HSMobileOpsCountStoreJournalEngine::writeTotal). postJournal: posts it.
+/// stock's kept counts (HSMobileOpsCountJournalWriter::writeTotal). postJournal: posts it.
 /// journalStatus: whether journals exist, are posted, and their lines.
 ///
 /// Privilege HSMobileOpsCountJournalApi, role HSMobileOpsCountIntegration. New service only: no
@@ -116,7 +116,7 @@ class HSMobileOpsCountJournalService
                     continue;
                 }
                 values = HSMobileOpsCountJournalService::keyValues(jKey);
-                onHand = HSMobileOpsCountControl::onHand(HSMobileOpsCountJournalService::keyOf(values), store);
+                onHand = HSMobileOpsCountJournalWriter::onHand(HSMobileOpsCountJournalService::keyOf(values), store);
                 row = new Newtonsoft.Json.Linq.JObject();
                 HSMobileOpsCountJournalService::putKey(row, values);
                 HSMobileOpsCountJournalService::putToken(row, 'OnHand', HSMobileOpsCountJournalService::num(onHand));
@@ -236,7 +236,7 @@ class HSMobileOpsCountJournalService
                     badCount++;
                     continue;
                 }
-                stockKey = HSMobileOpsCountControl::stockKey(HSMobileOpsCountJournalService::keyOf(values));
+                stockKey = HSMobileOpsCountJournalWriter::stockKey(HSMobileOpsCountJournalService::keyOf(values));
                 if (!totals.exists(stockKey))
                 {
                     totals.insert(stockKey, 0);
@@ -324,7 +324,7 @@ class HSMobileOpsCountJournalService
                 while (keyEnumerator.moveNext())
                 {
                     stockKey = keyEnumerator.current();
-                    [linesWritten, lineNum] = HSMobileOpsCountStoreJournalEngine::writeTotal(journalTable,
+                    [linesWritten, lineNum] = HSMobileOpsCountJournalWriter::writeTotal(journalTable,
                         HSMobileOpsCountJournalService::keyOf(stocks.lookup(stockKey)), store, totals.lookup(stockKey), ownBatches, lineNum);
                 }
 
@@ -360,7 +360,7 @@ class HSMobileOpsCountJournalService
 
     /// <summary>
     /// Posts the counting journal JournalId, as the store journal posts
-    /// (HSMobileOpsCountStoreJournalEngine::post). One posted already answers Posted, so a retry
+    /// (D365FO's journal posting). One posted already answers Posted, so a retry
     /// is safe. POST_FAILED with what D365FO said when it does not post.
     /// </summary>
     [Wrappable(false), Hookable(false)]
@@ -500,7 +500,7 @@ class HSMobileOpsCountJournalService
 
     /// <summary>
     /// A new counting journal for the store, on the first counting journal name, as
-    /// HSMobileOpsCountControl::transfer makes one; it carries the store, as the wall to wall
+    /// The journal is made here; it carries the store, as the wall to wall
     /// count's journal does. Called inside a transaction.
     /// </summary>
     private static InventJournalTable newJournal(InventLocationId _store, str _reference)
@@ -592,12 +592,12 @@ class HSMobileOpsCountJournalService
 				<Source><![CDATA[
 
     /// <summary>
-    /// The stock of keyValues as a staged line buffer, never saved: what HSMobileOpsCountControl
-    /// (onHand, stockKey, addLine) and the store journal's spreading read a stock from.
+    /// The stock of keyValues as an in-memory buffer, never saved: what HSMobileOpsCountJournalWriter
+    /// (onHand, stockKey, writeTotal) reads a stock from.
     /// </summary>
-    private static HSMobileOpsCountStageLine keyOf(container _values)
+    private static HSMobileOpsCountStockTmp keyOf(container _values)
     {
-        HSMobileOpsCountStageLine stock;
+        HSMobileOpsCountStockTmp stock;
 
         stock.clear();
         stock.ItemId         = conPeek(_values, 1);

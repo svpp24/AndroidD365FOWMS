@@ -11,12 +11,6 @@
 			<Name>HSMobileOpsPostQueueInquire</Name>
 		</AxSecurityPrivilegeReference>
 		<AxSecurityPrivilegeReference>
-			<Name>HSMobileOpsCountControlCenterInquire</Name>
-		</AxSecurityPrivilegeReference>
-		<AxSecurityPrivilegeReference>
-			<Name>HSMobileOpsCycleWarehouseInquire</Name>
-		</AxSecurityPrivilegeReference>
-		<AxSecurityPrivilegeReference>
 			<Name>HSMobileOpsPostLogView</Name>
 		</AxSecurityPrivilegeReference>
 	</Privileges>

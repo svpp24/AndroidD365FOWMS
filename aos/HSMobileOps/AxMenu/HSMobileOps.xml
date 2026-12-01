@@ -11,29 +11,6 @@
 		</AxMenuElement>
 		<AxMenuElement xmlns=""
 			i:type="AxMenuElementSubMenu">
-			<Name>Counting</Name>
-			<Label>Counting</Label>
-			<Elements>
-				<AxMenuElement xmlns=""
-					i:type="AxMenuElementMenuItem">
-					<Name>HSMobileOpsCountControlCenter</Name>
-					<MenuItemName>HSMobileOpsCountControlCenter</MenuItemName>
-				</AxMenuElement>
-				<AxMenuElement xmlns=""
-					i:type="AxMenuElementMenuItem">
-					<Name>HSMobileOpsCountBinLine</Name>
-					<MenuItemName>HSMobileOpsCountBinLine</MenuItemName>
-				</AxMenuElement>
-				<AxMenuElement xmlns=""
-					i:type="AxMenuElementMenuItem">
-					<Name>HSMobileOpsCountStoreJournalPostBatch</Name>
-					<MenuItemName>HSMobileOpsCountStoreJournalPostBatch</MenuItemName>
-					<MenuItemType>Action</MenuItemType>
-				</AxMenuElement>
-			</Elements>
-		</AxMenuElement>
-		<AxMenuElement xmlns=""
-			i:type="AxMenuElementSubMenu">
 			<Name>Inquiries</Name>
 			<Label>Inquiries</Label>
 			<Elements>
@@ -41,11 +18,6 @@
 					i:type="AxMenuElementMenuItem">
 					<Name>HSMobileOpsPostQueue</Name>
 					<MenuItemName>HSMobileOpsPostQueue</MenuItemName>
-				</AxMenuElement>
-				<AxMenuElement xmlns=""
-					i:type="AxMenuElementMenuItem">
-					<Name>HSMobileOpsSyncHealth</Name>
-					<MenuItemName>HSMobileOpsSyncHealth</MenuItemName>
 				</AxMenuElement>
 			</Elements>
 		</AxMenuElement>
@@ -87,38 +59,6 @@
 							i:type="AxMenuElementMenuItem">
 							<Name>HSMobileOpsWarehouseControl</Name>
 							<MenuItemName>HSMobileOpsWarehouseControl</MenuItemName>
-						</AxMenuElement>
-					</Elements>
-				</AxMenuElement>
-				<AxMenuElement xmlns=""
-					i:type="AxMenuElementSubMenu">
-					<Name>SetupCounting</Name>
-					<Label>Counting</Label>
-					<Elements>
-						<AxMenuElement xmlns=""
-							i:type="AxMenuElementMenuItem">
-							<Name>HSMobileOpsCountTypeSetup</Name>
-							<MenuItemName>HSMobileOpsCountTypeSetup</MenuItemName>
-						</AxMenuElement>
-						<AxMenuElement xmlns=""
-							i:type="AxMenuElementMenuItem">
-							<Name>HSMobileOpsCountTolerance</Name>
-							<MenuItemName>HSMobileOpsCountTolerance</MenuItemName>
-						</AxMenuElement>
-						<AxMenuElement xmlns=""
-							i:type="AxMenuElementMenuItem">
-							<Name>HSMobileOpsCountWarehouse</Name>
-							<MenuItemName>HSMobileOpsCountWarehouse</MenuItemName>
-						</AxMenuElement>
-						<AxMenuElement xmlns=""
-							i:type="AxMenuElementMenuItem">
-							<Name>HSMobileOpsCountStore</Name>
-							<MenuItemName>HSMobileOpsCountStore</MenuItemName>
-						</AxMenuElement>
-						<AxMenuElement xmlns=""
-							i:type="AxMenuElementMenuItem">
-							<Name>HSMobileOpsCountBin</Name>
-							<MenuItemName>HSMobileOpsCountBin</MenuItemName>
 						</AxMenuElement>
 					</Elements>
 				</AxMenuElement>

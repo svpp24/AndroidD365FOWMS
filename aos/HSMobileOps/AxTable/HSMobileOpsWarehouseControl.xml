@@ -165,41 +165,6 @@ public class HSMobileOpsWarehouseControl extends common
     }
 ]]></Source>
 			</Method>
-			<Method>
-				<Name>deviceState</Name>
-				<Source><![CDATA[
-
-    /// <summary>The handhelds that last synced in this warehouse: how many, and how many need a look.</summary>
-    public display str deviceState()
-    {
-        HSMobileOpsDeviceSync device;
-        int                   total;
-        int                   failing;
-        int                   stale;
-
-        while select device
-            where device.Warehouse == this.Warehouse
-        {
-            total++;
-            if (device.isFailing())
-            {
-                failing++;
-            }
-            else if (device.isStale())
-            {
-                stale++;
-            }
-        }
-        if (!total)
-        {
-            return '';
-        }
-        return strFmt('%1 devices', total)
-            + (failing ? strFmt(', %1 failing', failing) : '')
-            + (stale ? strFmt(', %1 stale', stale) : '');
-    }
-]]></Source>
-			</Method>
 		</Methods>
 	</SourceCode>
 	<Label>Warehouse control</Label>

@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsCountStockTmp</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// One stock as the counting journal service receives it (item, product dimensions, batch,
+/// serial, location) - in memory only, never saved (HSMobileOpsCountJournalWriter).
+/// </summary>
+public class HSMobileOpsCountStockTmp extends common
+{
+}
+]]></Declaration>
+		<Methods />
+	</SourceCode>
+	<Label>Mobile counted stock</Label>
+	<TableType>InMemory</TableType>
+	<TitleField1>ItemId</TitleField1>
+	<CacheLookup>None</CacheLookup>
+	<Fields>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ItemId</Name>
+			<AllowEdit>No</AllowEdit>
+			<ExtendedDataType>ItemId</ExtendedDataType>
+			<Label>Item</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>ConfigId</Name>
+			<AllowEdit>No</AllowEdit>
+			<ExtendedDataType>EcoResItemConfigurationName</ExtendedDataType>
+			<Label>Configuration</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>InventSizeId</Name>
+			<AllowEdit>No</AllowEdit>
+			<ExtendedDataType>EcoResItemSizeName</ExtendedDataType>
+			<Label>Size</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>InventColorId</Name>
+			<AllowEdit>No</AllowEdit>
+			<ExtendedDataType>EcoResItemColorName</ExtendedDataType>
+			<Label>Color</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>InventStyleId</Name>
+			<AllowEdit>No</AllowEdit>
+			<ExtendedDataType>EcoResItemStyleName</ExtendedDataType>
+			<Label>Style</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>InventBatchId</Name>
+			<AllowEdit>No</AllowEdit>
+			<ExtendedDataType>InventBatchId</ExtendedDataType>
+			<Label>Batch</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>InventSerialId</Name>
+			<AllowEdit>No</AllowEdit>
+			<ExtendedDataType>InventSerialId</ExtendedDataType>
+			<Label>Serial</Label>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>WMSLocationId</Name>
+			<AllowEdit>No</AllowEdit>
+			<ExtendedDataType>WMSLocationId</ExtendedDataType>
+			<Label>Location</Label>
+		</AxTableField>
+	</Fields>
+	<FullTextIndexes />
+	<Indexes />
+	<Mappings />
+	<Relations />
+	<StateMachines />
+</AxTable>

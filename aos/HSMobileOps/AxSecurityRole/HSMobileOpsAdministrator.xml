@@ -14,31 +14,10 @@
 	</Duties>
 	<Privileges>
 		<AxSecurityPrivilegeReference>
-			<Name>HSMobileOpsCountToleranceMaintain</Name>
-		</AxSecurityPrivilegeReference>
-		<AxSecurityPrivilegeReference>
-			<Name>HSMobileOpsCountControlCenterMaintain</Name>
-		</AxSecurityPrivilegeReference>
-		<AxSecurityPrivilegeReference>
-			<Name>HSMobileOpsCountTypeSetupMaintain</Name>
-		</AxSecurityPrivilegeReference>
-		<AxSecurityPrivilegeReference>
 			<Name>HSMobileOpsWarehouseControlMaintain</Name>
 		</AxSecurityPrivilegeReference>
 		<AxSecurityPrivilegeReference>
-			<Name>HSMobileOpsSyncHealthView</Name>
-		</AxSecurityPrivilegeReference>
-		<AxSecurityPrivilegeReference>
 			<Name>HSMobileOpsProcessSetupMaintain</Name>
-		</AxSecurityPrivilegeReference>
-		<AxSecurityPrivilegeReference>
-			<Name>HSMobileOpsCountWarehouseMaintain</Name>
-		</AxSecurityPrivilegeReference>
-		<AxSecurityPrivilegeReference>
-			<Name>HSMobileOpsCountBinMaintain</Name>
-		</AxSecurityPrivilegeReference>
-		<AxSecurityPrivilegeReference>
-			<Name>HSMobileOpsCountBinLineView</Name>
 		</AxSecurityPrivilegeReference>
 		<AxSecurityPrivilegeReference>
 			<Name>HSMobileOpsPostQueueView</Name>

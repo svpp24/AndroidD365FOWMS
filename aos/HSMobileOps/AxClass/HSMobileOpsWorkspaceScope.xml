@@ -83,32 +83,6 @@ public final class HSMobileOpsWorkspaceScope
     }
 ]]></Source>
 			</Method>
-			<Method>
-				<Name>countMaster</Name>
-				<Source><![CDATA[
-    /// <summary>
-    /// Store range for the stock count tiles.
-    /// </summary>
-    [QueryRangeFunction]
-    public static str countMaster()
-    {
-        return HSMobileOpsWorkspaceScope::warehouseRange('HSMobileOpsCountMaster');
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>countWarehouse</Name>
-				<Source><![CDATA[
-    /// <summary>
-    /// Store range for the cycle count tile.
-    /// </summary>
-    [QueryRangeFunction]
-    public static str countWarehouse()
-    {
-        return HSMobileOpsWorkspaceScope::warehouseRange('HSMobileOpsCountWarehouse');
-    }
-]]></Source>
-			</Method>
 		</Methods>
 	</SourceCode>
 </AxClass>

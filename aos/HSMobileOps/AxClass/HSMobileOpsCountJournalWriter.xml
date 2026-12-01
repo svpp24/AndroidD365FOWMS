@@ -1,0 +1,483 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsCountJournalWriter</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Writes counted totals into a D365FO counting journal and reads on-hand, for the counting
+/// journal service the middleware calls (HSMobileOpsCountJournalService). Taken over from the
+/// removed store-count classes (1 Dec 2026) unchanged: a total counted without the batch, serial
+/// or location the stock is held under is spread over the store's stock records (earliest expiry
+/// first); otherwise one line on the stock record it matches, with D365FO's own dimensions.
+/// </summary>
+class HSMobileOpsCountJournalWriter
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>stockKey</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// What makes two counted lines "the same stock": item, product dimensions, batch, serial and
+    /// location.
+    /// </summary>
+    public static str stockKey(HSMobileOpsCountStockTmp _line)
+    {
+        return strUpr(strFmt('%1|%2|%3|%4|%5|%6|%7|%8', _line.ItemId, _line.ConfigId, _line.InventSizeId,
+            _line.InventColorId, _line.InventStyleId, _line.InventBatchId, _line.InventSerialId, _line.WMSLocationId));
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>onHand</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// D365FO's physical on-hand of the line's stock in the warehouse: its item, and each of
+    /// product dimensions, batch, serial and location the line names (a blank one is all of them).
+    /// </summary>
+    public static InventQty onHand(HSMobileOpsCountStockTmp _line, InventLocationId _store)
+    {
+        InventSum inventSum;
+        InventDim inventDim;
+
+        select sum(PhysicalInvent) from inventSum
+            where inventSum.ItemId == _line.ItemId
+               && inventSum.Closed == NoYes::No
+            exists join inventDim
+                where inventDim.inventDimId      == inventSum.InventDimId
+                   && inventDim.InventLocationId == _store
+                   && (_line.WMSLocationId  == '' || inventDim.wMSLocationId  == _line.WMSLocationId)
+                   && (_line.ConfigId       == '' || inventDim.configId       == _line.ConfigId)
+                   && (_line.InventSizeId   == '' || inventDim.InventSizeId   == _line.InventSizeId)
+                   && (_line.InventColorId  == '' || inventDim.InventColorId  == _line.InventColorId)
+                   && (_line.InventStyleId  == '' || inventDim.InventStyleId  == _line.InventStyleId)
+                   && (_line.InventBatchId  == '' || inventDim.inventBatchId  == _line.InventBatchId)
+                   && (_line.InventSerialId == '' || inventDim.inventSerialId == _line.InventSerialId);
+        return inventSum.PhysicalInvent;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>stockRecord</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The store's one stock record of the counted line, matched as onHand does: each product
+    /// dimension, batch, serial and location the line names, a blank one any. None when several
+    /// match (test, 26 Nov 2026: an item counted without a batch had 12 batches at AAC - putting
+    /// the count on one batch would leave the others' stock untouched).
+    /// </summary>
+    public static InventSum stockRecord(HSMobileOpsCountStockTmp _line, InventLocationId _store)
+    {
+        InventSum inventSum;
+        InventSum none;
+        InventDim inventDim;
+
+        select count(RecId) from inventSum
+            where inventSum.ItemId == _line.ItemId
+               && inventSum.Closed == NoYes::No
+               && inventSum.PhysicalInvent > 0
+            exists join inventDim
+                where inventDim.inventDimId      == inventSum.InventDimId
+                   && inventDim.InventLocationId == _store
+                   && (_line.WMSLocationId  == '' || inventDim.wMSLocationId  == _line.WMSLocationId)
+                   && (_line.ConfigId       == '' || inventDim.configId       == _line.ConfigId)
+                   && (_line.InventSizeId   == '' || inventDim.InventSizeId   == _line.InventSizeId)
+                   && (_line.InventColorId  == '' || inventDim.InventColorId  == _line.InventColorId)
+                   && (_line.InventStyleId  == '' || inventDim.InventStyleId  == _line.InventStyleId)
+                   && (_line.InventBatchId  == '' || inventDim.inventBatchId  == _line.InventBatchId)
+                   && (_line.InventSerialId == '' || inventDim.inventSerialId == _line.InventSerialId);
+        if (inventSum.RecId != 1)
+        {
+            return none;
+        }
+        select firstonly inventSum order by PhysicalInvent desc
+            where inventSum.ItemId == _line.ItemId
+               && inventSum.Closed == NoYes::No
+               && inventSum.PhysicalInvent > 0
+            exists join inventDim
+                where inventDim.inventDimId      == inventSum.InventDimId
+                   && inventDim.InventLocationId == _store
+                   && (_line.WMSLocationId  == '' || inventDim.wMSLocationId  == _line.WMSLocationId)
+                   && (_line.ConfigId       == '' || inventDim.configId       == _line.ConfigId)
+                   && (_line.InventSizeId   == '' || inventDim.InventSizeId   == _line.InventSizeId)
+                   && (_line.InventColorId  == '' || inventDim.InventColorId  == _line.InventColorId)
+                   && (_line.InventStyleId  == '' || inventDim.InventStyleId  == _line.InventStyleId)
+                   && (_line.InventBatchId  == '' || inventDim.inventBatchId  == _line.InventBatchId)
+                   && (_line.InventSerialId == '' || inventDim.inventSerialId == _line.InventSerialId);
+        return inventSum;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addLine</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A new counting journal line for stock counted at the store: on the stock record that
+    /// matches (so its inventory status and other dimensions are D365FO's own), with D365FO's
+    /// on-hand; stock D365FO has none of gets a new dimension and on-hand 0.
+    /// </summary>
+    public static void addLine(InventJournalTable _journalTable, LineNum _lineNum, HSMobileOpsCountStockTmp _counted,
+        InventLocationId _store, InventQty _qty)
+    {
+        InventJournalTrans journalTrans;
+        InventSum          inventSum;
+        InventDim          inventDim;
+        InventDim          lineDim;
+
+        select firstonly inventSum order by PhysicalInvent desc
+            where inventSum.ItemId == _counted.ItemId
+               && inventSum.Closed == NoYes::No
+            exists join inventDim
+                where inventDim.inventDimId      == inventSum.InventDimId
+                   && inventDim.InventLocationId == _store
+                   && inventDim.wMSLocationId    == _counted.WMSLocationId
+                   && inventDim.inventBatchId    == _counted.InventBatchId
+                   && inventDim.inventSerialId   == _counted.InventSerialId
+                   && inventDim.configId         == _counted.ConfigId
+                   && inventDim.InventSizeId     == _counted.InventSizeId
+                   && inventDim.InventColorId    == _counted.InventColorId
+                   && inventDim.InventStyleId    == _counted.InventStyleId;
+
+        if (!inventSum.RecId)
+        {
+            // The count names no batch, serial or location the stock carries (25 Nov 2026: the line
+            // took a new blank dimension with on-hand 0 while the item had 59 at the store, so
+            // posting would have added the count on top): the stock record a blank matches.
+            inventSum = HSMobileOpsCountJournalWriter::stockRecord(_counted, _store);
+        }
+        if (inventSum.RecId)
+        {
+            lineDim = InventDim::find(inventSum.InventDimId);
+        }
+        else
+        {
+            lineDim.clear();
+            lineDim.InventSiteId     = InventLocation::find(_store).InventSiteId;
+            lineDim.InventLocationId = _store;
+            lineDim.wMSLocationId    = _counted.WMSLocationId;
+            lineDim.inventBatchId    = _counted.InventBatchId;
+            lineDim.inventSerialId   = _counted.InventSerialId;
+            lineDim.configId         = _counted.ConfigId;
+            lineDim.InventSizeId     = _counted.InventSizeId;
+            lineDim.InventColorId    = _counted.InventColorId;
+            lineDim.InventStyleId    = _counted.InventStyleId;
+            if (lineDim.wMSLocationId
+             && InventDimGroupSetup::newItemId(_counted.ItemId).isDimensionActive(fieldNum(InventDim, InventStatusId)))
+            {
+                lineDim.InventStatusId = InventLocation::find(_store).DefaultStatusId;
+                if (!lineDim.InventStatusId)
+                {
+                    lineDim.InventStatusId = WHSParameters::find().DefaultStatusId;
+                }
+                if (!lineDim.InventStatusId)
+                {
+                    // Neither sets a default (test, 13 Oct: AAC is not WHS-enabled - the line had no
+                    // status): the status the item's own stock carries, at this store first.
+                    lineDim.InventStatusId = HSMobileOpsCountJournalWriter::itemStatus(_counted.ItemId, _store);
+                }
+                if (!lineDim.InventStatusId)
+                {
+                    lineDim.InventStatusId = HSMobileOpsCountJournalWriter::itemStatus(_counted.ItemId, '');
+                }
+            }
+            lineDim = InventDim::findOrCreate(lineDim);
+        }
+
+        journalTrans.clear();
+        journalTrans.initValue();
+        journalTrans.initFromInventJournalTable(_journalTable);
+        journalTrans.LineNum      = _lineNum;
+        journalTrans.TransDate    = DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
+        journalTrans.ItemId       = _counted.ItemId;
+        journalTrans.initFromInventTable(InventTable::find(_counted.ItemId));
+        journalTrans.InventDimId  = lineDim.inventDimId;
+        journalTrans.InventOnHand = inventSum.RecId ? inventSum.PhysicalInvent : 0;
+        journalTrans.Counted      = _qty;
+        journalTrans.Qty          = _qty - journalTrans.InventOnHand;
+        journalTrans.insert();
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>itemStatus</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The inventory status the item's stock carries - at <paramref name="_store"/>, or anywhere when blank.
+    /// </summary>
+    public static WHSInventStatusId itemStatus(ItemId _itemId, InventLocationId _store)
+    {
+        InventSum inventSum;
+        InventDim inventDim;
+
+        if (_store)
+        {
+            select firstonly InventStatusId from inventDim
+                where inventDim.InventStatusId   != ''
+                   && inventDim.InventLocationId == _store
+                exists join inventSum
+                    where inventSum.InventDimId == inventDim.inventDimId
+                       && inventSum.ItemId      == _itemId
+                       && inventSum.Closed      == NoYes::No;
+        }
+        else
+        {
+            select firstonly InventStatusId from inventDim
+                where inventDim.InventStatusId != ''
+                exists join inventSum
+                    where inventSum.InventDimId == inventDim.inventDimId
+                       && inventSum.ItemId      == _itemId
+                       && inventSum.Closed      == NoYes::No;
+        }
+        return inventDim.InventStatusId;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeTotal</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A counted total with no staged line behind it (HSMobileOpsCountJournalService: the inventory
+    /// hub sends one total per stock): _key carries the stock - item, product dimensions, batch,
+    /// serial, location - and is never saved. Written as syncLines writes a stock's kept counts:
+    /// spread over the store's stock records when counted without the batch, serial or location
+    /// they are held under (batches in _ownBatches, item|batch upper case, are left to their own
+    /// totals), else one line on the stock record it matches (addLine). A total that lands on a
+    /// line already in the journal adds to it. Called inside a transaction. Returns
+    /// [lines written, last line number].
+    /// </summary>
+    public static container writeTotal(InventJournalTable _journal, HSMobileOpsCountStockTmp _key, InventLocationId _store,
+        InventQty _total, Set _ownBatches, LineNum _lineNum)
+    {
+        List               spread;
+        InventJournalTrans journalTrans;
+        LineNum            lineNum = _lineNum;
+
+        spread = HSMobileOpsCountJournalWriter::spreadRecordsAt(_key, _store,
+            _ownBatches != null ? _ownBatches : new Set(Types::String));
+        if (spread.elements())
+        {
+            return HSMobileOpsCountJournalWriter::spreadLines(_journal, _key, _store, spread, _total, true, lineNum);
+        }
+        journalTrans = HSMobileOpsCountJournalWriter::findJournalLine(_journal.JournalId, _key, _store);
+        if (journalTrans.RecId)
+        {
+            journalTrans.Counted = journalTrans.Counted + _total;
+            journalTrans.modifiedField(fieldNum(InventJournalTrans, Counted));
+            journalTrans.update();
+            return [1, lineNum];
+        }
+        lineNum++;
+        HSMobileOpsCountJournalWriter::addLine(_journal, lineNum, _key, _store, _total);
+        return [1, lineNum];
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>findJournalLine</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The store journal's line for this stock: its item, product dimensions, batch, serial and
+    /// location at the store.
+    /// </summary>
+    private static InventJournalTrans findJournalLine(InventJournalId _journalId, HSMobileOpsCountStockTmp _sample, InventLocationId _store)
+    {
+        InventJournalTrans journalTrans;
+        InventDim          inventDim;
+        InventSum          stock;
+
+        select forUpdate firstonly journalTrans
+            where journalTrans.JournalId == _journalId
+               && journalTrans.ItemId    == _sample.ItemId
+            exists join inventDim
+                where inventDim.inventDimId      == journalTrans.InventDimId
+                   && inventDim.InventLocationId == _store
+                   && inventDim.wMSLocationId    == _sample.WMSLocationId
+                   && inventDim.inventBatchId    == _sample.InventBatchId
+                   && inventDim.inventSerialId   == _sample.InventSerialId
+                   && inventDim.configId         == _sample.ConfigId
+                   && inventDim.InventSizeId     == _sample.InventSizeId
+                   && inventDim.InventColorId    == _sample.InventColorId
+                   && inventDim.InventStyleId    == _sample.InventStyleId;
+        if (!journalTrans.RecId)
+        {
+            // addLine put a count that names no batch, serial or location on the stock record it matches.
+            stock = HSMobileOpsCountJournalWriter::stockRecord(_sample, _store);
+            if (stock.RecId)
+            {
+                select forUpdate firstonly journalTrans
+                    where journalTrans.JournalId   == _journalId
+                       && journalTrans.ItemId      == _sample.ItemId
+                       && journalTrans.InventDimId == stock.InventDimId;
+            }
+        }
+        return journalTrans;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>spreadLines</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// One journal line per stock record of _records, each carrying its on-hand: the counted total
+    /// fills them in order up to their on-hand, the last takes what is left (more than the store
+    /// holds goes on it). No kept count: the lines go. The line on the stockless dimension the count
+    /// named goes too. Returns [lines written, last line number].
+    /// </summary>
+    private static container spreadLines(InventJournalTable _journal, HSMobileOpsCountStockTmp _sample,
+        InventLocationId _store, List _records, InventQty _total, boolean _kept, LineNum _lineNum)
+    {
+        ListEnumerator     record = _records.getEnumerator();
+        InventJournalTrans journalTrans;
+        InventDimId        dimId;
+        InventQty          onHand;
+        InventQty          left = _total;
+        InventQty          share;
+        int                recordCount = _records.elements();
+        int                i;
+        int                written;
+        LineNum            lineNum = _lineNum;
+
+        journalTrans = HSMobileOpsCountJournalWriter::findJournalLine(_journal.JournalId, _sample, _store);
+        if (journalTrans.RecId && !InventSum::find(journalTrans.ItemId, journalTrans.InventDimId).PhysicalInvent)
+        {
+            journalTrans.delete();
+        }
+        while (record.moveNext())
+        {
+            i++;
+            [dimId, onHand] = record.current();
+            share = i == recordCount ? left : min(left, onHand);
+            left -= share;
+            select forUpdate firstonly journalTrans
+                where journalTrans.JournalId   == _journal.JournalId
+                   && journalTrans.ItemId      == _sample.ItemId
+                   && journalTrans.InventDimId == dimId;
+            if (!_kept)
+            {
+                if (journalTrans.RecId)
+                {
+                    journalTrans.delete();
+                }
+                continue;
+            }
+            if (journalTrans.RecId)
+            {
+                if (journalTrans.Counted != share || journalTrans.InventOnHand != onHand)
+                {
+                    journalTrans.InventOnHand = onHand;
+                    journalTrans.Counted      = share;
+                    journalTrans.modifiedField(fieldNum(InventJournalTrans, Counted));
+                    journalTrans.update();
+                }
+            }
+            else
+            {
+                lineNum++;
+                journalTrans.clear();
+                journalTrans.initValue();
+                journalTrans.initFromInventJournalTable(_journal);
+                journalTrans.LineNum      = lineNum;
+                journalTrans.TransDate    = DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
+                journalTrans.ItemId       = _sample.ItemId;
+                journalTrans.initFromInventTable(InventTable::find(_sample.ItemId));
+                journalTrans.InventDimId  = dimId;
+                journalTrans.InventOnHand = onHand;
+                journalTrans.Counted      = share;
+                journalTrans.Qty          = share - onHand;
+                journalTrans.insert();
+            }
+            written++;
+        }
+        return [written, lineNum];
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>spreadRecordsAt</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// spreadRecords for a store: the stock records a count without a batch, serial or location
+    /// covers, earliest expiry first, as [InventDimId, on-hand]. A batch counted on its own is left
+    /// to that count: one in _ownBatches (item|batch, upper case) when given, else one counted in
+    /// the store journal _storeJournalRecId. Empty: no spreading.
+    /// </summary>
+    private static List spreadRecordsAt(HSMobileOpsCountStockTmp _sample, InventLocationId _store, Set _ownBatches)
+    {
+        List                      records = new List(Types::Container);
+        Map                       ordered = new Map(Types::String, Types::Container);
+        MapEnumerator             entry;
+        InventSum                 inventSum;
+        InventDim                 inventDim;
+        InventBatch               inventBatch;
+        InventLocationId          store = _store;
+
+        if (_sample.WMSLocationId && _sample.InventBatchId && _sample.InventSerialId)
+        {
+            return records;
+        }
+        select firstonly RecId from inventSum
+            where inventSum.ItemId         == _sample.ItemId
+               && inventSum.Closed         == NoYes::No
+               && inventSum.PhysicalInvent >  0
+            exists join inventDim
+                where inventDim.inventDimId      == inventSum.InventDimId
+                   && inventDim.InventLocationId == store
+                   && inventDim.wMSLocationId    == _sample.WMSLocationId
+                   && inventDim.inventBatchId    == _sample.InventBatchId
+                   && inventDim.inventSerialId   == _sample.InventSerialId
+                   && inventDim.configId         == _sample.ConfigId
+                   && inventDim.InventSizeId     == _sample.InventSizeId
+                   && inventDim.InventColorId    == _sample.InventColorId
+                   && inventDim.InventStyleId    == _sample.InventStyleId;
+        if (inventSum.RecId)
+        {
+            return records;
+        }
+        while select InventDimId, PhysicalInvent from inventSum
+            where inventSum.ItemId         == _sample.ItemId
+               && inventSum.Closed         == NoYes::No
+               && inventSum.PhysicalInvent >  0
+            join inventBatchId from inventDim
+                where inventDim.inventDimId      == inventSum.InventDimId
+                   && inventDim.InventLocationId == store
+                   && (_sample.WMSLocationId  == '' || inventDim.wMSLocationId  == _sample.WMSLocationId)
+                   && (_sample.ConfigId       == '' || inventDim.configId       == _sample.ConfigId)
+                   && (_sample.InventSizeId   == '' || inventDim.InventSizeId   == _sample.InventSizeId)
+                   && (_sample.InventColorId  == '' || inventDim.InventColorId  == _sample.InventColorId)
+                   && (_sample.InventStyleId  == '' || inventDim.InventStyleId  == _sample.InventStyleId)
+                   && (_sample.InventBatchId  == '' || inventDim.inventBatchId  == _sample.InventBatchId)
+                   && (_sample.InventSerialId == '' || inventDim.inventSerialId == _sample.InventSerialId)
+        {
+            if (inventDim.inventBatchId && !_sample.InventBatchId)
+            {
+                if (_ownBatches.in(strUpr(_sample.ItemId + '|' + inventDim.inventBatchId)))
+                {
+                    continue;
+                }
+            }
+            inventBatch = InventBatch::find(inventDim.inventBatchId, _sample.ItemId);
+            ordered.insert((inventBatch.expDate
+                    ? date2Str(inventBatch.expDate, 321, DateDay::Digits2, DateSeparator::None, DateMonth::Digits2, DateSeparator::None, DateYear::Digits4)
+                    : '99999999') + '|' + inventDim.inventBatchId + '|' + inventSum.InventDimId,
+                [inventSum.InventDimId, inventSum.PhysicalInvent]);
+        }
+        entry = ordered.getEnumerator();
+        while (entry.moveNext())
+        {
+            records.addEnd(entry.currentValue());
+        }
+        return records;
+    }
+]]></Source>
+			</Method>		</Methods>
+	</SourceCode>
+</AxClass>

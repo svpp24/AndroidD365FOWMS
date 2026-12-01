@@ -65,51 +65,6 @@ internal final class HSMobileOpsCleanup
     }
 ]]></Source>
 			</Method>
-			<Method>
-				<Name>purgeCountStage</Name>
-				<Source><![CDATA[
-
-    /// <summary>
-    /// The counters and counted lines of the current company's stock counts transferred (or
-    /// cancelled) more than _days ago. The count itself (HSMobileOpsCountMaster) stays as the record.
-    /// </summary>
-    public static int purgeCountStage(int _days)
-    {
-        HSMobileOpsCountMaster    master;
-        HSMobileOpsCountStage     stage;
-        HSMobileOpsCountStageLine line;
-        utcdatetime               before;
-        int                       removed;
-
-        if (_days <= 0)
-        {
-            return 0;
-        }
-        before = HSMobileOpsCleanup::cutoff(_days);
-        ttsbegin;
-        while select RecId, StoreJournalRecId from master
-            where (master.Status == HSMobileOpsCountMasterStatus::Transferred && master.TransferredUtc < before)
-               || (master.Status == HSMobileOpsCountMasterStatus::Cancelled   && master.StartedUtc     < before)
-        {
-            // A store journal's lines stay until it has posted: they are its counted twice
-            // and decision record.
-            if (master.StoreJournalRecId && !HSMobileOpsCountStoreJournal::find(master.StoreJournalRecId).Posted)
-            {
-                continue;
-            }
-            select count(RecId) from line where line.MasterRecId == master.RecId;
-            removed += any2Int(line.RecId);
-            if (line.RecId)
-            {
-                delete_from line where line.MasterRecId == master.RecId;
-            }
-            delete_from stage where stage.MasterRecId == master.RecId;
-        }
-        ttscommit;
-        return removed;
-    }
-]]></Source>
-			</Method>
 		</Methods>
 	</SourceCode>
 </AxClass>
