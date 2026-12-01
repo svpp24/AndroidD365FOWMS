@@ -50,6 +50,7 @@ import com.d365fo.mobileops.data.bincount.BinSubmission
 import com.d365fo.mobileops.data.bincount.CountBin
 import com.d365fo.mobileops.data.bincount.RecountBin
 import com.d365fo.mobileops.data.repository.OrderCreationRepository
+import com.d365fo.mobileops.data.repository.OrderItem
 import com.d365fo.mobileops.data.repository.OrderVariant
 import com.d365fo.mobileops.data.repository.WorkerSessionRepository
 import com.d365fo.mobileops.data.sync.SyncStatusProvider
@@ -73,7 +74,6 @@ import com.d365fo.mobileops.presentation.common.scan.HidScannerBridge
 import com.d365fo.mobileops.presentation.common.scan.ScanFeedback
 import com.d365fo.mobileops.presentation.common.theme.FocusColors
 import com.d365fo.mobileops.presentation.common.theme.FocusType
-import com.d365fo.mobileops.presentation.modules.cyclecounting.store.PendingCount
 import com.d365fo.mobileops.presentation.modules.ordercreate.VariantPickerDialog
 import com.d365fo.mobileops.util.NetworkResult
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -906,3 +906,15 @@ internal fun dueLabel(iso: String): String = runCatching {
     java.time.format.DateTimeFormatter.ofPattern("d MMM HH:mm").withZone(java.time.ZoneId.systemDefault())
         .format(java.time.OffsetDateTime.parse(iso).toInstant())
 }.getOrDefault(iso)
+
+/** An item scanned that still needs its variant, batch or serial before it is counted. */
+data class PendingCount(
+    val item: OrderItem,
+    val variant: OrderVariant? = null,
+    val batchId: String = "",
+    val serialId: String = "",
+) {
+    val needsVariant: Boolean get() = item.hasProductDimensions && variant == null
+    val needsBatch: Boolean get() = item.batchActive && batchId.isBlank()
+    val needsSerial: Boolean get() = item.serialActive && serialId.isBlank()
+}

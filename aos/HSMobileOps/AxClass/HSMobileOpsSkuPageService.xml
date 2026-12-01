@@ -59,6 +59,7 @@ class HSMobileOpsSkuPageService
     {
         HSMobileOpsSkuPageResponse response = new HSMobileOpsSkuPageResponse();
         int          pageSize;
+        int          bigPage = _request && _request.parmPageSize() > 0 ? min(_request.parmPageSize(), 50000) : 20000;
         utcdatetime  since = DateTimeUtil::minValue();
 
         response.parmSuccess(false);
@@ -101,137 +102,30 @@ class HSMobileOpsSkuPageService
                 case 'UNITS':
                     HSMobileOpsSkuPageService::unitPage(response, _request.parmAfterKey(), since, pageSize, '', scope);
                     break;
+                // For the middleware, which builds the item snapshots (1 Dec 2026): light reads only.
+                case 'STORES':
+                    HSMobileOpsSkuPageService::storesPage(response, _request.parmAfterKey(), bigPage);
+                    break;
+                case 'ASSORTMENTS':
+                    HSMobileOpsSkuPageService::assortmentsPage(response);
+                    break;
+                case 'ASSORTITEMS':
+                    HSMobileOpsSkuPageService::assortItemsPage(response, _request.parmWarehouse(), str2Int64(_request.parmAfterKey()), bigPage);
+                    break;
+                case 'ITEMKEYS':
+                    HSMobileOpsSkuPageService::itemKeysPage(response, _request.parmAfterKey(), bigPage);
+                    break;
+                case 'BARCODEKEYS':
+                    HSMobileOpsSkuPageService::barcodeKeysPage(response, str2Int64(_request.parmAfterKey()), bigPage);
+                    break;
+                case 'SCOPEREFRESH':
+                    HSMobileOpsSkuPageService::scopeRefresh(response, _request.parmWarehouse());
+                    break;
                 default:
                     response.parmErrorCode('INVALID_REQUEST');
                     response.parmMessage(strFmt('Unknown feed %1', _request.parmFeed()));
                     return response;
             }
-        }
-        response.parmSuccess(true);
-        return response;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>getSkuSnapshot</Name>
-				<Source><![CDATA[
-    /// <summary>
-    /// The company's current item snapshot for a device's full re-sync: RowsJson is
-    /// {"builtAtUtc":..., "files":[{"id","area","part","bytes","rows","sha256"}]}, the parts in
-    /// build order; each is read with getSkuSnapshotPart (AfterKey = id). ErrorCode NO_SNAPSHOT
-    /// when there is no Ready build yet: the device then pages through getSkuPage as before.
-    /// </summary>
-    public HSMobileOpsSkuPageResponse getSkuSnapshot(HSMobileOpsSkuPageRequest _request)
-    {
-        HSMobileOpsSkuPageResponse response = new HSMobileOpsSkuPageResponse();
-        HSMobileOpsSkuSnapshot     snapshot;
-        HSMobileOpsSkuSnapshotFile file;
-        System.Text.StringBuilder  json = new System.Text.StringBuilder();
-        int                        files;
-
-        response.parmSuccess(false);
-        response.parmServerUtc(DateTimeUtil::toStr(DateTimeUtil::utcNow()));
-        if (!_request || !_request.parmDataAreaId() || !CompanyInfo::findDataArea(_request.parmDataAreaId()).RecId)
-        {
-            response.parmErrorCode('INVALID_REQUEST');
-            return response;
-        }
-        changecompany (_request.parmDataAreaId())
-        {
-            InventLocationId scope = HSMobileOpsWarehouseControl::itemScope(_request.parmWarehouse());
-            response.parmScope(scope);
-            // A store whose own snapshot is not built yet: NO_SNAPSHOT, and the device pages
-            // through the store's (small) item list at once - it never waits for the nightly job.
-            snapshot = HSMobileOpsSkuSnapshot::current(scope);
-            if (!snapshot.RecId)
-            {
-                response.parmErrorCode('NO_SNAPSHOT');
-                response.parmMessage('No item snapshot is ready - Item snapshot, Rebuild snapshot now.');
-                return response;
-            }
-            json.Append('{"builtAtUtc":');
-            json.Append(HSMobileOpsSkuPageService::jsonStr(DateTimeUtil::toStr(snapshot.BuiltAtUtc)));
-            json.Append(',"scope":');
-            json.Append(HSMobileOpsSkuPageService::jsonStr(scope));
-            json.Append(',"files":[');
-            // Area by area, ITEMS first, each in part order (the parts are written side by side,
-            // so RecId order is not the order). Not the data itself.
-            container areas = HSMobileOpsSkuPageService::snapshotAreas();
-            for (int a = 1; a <= conLen(areas); a++)
-            {
-                str area = conPeek(areas, a);
-                while select RecId, Area, Part, Bytes, RowCount, Sha256 from file
-                    order by file.Part
-                    where file.SnapshotRecId == snapshot.RecId
-                       && file.Area          == area
-                {
-                    if (files)
-                    {
-                        json.Append(',');
-                    }
-                    json.Append('{"id":');     json.Append(int642Str(file.RecId));
-                    json.Append(',"area":');   json.Append(HSMobileOpsSkuPageService::jsonStr(file.Area));
-                    json.Append(',"part":');   json.Append(int2Str(file.Part));
-                    json.Append(',"bytes":');  json.Append(int642Str(file.Bytes));
-                    json.Append(',"rows":');   json.Append(int642Str(file.RowCount));
-                    json.Append(',"sha256":'); json.Append(HSMobileOpsSkuPageService::jsonStr(file.Sha256));
-                    json.Append('}');
-                    files++;
-                }
-            }
-            json.Append(']}');
-        }
-        response.parmRowsJson(json.ToString());
-        response.parmRowCount(files);
-        response.parmSuccess(true);
-        return response;
-    }
-]]></Source>
-			</Method>
-			<Method>
-				<Name>getSkuSnapshotPart</Name>
-				<Source><![CDATA[
-
-    /// <summary>
-    /// One part of the current item snapshot (AfterKey = its id from getSkuSnapshot): RowsJson
-    /// is the ZIP as base64. With Feed 'URL', RowsJson is instead a short-lived download link to
-    /// the ZIP in temporary storage, which the device reads as a plain binary stream (performance
-    /// plan, phase 5: base64 inside JSON held the file several times over, here and on the
-    /// device). NOT_FOUND when it is gone - a newer snapshot replaced it; the device then starts
-    /// its download again.
-    /// </summary>
-    public HSMobileOpsSkuPageResponse getSkuSnapshotPart(HSMobileOpsSkuPageRequest _request)
-    {
-        HSMobileOpsSkuPageResponse response = new HSMobileOpsSkuPageResponse();
-        HSMobileOpsSkuSnapshotFile file;
-
-        response.parmSuccess(false);
-        response.parmServerUtc(DateTimeUtil::toStr(DateTimeUtil::utcNow()));
-        if (!_request || !_request.parmDataAreaId() || !CompanyInfo::findDataArea(_request.parmDataAreaId()).RecId)
-        {
-            response.parmErrorCode('INVALID_REQUEST');
-            return response;
-        }
-        changecompany (_request.parmDataAreaId())
-        {
-            select firstOnly file
-                where file.RecId == str2Int64(_request.parmAfterKey());
-            if (!file.RecId || !conLen(file.Data))
-            {
-                response.parmErrorCode('NOT_FOUND');
-                return response;
-            }
-            if (_request.parmFeed() == 'URL')
-            {
-                System.IO.MemoryStream stream = Binary::constructFromContainer(file.Data).getMemoryStream();
-                response.parmRowsJson(File::SendFileToTempStore(stream, strFmt('HSMobileOpsSkuSnapshot-%1.zip', file.RecId),
-                    classStr(FileUploadTemporaryStorageStrategy), true));
-            }
-            else
-            {
-                response.parmRowsJson(System.Convert::ToBase64String(Binary::constructFromContainer(file.Data).getMemoryStream().ToArray()));
-            }
-            response.parmRowCount(any2Int(file.RowCount));
         }
         response.parmSuccess(true);
         return response;
@@ -296,15 +190,305 @@ class HSMobileOpsSkuPageService
 ]]></Source>
 			</Method>
 			<Method>
-				<Name>snapshotAreas</Name>
+				<Name>storesPage</Name>
 				<Source><![CDATA[
 
     /// <summary>
-    /// The snapshot areas in the order a device loads them.
+    /// STORES: the warehouses that sync by store assortment (Warehouse control), each with the
+    /// assortments of its retail channel - [warehouse, [assortmentId, ...]], key Warehouse.
+    /// Message is today's date where D365FO decides assortment validity (yyyy-mm-dd). The
+    /// middleware works out each store's items from the assortments' lines (ASSORTITEMS), so
+    /// stores with the same assortments cost one read.
     /// </summary>
-    internal static container snapshotAreas()
+    internal static void storesPage(HSMobileOpsSkuPageResponse _response, InventLocationId _after, int _pageSize)
     {
-        return ['ITEMS', 'BARCODES', 'VARIANTS', 'UNITS'];
+        HSMobileOpsWarehouseControl         control;
+        RetailAssortmentLookupChannelGroup  channelGroup;
+        System.Text.StringBuilder           json = new System.Text.StringBuilder();
+        RefRecId                            operatingUnit;
+        int                                 rows;
+        int                                 ids;
+        InventLocationId                    last;
+        boolean                             more;
+
+        json.Append('[');
+        while select Warehouse from control
+            order by control.Warehouse
+            where control.SyncByAssortment == NoYes::Yes
+               && control.Warehouse        >  _after
+        {
+            if (rows >= _pageSize)
+            {
+                more = true;
+                break;
+            }
+            if (rows)
+            {
+                json.Append(',');
+            }
+            json.Append('[');
+            json.Append(HSMobileOpsSkuPageService::jsonStr(control.Warehouse));
+            json.Append(',[');
+            ids = 0;
+            operatingUnit = HSMobileOpsCountAssortment::channelOperatingUnit(control.Warehouse);
+            if (operatingUnit)
+            {
+                while select AssortmentId from channelGroup
+                    group by channelGroup.AssortmentId
+                    where channelGroup.OMOperatingUnitId == operatingUnit
+                {
+                    if (ids)
+                    {
+                        json.Append(',');
+                    }
+                    json.Append(HSMobileOpsSkuPageService::jsonStr(int642Str(channelGroup.AssortmentId)));
+                    ids++;
+                }
+            }
+            json.Append(']]');
+            last = control.Warehouse;
+            rows++;
+        }
+        json.Append(']');
+        _response.parmRowsJson(json.ToString());
+        _response.parmRowCount(rows);
+        _response.parmNextKey(last ? last : _after);
+        _response.parmHasMore(more);
+        _response.parmMessage(HSMobileOpsSkuPageService::isoDate(DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone())));
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>assortmentsPage</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// ASSORTMENTS: a signature of every assortment's lines - [assortmentId, lines, sum of
+    /// RecVersion]. The middleware reads an assortment's lines again only when this changes.
+    /// </summary>
+    internal static void assortmentsPage(HSMobileOpsSkuPageResponse _response)
+    {
+        Query                       query = new Query();
+        QueryBuildDataSource        source = query.addDataSource(tableNum(RetailAssortmentLookup));
+        QueryRun                    queryRun;
+        RetailAssortmentLookup      lookup;
+        System.Text.StringBuilder   json = new System.Text.StringBuilder();
+        int                         rows;
+
+        source.addGroupByField(fieldNum(RetailAssortmentLookup, AssortmentId));
+        source.addSelectionField(fieldNum(RetailAssortmentLookup, RecId), SelectionField::Count);
+        source.addSelectionField(fieldNum(RetailAssortmentLookup, RecVersion), SelectionField::Sum);
+        queryRun = new QueryRun(query);
+        json.Append('[');
+        while (queryRun.next())
+        {
+            lookup = queryRun.get(tableNum(RetailAssortmentLookup));
+            if (rows)
+            {
+                json.Append(',');
+            }
+            json.Append('[');
+            json.Append(HSMobileOpsSkuPageService::jsonStr(int642Str(lookup.AssortmentId))); json.Append(',');
+            json.Append(int642Str(lookup.RecId)); json.Append(',');
+            json.Append(int2Str(lookup.RecVersion));
+            json.Append(']');
+            rows++;
+        }
+        json.Append(']');
+        _response.parmRowsJson(json.ToString());
+        _response.parmRowCount(rows);
+        _response.parmHasMore(false);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>assortItemsPage</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// ASSORTITEMS (Warehouse = the assortment's RecId, as STORES gives it): its Include lines with this company's item -
+    /// [itemId, validFrom, validTo] (yyyy-mm-dd), key the line's RecId. The rule of
+    /// HSMobileOpsCountAssortment::assortedItems: an item is in a store's assortment on a day
+    /// when an Include line of one of the store's assortments is valid that day.
+    /// </summary>
+    internal static void assortItemsPage(HSMobileOpsSkuPageResponse _response, str _assortment, RecId _after, int _pageSize)
+    {
+        Query                       query = new Query();
+        QueryBuildDataSource        lookupSource = query.addDataSource(tableNum(RetailAssortmentLookup));
+        QueryBuildDataSource        itemSource;
+        QueryRun                    queryRun;
+        RetailAssortmentLookup      lookup;
+        InventTable                 inventTable;
+        System.Text.StringBuilder   json = new System.Text.StringBuilder();
+        int                         rows;
+        RecId                       last;
+        boolean                     more;
+
+        lookupSource.addRange(fieldNum(RetailAssortmentLookup, AssortmentId)).value(queryValue(str2Int64(_assortment)));
+        lookupSource.addRange(fieldNum(RetailAssortmentLookup, LineType)).value(queryValue(1));
+        lookupSource.addRange(fieldNum(RetailAssortmentLookup, RecId)).value(strFmt('>%1', _after));
+        lookupSource.addSortField(fieldNum(RetailAssortmentLookup, RecId));
+        itemSource = lookupSource.addDataSource(tableNum(InventTable));
+        itemSource.joinMode(JoinMode::InnerJoin);
+        itemSource.addLink(fieldNum(RetailAssortmentLookup, ProductId), fieldNum(InventTable, Product));
+        queryRun = new QueryRun(query);
+        json.Append('[');
+        while (queryRun.next())
+        {
+            if (rows >= _pageSize)
+            {
+                more = true;
+                break;
+            }
+            lookup = queryRun.get(tableNum(RetailAssortmentLookup));
+            inventTable = queryRun.get(tableNum(InventTable));
+            if (rows)
+            {
+                json.Append(',');
+            }
+            json.Append('[');
+            json.Append(HSMobileOpsSkuPageService::jsonStr(inventTable.ItemId)); json.Append(',');
+            json.Append(HSMobileOpsSkuPageService::jsonStr(HSMobileOpsSkuPageService::isoDate(lookup.ValidFrom))); json.Append(',');
+            json.Append(HSMobileOpsSkuPageService::jsonStr(HSMobileOpsSkuPageService::isoDate(lookup.ValidTo)));
+            json.Append(']');
+            last = lookup.RecId;
+            rows++;
+        }
+        json.Append(']');
+        _response.parmRowsJson(json.ToString());
+        _response.parmRowCount(rows);
+        _response.parmNextKey(int642Str(last ? last : _after));
+        _response.parmHasMore(more);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>itemKeysPage</Name>
+				<Source><![CDATA[
+
+    /// <summary>ITEMKEYS: every item number (not service items) - ["itemId", ...], key ItemId. Lets the middleware drop deleted items without a full read.</summary>
+    internal static void itemKeysPage(HSMobileOpsSkuPageResponse _response, ItemId _after, int _pageSize)
+    {
+        InventTable                 inventTable;
+        System.Text.StringBuilder   json = new System.Text.StringBuilder();
+        int                         rows;
+        ItemId                      last;
+        boolean                     more;
+
+        json.Append('[');
+        while select ItemId from inventTable
+            order by inventTable.ItemId
+            where inventTable.ItemId   >  _after
+               && inventTable.ItemType != ItemType::Service
+        {
+            if (rows >= _pageSize)
+            {
+                more = true;
+                break;
+            }
+            if (rows)
+            {
+                json.Append(',');
+            }
+            json.Append(HSMobileOpsSkuPageService::jsonStr(inventTable.ItemId));
+            last = inventTable.ItemId;
+            rows++;
+        }
+        json.Append(']');
+        _response.parmRowsJson(json.ToString());
+        _response.parmRowCount(rows);
+        _response.parmNextKey(last ? last : _after);
+        _response.parmHasMore(more);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>barcodeKeysPage</Name>
+				<Source><![CDATA[
+
+    /// <summary>BARCODEKEYS: every barcode - ["barcode", ...], key RecId. Lets the middleware drop deleted barcodes without a full read.</summary>
+    internal static void barcodeKeysPage(HSMobileOpsSkuPageResponse _response, RecId _after, int _pageSize)
+    {
+        InventItemBarcode           barcode;
+        System.Text.StringBuilder   json = new System.Text.StringBuilder();
+        int                         rows;
+        RecId                       last;
+        boolean                     more;
+
+        json.Append('[');
+        while select itemBarCode, RecId from barcode
+            order by barcode.RecId
+            where barcode.RecId > _after
+        {
+            if (rows >= _pageSize)
+            {
+                more = true;
+                break;
+            }
+            if (rows)
+            {
+                json.Append(',');
+            }
+            json.Append(HSMobileOpsSkuPageService::jsonStr(barcode.itemBarCode));
+            last = barcode.RecId;
+            rows++;
+        }
+        json.Append(']');
+        _response.parmRowsJson(json.ToString());
+        _response.parmRowCount(rows);
+        _response.parmNextKey(int642Str(last ? last : _after));
+        _response.parmHasMore(more);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>scopeRefresh</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// SCOPEREFRESH (Warehouse): the store's item list made its assortment today, before the
+    /// middleware's full read of that one store - [[warehouse, items]]; [] when it does not
+    /// sync by assortment.
+    /// </summary>
+    internal static void scopeRefresh(HSMobileOpsSkuPageResponse _response, InventLocationId _warehouse)
+    {
+        HSMobileOpsWarehouseControl control;
+
+        ttsbegin;
+        select forUpdate control
+            where control.Warehouse == _warehouse;
+        if (control.RecId && control.SyncByAssortment)
+        {
+            control.refreshItems();
+            control.update();
+        }
+        ttscommit;
+        if (control.RecId && control.SyncByAssortment)
+        {
+            _response.parmRowsJson(strFmt('[[%1,%2]]', HSMobileOpsSkuPageService::jsonStr(control.Warehouse), control.AssortmentItems));
+            _response.parmRowCount(1);
+        }
+        else
+        {
+            _response.parmRowsJson('[]');
+        }
+        _response.parmScope(HSMobileOpsWarehouseControl::itemScope(_warehouse));
+        _response.parmHasMore(false);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isoDate</Name>
+				<Source><![CDATA[
+
+    /// <summary>yyyy-mm-dd; no date is 1900-01-01.</summary>
+    internal static str isoDate(date _date)
+    {
+        if (!_date)
+        {
+            return '1900-01-01';
+        }
+        return strFmt('%1-%2-%3', year(_date), num2Str0(mthOfYr(_date), 2), num2Str0(dayOfMth(_date), 2));
     }
 ]]></Source>
 			</Method>

@@ -606,43 +606,6 @@ class LiveCountStageServiceApi @Inject constructor(
     ) = delegate.get().getStageMode(body, tag)
 }
 
-/** `HSMobileOpsCountRequestSvc` - the warehouse's counts, a count's items and results (see CountRequestRepository). */
-@Singleton
-class LiveCountRequestServiceApi @Inject constructor(
-    factory: D365RetrofitFactory,
-    settings: ConnectionSettings,
-    gateway: com.d365fo.mobileops.data.security.MiddlewareGateway,
-) : CountRequestServiceApi {
-
-    private val delegate = RebuildingApi(factory, CountRequestServiceApi::class.java) {
-        gateway.servicesRoot()
-    }
-
-    override suspend fun listCounts(
-        body: com.d365fo.mobileops.data.remote.dto.CountRequestServiceRequest,
-        tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead,
-    ) = delegate.get().listCounts(body, tag)
-
-    override suspend fun getCountItems(
-        body: com.d365fo.mobileops.data.remote.dto.CountRequestServiceRequest,
-        tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead,
-    ) = delegate.get().getCountItems(body, tag)
-
-    override suspend fun getCountResults(
-        body: com.d365fo.mobileops.data.remote.dto.CountRequestServiceRequest,
-        tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead,
-    ) = delegate.get().getCountResults(body, tag)
-
-    override suspend fun listCategories(
-        body: com.d365fo.mobileops.data.remote.dto.CountRequestServiceRequest,
-        tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead,
-    ) = delegate.get().listCategories(body, tag)
-
-    override suspend fun createCount(
-        body: com.d365fo.mobileops.data.remote.dto.CountRequestServiceRequest,
-    ) = delegate.get().createCount(body)
-}
-
 /** `HSMobileOpsCountBinSvc` - bin counts made in the portal, answered by the middleware (see BinCountRepository). */
 @Singleton
 class LiveCountBinServiceApi @Inject constructor(

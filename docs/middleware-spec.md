@@ -20,7 +20,7 @@ handheld --(session token)------> /api/services/*, /api/data/*      the gateway
                                     '- passed on to D365FO (allow-list) with the caller in CallerJson
 browser  --(portal cookie)------> /api/portal, /api/portal-api/*    supervisors and admins
 outside system --(Entra token)--> /api/counts/hazard                hazard counts
-timers: countSweep (5 min), countAutoPost (hourly), skuUpkeep (hourly), cleanUp (daily), nonceCleanup (hourly)
+timers: countSweep (5 min), countAutoPost (hourly), skuBuild (5 min), cleanUp (daily), nonceCleanup (hourly)
 ```
 
 ## Identity and security
@@ -63,14 +63,33 @@ timers: countSweep (5 min), countAutoPost (hourly), skuUpkeep (hourly), cleanUp 
 - **Hazard counts** from an outside system: `POST /api/counts/hazard` makes a Draft count with the
   requested items (same reference = the same count); `GET /api/counts/hazard/{reference}` its state.
 
-## Item sync cache
-- `getSkuSnapshot`, `getSkuSnapshotPart` and `getSkuPage` are answered by the middleware: the
-  snapshot list is asked of D365FO at most every 15 minutes per item scope; each snapshot file is
-  copied from D365FO once (checked against its SHA-256) into the `hsmo-sku` container and handed
-  out as a short-lived link; change pages are cached 15 minutes and shared (asked since the start of
-  the UTC day). The hourly upkeep copies a new build before handhelds ask.
+## Item sync (the middleware builds the snapshots; D365FO keeps none - 1 Dec 2026)
+- **The copy.** The middleware keeps its own copy of the company's items, barcodes, variants and
+  units (with conversions) in the `hsmo-sku` container (`Sku/SkuBuilder.cs`). It is read from
+  D365FO with `getSkuPage`, **one request at a time** - never in parallel:
+  - **full** - every row, the first time, every `SKU_FULL_READ_DAYS` (default 7) and on request;
+  - **incremental** - nightly at `SKU_READ_HOUR_UTC` (default 21): only what changed since the last
+    read (10 minutes' overlap), plus light key reads (`ITEMKEYS`, `BARCODEKEYS`, 50,000 a request)
+    so deleted items and barcodes leave the copy without a full read.
+- **Stores by assortment.** The switch stays in D365FO (Warehouse control, *Sync by assortment*;
+  off = all items, barcodes, variants, units). `STORES` gives each such store's assortments and
+  `ASSORTMENTS` a signature of each assortment's lines; an assortment's lines (`ASSORTITEMS`) are
+  read again only when they changed. Stores with the same assortments form a group with one
+  snapshot, **cut from the copy in the middleware** - no D365FO work per store. Checked every 30 minutes.
+- **Per store.** The portal's *Item sync* page has **Full read** and **Incremental read** for one
+  store or all stores. A store's full read refreshes its item list in D365FO (`SCOPEREFRESH`) and
+  re-reads only that store's items.
+- **Safe.** A read is kept after every step and carries on after a stop, throttling (429) or a
+  restart; a snapshot is published only when complete and the one before stays until then; its
+  files stay 6 more hours for handhelds part way through a download. D365FO stays the master, so a
+  failed read loses nothing.
+- **Handhelds.** `getSkuSnapshot` answers the store's snapshot (`NO_SNAPSHOT` before the first read:
+  the handheld pages and the read is asked for). Files are short-lived Blob links. Change pages are
+  read **once per company** and shared by every store for 15 minutes; a store by assortment gets its
+  items' rows only.
+- Timer `skuBuild` every 5 minutes, up to 4 minutes of work (functionTimeout 30 minutes).
 - Device check-ins (`heartbeat`) and sync reports (`reportSync`) are kept by the middleware for the
-  portal's Device health and Item sync pages.
+  portal's Device health page.
 
 ## Push notifications
 - Firebase Cloud Messaging HTTP v1, data messages, high priority: new count released, bins added,
@@ -93,6 +112,7 @@ and replay checks clean themselves.
 | AzureWebJobsStorage | tables and blob containers (hsmo-hub, hsmo-sku) |
 | FCM_PROJECT_ID, FCM_WIF_PROVIDER, FCM_SERVICE_ACCOUNT_EMAIL, FCM_ANDROID_APPS, FCM_API_KEY | push (setup.ps1 -Firebase...) |
 | HAZARD_API_CLIENTS, HAZARD_API_AUDIENCE | hazard counts (setup.ps1 -Hazard...) |
+| SKU_READ_HOUR_UTC, SKU_FULL_READ_DAYS | item reads: nightly hour (default 21) and days between full reads (default 7) |
 | PUBLIC_BASE_URL | optional: the address devices use, when not the Function App's own |
 
 ## Cost (Flex Consumption)

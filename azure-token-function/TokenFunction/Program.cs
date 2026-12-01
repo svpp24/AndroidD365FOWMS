@@ -98,16 +98,19 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Portal.Po
         new HsMobileOps.TokenFunction.Counting.TableCountStore(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)),
         new SessionTokens(portalKey),
         () => sp.GetRequiredService<Lazy<TokenService>>().Value.DefaultResource,
-        hub: Hub(sp), sku: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Sku.SkuCache>>().Value,
+        hub: Hub(sp), sku: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Sku.SkuBuilder>>().Value,
         cleanup: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Cleanup.CleanupService>>().Value,
         push: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Push.PushService>>().Value);
 }));
-// The item sync cache (phase 4a): snapshot files and change pages kept in the hsmo-sku container.
-builder.Services.AddHttpClient("sku", c => c.Timeout = TimeSpan.FromSeconds(200));
+// The item sync (phase 4a; the middleware builds the snapshots, 1 Dec 2026): files in the hsmo-sku container.
+builder.Services.AddSingleton(sp => new HsMobileOps.TokenFunction.Sku.SkuStore(HsMobileOps.TokenFunction.Sku.AzureSkuFiles.FromSettings(Environment.GetEnvironmentVariable)));
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Sku.SkuCache>(() => new HsMobileOps.TokenFunction.Sku.SkuCache(
-    new HsMobileOps.TokenFunction.Sku.D365Sku(sp.GetRequiredService<Lazy<TokenService>>().Value, sp.GetRequiredService<IHttpClientFactory>().CreateClient("sku")),
-    HsMobileOps.TokenFunction.Sku.AzureSkuFiles.FromSettings(Environment.GetEnvironmentVariable),
-    sp.GetRequiredService<ILoggerFactory>().CreateLogger("ItemSync"))));
+    new HsMobileOps.TokenFunction.Sku.D365Sku(sp.GetRequiredService<Lazy<TokenService>>().Value),
+    sp.GetRequiredService<HsMobileOps.TokenFunction.Sku.SkuStore>(), sp.GetRequiredService<ILoggerFactory>().CreateLogger("ItemSync"))));
+builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Sku.SkuBuilder>(() => new HsMobileOps.TokenFunction.Sku.SkuBuilder(
+    new HsMobileOps.TokenFunction.Sku.D365Sku(sp.GetRequiredService<Lazy<TokenService>>().Value),
+    sp.GetRequiredService<HsMobileOps.TokenFunction.Sku.SkuStore>(), sp.GetRequiredService<ILoggerFactory>().CreateLogger("ItemRead"),
+    options: HsMobileOps.TokenFunction.Sku.SkuBuildOptions.FromSettings(Environment.GetEnvironmentVariable))));
 builder.Services.AddSingleton(sp => new Lazy<Gateway>(() => new Gateway(
     sp.GetRequiredService<Lazy<TokenService>>().Value,
     sp.GetRequiredService<Lazy<SessionTokens>>().Value,

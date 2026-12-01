@@ -187,22 +187,6 @@ object DemoBackend {
             }
     }
 
-    private class Count(
-        val masterId: String,
-        val type: String,
-        val reference: String,
-        val description: String,
-        var status: String,
-        val journalId: String = "",
-        val itemIds: List<String> = emptyList(),
-        val counted: MutableSet<String> = mutableSetOf(),
-        var lineCount: Int = 0,
-        var counterCount: Int = 0,
-        var myStatus: String = "",
-        /** itemId, counted, on hand - finished counts only. */
-        val results: List<Triple<String, Double, Double>> = emptyList(),
-    )
-
     private class State {
         /** On-hand of [WAREHOUSE]: item -> location -> quantity. */
         val stock: MutableMap<String, MutableMap<String, Double>> =
@@ -232,22 +216,9 @@ object DemoBackend {
             )),
         )
 
-        val counts = mutableListOf(
-            Count("MAIN-DEMO-1", "Hazard", "DCC-000001", "Shelf A damaged - check stock", "Open",
-                itemIds = listOf("DM-1001", "DM-1002", "DM-2002", "DM-3001")),
-            Count("MAIN-DEMO-2", "Blind", "DCC-000002", "Weekly blind count - personal care", "Open",
-                itemIds = listOf("DM-2001", "DM-2003", "DM-3002")),
-            Count("MAIN-DEMO-3", "WallToWall", "DCC-000003", "Quarterly wall to wall count", "Open"),
-            Count("MAIN-DEMO-4", "Hazard", "DCC-000004", "Leaking stock in the back room", "Posted",
-                journalId = "DEMO-JNL-0001", itemIds = listOf("DM-1003", "DM-1004", "DM-2004"),
-                counted = mutableSetOf("DM-1003", "DM-1004", "DM-2004"), lineCount = 3, counterCount = 1, myStatus = "Submitted",
-                results = listOf(Triple("DM-1003", 88.0, 90.0), Triple("DM-1004", 72.0, 72.0), Triple("DM-2004", 112.0, 110.0))),
-        )
-
         val bins = mutableListOf("A-01" to "MAIN", "A-02" to "MAIN", "B-01" to "BACK")
         /** A portal bin count (HSMobileOpsCountBinSvc): bin -> state, versions. */
         val portalBins = linkedMapOf("E1" to ("NotStarted" to 0), "E2" to ("NotStarted" to 0), "E3" to ("RecountRequested" to 1))
-        val stages = mutableMapOf<String, String>()
         val queue = mutableListOf<JsonObject>()
         val documents = mutableMapOf<String, JsonObject>()
         val feedback = mutableListOf<JsonObject>()
@@ -282,8 +253,6 @@ object DemoBackend {
             "HSMobileOpsPostingSvc" -> posting(op, r)
             "HSMobileOpsTransferListSvc" -> transferList(op, r)
             "HSMobileOpsTransferSvc" -> transfer(op, r)
-            "HSMobileOpsCountRequestSvc" -> countRequest(op, r)
-            "HSMobileOpsCountStageSvc" -> countStage(op, r)
             "HSMobileOpsCountBinSvc" -> countBin(op, r)
             "HSMobileOpsCountTaskSvc" -> countTask(op, r)
             "HSMobileOpsCountingSvc" -> if (op == "listOpenJournals") ok(obj("Success" to true, "Rows" to emptyList<Any>())) else fallback(rest)
@@ -593,131 +562,6 @@ object DemoBackend {
     // =============================================================================================
     // Counts: the Stock count control center (Hazard, Blind, Wall to wall)
     // =============================================================================================
-
-    private fun countRequest(op: String, r: JsonObject): Reply = when (op) {
-        "listCounts" -> {
-            val rows = state.counts.map {
-                obj(
-                    "MasterId" to it.masterId, "Type" to it.type, "Reference" to it.reference, "Description" to it.description,
-                    "DueUtc" to LocalDate.now().plusDays(1).toString() + "T17:00:00", "StartedUtc" to today() + "T08:00:00",
-                    "Status" to it.status, "JournalId" to it.journalId, "ItemCount" to it.itemIds.size.toString(),
-                    "CounterCount" to it.counterCount.toString(), "LineCount" to it.lineCount.toString(), "MyStatus" to it.myStatus,
-                )
-            }
-            ok(obj("Success" to true, "PayloadJson" to JsonArray(rows).toString()))
-        }
-        "getCountItems" -> {
-            val count = findCount(r.s("MasterId")) ?: return countNotFound()
-            val rows = count.itemIds.mapIndexed { i, id ->
-                val it = item(id)
-                obj(
-                    "LineNum" to (i + 1).toString(), "ItemId" to id, "ItemName" to it?.name.orEmpty(),
-                    "Category" to it?.let(::topCategory)?.name.orEmpty(), "Counted" to (id in count.counted).toString(),
-                )
-            }
-            ok(obj("Success" to true, "MasterId" to count.masterId, "Status" to count.status, "PayloadJson" to JsonArray(rows).toString()))
-        }
-        "getCountResults" -> {
-            val count = findCount(r.s("MasterId")) ?: return countNotFound()
-            val rows = count.results.map { (id, counted, onHand) ->
-                obj(
-                    "ItemId" to id, "ItemName" to item(id)?.name.orEmpty(), "BatchId" to if (item(id)?.batch == true) BATCH else "",
-                    "LocationId" to "MAIN", "Counted" to counted.toString(), "OnHand" to onHand.toString(), "Variance" to (counted - onHand).toString(),
-                )
-            }
-            ok(
-                obj(
-                    "Success" to true, "MasterId" to count.masterId, "Reference" to count.reference, "Status" to count.status,
-                    "JournalId" to count.journalId, "Posted" to (count.status == "Posted"), "PayloadJson" to JsonArray(rows).toString(),
-                ),
-            )
-        }
-        "listCategories" -> {
-            val parent = r.s("CategoryId")
-            val rows = categories.filter { it.parent == parent }.sortedBy { it.name }.map { c ->
-                obj(
-                    "CategoryId" to c.id, "Name" to c.name, "HasChildren" to categories.any { it.parent == c.id }.toString(),
-                    "ItemCount" to itemsIn(c.id).size.toString(),
-                )
-            }
-            ok(obj("Success" to true, "PayloadJson" to JsonArray(rows).toString()))
-        }
-        "createCount" -> createCount(r)
-        else -> ok(obj("Success" to true))
-    }
-
-    private fun findCount(masterId: String) = state.counts.firstOrNull { it.masterId.equals(masterId, true) }
-
-    private fun countNotFound() = ok(obj("Success" to false, "ErrorCode" to "COUNT_NOT_FOUND"))
-
-    private fun openWallToWall() = state.counts.firstOrNull { it.type == "WallToWall" && (it.status == "Open" || it.status == "Counting") }
-
-    private fun newCount(type: String, description: String, itemIds: List<String>): Count {
-        val n = ++state.countSeq
-        val count = Count("MAIN-DEMO-$n", type, "DCC-" + n.toString().padStart(6, '0'), description, "Open", itemIds = itemIds)
-        state.counts += count
-        return count
-    }
-
-    private fun createCount(r: JsonObject): Reply {
-        val type = listOf("Hazard", "Blind", "WallToWall").firstOrNull { it.equals(r.s("CountType"), true) }
-            ?: return ok(obj("Success" to false, "ErrorCode" to "INVALID_REQUEST", "Message" to "Unknown count type."))
-        if (type == "WallToWall") {
-            openWallToWall()?.let {
-                return ok(obj("Success" to true, "MasterId" to it.masterId, "Reference" to it.reference, "Status" to it.status, "Existing" to true,
-                    "Message" to "The store's open wall to wall count ${it.masterId} was joined."))
-            }
-        }
-        val fromCategories = parseArray(r.s("CategoriesJson")).mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.flatMap { itemsIn(it) }.map { it.id }
-        val picked = parseArray(r.s("ItemsJson")).mapNotNull { (it as? JsonObject)?.s("ItemId") }.mapNotNull { item(it)?.id }
-        val ids = (fromCategories + picked).distinct()
-        // A blind count may have no items, as in D365FO (HSMobileOpsCountRequestService, 16 Nov 2026).
-        if (type == "Hazard" && ids.isEmpty()) {
-            return ok(obj("Success" to false, "ErrorCode" to "NO_ITEMS", "Message" to "Pick at least one category or item."))
-        }
-        val label = if (type == "WallToWall") "Wall to wall count" else "$type count"
-        val count = newCount(type, r.s("Description").ifBlank { "$label created on the device" }, ids)
-        return ok(obj("Success" to true, "MasterId" to count.masterId, "Reference" to count.reference, "Status" to count.status,
-            "Existing" to false, "Message" to "Count ${count.masterId} created."))
-    }
-
-    private fun countStage(op: String, r: JsonObject): Reply = when (op) {
-        "getStageMode" -> ok(obj("Success" to true, "StageJournalCounts" to true))
-        "openStage" -> {
-            val count = r.s("MasterId").takeIf { it.isNotBlank() }?.let(::findCount)
-                ?: openWallToWall()
-                ?: newCount("WallToWall", "Wall to wall count", emptyList())
-            if (count.status == "Open") count.status = "Counting"
-            count.counterCount = maxOf(count.counterCount, 1)
-            count.myStatus = "Counting"
-            val stageId = state.stages.entries.firstOrNull { it.value == count.masterId }?.key
-                ?: ("STG-" + state.next().toString().padStart(6, '0')).also { state.stages[it] = count.masterId }
-            ok(obj("Success" to true, "MasterId" to count.masterId, "StageId" to stageId, "MasterType" to count.type, "StageJournalCounts" to true))
-        }
-        "submitLines" -> {
-            val stageId = r.s("StageId")
-            val count = state.stages[stageId]?.let(::findCount)
-                ?: return ok(obj("Success" to false, "ErrorCode" to "STAGE_NOT_FOUND", "Message" to "This count is not open any more."))
-            val lines = parseArray(r.s("LinesJson")).filterIsInstance<JsonObject>()
-            val (accepted, rejected) = lines.partition { l ->
-                count.itemIds.isEmpty() || count.itemIds.any { it.equals(l.s("ItemId"), true) }
-            }
-            accepted.mapNotNull { item(it.s("ItemId"))?.id }.forEach { count.counted += it }
-            count.lineCount += accepted.size
-            if (r.b("EndCount")) count.myStatus = "Submitted"
-            ok(obj("Success" to true, "MasterId" to count.masterId, "StageId" to stageId, "Accepted" to accepted.size,
-                "Rejected" to rejected.size, "Duplicates" to 0, "MasterType" to count.type, "StageJournalCounts" to true))
-        }
-        "removeLines" -> {
-            val stageId = r.s("StageId")
-            val count = state.stages[stageId]?.let(::findCount)
-                ?: return ok(obj("Success" to false, "ErrorCode" to "STAGE_NOT_FOUND", "Message" to "This count is not open any more."))
-            val removed = parseArray(r.s("LinesJson")).size
-            count.lineCount = (count.lineCount - removed).coerceAtLeast(0)
-            ok(obj("Success" to true, "MasterId" to count.masterId, "StageId" to stageId, "Accepted" to removed, "Duplicates" to 0, "MasterType" to count.type))
-        }
-        else -> ok(obj("Success" to true))
-    }
 
     /** Bin counts made in the portal - one demo count, DEMO-C-0001, with three bins. */
     private fun countBin(op: String, r: JsonObject): Reply {

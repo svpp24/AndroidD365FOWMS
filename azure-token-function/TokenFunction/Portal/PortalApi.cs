@@ -20,7 +20,7 @@ public sealed record PortalRequest(string Method, string Path, IReadOnlyDictiona
 public sealed record PortalAnswer(int Status, IReadOnlyDictionary<string, string> Headers, byte[] Body);
 
 public sealed class PortalApi(UserDirectory users, CountService counts, ICountStore store, SessionTokens sessions, Func<string> defaultResource,
-    Func<DateTimeOffset>? clock = null, HubAdmin? hub = null, Sku.SkuCache? sku = null, Cleanup.CleanupService? cleanup = null,
+    Func<DateTimeOffset>? clock = null, HubAdmin? hub = null, Sku.SkuBuilder? sku = null, Cleanup.CleanupService? cleanup = null,
     Push.PushService? push = null)
 {
     public const string CookieName = "hsmo_portal";
@@ -249,12 +249,16 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                     postedLast7Days = all.Count(v => v.Header.Posted > _clock().AddDays(-7)),
                 });
             }
+            // Item sync (1 Dec 2026): the middleware's copy of the items, its snapshots, and Full / Incremental read for a store or all.
             case "item-sync" when m == "GET" && sku is not null:
-                return Ok(await sku.SnapshotsAsync(defaultResource(), c.Company, ct));
-            case "item-sync" when m == "POST" && At(2) == "refresh" && sku is not null:
+                return Ok(await sku.StatusAsync(defaultResource(), c.Company, ct));
+            case "item-sync" when m == "POST" && At(2) == "read" && sku is not null:
             {
-                var scope = (JsonNode.Parse(req.Body.Length == 0 ? "{}" : req.Body) as JsonObject)?["scope"]?.ToString() ?? "";
-                return Ok((object?)await sku.RefreshAsync(defaultResource(), c.Company, scope.Trim().ToUpperInvariant(), ct) ?? new { });
+                var body = JsonNode.Parse(req.Body.Length == 0 ? "{}" : req.Body) as JsonObject;
+                var kind = body?["kind"]?.ToString() ?? "";
+                if (kind is not ("full" or "incremental")) return Fail(400, "INVALID_REQUEST", "kind must be full or incremental.");
+                await sku.AskAsync(defaultResource(), c.Company, kind, body?["store"]?.ToString() ?? "", "portal: " + c.User.UserId, ct);
+                return Ok(await sku.StatusAsync(defaultResource(), c.Company, ct));
             }
             // Clean-up (moved from D365FO, 1 Dec 2026): what is kept, for how long, and Run now.
             case "push-status" when m == "GET" && push is not null:

@@ -51,19 +51,11 @@ import com.d365fo.mobileops.presentation.common.components.AppTopBar
 import com.d365fo.mobileops.presentation.common.theme.WarehouseDimens
 import com.d365fo.mobileops.presentation.common.theme.WarehouseStatusColors
 
-/**
- * Inventory count (user, 8 Nov): the kinds of count as sub-menus. Not every count starts as a
- * journal - Store count is a free count that becomes a journal only once the supervisor transfers
- * it in the Stock count control center. Cycle count opens its own journals.
- * There is no Spot count (user, 8 Nov): it is the same as Store count.
- */
+/** Inventory count: Counts and Recount - the bin counts made in the portal (1 Dec 2026). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CountingHubScreen(
     onBack: () -> Unit,
-    onStoreCount: () -> Unit,
-    onJournals: (CountKind) -> Unit,
-    onCountType: (com.d365fo.mobileops.data.counting.CountType) -> Unit = {},
     /** Bin counts made in the portal: false = Counts, true = Recount (plan phase 4, 1 Dec 2026). */
     onBinCounts: (recount: Boolean) -> Unit = {},
 ) {
@@ -74,10 +66,9 @@ fun CountingHubScreen(
         androidx.compose.foundation.layout.Column(
             Modifier.weight(1f).verticalScroll(androidx.compose.foundation.rememberScrollState()),
         ) {
-            // Three kinds of count only (user, 10 Nov 2026): none starts with a journal - counts go to
-            // the control center and the supervisor creates the journal. Cycle count and Count
-            // accuracy are no longer on this menu; the journal wall-to-wall count is gone (30 Nov 2026).
             // Counts released in the portal, and the bins the supervisor sent back (plan phase 4).
+            // The old Hazard, Wall to wall and Blind menus (D365FO control center) are gone (1 Dec 2026):
+            // every count is made in the portal - a hazard count by the outside system's API.
             com.d365fo.mobileops.presentation.common.focus.FocusListRow(
                 title = "Counts",
                 icon = Icons.Default.Inventory2, chevron = true,
@@ -87,21 +78,6 @@ fun CountingHubScreen(
                 title = "Recount",
                 icon = Icons.Default.Replay, chevron = true,
                 onClick = { onBinCounts(true) },
-            )
-            com.d365fo.mobileops.presentation.common.focus.FocusListRow(
-                title = com.d365fo.mobileops.data.counting.CountType.HAZARD.label,
-                icon = Icons.Default.ReportProblem, chevron = true,
-                onClick = { onCountType(com.d365fo.mobileops.data.counting.CountType.HAZARD) },
-            )
-            com.d365fo.mobileops.presentation.common.focus.FocusListRow(
-                title = com.d365fo.mobileops.data.counting.CountType.WALL_TO_WALL.label,
-                icon = Icons.Default.GridView, chevron = true,
-                onClick = { onCountType(com.d365fo.mobileops.data.counting.CountType.WALL_TO_WALL) },
-            )
-            com.d365fo.mobileops.presentation.common.focus.FocusListRow(
-                title = com.d365fo.mobileops.data.counting.CountType.BLIND.label,
-                icon = Icons.Default.VisibilityOff, chevron = true,
-                onClick = { onCountType(com.d365fo.mobileops.data.counting.CountType.BLIND) },
             )
         }
     }

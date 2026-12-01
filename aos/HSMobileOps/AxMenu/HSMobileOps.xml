@@ -88,11 +88,6 @@
 							<Name>HSMobileOpsWarehouseControl</Name>
 							<MenuItemName>HSMobileOpsWarehouseControl</MenuItemName>
 						</AxMenuElement>
-						<AxMenuElement xmlns=""
-							i:type="AxMenuElementMenuItem">
-							<Name>HSMobileOpsSkuSnapshot</Name>
-							<MenuItemName>HSMobileOpsSkuSnapshot</MenuItemName>
-						</AxMenuElement>
 					</Elements>
 				</AxMenuElement>
 				<AxMenuElement xmlns=""

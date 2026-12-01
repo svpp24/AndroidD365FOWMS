@@ -49,7 +49,7 @@ class OfflinePrefetcher @Inject constructor(
     private val transferList: TransferListRepository,
     private val transferLookup: TransferLookupRepository,
     private val enquiry: com.d365fo.mobileops.data.repository.EnquiryRepository,
-    private val countRequests: com.d365fo.mobileops.data.counting.CountRequestRepository,
+    private val binCounts: com.d365fo.mobileops.data.bincount.BinCountRepository,
     ioDispatcher: CoroutineDispatcher,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
@@ -114,12 +114,10 @@ class OfflinePrefetcher @Inject constructor(
             NetworkResult.Loading -> Unit
         }
 
-        // The Count lists and each open count's items, as the count screens ask for them.
-        when (val open = countRequests.counts(warehouseId)) {
-            is NetworkResult.Success -> open.data.filter { it.open }.take(MAX_PER_KIND).forEach { count ->
-                delay(PACE_MS)
-                if (countRequests.items(count.masterId) is NetworkResult.Success) counts++
-            }
+        // The store's counts (portal counts): the list Count > Counts opens with; a count itself is
+        // kept on the handheld when it is opened.
+        when (val open = binCounts.counts(warehouseId)) {
+            is NetworkResult.Success -> counts = open.data.count { it.toCount > 0 }
             is NetworkResult.Error -> error = error ?: open.failure.message
             NetworkResult.Loading -> Unit
         }

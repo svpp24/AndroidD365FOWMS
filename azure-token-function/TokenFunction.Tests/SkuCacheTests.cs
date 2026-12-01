@@ -1,141 +1,342 @@
-// The item sync cache (Sku/SkuCache.cs): D365FO a fake, storage in memory.
-using System.Security.Cryptography;
+// The item sync (Sku/): the middleware reads D365FO (a fake here), keeps a copy, cuts store
+// snapshots and serves handhelds. Storage in memory.
+using System.IO.Compression;
+using System.Text;
 using System.Text.Json.Nodes;
+using HsMobileOps.TokenFunction;
 using HsMobileOps.TokenFunction.Sku;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace HsMobileOps.TokenFunction.Tests;
 
+/// <summary>D365FO's getSkuPage feeds over in-memory tables, paged as D365FO pages them.</summary>
 internal sealed class FakeSkuD365 : ISkuD365
 {
-    public readonly List<(string Op, JsonObject Request)> Calls = [];
-    public int Downloads;
-    public string BuiltAt = "2026-12-01T01:00:00";
-    public byte[] Part = [1, 2, 3, 4, 5];
-    public bool Corrupt;
-    public string Scope = "";
+    public readonly List<(string Feed, JsonObject Request)> Calls = [];
+    public string Now = "2026-12-01T10:00:00";
+    public string Today = "2026-12-01";
+    /// <summary>itemId -> [name, active, category, modified]</summary>
+    public readonly SortedDictionary<string, (string Name, bool Active, string Category, string Modified)> Items = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>recId -> barcode, item, blocked, modified</summary>
+    public readonly SortedDictionary<long, (string Barcode, string Item, bool Blocked, string Modified)> Barcodes = [];
+    public readonly SortedDictionary<long, (string Item, string Size)> Variants = [];
+    public readonly Dictionary<string, List<string>> Stores = new(StringComparer.OrdinalIgnoreCase);
+    public readonly Dictionary<string, List<(long RecId, string Item, string From, string To)>> Assortments = [];
+    public int ThrottleAfter = int.MaxValue;
 
     public Task<JsonObject> CallAsync(string resource, string operation, JsonObject request, CancellationToken ct)
     {
-        lock (Calls) Calls.Add((operation, (JsonObject)request.DeepClone()));
-        var sha = Convert.ToHexString(SHA256.HashData(Part)).ToLowerInvariant();
-        JsonObject Ok(string rows) => new() { ["Success"] = true, ["ErrorCode"] = "", ["Message"] = "", ["RowsJson"] = rows, ["RowCount"] = 1,
-            ["NextKey"] = "K2", ["HasMore"] = false, ["ServerUtc"] = "2026-12-01T10:00:00", ["Scope"] = Scope };
-        return Task.FromResult(operation switch
+        var feed = request["Feed"]?.ToString() ?? "";
+        lock (Calls)
         {
-            "getSkuSnapshot" => Ok(new JsonObject
+            Calls.Add((feed, (JsonObject)request.DeepClone()));
+            if (Calls.Count > ThrottleAfter) throw new ThrottledException(30);
+        }
+        var after = request["AfterKey"]?.ToString() ?? "";
+        var since = request["ChangedSinceUtc"]?.ToString() ?? "";
+        var size = int.TryParse(request["PageSize"]?.ToString(), out var s) && s > 0 ? s : 2000;
+        var wh = request["Warehouse"]?.ToString() ?? "";
+        var scope = Stores.ContainsKey(wh) && StoreItems(wh).Count > 0 ? wh.ToUpperInvariant() : "";
+        bool InScope(string item) => scope.Length == 0 || StoreItems(scope).Contains(item);
+        bool Changed(string modified) => since.Length == 0 || string.CompareOrdinal(modified, since) >= 0;
+        var full = since.Length == 0;
+
+        JsonObject Page<TK>(IEnumerable<(TK Key, JsonNode Row)> rows, Func<TK, string> keyText, int pageSize)
+        {
+            var list = rows.Take(pageSize + 1).ToList();
+            var more = list.Count > pageSize;
+            if (more) list.RemoveAt(list.Count - 1);
+            return new JsonObject
             {
-                ["builtAtUtc"] = BuiltAt, ["scope"] = Scope,
-                ["files"] = new JsonArray(new JsonObject { ["id"] = 5637144576L, ["area"] = "ITEMS", ["part"] = 1, ["bytes"] = Part.Length, ["rows"] = 40, ["sha256"] = sha }),
-            }.ToJsonString()),
-            "getSkuSnapshotPart" => request["AfterKey"]?.ToString() == "999" ? new JsonObject { ["Success"] = false, ["ErrorCode"] = "NOT_FOUND" }
-                : request["Feed"]?.ToString() == "URL" ? Ok("https://d365/temp/part.zip") : Ok(Convert.ToBase64String(Part)),
-            "getSkuPage" => Ok("[[\"A1\",\"Item\"]]"),
-            _ => new JsonObject { ["Success"] = false },
-        });
+                ["Success"] = true, ["ErrorCode"] = "", ["Message"] = feed == "STORES" ? Today : "", ["RowCount"] = list.Count,
+                ["RowsJson"] = new JsonArray(list.Select(r => r.Row.DeepClone()).ToArray()).ToJsonString(),
+                ["NextKey"] = list.Count > 0 ? keyText(list[^1].Key) : after, ["HasMore"] = more, ["ServerUtc"] = Now, ["Scope"] = scope,
+            };
+        }
+        long AfterId() => long.TryParse(after, out var a) ? a : 0;
+
+        JsonObject answer = feed switch
+        {
+            "ITEMS" => Page(Items.Where(i => string.Compare(i.Key, after, StringComparison.OrdinalIgnoreCase) > 0 && Changed(i.Value.Modified)
+                    && (!full || i.Value.Active) && InScope(i.Key))
+                .Select(i => (i.Key, (JsonNode)new JsonArray(i.Key, i.Value.Name, "ea", "ea", "ea", 0, 0, 1, i.Value.Active ? 1 : 0, i.Value.Category))), k => k, size),
+            "CATEGORIES" => Page(Items.Where(i => string.Compare(i.Key, after, StringComparison.OrdinalIgnoreCase) > 0 && Changed(i.Value.Modified) && InScope(i.Key))
+                .Select(i => (i.Key, (JsonNode)new JsonArray(i.Key, i.Value.Category))), k => k, size),
+            "BARCODES" => Page(Barcodes.Where(b => b.Key > AfterId() && Changed(b.Value.Modified) && (!full || !b.Value.Blocked)
+                    && Items.TryGetValue(b.Value.Item, out var it) && (!full || it.Active) && InScope(b.Value.Item))
+                .Select(b => (b.Key, (JsonNode)new JsonArray(b.Value.Barcode, b.Value.Item, "1", "ea", "", "", "", "", b.Value.Blocked ? 1 : 0))), k => k.ToString(), size),
+            "VARIANTS" => Page(Variants.Where(v => v.Key > AfterId() && InScope(v.Value.Item))
+                .Select(v => (v.Key, (JsonNode)new JsonArray(v.Value.Item, "", v.Value.Size, "", ""))), k => k.ToString(), size),
+            "UNITS" => Page(Items.Where(i => string.Compare(i.Key, after, StringComparison.OrdinalIgnoreCase) > 0 && Changed(i.Value.Modified)
+                    && (!full || i.Value.Active) && InScope(i.Key))
+                .Select(i => (i.Key, (JsonNode)new JsonArray(i.Key, "ea", "ea", "ea", new JsonArray(new JsonArray("ea", 1, 0), new JsonArray("box", 12, 0))))), k => k, size),
+            "ITEMKEYS" => Page(Items.Where(i => string.Compare(i.Key, after, StringComparison.OrdinalIgnoreCase) > 0)
+                .Select(i => (i.Key, (JsonNode)JsonValue.Create(i.Key)!)), k => k, size),
+            "BARCODEKEYS" => Page(Barcodes.Where(b => b.Key > AfterId()).Select(b => (b.Key, (JsonNode)JsonValue.Create(b.Value.Barcode)!)), k => k.ToString(), size),
+            "STORES" => Page(Stores.OrderBy(s => s.Key, StringComparer.Ordinal).Where(s => string.CompareOrdinal(s.Key, after) > 0)
+                .Select(s => (s.Key, (JsonNode)new JsonArray(s.Key, new JsonArray(s.Value.Select(a => (JsonNode)JsonValue.Create(a)!).ToArray())))), k => k, size),
+            "ASSORTMENTS" => Page(Assortments.Select(a => (a.Key, (JsonNode)new JsonArray(a.Key, a.Value.Count, a.Value.Sum(l => l.RecId)))), k => k, 1000),
+            "ASSORTITEMS" => Page((Assortments.GetValueOrDefault(wh) ?? []).Where(l => l.RecId > AfterId())
+                .Select(l => (l.RecId, (JsonNode)new JsonArray(l.Item, l.From, l.To))), k => k.ToString(), size),
+            "SCOPEREFRESH" => Page(Array.Empty<(string, JsonNode)>(), k => k, 1),
+            _ => new JsonObject { ["Success"] = false, ["ErrorCode"] = "INVALID_REQUEST" },
+        };
+        return Task.FromResult(answer);
     }
 
-    public Task<byte[]> DownloadAsync(string url, CancellationToken ct)
-    {
-        Interlocked.Increment(ref Downloads);
-        return Task.FromResult(Corrupt ? [9, 9] : Part);
-    }
+    public HashSet<string> StoreItems(string warehouse) =>
+        (Stores.GetValueOrDefault(warehouse) ?? []).SelectMany(a => Assortments.GetValueOrDefault(a) ?? [])
+            .Where(l => string.CompareOrdinal(l.From, Today) <= 0 && string.CompareOrdinal(Today, l.To) <= 0).Select(l => l.Item)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 }
 
 public class SkuCacheTests
 {
     private const string D365 = "https://contoso.operations.dynamics.com";
+    private const string Root = "contoso/bsp";
     private DateTimeOffset _now = DateTimeOffset.Parse("2026-12-01T10:00:00Z");
 
-    private (SkuCache Cache, FakeSkuD365 Fake, MemorySkuFiles Files) New()
+    private sealed record World(SkuCache Cache, SkuBuilder Builder, FakeSkuD365 Fake, MemorySkuFiles Files, SkuStore Store);
+
+    private World New(int items = 12)
     {
         var fake = new FakeSkuD365();
+        for (var i = 1; i <= items; i++)
+        {
+            var id = $"I{i:D2}";
+            fake.Items[id] = ($"Item {i}", true, "Food", "2026-12-01T08:00:00");
+            fake.Barcodes[100 + i] = ($"B{i:D2}", id, false, "2026-12-01T08:00:00");
+        }
+        fake.Variants[500] = ("I01", "S");
+        fake.Variants[501] = ("I05", "M");
+        // AAC and AAD share assortment A1 (I01-I04, and I05 only from next year); AAE has A1 and A2.
+        fake.Assortments["A1"] = [(1, "I01", "2026-01-01", "2154-12-31"), (2, "I02", "2026-01-01", "2154-12-31"), (3, "I03", "2026-01-01", "2154-12-31"),
+            (4, "I04", "2026-01-01", "2154-12-31"), (5, "I05", "2027-01-01", "2154-12-31")];
+        fake.Assortments["A2"] = [(6, "I10", "2026-01-01", "2154-12-31")];
+        fake.Stores["AAC"] = ["A1"];
+        fake.Stores["AAD"] = ["A1"];
+        fake.Stores["AAE"] = ["A1", "A2"];
         var files = new MemorySkuFiles(() => _now);
-        return (new SkuCache(fake, files, NullLogger.Instance, () => _now), fake, files);
+        var store = new SkuStore(files);
+        var options = new SkuBuildOptions { PageSize = 5, KeyPageSize = 4, PartBytes = 200, GroupsPerPass = 2 };
+        return new World(new SkuCache(fake, store, NullLogger.Instance, () => _now), new SkuBuilder(fake, store, NullLogger.Instance, () => _now, options), fake, files, store);
     }
 
-    private static JsonObject Req(params (string, string)[] p)
+    private static JsonObject Req(string warehouse, params (string, string)[] p)
     {
-        var o = new JsonObject { ["DataAreaId"] = "bsp", ["Warehouse"] = "AAC", ["Feed"] = "" };
+        var o = new JsonObject { ["DataAreaId"] = "bsp", ["Warehouse"] = warehouse, ["Feed"] = "" };
         foreach (var (k, v) in p) o[k] = v;
         return o;
     }
 
-    private int Count(FakeSkuD365 f, string op) => f.Calls.Count(c => c.Op == op);
+    private static async Task RunAll(World w)
+    {
+        for (var i = 0; i < 500; i++)
+            if (!await w.Builder.StepAsync(D365, Root, "BSP", default))
+            {
+                var last = await w.Store.ReadJsonAsync(Root + "/job/last.json", default);
+                if (!string.IsNullOrEmpty(last?["error"]?.ToString())) throw new InvalidOperationException("read failed: " + last["error"]);
+                if (await w.Files.ExistsAsync(Root + "/job/state.json", default)) throw new InvalidOperationException("read stopped part way: " + Encoding.UTF8.GetString((await w.Files.GetAsync(Root + "/job/state.json", default))!)[..400]);
+                return;
+            }
+        throw new InvalidOperationException("the read did not finish");
+    }
+
+    /// <summary>What a handheld would load: every row of every file of its snapshot, per area.</summary>
+    private static async Task<Dictionary<string, List<JsonArray>>> Download(World w, string warehouse)
+    {
+        var a = await w.Cache.HandleAsync(D365, "getSkuSnapshot", Req(warehouse), default);
+        Assert.True(a!["Success"]!.GetValue<bool>(), a.ToJsonString());
+        var rows = new Dictionary<string, List<JsonArray>>();
+        foreach (var f in SkuStore.FilesOf(a))
+        {
+            var part = await w.Cache.HandleAsync(D365, "getSkuSnapshotPart", Req(warehouse, ("AfterKey", f.Id.ToString())), default);
+            var zip = Convert.FromBase64String(part!["RowsJson"]!.ToString());
+            Assert.Equal(f.Bytes, zip.Length);
+            Assert.Equal(f.Sha256, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(zip)).ToLowerInvariant());
+            using var archive = new ZipArchive(new MemoryStream(zip));
+            using var reader = new StreamReader(archive.Entries[0].Open());
+            var list = rows.TryGetValue(f.Area, out var l) ? l : rows[f.Area] = [];
+            while (reader.ReadLine() is { } line)
+                if (line.Length > 0) list.AddRange(JsonNode.Parse(line)!.AsArray().OfType<JsonArray>());
+        }
+        return rows;
+    }
+
+    private static List<string> Ids(Dictionary<string, List<JsonArray>> rows, string area, int col = 0) =>
+        (rows.GetValueOrDefault(area) ?? []).Select(r => r[col]!.ToString()).Order(StringComparer.Ordinal).ToList();
 
     [Fact]
-    public async Task The_snapshot_list_is_asked_of_D365FO_once_per_15_minutes_for_every_handheld()
+    public async Task First_handheld_gets_no_snapshot_and_the_full_read_is_asked_then_built()
     {
-        var (cache, fake, _) = New();
-        for (var i = 0; i < 100; i++)
-            Assert.True((await cache.HandleAsync(D365, "getSkuSnapshot", Req(), default))!["Success"]!.GetValue<bool>());
-        Assert.Equal(1, Count(fake, "getSkuSnapshot"));
-        // Another store of the same (blank) scope learns its scope once, then shares the list.
-        await cache.HandleAsync(D365, "getSkuSnapshot", Req(("Warehouse", "AAD")), default);
-        await cache.HandleAsync(D365, "getSkuSnapshot", Req(("Warehouse", "AAD")), default);
-        Assert.Equal(2, Count(fake, "getSkuSnapshot"));
-        _now = _now.AddMinutes(16);
-        await cache.HandleAsync(D365, "getSkuSnapshot", Req(), default);
-        Assert.Equal(3, Count(fake, "getSkuSnapshot"));
+        var w = New();
+        await w.Store.RememberCompanyAsync(D365, "BSP", default);
+        var first = await w.Cache.HandleAsync(D365, "getSkuSnapshot", Req("ZZZ"), default);
+        Assert.Equal("NO_SNAPSHOT", first!["ErrorCode"]!.ToString());
+        await RunAll(w);
+        var rows = await Download(w, "ZZZ");
+        Assert.Equal(Enumerable.Range(1, 12).Select(i => $"I{i:D2}").ToList(), Ids(rows, "ITEMS"));
+        Assert.Equal(12, rows["BARCODES"].Count);
+        Assert.Equal(2, rows["VARIANTS"].Count);
+        Assert.Equal(12, rows["UNITS"].Count);
+        // ITEMS first, the order the handheld loads them.
+        var manifest = await w.Cache.HandleAsync(D365, "getSkuSnapshot", Req("ZZZ"), default);
+        var files = SkuStore.FilesOf(manifest);
+        Assert.Equal(["ITEMS", "BARCODES", "VARIANTS", "UNITS"], files.Select(f => f.Area).Distinct().ToArray());
+        Assert.Equal("", manifest!["Scope"]!.ToString());
+        Assert.Contains("\"builtAtUtc\":\"2026-12-01T10:00:00\"", manifest["RowsJson"]!.ToString());
+        // D365FO was only ever asked one page at a time, for getSkuPage.
+        Assert.DoesNotContain(w.Fake.Calls, c => c.Feed is "SCOPEREFRESH");
     }
 
     [Fact]
-    public async Task A_snapshot_file_is_copied_from_D365FO_once_checked_and_then_handed_out_as_a_link()
+    public async Task Stores_with_the_same_assortments_share_one_cut_with_only_their_items()
     {
-        var (cache, fake, files) = New();
-        await cache.HandleAsync(D365, "getSkuSnapshot", Req(), default);
-        var tasks = Enumerable.Range(0, 20).Select(_ => cache.HandleAsync(D365, "getSkuSnapshotPart", Req(("Feed", "URL"), ("AfterKey", "5637144576")), default));
-        var answers = await Task.WhenAll(tasks);
-        Assert.All(answers, a => Assert.StartsWith("memory://", a!["RowsJson"]!.ToString()));
-        Assert.Equal(1, fake.Downloads);
-        // The base64 answer comes from the copy too.
-        var inline = await cache.HandleAsync(D365, "getSkuSnapshotPart", Req(("AfterKey", "5637144576")), default);
-        Assert.Equal(Convert.ToBase64String(fake.Part), inline!["RowsJson"]!.ToString());
-        Assert.Equal(1, Count(fake, "getSkuSnapshotPart"));
-        Assert.Contains(files.Paths, p => p.EndsWith("/parts/5637144576.zip"));
+        var w = New();
+        await w.Builder.AskAsync(D365, "BSP", "full", "", "test", default);
+        await RunAll(w);
+        var aac = await Download(w, "AAC");
+        Assert.Equal(["I01", "I02", "I03", "I04"], Ids(aac, "ITEMS")); // I05 only from 2027
+        Assert.Equal(["B01", "B02", "B03", "B04"], Ids(aac, "BARCODES"));
+        Assert.Single(aac["VARIANTS"]);
+        Assert.Equal(["I01", "I02", "I03", "I04"], Ids(aac, "UNITS"));
+        var answer = await w.Cache.HandleAsync(D365, "getSkuSnapshot", Req("AAD"), default);
+        Assert.Equal("AAD", answer!["Scope"]!.ToString());
+        var aacFiles = SkuStore.FilesOf(await w.Cache.HandleAsync(D365, "getSkuSnapshot", Req("AAC"), default)).Select(f => f.Id);
+        Assert.Equal(aacFiles, SkuStore.FilesOf(answer).Select(f => f.Id)); // the same files
+        var aae = await Download(w, "AAE");
+        Assert.Equal(["I01", "I02", "I03", "I04", "I10"], Ids(aae, "ITEMS"));
+        // A1's lines read once although three stores have it (5 lines, 4 a page: 2 requests).
+        Assert.Equal(2, w.Fake.Calls.Count(c => c.Feed == "ASSORTITEMS" && c.Request["Warehouse"]!.ToString() == "A1"));
     }
 
     [Fact]
-    public async Task A_copy_that_is_not_intact_is_not_kept_and_D365FOs_refusals_reach_the_handheld()
+    public async Task Incremental_read_applies_changes_removals_and_new_rows_without_reading_everything()
     {
-        var (cache, fake, files) = New();
-        await cache.HandleAsync(D365, "getSkuSnapshot", Req(), default);
-        fake.Corrupt = true;
-        Assert.Equal("NOT_INTACT", (await cache.HandleAsync(D365, "getSkuSnapshotPart", Req(("Feed", "URL"), ("AfterKey", "5637144576")), default))!["ErrorCode"]!.ToString());
-        Assert.DoesNotContain(files.Paths, p => p.EndsWith(".zip"));
-        Assert.Equal("NOT_FOUND", (await cache.HandleAsync(D365, "getSkuSnapshotPart", Req(("Feed", "URL"), ("AfterKey", "999")), default))!["ErrorCode"]!.ToString());
+        var w = New();
+        await w.Builder.AskAsync(D365, "BSP", "full", "", "test", default);
+        await RunAll(w);
+        w.Fake.Calls.Clear();
+        w.Fake.Now = "2026-12-02T10:00:00";
+        w.Fake.Items["I01"] = ("Item one renamed", true, "Food", "2026-12-01T12:00:00");
+        w.Fake.Items["I02"] = ("Item 2", true, "Drinks", "2026-12-01T12:00:00"); // category moved
+        w.Fake.Items["I03"] = ("Item 3", false, "Food", "2026-12-01T12:00:00"); // stopped
+        w.Fake.Items.Remove("I04");                                            // deleted
+        w.Fake.Barcodes[106] = ("B06", "I06", true, "2026-12-01T12:00:00");    // blocked
+        w.Fake.Barcodes.Remove(107);                                          // deleted
+        w.Fake.Items["I13"] = ("New item", true, "Food", "2026-12-01T12:00:00");
+        w.Fake.Barcodes[200] = ("B13", "I13", false, "2026-12-01T12:00:00");
+        w.Fake.Variants[502] = ("I13", "L");
+        _now = DateTimeOffset.Parse("2026-12-02T10:00:00Z");
+        await w.Builder.AskAsync(D365, "BSP", "incremental", "", "test", default);
+        await RunAll(w);
+
+        var all = await Download(w, "ZZZ");
+        var items = all["ITEMS"].ToDictionary(r => r[0]!.ToString(), r => r);
+        Assert.Equal("Item one renamed", items["I01"][1]!.ToString());
+        Assert.Equal("Drinks", items["I02"][9]!.ToString());
+        Assert.DoesNotContain("I03", items.Keys);
+        Assert.DoesNotContain("I04", items.Keys);
+        Assert.Contains("I13", items.Keys);
+        var barcodes = Ids(all, "BARCODES");
+        Assert.DoesNotContain("B04", barcodes); // its item was deleted
+        Assert.DoesNotContain("B06", barcodes);
+        Assert.DoesNotContain("B07", barcodes);
+        Assert.Contains("B13", barcodes);
+        Assert.Contains("I13", Ids(all, "VARIANTS"));
+        Assert.DoesNotContain("I04", Ids(all, "UNITS"));
+        // Only changes and keys were read: nothing full.
+        Assert.All(w.Fake.Calls.Where(c => c.Feed is "ITEMS" or "BARCODES" or "UNITS" or "CATEGORIES"),
+            c => Assert.Equal("2026-12-01T09:50:00", c.Request["ChangedSinceUtc"]!.ToString()));
+        Assert.Contains("\"builtAtUtc\":\"2026-12-02T10:00:00\"", (await w.Cache.HandleAsync(D365, "getSkuSnapshot", Req("AAC"), default))!["RowsJson"]!.ToString());
+        Assert.Equal(["I01", "I02"], Ids(await Download(w, "AAC"), "ITEMS"));
     }
 
     [Fact]
-    public async Task Change_pages_are_shared_and_asked_since_the_start_of_the_day()
+    public async Task A_throttled_read_stops_and_carries_on_later_with_the_old_snapshot_still_served()
     {
-        var (cache, fake, _) = New();
-        await cache.HandleAsync(D365, "getSkuSnapshot", Req(), default); // scope known: blank
-        var a = await cache.HandleAsync(D365, "getSkuPage", Req(("Feed", "ITEMS"), ("ChangedSinceUtc", "2026-11-30T21:14:05"), ("PageSize", "5000")), default);
-        var b = await cache.HandleAsync(D365, "getSkuPage", Req(("Feed", "ITEMS"), ("ChangedSinceUtc", "2026-11-30T03:50:00"), ("PageSize", "5000")), default);
-        Assert.Equal(a!.ToJsonString(), b!.ToJsonString());
-        Assert.Equal(1, Count(fake, "getSkuPage"));
-        Assert.Equal("2026-11-30T00:00:00", fake.Calls.Single(c => c.Op == "getSkuPage").Request["ChangedSinceUtc"]!.ToString());
-        // Another store of the same scope, once it is known (its snapshot list asked), shares them too.
-        await cache.HandleAsync(D365, "getSkuSnapshot", Req(("Warehouse", "AAD")), default);
-        await cache.HandleAsync(D365, "getSkuPage", Req(("Feed", "ITEMS"), ("ChangedSinceUtc", "2026-11-30T12:00:00"), ("PageSize", "5000"), ("Warehouse", "AAD")), default);
-        Assert.Equal(1, Count(fake, "getSkuPage"));
-        // Another feed, key or a later window: asked again.
-        await cache.HandleAsync(D365, "getSkuPage", Req(("Feed", "ITEMS"), ("AfterKey", "K2"), ("ChangedSinceUtc", "2026-11-30T21:14:05"), ("PageSize", "5000")), default);
-        _now = _now.AddMinutes(15);
-        await cache.HandleAsync(D365, "getSkuPage", Req(("Feed", "ITEMS"), ("ChangedSinceUtc", "2026-11-30T21:14:05"), ("PageSize", "5000")), default);
-        Assert.Equal(3, Count(fake, "getSkuPage"));
+        var w = New();
+        await w.Builder.AskAsync(D365, "BSP", "full", "", "test", default);
+        await RunAll(w);
+        var before = SkuStore.FilesOf(await w.Cache.HandleAsync(D365, "getSkuSnapshot", Req("ZZZ"), default)).Select(f => f.Id).ToList();
+        w.Fake.Calls.Clear();
+        w.Fake.ThrottleAfter = 6;
+        await w.Builder.AskAsync(D365, "BSP", "full", "", "test", default);
+        var steps = 0;
+        while (await w.Builder.StepAsync(D365, Root, "BSP", default)) steps++;
+        Assert.True(steps > 0);
+        // Stopped part way: the read is kept, the snapshot before it is still what handhelds get.
+        Assert.True(await w.Files.ExistsAsync(Root + "/job/state.json", default));
+        Assert.Equal(before, SkuStore.FilesOf(await w.Cache.HandleAsync(D365, "getSkuSnapshot", Req("ZZZ"), default)).Select(f => f.Id).ToList());
+        var callsBefore = w.Fake.Calls.Count;
+        w.Fake.ThrottleAfter = int.MaxValue;
+        await RunAll(w);
+        var after = SkuStore.FilesOf(await w.Cache.HandleAsync(D365, "getSkuSnapshot", Req("ZZZ"), default));
+        Assert.DoesNotContain(after, f => before.Contains(f.Id));
+        Assert.Equal(12, (await Download(w, "ZZZ"))["ITEMS"].Count);
+        // It carried on where it stopped: the pages already read were not asked for again.
+        Assert.True(w.Fake.Calls.Count - callsBefore < 40);
     }
 
     [Fact]
-    public async Task Upkeep_copies_a_new_build_before_handhelds_ask_and_the_portal_sees_it()
+    public async Task Change_pages_are_read_once_per_company_and_filtered_for_assortment_stores()
     {
-        var (cache, fake, _) = New();
-        await cache.HandleAsync(D365, "getSkuSnapshot", Req(), default);
-        Assert.Equal(1, await cache.UpkeepAsync(D365, default));
-        var s = Assert.Single(await cache.SnapshotsAsync(D365, "BSP", default));
-        Assert.Equal(("", 1, 1, 40L), (s.Scope, s.Files, s.FilesCopied, s.Rows));
-        Assert.Equal(0, await cache.UpkeepAsync(D365, default)); // nothing new
+        var w = New();
+        await w.Builder.AskAsync(D365, "BSP", "full", "", "test", default);
+        await RunAll(w);
+        w.Fake.Calls.Clear();
+        var since = ("ChangedSinceUtc", "2026-12-01T09:00:00");
+        var aac = await w.Cache.HandleAsync(D365, "getSkuPage", Req("AAC", ("Feed", "ITEMS"), since, ("PageSize", "100")), default);
+        var zzz = await w.Cache.HandleAsync(D365, "getSkuPage", Req("ZZZ", ("Feed", "ITEMS"), since, ("PageSize", "100")), default);
+        Assert.Single(w.Fake.Calls); // one D365FO call for both stores
+        Assert.Equal("", w.Fake.Calls[0].Request["Warehouse"]!.ToString());
+        Assert.Equal("AAC", aac!["Scope"]!.ToString());
+        Assert.Equal(4, JsonNode.Parse(aac["RowsJson"]!.ToString())!.AsArray().Count);
+        Assert.Equal(12, JsonNode.Parse(zzz!["RowsJson"]!.ToString())!.AsArray().Count);
+        // The middleware's own feeds are not for handhelds.
+        var refused = await w.Cache.HandleAsync(D365, "getSkuPage", Req("AAC", ("Feed", "STORES")), default);
+        Assert.Equal("INVALID_REQUEST", refused!["ErrorCode"]!.ToString());
+    }
+
+    [Fact]
+    public async Task One_stores_full_read_replaces_only_that_stores_items()
+    {
+        var w = New();
+        await w.Builder.AskAsync(D365, "BSP", "full", "", "test", default);
+        await RunAll(w);
+        w.Fake.Items["I02"] = ("Renamed", true, "Food", "2026-11-01T00:00:00"); // a change no delta would see
+        w.Fake.Items["I08"] = ("Also renamed", true, "Food", "2026-11-01T00:00:00");
+        w.Fake.Calls.Clear();
+        await w.Builder.AskAsync(D365, "BSP", "full", "AAC", "test", default);
+        await RunAll(w);
+        Assert.Contains(w.Fake.Calls, c => c.Feed == "SCOPEREFRESH");
+        Assert.All(w.Fake.Calls.Where(c => c.Feed == "ITEMS"), c => Assert.Equal("AAC", c.Request["Warehouse"]!.ToString()));
+        var items = (await Download(w, "ZZZ"))["ITEMS"].ToDictionary(r => r[0]!.ToString(), r => r[1]!.ToString());
+        Assert.Equal(12, items.Count);
+        Assert.Equal("Renamed", items["I02"]);
+        Assert.Equal("Item 8", items["I08"]); // not one of AAC's items: not read
+        Assert.Equal("Renamed", (await Download(w, "AAC"))["ITEMS"].Single(r => r[0]!.ToString() == "I02")[1]!.ToString());
+    }
+
+    [Fact]
+    public async Task Replaced_files_stay_six_hours_for_handhelds_part_way_through_a_download()
+    {
+        var w = New();
+        await w.Builder.AskAsync(D365, "BSP", "full", "", "test", default);
+        await RunAll(w);
+        var old = SkuStore.FilesOf(await w.Cache.HandleAsync(D365, "getSkuSnapshot", Req("ZZZ"), default));
+        await w.Builder.AskAsync(D365, "BSP", "full", "", "test", default);
+        await RunAll(w);
+        await w.Builder.CleanupAsync(Root, default);
+        Assert.True(await w.Files.ExistsAsync(SkuStore.PartPath(Root, old[0].Id), default));
+        _now = _now.AddHours(7);
+        await w.Builder.CleanupAsync(Root, default);
+        Assert.False(await w.Files.ExistsAsync(SkuStore.PartPath(Root, old[0].Id), default));
+        var gone = await w.Cache.HandleAsync(D365, "getSkuSnapshotPart", Req("ZZZ", ("AfterKey", old[0].Id.ToString())), default);
+        Assert.Equal("NOT_FOUND", gone!["ErrorCode"]!.ToString());
+        // The current snapshot's files stay.
+        var now = SkuStore.FilesOf(await w.Cache.HandleAsync(D365, "getSkuSnapshot", Req("ZZZ"), default));
+        Assert.All(now, f => Assert.True(w.Files.ExistsAsync(SkuStore.PartPath(Root, f.Id), default).Result));
     }
 }

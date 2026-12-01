@@ -1,11 +1,5 @@
 package com.d365fo.mobileops.data.demo
 
-import com.d365fo.mobileops.data.remote.dto.CountCategoryDto
-import com.d365fo.mobileops.data.remote.dto.CountItemDto
-import com.d365fo.mobileops.data.remote.dto.CountRequestServiceResponse
-import com.d365fo.mobileops.data.remote.dto.CountResultDto
-import com.d365fo.mobileops.data.remote.dto.CountStageServiceResponse
-import com.d365fo.mobileops.data.remote.dto.CountSummaryDto
 import com.d365fo.mobileops.data.remote.dto.CountBinServiceResponse
 import com.d365fo.mobileops.data.remote.dto.DeviceWorkServiceResponse
 import com.d365fo.mobileops.data.remote.dto.ItemServiceResponse
@@ -126,49 +120,6 @@ class DemoBackendTest {
         val receive = decode(TransferServiceResponse.serializer(), svc("HSMobileOpsTransferSvc", "getTransferOrder", """{"DataAreaId":"demo","TransferId":"$inbound","Mode":"Receive"}"""))
         assertThat(receive.actionable).isTrue()
         assertThat(receive.lines.all { it.remainingQty > 0 }).isTrue()
-    }
-
-    @Test
-    fun `counts, items, results, categories and staging decode`() {
-        val list = decode(CountRequestServiceResponse.serializer(), svc("HSMobileOpsCountRequestSvc", "listCounts", """{"DataAreaId":"demo","WarehouseId":"MAIN"}"""))
-        val counts = payload(CountSummaryDto.serializer(), list.payloadJson)
-        assertThat(counts.map { it.type }).containsAtLeast("Hazard", "Blind", "WallToWall")
-        val hazard = counts.first { it.type == "Hazard" && it.status == "Open" }
-        assertThat(hazard.itemCount).isEqualTo("4")
-
-        val items = payload(CountItemDto.serializer(),
-            decode(CountRequestServiceResponse.serializer(), svc("HSMobileOpsCountRequestSvc", "getCountItems", """{"DataAreaId":"demo","MasterId":"${hazard.masterId}"}""")).payloadJson)
-        assertThat(items).hasSize(4)
-        assertThat(items.first().category).isEqualTo("Health Care")
-
-        val finished = counts.first { it.status == "Posted" }
-        val results = decode(CountRequestServiceResponse.serializer(), svc("HSMobileOpsCountRequestSvc", "getCountResults", """{"DataAreaId":"demo","MasterId":"${finished.masterId}"}"""))
-        assertThat(results.posted).isTrue()
-        assertThat(payload(CountResultDto.serializer(), results.payloadJson)).isNotEmpty()
-
-        val cats = payload(CountCategoryDto.serializer(),
-            decode(CountRequestServiceResponse.serializer(), svc("HSMobileOpsCountRequestSvc", "listCategories")).payloadJson)
-        assertThat(cats.map { it.name }).containsExactly("Beauty Care", "Health Care", "Personal Care")
-        assertThat(cats.all { it.hasChildren == "true" }).isTrue()
-
-        val created = decode(CountRequestServiceResponse.serializer(), svc("HSMobileOpsCountRequestSvc", "createCount",
-            """{"DataAreaId":"demo","CountType":"Blind","CategoriesJson":"[\"5637100003\"]"}"""))
-        assertThat(created.success).isTrue()
-        assertThat(created.masterId).isEqualTo("MAIN-DEMO-5")
-
-        val stage = decode(CountStageServiceResponse.serializer(), svc("HSMobileOpsCountStageSvc", "openStage", """{"DataAreaId":"demo","MasterId":"${hazard.masterId}"}"""))
-        assertThat(stage.stageId).isNotEmpty()
-        val lines = """[{\"ClientLineId\":\"c1\",\"ItemId\":\"${items.first().itemId}\",\"Quantity\":5.0}]"""
-        val submitted = decode(CountStageServiceResponse.serializer(), svc("HSMobileOpsCountStageSvc", "submitLines",
-            """{"DataAreaId":"demo","StageId":"${stage.stageId}","LinesJson":"$lines","EndCount":true}"""))
-        assertThat(submitted.accepted).isEqualTo(1)
-        val again = payload(CountItemDto.serializer(),
-            decode(CountRequestServiceResponse.serializer(), svc("HSMobileOpsCountRequestSvc", "getCountItems", """{"DataAreaId":"demo","MasterId":"${hazard.masterId}"}""")).payloadJson)
-        assertThat(again.first().counted).isEqualTo("true")
-
-        assertThat(decode(CountBinServiceResponse.serializer(), svc("HSMobileOpsCountTaskSvc", "getCountBins")).bins.map { it.binId })
-            .containsExactly("A-01", "A-02", "B-01")
-        assertThat(decode(JournalListServiceResponse.serializer(), svc("HSMobileOpsCountingSvc", "listOpenJournals")).success).isTrue()
     }
 
     @Test

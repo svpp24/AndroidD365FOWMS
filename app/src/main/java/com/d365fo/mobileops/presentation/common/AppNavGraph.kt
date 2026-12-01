@@ -170,16 +170,7 @@ object Routes {
 
 
 
-    /** A free store count for the Stock count control center. */
-    const val COUNTING_STORE = "counting/store"
 
-    /** The store count screen for any kind of count: a hazard or blind count by its id, or wall to wall. */
-    const val COUNTING_STORE_ROUTE = "counting/store?masterId={masterId}&type={type}&join={join}"
-    fun countingStore(masterId: String?, type: com.d365fo.mobileops.data.counting.CountType, join: Boolean = false) =
-        "counting/store?masterId=${masterId.orEmpty()}&type=${type.symbol}" + (if (join) "&join=1" else "")
-
-    /** The open and finished counts of one kind (Hazard, Wall to wall, Blind). See CountListScreen. */
-    const val COUNTING_LIST = "counting/list/{type}"
 
     /** Bin counts made in the portal: Counts (recount=0) and Recount (recount=1). */
     const val BIN_COUNTS = "counting/bincounts?recount={recount}"
@@ -188,13 +179,9 @@ object Routes {
     fun binCount(countId: String) = "counting/bincount/${android.net.Uri.encode(countId)}"
     const val BIN_COUNT_BIN = "counting/bincount/{countId}/bin/{binId}"
     fun binCountBin(countId: String, binId: String) = "counting/bincount/${android.net.Uri.encode(countId)}/bin/${android.net.Uri.encode(binId)}"
-    fun countingList(type: com.d365fo.mobileops.data.counting.CountType) = "counting/list/${type.route}"
 
 
 
-    /** A finished count's counted, on-hand and variance. See CountResultsScreen. */
-    const val COUNTING_RESULTS = "counting/results/{masterId}"
-    fun countingResults(masterId: String) = "counting/results/$masterId"
 
     /** Supervisor only: count accuracy by location / item / class / counter. */
 
@@ -526,9 +513,6 @@ fun AppNavGraph(
                 composable(Routes.COUNTING_HUB) {
                     com.d365fo.mobileops.presentation.modules.cyclecounting.CountingHubScreen(
                         onBack = { navController.popBackStackSafely() },
-                        onStoreCount = { navController.navigate(Routes.COUNTING_STORE) },
-                        onJournals = { kind -> navController.navigate(Routes.countingJournals(kind)) },
-                        onCountType = { type -> navController.navigate(Routes.countingList(type)) },
                         onBinCounts = { recount -> navController.navigate(Routes.binCounts(recount)) },
                     )
                 }
@@ -567,27 +551,6 @@ fun AppNavGraph(
                 }
 
                 composable(
-                    Routes.COUNTING_LIST,
-                    arguments = listOf(navArgument("type") { type = NavType.StringType }),
-                ) {
-                    com.d365fo.mobileops.presentation.modules.cyclecounting.counts.CountListScreen(
-                        onBack = { navController.popBackStackSafely() },
-                        onCount = { masterId, type -> navController.navigate(Routes.countingStore(masterId, type)) },
-                        onJoin = { masterId, type -> navController.navigate(Routes.countingStore(masterId, type, join = true)) },
-                        onResults = { masterId -> navController.navigate(Routes.countingResults(masterId)) },
-                    )
-                }
-
-                composable(
-                    Routes.COUNTING_RESULTS,
-                    arguments = listOf(navArgument("masterId") { type = NavType.StringType }),
-                ) {
-                    com.d365fo.mobileops.presentation.modules.cyclecounting.counts.CountResultsScreen(
-                        onBack = { navController.popBackStackSafely() },
-                    )
-                }
-
-                composable(
                     Routes.COUNTING_JOURNALS,
                     arguments = listOf(navArgument("kind") { type = NavType.StringType; nullable = true; defaultValue = null }),
                 ) { entry ->
@@ -597,7 +560,6 @@ fun AppNavGraph(
                         onViewLines = { journalId ->
                             navController.navigate(Routes.countingLines(journalId))
                         },
-                        onStoreCount = { navController.navigate(Routes.COUNTING_STORE) },
                         onStartCounting = { journalId ->
                             navController.navigate(Routes.countingCapture(journalId))
                         },
@@ -616,19 +578,6 @@ fun AppNavGraph(
                     arguments = listOf(navArgument("journalId") { type = NavType.StringType }),
                 ) {
                     CountingCaptureScreen(onBack = { navController.popBackStackSafely() })
-                }
-
-                composable(
-                    Routes.COUNTING_STORE_ROUTE,
-                    arguments = listOf(
-                        navArgument("masterId") { type = NavType.StringType; nullable = true; defaultValue = null },
-                        navArgument("type") { type = NavType.StringType; nullable = true; defaultValue = null },
-                        navArgument("join") { type = NavType.StringType; nullable = true; defaultValue = null },
-                    ),
-                ) {
-                    com.d365fo.mobileops.presentation.modules.cyclecounting.store.StoreCountScreen(
-                        onBack = { navController.popBackStackSafely() },
-                    )
                 }
 
                 composable(Routes.SETTINGS) {

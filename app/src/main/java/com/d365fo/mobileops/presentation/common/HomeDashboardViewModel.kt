@@ -30,7 +30,7 @@ import javax.inject.Inject
 class HomeDashboardViewModel @Inject constructor(
     private val lookup: OnDemandLookupRepository,
     private val transfers: TransferListRepository,
-    private val countRequests: com.d365fo.mobileops.data.counting.CountRequestRepository,
+    private val binCounts: com.d365fo.mobileops.data.bincount.BinCountRepository,
     private val listCache: com.d365fo.mobileops.data.repository.ListCache,
     private val workerSession: WorkerSessionRepository,
     syncStatusProvider: SyncStatusProvider,
@@ -86,12 +86,11 @@ class HomeDashboardViewModel @Inject constructor(
             _figures.value = restore(wh)
         }
         val started = System.currentTimeMillis()
-        // The open counts the Count lists show - hazard, wall to wall and blind together (user,
-        // 12 Nov: Home said 20 from the old counting journals while the lists held 10).
+        // The counts with bins still to count - what Count > Counts lists (portal counts, 1 Dec 2026).
         viewModelScope.launch {
             // Kept for a short while like the PO and transfer figures (ListCache) - Home showed again
             // on every return, and asked each time (13 Nov, performance). The Count lists ask fresh.
-            val open = (listCache.get("counts:${wh.uppercase()}", ttlMs = 45_000L) { countRequests.counts(wh) } as? NetworkResult.Success)?.data?.count { it.open }
+            val open = (listCache.get("counts:${wh.uppercase()}", ttlMs = 45_000L) { binCounts.counts(wh) } as? NetworkResult.Success)?.data?.count { it.toCount > 0 }
             Timber.i("Home counts: open counts in %d ms", System.currentTimeMillis() - started)
             if (open != null) set(wh) { it.copy(countsInProgress = open) }
         }

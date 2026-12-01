@@ -1,0 +1,753 @@
+// The middleware builds the item snapshots (user, 1 Dec 2026: "D365FO stores none"; "first time
+// full read, then incremental reads"; "no data loss and performance"; "without stressing D365FO").
+//
+//   full         every item, barcode, variant and unit (with conversions) of the company, read
+//                once from D365FO a page at a time - the first time, every SKU_FULL_READ_DAYS
+//                (default 7) and when asked. For one store: that store's items only.
+//   incremental  only what changed since the last read, plus the item and barcode numbers (a
+//                light read) so deleted ones leave the copy - nightly at SKU_READ_HOUR_UTC.
+//   cut          each group of stores with the same assortments gets the rows of its items,
+//                cut from the copy in the middleware - no D365FO work at all.
+//   lists        the stores syncing by assortment and their assortments' lines, every 30
+//                minutes; an assortment's lines are read again only when they changed.
+//
+// D365FO is asked one request at a time, never in parallel; when it throttles or is not
+// reachable the read stops and carries on at the next tick from where it was. A snapshot is
+// published only when complete; the previous one stays until then and its files 6 hours after.
+// Nothing here is business data: D365FO stays the master, so a failed read loses nothing.
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging;
+
+namespace HsMobileOps.TokenFunction.Sku;
+
+public sealed class SkuBuildOptions
+{
+    public int ReadHourUtc { get; init; } = 21;
+    public int FullReadDays { get; init; } = 7;
+    public int PageSize { get; init; } = 5000;
+    public int KeyPageSize { get; init; } = 50000;
+    public long PartBytes { get; init; } = 4 * 1024 * 1024;
+    /// <summary>Groups cut in one pass over the copy (one bit each of a 64-bit mask).</summary>
+    public int GroupsPerPass { get; init; } = 64;
+    public TimeSpan ListsEvery { get; init; } = TimeSpan.FromMinutes(30);
+    /// <summary>How long files of a replaced snapshot stay, for handhelds part way through a download.</summary>
+    public TimeSpan KeepReplaced { get; init; } = TimeSpan.FromHours(6);
+
+    public static SkuBuildOptions FromSettings(Func<string, string?> setting) => new()
+    {
+        ReadHourUtc = int.TryParse(setting("SKU_READ_HOUR_UTC"), out var h) && h is >= 0 and < 24 ? h : 21,
+        FullReadDays = int.TryParse(setting("SKU_FULL_READ_DAYS"), out var d) && d >= 0 ? d : 7,
+    };
+}
+
+/// <summary>A read in progress; kept after every step so it carries on after a stop.</summary>
+public sealed class SkuJob
+{
+    public string Id { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public string Store { get; set; } = "";
+    public string By { get; set; } = "";
+    public string Asked { get; set; } = "";
+    public string Started { get; set; } = "";
+    public string Finished { get; set; } = "";
+    public string Step { get; set; } = "";
+    public string Error { get; set; } = "";
+    public int Failures { get; set; }
+    public long Seq { get; set; }
+    public int Index { get; set; }
+    public int Page { get; set; }
+    public string After { get; set; } = "";
+    public string StartUtc { get; set; } = "";
+    public string VariantAfter { get; set; } = "";
+    public List<string> Pending { get; set; } = [];
+    public List<string> Groups { get; set; } = [];
+    public List<string> ChangedGroups { get; set; } = [];
+    public List<SkuRead> Reads { get; set; } = [];
+    public Dictionary<string, List<PartFile>> NewBase { get; set; } = [];
+    public Dictionary<string, List<PartFile>> Cut { get; set; } = [];
+    public Dictionary<string, long> Rows { get; set; } = [];
+    public double D365Seconds { get; set; }
+    public int D365Calls { get; set; }
+}
+
+/// <summary>One feed to read: full, changed since, or after a key.</summary>
+public sealed class SkuRead
+{
+    public string Feed { get; set; } = "";
+    public string Since { get; set; } = "";
+    public string After { get; set; } = "";
+    public string Warehouse { get; set; } = "";
+    public bool Keys { get; set; }
+}
+
+public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Func<DateTimeOffset>? clock = null, SkuBuildOptions? options = null)
+{
+    private readonly SkuBuildOptions _o = options ?? new SkuBuildOptions();
+    private readonly Func<DateTimeOffset> _clock = clock ?? (() => DateTimeOffset.UtcNow);
+    private DateTimeOffset Now => _clock();
+    private ISkuFiles Files => store.Files;
+
+    private static string JobPath(string root) => $"{root}/job/state.json";
+    private static string LastPath(string root) => $"{root}/job/last.json";
+    private static string BasePath(string root) => $"{root}/base.json";
+    private static string StoresPath(string root) => $"{root}/stores.json";
+    private static string Work(string root, SkuJob job) => $"{root}/work/{job.Id}";
+
+    /// <summary>The timer: queues what is due, then works on each company's reads for up to <paramref name="budget"/>.</summary>
+    public async Task<int> RunAsync(string resource, TimeSpan budget, CancellationToken ct)
+    {
+        var watch = Stopwatch.StartNew();
+        var steps = 0;
+        foreach (var company in await store.CompaniesAsync(resource, ct))
+        {
+            var root = SkuStore.Root(resource, company);
+            await ScheduleAsync(root, ct);
+            while (watch.Elapsed < budget && !ct.IsCancellationRequested)
+            {
+                if (!await StepAsync(resource, root, company, ct)) break;
+                steps++;
+            }
+            if (Now.Minute < 5) await CleanupAsync(root, ct);
+        }
+        return steps;
+    }
+
+    /// <summary>The nightly read (full the first time and every FullReadDays), and the store lists every 30 minutes.</summary>
+    private async Task ScheduleAsync(string root, CancellationToken ct)
+    {
+        var b = await store.ReadAsync<SkuBase>(BasePath(root), ct);
+        var today = Now.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (b is not null && Now.Hour >= _o.ReadHourUtc && b.Scheduled != today)
+        {
+            var full = _o.FullReadDays > 0 && Now - SkuStore.ParseTime(b.LastFullUtc) > TimeSpan.FromDays(_o.FullReadDays) - TimeSpan.FromHours(1);
+            await store.EnqueueAsync(root, full ? "full" : "incremental", "", "nightly", Now, ct);
+            b.Scheduled = today;
+            await store.WriteAsync(BasePath(root), b, ct);
+        }
+        var s = await store.ReadAsync<SkuStores>(StoresPath(root), ct);
+        if (b is not null && (s is null || Now - SkuStore.ParseTime(s.Checked) > _o.ListsEvery))
+            await store.EnqueueAsync(root, "lists", "", "every 30 minutes", Now, ct);
+    }
+
+    // ---------- one step ----------
+
+    /// <summary>One step of the current read (or starts the next one asked for). False: nothing to do now.</summary>
+    public async Task<bool> StepAsync(string resource, string root, string company, CancellationToken ct)
+    {
+        var job = await store.ReadAsync<SkuJob>(JobPath(root), ct) ?? await NextAsync(root, ct);
+        if (job is null) return false;
+        try
+        {
+            var more = await RunStepAsync(resource, root, company, job, ct);
+            if (job.Finished.Length > 0) return more; // finished: its state is gone
+            job.Failures = 0;
+            job.Error = "";
+            await store.WriteAsync(JobPath(root), job, ct);
+            return more;
+        }
+        catch (Exception e) when (e is ThrottledException or UnavailableException or HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            // D365FO busy or away: not a failure - the read carries on next time from this step.
+            logger.LogWarning("item read {Company} {Kind}: D365FO not answering ({Error}) - carries on later", company, job.Kind, e.Message);
+            await store.WriteAsync(JobPath(root), job, ct);
+            return false;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            job.Failures++;
+            job.Error = $"{job.Step}: {e.Message}";
+            logger.LogError(e, "item read {Company} {Kind} step {Step} failed ({Failures})", company, job.Kind, job.Step, job.Failures);
+            if (job.Failures >= 3) await FinishAsync(root, job, $"{job.Step}: {e.Message}", ct);
+            else await store.WriteAsync(JobPath(root), job, ct);
+            return false;
+        }
+    }
+
+    private async Task<SkuJob?> NextAsync(string root, CancellationToken ct)
+    {
+        var asked = await Files.ListAsync($"{root}/queue/", ct);
+        if (asked.Count == 0) return null;
+        // A full read of the company first: it makes every other one unnecessary.
+        var pick = asked.OrderByDescending(a => a.Path.Contains("/full-~all", StringComparison.Ordinal)).ThenBy(a => a.Written).First();
+        var q = await store.ReadJsonAsync(pick.Path, ct);
+        await Files.DeleteAsync(pick.Path, ct);
+        if (q is null) return null;
+        var last = await store.ReadAsync<SkuJob>(LastPath(root), ct);
+        var id = Math.Max(Now.ToUnixTimeSeconds(), long.TryParse(last?.Id, out var l) ? l + 1 : 0);
+        var job = new SkuJob
+        {
+            Id = id.ToString(CultureInfo.InvariantCulture), Kind = q["kind"]?.ToString() ?? "", Store = q["store"]?.ToString() ?? "",
+            By = q["by"]?.ToString() ?? "", Asked = q["asked"]?.ToString() ?? "", Started = Now.ToString("o"), Step = "lists",
+        };
+        var b = await store.ReadAsync<SkuBase>(BasePath(root), ct);
+        // No copy yet: whatever was asked, the first read is a full one.
+        if (b is null && job.Kind != "lists") { job.Kind = "full"; job.Store = ""; }
+        if (b is null && job.Kind == "lists") return null;
+        // The full read of the company covers the rest asked for meanwhile.
+        if (job.Kind == "full" && job.Store.Length == 0)
+            foreach (var other in await Files.ListAsync($"{root}/queue/", ct)) await Files.DeleteAsync(other.Path, ct);
+        logger.LogInformation("item read {Root}: {Kind} {Store} started ({By})", root, job.Kind, job.Store.Length == 0 ? "all stores" : job.Store, job.By);
+        await store.WriteAsync(JobPath(root), job, ct);
+        return job;
+    }
+
+    private async Task<bool> RunStepAsync(string resource, string root, string company, SkuJob job, CancellationToken ct)
+    {
+        switch (job.Step)
+        {
+            case "lists": return await ListsStepAsync(resource, root, company, job, ct);
+            case "scope": return await ScopeStepAsync(resource, root, company, job, ct);
+            case "read": return await ReadStepAsync(resource, root, company, job, ct);
+            case "merge": return await MergeStepAsync(root, job, ct);
+            case "commit": return await CommitStepAsync(root, job, ct);
+            case "cut": return await CutStepAsync(root, job, ct);
+            default:
+                await FinishAsync(root, job, "", ct);
+                return true;
+        }
+    }
+
+    private long NextId(SkuJob job) => long.Parse(job.Id, CultureInfo.InvariantCulture) * 100_000 + ++job.Seq;
+
+    private async Task<JsonObject> CallAsync(string resource, string company, SkuJob job, string feed, string after, string since, string warehouse, int pageSize, CancellationToken ct)
+    {
+        var watch = Stopwatch.StartNew();
+        var a = await d365.CallAsync(resource, "getSkuPage", new JsonObject
+        {
+            ["DataAreaId"] = company, ["Feed"] = feed, ["AfterKey"] = after, ["ChangedSinceUtc"] = since, ["PageSize"] = pageSize, ["Warehouse"] = warehouse,
+        }, ct);
+        job.D365Seconds += watch.Elapsed.TotalSeconds;
+        job.D365Calls++;
+        if (!SkuStore.True(a["Success"]))
+            throw new InvalidOperationException($"D365FO refused {feed}: {a["ErrorCode"]} {a["Message"]}");
+        return a;
+    }
+
+    // ---------- lists: the stores and their assortments ----------
+
+    private async Task<bool> ListsStepAsync(string resource, string root, string company, SkuJob job, CancellationToken ct)
+    {
+        var stores = await store.ReadAsync<SkuStores>(StoresPath(root), ct) ?? new SkuStores();
+        if (job.Pending.Count == 0 && job.Index == 0)
+        {
+            // Light: the stores with their assortment IDs, and a signature of each assortment's lines.
+            var map = new Dictionary<string, List<string>>();
+            var after = "";
+            string today = stores.Today;
+            while (true)
+            {
+                var page = await CallAsync(resource, company, job, "STORES", after, "", "", 5000, ct);
+                today = page["Message"]?.ToString() is { Length: 10 } t ? t : Now.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                foreach (var row in JsonNode.Parse(page["RowsJson"]?.ToString() ?? "[]")!.AsArray().OfType<JsonArray>())
+                    map[row[0]!.ToString().ToUpperInvariant()] = (row[1] as JsonArray ?? []).Select(x => x!.ToString().ToUpperInvariant()).ToList();
+                after = page["NextKey"]?.ToString() ?? "";
+                if (!SkuStore.True(page["HasMore"])) break;
+            }
+            var signatures = new Dictionary<string, string>();
+            foreach (var row in JsonNode.Parse((await CallAsync(resource, company, job, "ASSORTMENTS", "", "", "", 0, ct))["RowsJson"]?.ToString() ?? "[]")!.AsArray().OfType<JsonArray>())
+                signatures[row[0]!.ToString().ToUpperInvariant()] = row[1] + "/" + row[2];
+            var used = map.Values.SelectMany(v => v).ToHashSet();
+            job.Pending = used.Where(id => !stores.Read.TryGetValue(id, out var sig) || sig != signatures.GetValueOrDefault(id, "")
+                    || (job.Kind == "full" && job.Store.Length == 0))
+                .Order(StringComparer.Ordinal).ToList();
+            foreach (var gone in stores.Read.Keys.Where(id => !used.Contains(id)).ToList())
+            {
+                stores.Read.Remove(gone);
+                await Files.DeleteAsync(SkuStore.AssortPath(root, gone), ct);
+            }
+            stores.Stores = map;
+            stores.Today = today;
+            job.After = JsonSerializer.Serialize(signatures);
+            job.Index = 1;
+            await store.WriteAsync(StoresPath(root), stores, ct);
+            return true;
+        }
+        if (job.Pending.Count > 0)
+        {
+            // One assortment's lines a step (50,000 lines a request).
+            var id = job.Pending[0];
+            var lines = new List<string[]>();
+            var after = "";
+            while (true)
+            {
+                var page = await CallAsync(resource, company, job, "ASSORTITEMS", after, "", id, _o.KeyPageSize, ct);
+                foreach (var row in JsonNode.Parse(page["RowsJson"]?.ToString() ?? "[]")!.AsArray().OfType<JsonArray>())
+                    lines.Add([row[0]!.ToString(), row[1]!.ToString(), row[2]!.ToString()]);
+                after = page["NextKey"]?.ToString() ?? "";
+                if (!SkuStore.True(page["HasMore"])) break;
+            }
+            await Files.PutAsync(SkuStore.AssortPath(root, id), SkuStore.Gzip(JsonSerializer.SerializeToUtf8Bytes(lines)), "application/gzip", ct);
+            var signatures = JsonSerializer.Deserialize<Dictionary<string, string>>(job.After) ?? [];
+            stores.Read[id] = signatures.GetValueOrDefault(id, "");
+            await store.WriteAsync(StoresPath(root), stores, ct);
+            job.Pending.RemoveAt(0);
+            return true;
+        }
+        // Today's items of each group; a group whose items changed is cut again.
+        var groups = stores.Stores.Values.Select(v => (Group: SkuStore.GroupOf(v), Ids: v)).Where(g => g.Group.Length > 0)
+            .GroupBy(g => g.Group).ToDictionary(g => g.Key, g => g.First().Ids);
+        var day = stores.Today;
+        var newGroups = new Dictionary<string, int>();
+        foreach (var (group, ids) in groups)
+        {
+            var items = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var id in ids)
+            {
+                var bytes = await Files.GetAsync(SkuStore.AssortPath(root, id), ct);
+                if (bytes is null) continue;
+                foreach (var l in JsonSerializer.Deserialize<List<string[]>>(SkuStore.Gunzip(bytes)) ?? [])
+                    if (string.CompareOrdinal(l[1], day) <= 0 && string.CompareOrdinal(day, l[2]) <= 0) items.Add(l[0]);
+            }
+            var text = Encoding.UTF8.GetBytes(string.Join("\n", items));
+            var path = SkuStore.ListPath(root, group);
+            var old = await Files.GetAsync(path, ct);
+            if (old is null || !SkuStore.Gunzip(old).AsSpan().SequenceEqual(text))
+            {
+                await Files.PutAsync(path, SkuStore.Gzip(text), "application/gzip", ct);
+                job.ChangedGroups.Add(group);
+            }
+            newGroups[group] = items.Count;
+        }
+        foreach (var (path, _, _) in await Files.ListAsync($"{root}/lists/", ct))
+            if (!groups.Keys.Any(g => path.EndsWith("/" + SkuStore.Safe(g) + ".txt.gz", StringComparison.Ordinal))) await Files.DeleteAsync(path, ct);
+        stores.Groups = newGroups;
+        stores.Checked = Now.ToString("o");
+        await store.WriteAsync(StoresPath(root), stores, ct);
+        job.After = "";
+        job.Index = 0;
+        job.Pending = [];
+        // What comes next.
+        if (job.Kind == "lists" || job.Kind == "cut")
+        {
+            job.Step = "cut";
+            return await PrepareCutAsync(root, job, ct);
+        }
+        if (job.Kind == "full" && job.Store.Length > 0) { job.Step = "scope"; return true; }
+        PlanReads(job, await store.ReadAsync<SkuBase>(BasePath(root), ct));
+        job.Step = "read";
+        return true;
+    }
+
+    /// <summary>A full read of one store: D365FO refreshes its item list, then its own items are read.</summary>
+    private async Task<bool> ScopeStepAsync(string resource, string root, string company, SkuJob job, CancellationToken ct)
+    {
+        var a = await CallAsync(resource, company, job, "SCOPEREFRESH", "", "", job.Store, 1, ct);
+        if ((a["Scope"]?.ToString() ?? "").Length == 0)
+        {
+            // An all-items store: its full read is the company's.
+            logger.LogInformation("item read {Root}: {Store} gets every item - full read of the company", root, job.Store);
+            job.Store = "";
+        }
+        PlanReads(job, await store.ReadAsync<SkuBase>(BasePath(root), ct));
+        job.Step = "read";
+        return true;
+    }
+
+    private void PlanReads(SkuJob job, SkuBase? b)
+    {
+        job.Reads.Clear();
+        if (job.Kind == "full" || b is null)
+        {
+            if (job.Kind != "full") job.Kind = "full";
+            foreach (var feed in SkuStore.Areas) job.Reads.Add(new SkuRead { Feed = feed, Warehouse = job.Store });
+            return;
+        }
+        // Since the last read, with 10 minutes' overlap: a change saved while it ran is read again, never missed.
+        var since = SkuStore.D365Time(SkuStore.ParseTime(b.BuiltAtUtc).AddMinutes(-10));
+        job.Reads.Add(new SkuRead { Feed = "ITEMS", Since = since });
+        job.Reads.Add(new SkuRead { Feed = "CATEGORIES", Since = since });
+        job.Reads.Add(new SkuRead { Feed = "BARCODES", Since = since });
+        job.Reads.Add(new SkuRead { Feed = "VARIANTS", After = b.VariantAfter });
+        job.Reads.Add(new SkuRead { Feed = "UNITS", Since = since });
+        job.Reads.Add(new SkuRead { Feed = "ITEMKEYS", Keys = true });
+        job.Reads.Add(new SkuRead { Feed = "BARCODEKEYS", Keys = true });
+    }
+
+    // ---------- read: a page a step, kept in work/ ----------
+
+    private async Task<bool> ReadStepAsync(string resource, string root, string company, SkuJob job, CancellationToken ct)
+    {
+        if (job.Index >= job.Reads.Count)
+        {
+            job.Step = "merge";
+            job.Index = 0;
+            return true;
+        }
+        var r = job.Reads[job.Index];
+        if (job.Page == 0) job.After = r.After;
+        var page = await CallAsync(resource, company, job, r.Feed, job.After, r.Since, r.Warehouse, r.Keys ? _o.KeyPageSize : _o.PageSize, ct);
+        // The read starts at D365FO's time of its first answer: what changes from then on is read next time.
+        if (job.StartUtc.Length == 0) job.StartUtc = page["ServerUtc"]?.ToString() ?? SkuStore.D365Time(Now);
+        var rows = page["RowsJson"]?.ToString() ?? "[]";
+        if (rows.Length > 2)
+            await Files.PutAsync($"{Work(root, job)}/{r.Feed}/{job.Page:D6}.json", Encoding.UTF8.GetBytes(rows), "application/json", ct);
+        job.Rows[r.Feed] = job.Rows.GetValueOrDefault(r.Feed) + (SkuStore.Long(page["RowCount"]) ?? 0);
+        var next = page["NextKey"]?.ToString() ?? "";
+        if (next.Length > 0) job.After = next;
+        if (r.Feed == "VARIANTS" && next.Length > 0 && next != "0") job.VariantAfter = next;
+        job.Page++;
+        if (!SkuStore.True(page["HasMore"]))
+        {
+            job.Index++;
+            job.Page = 0;
+            job.After = "";
+        }
+        return true;
+    }
+
+    private async Task ForEachReadRowAsync(string root, SkuJob job, string feed, Action<JsonElement> each, CancellationToken ct)
+    {
+        foreach (var (path, _, _) in (await Files.ListAsync($"{Work(root, job)}/{feed}/", ct)).OrderBy(p => p.Path, StringComparer.Ordinal))
+        {
+            var bytes = await Files.GetAsync(path, ct) ?? throw new InvalidOperationException($"A read page is missing: {path}");
+            using var doc = JsonDocument.Parse(bytes);
+            foreach (var row in doc.RootElement.EnumerateArray()) each(row);
+        }
+    }
+
+    private static string Col(JsonElement row, int i) =>
+        row.ValueKind == JsonValueKind.Array && row.GetArrayLength() > i ? (row[i].ValueKind == JsonValueKind.String ? row[i].GetString() ?? "" : row[i].GetRawText()) : "";
+
+    private static bool Flag(JsonElement row, int i) => Col(row, i) is "1" or "true";
+
+    /// <summary>The item column: BARCODES rows are [barcode, item, ...], the others [item, ...].</summary>
+    private static int ItemColumn(string area) => area == "BARCODES" ? 1 : 0;
+
+    /// <summary>The row's key in the copy: item (ITEMS, UNITS), barcode (as the handheld keys it), the whole row (VARIANTS).</summary>
+    private static ulong RowKey(string area, JsonElement row) => area == "VARIANTS" ? SkuStore.Key(row.GetRawText()) : SkuStore.Key(Col(row, 0));
+
+    // ---------- merge: the read into a new copy, one area a step ----------
+
+    private async Task<bool> MergeStepAsync(string root, SkuJob job, CancellationToken ct)
+    {
+        if (job.Index >= SkuStore.Areas.Length)
+        {
+            job.Step = "commit";
+            return true;
+        }
+        var area = SkuStore.Areas[job.Index];
+        var b = await store.ReadAsync<SkuBase>(BasePath(root), ct);
+        using var writer = new PartWriter(Files, root, area, () => NextId(job), _o.PartBytes);
+        var watch = Stopwatch.StartNew();
+        if (job.Kind == "full" && job.Store.Length == 0)
+        {
+            await ForEachReadRowAsync(root, job, area, row => writer.Add(row.GetRawText()), ct);
+            await writer.DrainAsync(ct);
+        }
+        else if (job.Kind == "full")
+        {
+            // One store's full read: its items' rows in the copy are replaced by what was read.
+            var items = await StoreItemsAsync(root, job.Store, ct);
+            var col = ItemColumn(area);
+            foreach (var part in b?.Parts.GetValueOrDefault(area) ?? [])
+            {
+                await store.ForEachRowAsync(root, part, row => { if (!items.Contains(SkuStore.Key(Col(row, col)))) writer.Add(row.GetRawText()); }, ct);
+                await writer.DrainAsync(ct);
+            }
+            await ForEachReadRowAsync(root, job, area, row => writer.Add(row.GetRawText()), ct);
+        }
+        else
+        {
+            await MergeChangesAsync(root, job, area, b!, writer, ct);
+        }
+        job.NewBase[area] = await writer.FinishAsync(ct);
+        logger.LogInformation("item read {Root}: {Area} {Rows} rows in {Seconds:0.0} s", root, area, writer.Rows, watch.Elapsed.TotalSeconds);
+        job.Index++;
+        return true;
+    }
+
+    /// <summary>
+    /// The copy with the changes: a changed row replaces the old one; an item no longer active or a
+    /// barcode now blocked leaves (as a full read would leave it out); an item or barcode D365FO no
+    /// longer has leaves, with its barcodes, variants and units.
+    /// </summary>
+    private async Task MergeChangesAsync(string root, SkuJob job, string area, SkuBase b, PartWriter writer, CancellationToken ct)
+    {
+        var changes = new Dictionary<ulong, string?>();
+        await ForEachReadRowAsync(root, job, area, row =>
+        {
+            var drop = area switch { "ITEMS" => !Flag(row, 8), "BARCODES" => Flag(row, 8), _ => false };
+            changes[RowKey(area, row)] = drop ? null : row.GetRawText();
+        }, ct);
+        var categories = new Dictionary<ulong, string>();
+        if (area == "ITEMS")
+            await ForEachReadRowAsync(root, job, "CATEGORIES", row => categories[SkuStore.Key(Col(row, 0))] = Col(row, 1), ct);
+        // What D365FO still has (light key reads), and the items that left - kept for the later areas.
+        HashSet<ulong>? keys = null;
+        if (area is "ITEMS" or "BARCODES")
+        {
+            keys = [];
+            await ForEachReadRowAsync(root, job, area == "ITEMS" ? "ITEMKEYS" : "BARCODEKEYS", row => keys.Add(SkuStore.Key(Col(row, 0).Length > 0 ? Col(row, 0) : row.ToString())), ct);
+            // A key read that came back empty is not trusted to remove everything.
+            if (keys.Count == 0) keys = null;
+        }
+        var removedPath = $"{Work(root, job)}/removed-items.txt";
+        var removed = new HashSet<ulong>();
+        if (area != "ITEMS" && await Files.GetAsync(removedPath, ct) is { } rb)
+            foreach (var l in Encoding.UTF8.GetString(rb).Split('\n')) if (ulong.TryParse(l, out var k)) removed.Add(k);
+        var removedNow = new List<ulong>();
+        var seen = new HashSet<ulong>();
+        var col = ItemColumn(area);
+
+        // Only a row whose category moved is parsed again; every other row is copied as it is.
+        string Fix(ulong item, string raw)
+        {
+            if (area != "ITEMS" || !categories.TryGetValue(item, out var c)) return raw;
+            var row = JsonNode.Parse(raw)!.AsArray();
+            if (row.Count > 9) row[9] = c;
+            return row.ToJsonString();
+        }
+
+        foreach (var part in b.Parts.GetValueOrDefault(area) ?? [])
+        {
+            await store.ForEachRowAsync(root, part, row =>
+            {
+                var key = RowKey(area, row);
+                var item = SkuStore.Key(Col(row, col));
+                if (removed.Contains(item)) return;
+                if (area == "ITEMS" && keys is not null && !keys.Contains(key)) { removedNow.Add(key); return; }
+                if (area == "BARCODES" && keys is not null && !keys.Contains(key)) return;
+                if (changes.TryGetValue(key, out var changed))
+                {
+                    seen.Add(key);
+                    if (changed is not null) writer.Add(Fix(item, changed));
+                    return;
+                }
+                writer.Add(Fix(item, row.GetRawText()));
+            }, ct);
+            await writer.DrainAsync(ct);
+        }
+        foreach (var (key, raw) in changes)
+            if (!seen.Contains(key) && raw is not null) writer.Add(Fix(area == "ITEMS" ? key : 0, raw));
+        if (area == "ITEMS")
+            await Files.PutAsync(removedPath, Encoding.UTF8.GetBytes(string.Join("\n", removedNow)), "text/plain", ct);
+    }
+
+    private async Task<HashSet<ulong>> StoreItemsAsync(string root, string warehouse, CancellationToken ct)
+    {
+        var scope = await store.ScopeAsync(root, warehouse, ct);
+        if (scope is not { Group.Length: > 0 } s) return [];
+        return await store.ListAsync(root, s.Group, Now, ct) ?? [];
+    }
+
+    // ---------- commit: the new copy is published ----------
+
+    private async Task<bool> CommitStepAsync(string root, SkuJob job, CancellationToken ct)
+    {
+        var b = await store.ReadAsync<SkuBase>(BasePath(root), ct) ?? new SkuBase();
+        var companyRead = job.Store.Length == 0 || job.Kind == "incremental";
+        b.Parts = SkuStore.Areas.ToDictionary(a => a, a => job.NewBase.GetValueOrDefault(a) ?? []);
+        if (companyRead) b.BuiltAtUtc = job.StartUtc;
+        if (job.Kind == "full" && job.Store.Length == 0) b.LastFullUtc = Now.ToString("o");
+        if (job.Kind == "incremental") b.LastIncrementalUtc = Now.ToString("o");
+        if (job.VariantAfter.Length > 0) b.VariantAfter = job.VariantAfter;
+        await WriteManifestAsync(root, "", b.BuiltAtUtc, SkuStore.Areas.SelectMany(a => b.Parts[a]), ct);
+        await store.WriteAsync(BasePath(root), b, ct);
+        job.NewBase.Clear();
+        job.Step = "cut";
+        await PrepareCutAsync(root, job, ct);
+        return true;
+    }
+
+    private async Task WriteManifestAsync(string root, string group, string builtAtUtc, IEnumerable<PartFile> parts, CancellationToken ct) =>
+        await store.WriteJsonAsync(SkuStore.ManifestPath(root, group), new JsonObject
+        {
+            ["company"] = root.Split('/')[^1].ToUpperInvariant(), ["group"] = group, ["built"] = Now.ToString("o"),
+            ["answer"] = SkuStore.ManifestAnswer(builtAtUtc, parts),
+        }, ct);
+
+    // ---------- cut: each group's rows from the copy ----------
+
+    /// <summary>Which groups this read cuts: all of them after a company read, a store's own, or those whose items changed.</summary>
+    private async Task<bool> PrepareCutAsync(string root, SkuJob job, CancellationToken ct)
+    {
+        var stores = await store.ReadAsync<SkuStores>(StoresPath(root), ct) ?? new SkuStores();
+        var live = stores.Groups.Where(g => g.Value > 0).Select(g => g.Key).ToHashSet();
+        List<string> groups;
+        if (job.Store.Length > 0)
+            groups = await store.ScopeAsync(root, job.Store, ct) is { Group.Length: > 0 } s ? [s.Group] : [];
+        else if (job.Kind == "lists")
+            groups = job.ChangedGroups.Where(live.Contains).ToList();
+        else
+            groups = live.ToList();
+        // Groups gone (no store has those assortments any more, or no items today): not offered.
+        if (job.Store.Length == 0)
+            foreach (var (path, _, _) in await Files.ListAsync($"{root}/manifest/", ct))
+                if (path.Contains("/as-", StringComparison.Ordinal) && !live.Any(g => path.EndsWith("/as-" + SkuStore.Safe(g) + ".json", StringComparison.Ordinal)))
+                    await Files.DeleteAsync(path, ct);
+        job.Groups = groups.Distinct().Order(StringComparer.Ordinal).ToList();
+        job.Index = 0;
+        job.Page = 0;
+        job.Cut.Clear();
+        if (job.Groups.Count == 0) job.Step = "done";
+        return true;
+    }
+
+    /// <summary>One area for up to 64 groups in one pass over the copy; their snapshots are published after UNITS.</summary>
+    private async Task<bool> CutStepAsync(string root, SkuJob job, CancellationToken ct)
+    {
+        var batch = job.Groups.Skip(job.Index * _o.GroupsPerPass).Take(_o.GroupsPerPass).ToList();
+        if (batch.Count == 0)
+        {
+            job.Step = "done";
+            return true;
+        }
+        var b = await store.ReadAsync<SkuBase>(BasePath(root), ct) ?? throw new InvalidOperationException("No copy of the items to cut from.");
+        var area = SkuStore.Areas[job.Page];
+        var masks = new Dictionary<ulong, ulong>();
+        for (var g = 0; g < batch.Count; g++)
+            foreach (var item in await store.ListAsync(root, batch[g], Now, ct) ?? [])
+                masks[item] = masks.GetValueOrDefault(item) | (1UL << g);
+        var writers = batch.Select(_ => new PartWriter(Files, root, area, () => NextId(job), _o.PartBytes)).ToList();
+        try
+        {
+            var col = ItemColumn(area);
+            foreach (var part in b.Parts.GetValueOrDefault(area) ?? [])
+            {
+                await store.ForEachRowAsync(root, part, row =>
+                {
+                    if (!masks.TryGetValue(SkuStore.Key(Col(row, col)), out var mask)) return;
+                    var raw = row.GetRawText();
+                    for (var g = 0; mask != 0; g++, mask >>= 1)
+                        if ((mask & 1) != 0) writers[g].Add(raw);
+                }, ct);
+                foreach (var w in writers) await w.DrainAsync(ct);
+            }
+            for (var g = 0; g < batch.Count; g++)
+                job.Cut[batch[g] + "|" + area] = await writers[g].FinishAsync(ct);
+        }
+        finally
+        {
+            foreach (var w in writers) w.Dispose();
+        }
+        job.Page++;
+        if (job.Page >= SkuStore.Areas.Length)
+        {
+            foreach (var group in batch)
+                await WriteManifestAsync(root, group, b.BuiltAtUtc, SkuStore.Areas.SelectMany(a => job.Cut.GetValueOrDefault(group + "|" + a) ?? []), ct);
+            job.Cut.Clear();
+            job.Page = 0;
+            job.Index++;
+        }
+        return true;
+    }
+
+    // ---------- done ----------
+
+    private async Task FinishAsync(string root, SkuJob job, string error, CancellationToken ct)
+    {
+        job.Finished = Now.ToString("o");
+        job.Error = error;
+        job.Step = error.Length == 0 ? "done" : "failed";
+        job.Reads.Clear();
+        job.NewBase.Clear();
+        job.Cut.Clear();
+        job.Pending.Clear();
+        await store.WriteAsync(LastPath(root), job, ct);
+        if (job.Kind != "lists")
+            await store.WriteAsync($"{root}/job/history/{job.Id}.json", job, ct);
+        foreach (var (path, _, _) in await Files.ListAsync(Work(root, job) + "/", ct)) await Files.DeleteAsync(path, ct);
+        await Files.DeleteAsync(JobPath(root), ct);
+        if (error.Length == 0)
+            logger.LogInformation("item read {Root}: {Kind} {Store} done - {Calls} D365FO calls, {Seconds:0} s in D365FO", root, job.Kind,
+                job.Store.Length == 0 ? "all stores" : job.Store, job.D365Calls, job.D365Seconds);
+        else
+            logger.LogError("item read {Root}: {Kind} failed - {Error}. The snapshots before it stay.", root, job.Kind, error);
+    }
+
+    // ---------- clean-up (hourly) ----------
+
+    /// <summary>
+    /// Files no snapshot or read names any more are noted, and removed 6 hours later (a handheld
+    /// part way through a download finishes it); pages older than a day; reads' leftovers.
+    /// </summary>
+    public async Task CleanupAsync(string root, CancellationToken ct)
+    {
+        var named = new HashSet<long>();
+        if (await store.ReadAsync<SkuBase>(BasePath(root), ct) is { } b)
+            foreach (var p in b.Parts.Values.SelectMany(x => x)) named.Add(p.Id);
+        foreach (var (path, _, _) in await Files.ListAsync($"{root}/manifest/", ct))
+            foreach (var p in SkuStore.FilesOf((await store.ReadJsonAsync(path, ct))?["answer"] as JsonObject)) named.Add(p.Id);
+        var job = await store.ReadAsync<SkuJob>(JobPath(root), ct);
+        var jobBase = job is null ? -1 : long.Parse(job.Id, CultureInfo.InvariantCulture) * 100_000;
+        var noted = await store.ReadAsync<Dictionary<string, string>>($"{root}/replaced.json", ct) ?? [];
+        var keep = new Dictionary<string, string>();
+        foreach (var (path, written, _) in await Files.ListAsync($"{root}/parts/", ct))
+        {
+            var name = Path.GetFileNameWithoutExtension(path);
+            if (!long.TryParse(name, out var id) || named.Contains(id)) continue;
+            if (jobBase > 0 && id > jobBase && id < jobBase + 100_000) continue; // the running read's
+            var since = noted.TryGetValue(name, out var t) ? SkuStore.ParseTime(t) : Now;
+            if (Now - since >= _o.KeepReplaced && Now - written >= _o.KeepReplaced) await Files.DeleteAsync(path, ct);
+            else keep[name] = since.ToString("o");
+        }
+        await store.WriteAsync($"{root}/replaced.json", keep, ct);
+        foreach (var (path, written, _) in await Files.ListAsync($"{root}/pages/", ct))
+            if (Now - written > TimeSpan.FromDays(1)) await Files.DeleteAsync(path, ct);
+        foreach (var (path, written, _) in await Files.ListAsync($"{root}/work/", ct))
+            if ((job is null || !path.StartsWith(Work(root, job) + "/", StringComparison.Ordinal)) && Now - written > TimeSpan.FromDays(1)) await Files.DeleteAsync(path, ct);
+        var history = (await Files.ListAsync($"{root}/job/history/", ct)).OrderByDescending(h => h.Path, StringComparer.Ordinal).Skip(30);
+        foreach (var (path, _, _) in history) await Files.DeleteAsync(path, ct);
+    }
+
+    // ---------- the portal ----------
+
+    /// <summary>The portal's Item sync page: the copy, the snapshots, the stores, the read running and the last ones.</summary>
+    public async Task<object> StatusAsync(string resource, string company, CancellationToken ct)
+    {
+        var root = SkuStore.Root(resource, company);
+        var b = await store.ReadAsync<SkuBase>(BasePath(root), ct);
+        var stores = await store.ReadAsync<SkuStores>(StoresPath(root), ct) ?? new SkuStores();
+        var job = await store.ReadAsync<SkuJob>(JobPath(root), ct);
+        var queued = new List<object>();
+        foreach (var (path, _, _) in await Files.ListAsync($"{root}/queue/", ct))
+            if (await store.ReadJsonAsync(path, ct) is { } q)
+                queued.Add(new { kind = q["kind"]?.ToString(), store = q["store"]?.ToString(), by = q["by"]?.ToString(), asked = q["asked"]?.ToString() });
+        var history = new List<SkuJob>();
+        foreach (var (path, _, _) in (await Files.ListAsync($"{root}/job/history/", ct)).OrderByDescending(h => h.Path, StringComparer.Ordinal).Take(10))
+            if (await store.ReadAsync<SkuJob>(path, ct) is { } h) history.Add(h);
+        var snapshots = new List<object>();
+        foreach (var (path, _, _) in await Files.ListAsync($"{root}/manifest/", ct))
+        {
+            if (await store.ReadJsonAsync(path, ct) is not { } m) continue;
+            var parts = SkuStore.FilesOf(m["answer"] as JsonObject);
+            var group = m["group"]?.ToString() ?? "";
+            var built = (JsonNode.Parse(m["answer"]?["RowsJson"]?.ToString() ?? "{}") as JsonObject)?["builtAtUtc"]?.ToString() ?? "";
+            snapshots.Add(new
+            {
+                group, items = parts.Where(p => p.Area == "ITEMS").Sum(p => p.Rows), barcodes = parts.Where(p => p.Area == "BARCODES").Sum(p => p.Rows),
+                files = parts.Count, bytes = parts.Sum(p => p.Bytes), builtAtUtc = built, made = m["built"]?.ToString() ?? "",
+                stores = stores.Stores.Where(s => SkuStore.GroupOf(s.Value) == group && group.Length > 0).Select(s => s.Key).Order().ToList(),
+            });
+        }
+        return new
+        {
+            copy = b is null ? null : new
+            {
+                builtAtUtc = b.BuiltAtUtc, lastFull = b.LastFullUtc, lastIncremental = b.LastIncrementalUtc,
+                items = b.Parts.GetValueOrDefault("ITEMS")?.Sum(p => p.Rows) ?? 0, barcodes = b.Parts.GetValueOrDefault("BARCODES")?.Sum(p => p.Rows) ?? 0,
+                variants = b.Parts.GetValueOrDefault("VARIANTS")?.Sum(p => p.Rows) ?? 0, units = b.Parts.GetValueOrDefault("UNITS")?.Sum(p => p.Rows) ?? 0,
+                bytes = b.Parts.Values.SelectMany(p => p).Sum(p => p.Bytes),
+            },
+            schedule = new { readHourUtc = _o.ReadHourUtc, fullReadDays = _o.FullReadDays },
+            stores = stores.Stores.Select(s => new { warehouse = s.Key, group = SkuStore.GroupOf(s.Value), assortments = s.Value,
+                items = stores.Groups.GetValueOrDefault(SkuStore.GroupOf(s.Value)) }).OrderBy(s => s.warehouse).ToList(),
+            storesChecked = stores.Checked,
+            running = job is null ? null : new { job.Kind, job.Store, job.Step, job.By, job.Started, job.D365Calls, job.D365Seconds, job.Rows,
+                reading = job.Step == "read" && job.Index < job.Reads.Count ? job.Reads[job.Index].Feed : "", groups = job.Groups.Count, groupBatch = job.Index },
+            queued, history = history.Select(h => new { h.Kind, h.Store, h.By, h.Started, h.Finished, h.Error, h.D365Calls, h.D365Seconds, h.Rows }),
+            snapshots = snapshots,
+        };
+    }
+
+    /// <summary>The portal's Full read / Incremental read, for one store or all.</summary>
+    public async Task AskAsync(string resource, string company, string kind, string warehouse, string by, CancellationToken ct)
+    {
+        await store.RememberCompanyAsync(resource, company, ct);
+        await store.EnqueueAsync(SkuStore.Root(resource, company), kind, warehouse.Trim().ToUpperInvariant(), by, Now, ct);
+    }
+}

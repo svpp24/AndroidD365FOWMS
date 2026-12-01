@@ -24,7 +24,7 @@ using Microsoft.Extensions.Logging;
 namespace HsMobileOps.TokenFunction;
 
 public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonces, Lazy<SessionTokens> sessions, Lazy<Gateway> gateway,
-    Lazy<Counting.CountService> counts, Lazy<Portal.PortalApi> portal, ILogger<Functions> logger, Lazy<Sku.SkuCache> sku,
+    Lazy<Counting.CountService> counts, Lazy<Portal.PortalApi> portal, ILogger<Functions> logger, Lazy<Sku.SkuBuilder> skuBuilder,
     Lazy<Cleanup.CleanupService> cleanup, Lazy<Users.UserDirectory> users, Lazy<Counting.HazardApi> hazard)
 {
     [Function("register")]
@@ -171,12 +171,12 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
         }
     }
 
-    /// <summary>Hourly: the item snapshots kept are checked with D365FO; a new build is copied before the handhelds ask.</summary>
-    [Function("skuUpkeep")]
-    public async Task SkuUpkeep([TimerTrigger("0 23 * * * *")] TimerInfo timer, CancellationToken ct)
+    /// <summary>Every 5 minutes: the item reads (full, incremental, store lists, cuts) for up to 4 minutes, a step at a time (Sku/SkuBuilder.cs).</summary>
+    [Function("skuBuild")]
+    public async Task SkuBuild([TimerTrigger("0 */5 * * * *")] TimerInfo timer, CancellationToken ct)
     {
-        var copied = await sku.Value.UpkeepAsync(service.Value.DefaultResource, ct);
-        if (copied > 0) logger.LogInformation("item sync: {Copied} snapshot file(s) copied from D365FO", copied);
+        var steps = await skuBuilder.Value.RunAsync(service.Value.DefaultResource, TimeSpan.FromMinutes(4), ct);
+        if (steps > 0) logger.LogInformation("item sync: {Steps} read step(s)", steps);
     }
 
     /// <summary>Daily at 21:40 UTC (00:40 at UTC+3): each company's clean-up, D365FO's records and the middleware's.</summary>

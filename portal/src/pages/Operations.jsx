@@ -168,34 +168,71 @@ export function DeviceHealthPage({ company, go, store }) {
   </>)
 }
 
-// ---------------- Item sync (shell; the cache is Phase 4a) ----------------
+// ---------------- Item sync (the middleware builds the snapshots, 1 Dec 2026) ----------------
 
 export function ItemSyncPage({ company, run }) {
   const q = useLoad(() => api.itemSync(company).catch((e) => (e.status === 404 ? null : Promise.reject(e))), [company])
-  const [busy, setBusy] = useState('')
-  const refresh = async (scope) => { setBusy(scope); await run(() => api.refreshItemSync(company, scope), 'Checked with D365FO.'); setBusy(''); q.reload() }
+  const stores = useLoad(() => api.warehouses(company).catch(() => []), [company])
+  const [store, setStore] = useState('')
+  const [ask, setAsk] = useState(null)
+  const busy = !!(q.data?.running || q.data?.queued?.length)
+  // While a read runs, the page follows it.
+  useEffect(() => { if (!busy) return undefined; const t = setInterval(() => q.reload(), 15000); return () => clearInterval(t) }, [busy])
+  const name = (id) => (stores.data || []).find((s) => s.id.toUpperCase() === id.toUpperCase())?.name || ''
+  const target = store ? `store ${store}${name(store) ? ' · ' + name(store) : ''}` : 'all stores'
+  const read = (kind) => setAsk({
+    title: kind === 'full' ? `Full read for ${target}?` : `Incremental read for ${target}?`,
+    text: kind === 'full'
+      ? (store ? 'Every item of this store is read from D365FO again and its snapshot is rebuilt.' : 'Every item, barcode, variant and unit is read from D365FO again, one page at a time. For a large catalogue this takes a while; handhelds keep the current snapshot until it is done.')
+      : 'Only what changed in D365FO since the last read is read, then the snapshots are rebuilt. Usually a few minutes.',
+    yes: kind === 'full' ? 'Start full read' : 'Start incremental read', danger: false,
+    run: () => run(() => api.readItems(company, kind, store), 'Read asked for - it starts within 5 minutes.').then(() => q.reload()),
+  })
   return (<>
     <PageHead caption={`${company} · devices`} title="Item sync" />
-    <Loaded q={q}>{(snaps) => {
-      if (!snaps) return <div className="card pad"><p className="mtext"><b>Not available yet.</b></p></div>
-      const copied = snaps.reduce((n, x) => n + x.filesCopied, 0)
-      const files = snaps.reduce((n, x) => n + x.files, 0)
+    <Loaded q={q}>{(s) => {
+      if (!s) return <div className="card pad"><p className="mtext"><b>Not available yet.</b></p></div>
+      const c = s.copy
       return (<>
         <Tiles items={[
-          ['Item scopes kept', snaps.length, 'teal', null, 'store'],
-          ['Snapshot files copied', `${copied} of ${files}`, copied === files ? 'green' : 'amber', null, 'sync'],
+          ['Items in the middleware', c ? c.items.toLocaleString() : '—', 'teal', c ? `${c.barcodes.toLocaleString()} barcodes` : 'not read yet', 'sync'],
+          ['Data as of', c ? when(c.builtAtUtc + 'Z') : '—', 'teal', c?.lastIncremental ? `incremental ${ago(c.lastIncremental)}` : null, 'clock'],
+          ['Last full read', c?.lastFull ? ago(c.lastFull) : '—', 'teal', `every ${s.schedule.fullReadDays} days, nightly reads at ${String(s.schedule.readHourUtc).padStart(2, '0')}:00 UTC`, 'refresh'],
+          ['Snapshots', s.snapshots.length, 'teal', `${s.stores.length} store(s) by assortment`, 'store'],
         ]} />
-        <div className="card"><header><h2>Snapshots the handhelds download</h2></header><div className="scroll"><table><thead><tr><th>Scope</th><th>Built in D365FO</th><th>Last checked</th><th>Files copied</th><th className="num">Items</th><th></th></tr></thead><tbody>
-          {snaps.map((x) => <tr key={x.scope}>
-            <td><b>{x.scope || 'All items'}</b>{x.scope && <div className="note">store assortment</div>}</td>
-            <td>{x.error ? <span className="warn">{x.error}</span> : when(x.builtAtUtc) || '—'}</td>
-            <td>{when(x.checked) || '—'}</td>
-            <td>{x.filesCopied} of {x.files} · {bytes(x.bytes)}</td>
-            <td className="num">{x.rows || '—'}</td>
-            <td><button className="btn sm" disabled={!!busy} onClick={() => refresh(x.scope)}>{busy === x.scope ? 'Checking…' : 'Check D365FO now'}</button></td>
+        <div className="card pad">
+          <h2>Read from D365FO</h2>
+          <div className="row wrap gap">
+            <label className="field"><span>For</span>
+              <select value={store} onChange={(e) => setStore(e.target.value)}>
+                <option value="">All stores</option>
+                {(stores.data || []).map((w) => <option key={w.id} value={w.id}>{w.id}{w.name ? ' · ' + w.name : ''}</option>)}
+              </select>
+            </label>
+            <button className="btn p" disabled={busy} onClick={() => read('incremental')}>Incremental read</button>
+            <button className="btn" disabled={busy} onClick={() => read('full')}>Full read</button>
+          </div>
+          {s.running && <p className="mtext">Running: <b>{s.running.kind}</b> read for {s.running.store || 'all stores'} — {s.running.step}{s.running.reading ? ` ${s.running.reading}` : ''}{s.running.step === 'cut' ? ` (${s.running.groups} snapshot(s))` : ''} · {s.running.d365Calls} D365FO requests, {duration(s.running.d365Seconds)} in D365FO · asked by {s.running.by}</p>}
+          {s.queued.map((x) => <p key={x.kind + x.store} className="note">Waiting: {x.kind} read for {x.store || 'all stores'} ({x.by})</p>)}
+        </div>
+        <div className="card"><header><h2>Snapshots the handhelds download</h2></header><div className="scroll"><table><thead><tr><th>For</th><th className="num">Items</th><th className="num">Barcodes</th><th>Files</th><th>Data as of</th></tr></thead><tbody>
+          {s.snapshots.map((x) => <tr key={x.group || 'all'}>
+            <td><b>{x.group ? 'Store assortment' : 'All items'}</b><div className="note">{x.group ? x.stores.join(', ') : 'stores not syncing by assortment'}</div></td>
+            <td className="num">{x.items.toLocaleString()}</td><td className="num">{x.barcodes.toLocaleString()}</td>
+            <td>{x.files} · {bytes(x.bytes)}</td><td>{when(x.builtAtUtc + 'Z')}</td>
           </tr>)}
-          {!snaps.length && <tr><td colSpan="6" className="empty">No snapshot asked for yet. One is kept when the first handheld syncs its items.</td></tr>}
+          {!s.snapshots.length && <tr><td colSpan="5" className="empty">None yet. The first read starts when the first handheld syncs, or with Full read.</td></tr>}
         </tbody></table></div></div>
+        <div className="card"><header><h2>Recent reads</h2></header><div className="scroll"><table><thead><tr><th>Read</th><th>Started</th><th>Took</th><th className="num">D365FO requests</th><th>Result</th></tr></thead><tbody>
+          {s.history.map((h) => <tr key={h.started}>
+            <td><b>{h.kind}</b> · {h.store || 'all stores'}<div className="note">{h.by}</div></td>
+            <td>{when(h.started)}</td><td>{h.finished ? duration((new Date(h.finished) - new Date(h.started)) / 1000) : '—'}</td>
+            <td className="num">{h.d365Calls} · {duration(h.d365Seconds)}</td>
+            <td>{h.error ? <span className="warn">{h.error}</span> : 'Done'}</td>
+          </tr>)}
+          {!s.history.length && <tr><td colSpan="5" className="empty">No reads yet.</td></tr>}
+        </tbody></table></div></div>
+        <Confirm ask={ask} onClose={() => setAsk(null)} />
       </>)
     }}</Loaded>
   </>)
