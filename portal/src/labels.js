@@ -149,6 +149,13 @@ export function compareVersions(a, b) {
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) { const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d < 0 ? -1 : 1 }
   return 0
 }
+/** Money and unit costs: 2 decimals (up to 4 for a unit cost below 1), thousands grouped; blank when not known. */
+export function money(n, unit = false) {
+  if (n === null || n === undefined || Number.isNaN(Number(n))) return ''
+  const v = Number(n)
+  return v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: unit && Math.abs(v) < 1 ? 4 : 2 })
+}
+
 export function bytes(n) {
   if (n === undefined || n === null) return '—'
   if (n < 1024) return `${n} B`

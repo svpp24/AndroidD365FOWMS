@@ -9,8 +9,8 @@ public sealed record JournalStatus(string JournalId, bool Exists, bool Posted, D
 
 public interface ID365Counting
 {
-    /// <summary>Physical on-hand per line's stock key, in the same order; null when D365FO can't be asked.</summary>
-    Task<IReadOnlyList<decimal>?> OnHandAsync(string resource, string company, string store, IReadOnlyList<CountLine> lines, CancellationToken ct);
+    /// <summary>Physical on-hand and unit cost per line's stock key, in the same order; null when D365FO can't be asked.</summary>
+    Task<IReadOnlyList<(decimal OnHand, decimal? UnitCost)>?> OnHandAsync(string resource, string company, string store, IReadOnlyList<CountLine> lines, CancellationToken ct);
     /// <summary>Creates (journalId blank) or replaces the lines of the counting journal. Answers the journal id.</summary>
     Task<(string JournalId, string Error)> WriteJournalAsync(string resource, string company, string store, string journalId, string reference,
         IReadOnlyList<(CountLine Key, decimal Counted)> lines, CancellationToken ct);
@@ -35,7 +35,7 @@ public sealed class D365Counting(TokenService tokens) : ID365Counting
     private static string Fail(JsonObject a) => a["Success"]?.GetValue<bool>() == true ? "" :
         $"{a["ErrorCode"]?.ToString()}: {a["Message"]?.ToString()}".Trim(' ', ':');
 
-    public async Task<IReadOnlyList<decimal>?> OnHandAsync(string resource, string company, string store, IReadOnlyList<CountLine> lines, CancellationToken ct)
+    public async Task<IReadOnlyList<(decimal OnHand, decimal? UnitCost)>?> OnHandAsync(string resource, string company, string store, IReadOnlyList<CountLine> lines, CancellationToken ct)
     {
         if (lines.Count == 0) return [];
         try
@@ -47,7 +47,9 @@ public sealed class D365Counting(TokenService tokens) : ID365Counting
             }, ct);
             if (Fail(a).Length > 0) return null;
             var rows = JsonNode.Parse(a["RowsJson"]?.ToString() ?? "[]")!.AsArray();
-            return rows.Select(r => decimal.Parse(r!["OnHand"]!.ToString(), CultureInfo.InvariantCulture)).ToList();
+            // UnitCost is missing from an AOS older than 1 Dec 2026: null, shown as not known.
+            return rows.Select(r => (decimal.Parse(r!["OnHand"]!.ToString(), CultureInfo.InvariantCulture),
+                r["UnitCost"] is { } c && decimal.TryParse(c.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var cost) ? cost : (decimal?)null)).ToList();
         }
         catch (Exception e) when (e is UnavailableException or ThrottledException or FormatException or NullReferenceException)
         {

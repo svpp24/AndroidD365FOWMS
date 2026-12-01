@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api } from '../api.js'
 import { LoadError, Loaded, LogTable, Pill } from '../components.jsx'
 import { useLoad } from '../hooks.js'
-import { when } from '../labels.js'
+import { when, money } from '../labels.js'
 
 const DIMS = ['configId', 'inventSizeId', 'inventColorId', 'inventStyleId', 'inventBatchId', 'inventSerialId', 'wmsLocationId']
 const dimsOf = (l) => DIMS.map((d) => l[d]).filter(Boolean).join(' · ')
@@ -37,9 +37,25 @@ export default function Journal({ company, route, go, run }) {
             const notRead = ls.filter((l) => l.onHand === null || l.onHand === undefined).length
             const bins = (x) => (Array.isArray(x) ? x.join(', ') : x || '')
             return (<>
-              <div className="scroll"><table><thead><tr><th>Item</th><th className="num">Counted</th><th className="num">On-hand</th><th className="num">Variance</th></tr></thead><tbody>
-                {variance.map((l) => { const d = l.counted - l.onHand; return <tr key={keyOf(l)}><td>{l.itemId}{dimsOf(l) && <div className="note">{dimsOf(l)}</div>}{bins(l.bins) && <div className="note">bins {bins(l.bins)}</div>}</td><td className="num">{l.counted}</td><td className="num">{l.onHand}</td><td className={`num ${d < 0 ? 'diff' : 'pos'}`}>{d > 0 ? '+' : ''}{d}</td></tr> })}
-                {!variance.length && <tr><td colSpan="4" className="empty">No variance.</td></tr>}
+              <div className="scroll"><table><thead><tr><th>Item</th><th className="num">Counted</th><th className="num">On-hand</th><th className="num">Variance</th><th className="num">Unit cost</th><th className="num">Counted value</th><th className="num">On-hand value</th><th className="num">Variance value</th></tr></thead><tbody>
+                {variance.map((l) => {
+                  const d = l.counted - l.onHand
+                  const cost = l.unitCost
+                  const has = cost !== null && cost !== undefined
+                  return <tr key={keyOf(l)}><td>{l.itemId}{dimsOf(l) && <div className="note">{dimsOf(l)}</div>}{bins(l.bins) && <div className="note">bins {bins(l.bins)}</div>}</td>
+                    <td className="num">{l.counted}</td><td className="num">{l.onHand}</td><td className={`num ${d < 0 ? 'diff' : 'pos'}`}>{d > 0 ? '+' : ''}{d}</td>
+                    <td className="num">{has ? money(cost, true) : <span className="note">not known</span>}</td>
+                    <td className="num">{has ? money(l.counted * cost) : ''}</td><td className="num">{has ? money(l.onHand * cost) : ''}</td>
+                    <td className={`num ${d < 0 ? 'diff' : 'pos'}`}>{has ? `${d > 0 ? '+' : ''}${money(d * cost)}` : ''}</td></tr>
+                })}
+                {!variance.length && <tr><td colSpan="8" className="empty">No variance.</td></tr>}
+                {variance.length > 0 && (() => {
+                  const priced = ls.filter((l) => l.unitCost !== null && l.unitCost !== undefined)
+                  const counted = priced.reduce((t, l) => t + l.counted * l.unitCost, 0)
+                  const onHand = priced.filter((l) => l.onHand !== null && l.onHand !== undefined).reduce((t, l) => t + l.onHand * l.unitCost, 0)
+                  const diff = variance.filter((l) => l.unitCost !== null && l.unitCost !== undefined).reduce((t, l) => t + (l.counted - l.onHand) * l.unitCost, 0)
+                  return <tr className="total"><td colSpan="5"><b>Whole count</b><div className="note">every line, with or without variance</div></td><td className="num"><b>{money(counted)}</b></td><td className="num"><b>{money(onHand)}</b></td><td className={`num ${diff < 0 ? 'diff' : 'pos'}`}><b>{diff > 0 ? '+' : ''}{money(diff)}</b></td></tr>
+                })()}
               </tbody></table></div>
               <p className="note pad">Showing {variance.length} line(s) with variance of {ls.length}{notRead ? ` · ${notRead} without on-hand` : ''}</p>
             </>)

@@ -125,6 +125,12 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
 
         if (m == "GET")
         {
+            // Under review: D365FO on-hand and cost for the lines not read yet, the whole count in
+            // one call; nothing is asked once they are read (user, 1 Dec 2026: fewer calls).
+            if (view.State is CountStates.Review or CountStates.Recounts or CountStates.Accepted
+                && (op == "" && p.Length == 2 || op == "journal-lines" || op == "bins" && At(4) == "versions")
+                && await counts.OnHandForReviewAsync(c.Company, countId, ct) > 0)
+                view = (await counts.ViewAsync(c.Company, countId, ct))!;
             switch (op)
             {
                 case "" when p.Length == 2:
@@ -145,7 +151,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                         {
                             itemId = k.ItemId, configId = k.ConfigId, inventSizeId = k.InventSizeId, inventColorId = k.InventColorId, inventStyleId = k.InventStyleId,
                             inventBatchId = k.InventBatchId, inventSerialId = k.InventSerialId, wmsLocationId = k.WMSLocationId,
-                            counted = CountRules.Decide(t.Value.Quantity, overlaps.Where(o => o.StockKey == t.Key)), onHand = k.OnHand, bins = t.Value.Bins.Distinct().ToList(),
+                            counted = CountRules.Decide(t.Value.Quantity, overlaps.Where(o => o.StockKey == t.Key)), onHand = k.OnHand, unitCost = k.UnitCost,
+                            bins = t.Value.Bins.Distinct().ToList(),
                         };
                     }).OrderBy(x => x.itemId, StringComparer.Ordinal).ToList());
                 }
@@ -344,7 +351,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         versions = b.Versions.Select(v => new
         {
             number = v.Number, countedBy = v.CountedBy, deviceId = v.DeviceId, submitted = v.Submitted, empty = v.Empty, lineCount = v.LineCount,
-            quantity = v.Quantity, isRecount = v.IsRecount, varianceLines = v.VarianceLines,
+            quantity = v.Quantity, isRecount = v.IsRecount, varianceLines = v.VarianceLines, value = v.Value, varianceValue = v.VarianceValue,
         }).ToList(),
     };
 

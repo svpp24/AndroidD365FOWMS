@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api } from '../api.js'
 import { Loaded, LogTable } from '../components.jsx'
 import { useLoad } from '../hooks.js'
-import { when } from '../labels.js'
+import { when, money } from '../labels.js'
 
 const DIMS = ['configId', 'inventSizeId', 'inventColorId', 'inventStyleId', 'inventBatchId', 'inventSerialId', 'wmsLocationId']
 const keyOf = (l) => [l.itemId, ...DIMS.map((d) => l[d] || '')].join('|')
@@ -37,6 +37,14 @@ export default function BinVersions({ company, route, go, run, say }) {
         }
         return null
       }
+      // Unit cost: from any version's line for the row (the item's cost price, the same in each).
+      const unitCost = (k) => {
+        for (let i = versions.length - 1; i >= 0; i--) {
+          const l = (lines[versions[i].number] || []).find((x) => keyOf(x) === k)
+          if (l && l.unitCost !== null && l.unitCost !== undefined) return l.unitCost
+        }
+        return null
+      }
       const closed = ['JournalWaiting', 'JournalCreated', 'Posted', 'Cancelled'].includes(c.state)
       const accept = async (n) => {
         setBusy(true)
@@ -60,6 +68,7 @@ export default function BinVersions({ company, route, go, run, say }) {
               <div key={v.number} className={`vcard ${v.number === latest ? 'cur' : ''}`}>
                 <h4>v{v.number} {v.number === latest ? <span className="st violet">Latest</span> : <span className="st grey">Earlier</span>}{b.acceptedVersion === v.number && <span className="st green">Accepted</span>}</h4>
                 <div className="note">{[v.countedBy, v.deviceId, when(v.submitted), v.isRecount ? 'recount' : ''].filter(Boolean).join(' · ')}</div>
+                {v.value !== null && v.value !== undefined && <div className="note">Value {money(v.value)}{v.varianceValue ? ` · variance ${v.varianceValue > 0 ? '+' : ''}${money(v.varianceValue)}` : ''}</div>}
                 {v.empty ? <div className="note mt">Marked empty</div> : (
                   <table><tbody>{[...rows.entries()].map(([k, row]) => {
                     const l = ls.find((x) => keyOf(x) === k)
@@ -72,7 +81,12 @@ export default function BinVersions({ company, route, go, run, say }) {
           })}
           {rows.size > 0 && (
             <div className="vcard"><h4>D365FO on-hand</h4>
-              <table><tbody>{[...rows.entries()].map(([k, row]) => { const oh = onHand(k); return <tr key={k}><td>{row.itemId}{dimsText(row) && <div className="note">{dimsText(row)}</div>}</td><td className="num">{oh === null ? <span className="note">not read yet</span> : oh}</td></tr> })}</tbody></table></div>
+              <table><tbody>{[...rows.entries()].map(([k, row]) => {
+                const oh = onHand(k)
+                const cost = unitCost(k)
+                return <tr key={k}><td>{row.itemId}{dimsText(row) && <div className="note">{dimsText(row)}</div>}{cost !== null && <div className="note">unit cost {money(cost, true)}</div>}</td>
+                  <td className="num">{oh === null ? <span className="note">not read yet</span> : oh}{oh !== null && cost !== null && <div className="note">{money(oh * cost)}</div>}</td></tr>
+              })}</tbody></table></div>
           )}
         </div>
         {!closed && versions.length > 0 && (

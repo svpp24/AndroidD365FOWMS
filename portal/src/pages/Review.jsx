@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api } from '../api.js'
 import { Chip, LoadError, Loaded, Pill } from '../components.jsx'
 import { useLoad } from '../hooks.js'
-import { REVIEW_BIN_STATE, typeLabel } from '../labels.js'
+import { REVIEW_BIN_STATE, typeLabel, money } from '../labels.js'
 
 /** POST /journal. Undecided overlaps open the overlap page; other refusals show the server's message. */
 export async function createJournal({ company, id, go, say }) {
@@ -51,7 +51,7 @@ export default function Review({ company, route, go, say, run }) {
           <button className="btn v" disabled={busy || !live.some((b) => CAN_PICK.includes(b.state))} onClick={() => { if (confirm(`Ask for a recount of every bin in ${c.countId}?`)) recount(null) }}>Recount all bins</button>
           <button className="btn p" disabled={busy || !toAccept} onClick={() => act(() => api.acceptAll(company, c.countId), (r) => `${r?.accepted ?? 0} bin(s) accepted.`)}>Accept all</button>
           <button className="btn o" disabled={busy || st !== 'Accepted'} onClick={journal}>Create journal</button></header>
-          <div className="scroll"><table><thead><tr><th /><th>Bin</th><th>Version</th><th>Counted by</th><th className="num">Lines</th><th className="num">Qty</th><th className="num">Lines with variance</th><th>Status</th><th /></tr></thead><tbody>
+          <div className="scroll"><table><thead><tr><th /><th>Bin</th><th>Version</th><th>Counted by</th><th className="num">Lines</th><th className="num">Qty</th><th className="num">Lines with variance</th><th className="num">Value</th><th className="num">Variance value</th><th>Status</th><th /></tr></thead><tbody>
             {live.map((b) => {
               const v = b.versions?.length ? b.versions[b.versions.length - 1] : null
               const can = CAN_PICK.includes(b.state)
@@ -64,12 +64,14 @@ export default function Review({ company, route, go, say, run }) {
                   <td className="num">{v ? (v.empty ? '—' : v.lineCount) : '—'}</td>
                   <td className="num">{v ? (v.empty ? 'Empty' : v.quantity) : '—'}</td>
                   <td className="num">{v && v.varianceLines ? <span className="diff">{v.varianceLines}</span> : v ? '0' : ''}</td>
+                  <td className="num">{v ? money(v.value) : ''}</td>
+                  <td className="num">{v && v.varianceValue ? <span className={v.varianceValue < 0 ? 'diff' : 'pos'}>{v.varianceValue > 0 ? '+' : ''}{money(v.varianceValue)}</span> : v && v.varianceValue === 0 ? '0.00' : ''}</td>
                   <td><Pill s={b.state} map={REVIEW_BIN_STATE} />{b.state === 'RecountRequested' && b.recountAskedBy && <div className="note">asked by {b.recountAskedBy}</div>}</td>
                   <td>{v && <button className="btn" onClick={() => go('bin', { id: c.countId, bin: b.binId })}>Open</button>}</td>
                 </tr>
               )
             })}
-            {bins.filter((b) => b.state === 'Deleted').map((b) => <tr key={b.binId} className="muted"><td /><td><s>{b.binId}</s></td><td colSpan="7">Deleted{b.deletedBy ? ` by ${b.deletedBy}` : ''}</td></tr>)}
+            {bins.filter((b) => b.state === 'Deleted').map((b) => <tr key={b.binId} className="muted"><td /><td><s>{b.binId}</s></td><td colSpan="9">Deleted{b.deletedBy ? ` by ${b.deletedBy}` : ''}</td></tr>)}
             {!bins.length && <tr><td colSpan="9" className="empty">No bins.</td></tr>}
           </tbody></table></div></div>
       </>)

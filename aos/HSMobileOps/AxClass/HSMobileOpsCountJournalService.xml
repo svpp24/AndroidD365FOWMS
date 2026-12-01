@@ -9,7 +9,8 @@
 /// are not D365FO dimensions - and sends one total per stock (item, product dimensions, batch,
 /// serial, location) for one store.
 ///
-/// getOnHand: D365FO's on-hand of each stock, as HSMobileOpsCountControl::onHand reads it.
+/// getOnHand: D365FO's on-hand of each stock, as HSMobileOpsCountControl::onHand reads it, and
+/// the item's unit cost price at the store (InventTable.costPcsPrice), in one call for a whole count.
 /// writeJournal: the totals into a new counting journal, or into the given one in place of its
 /// lines (a retry writes the same journal again), each written as the store journal writes a
 /// stock's kept counts (HSMobileOpsCountStoreJournalEngine::writeTotal). postJournal: posts it.
@@ -64,7 +65,9 @@ class HSMobileOpsCountJournalService
     /// <summary>
     /// D365FO's physical on-hand at the store of each stock in StockKeysJson ([{ItemId, ConfigId,
     /// InventSizeId, InventColorId, InventStyleId, InventBatchId, InventSerialId, WMSLocationId}],
-    /// a blank one is any). RowsJson: the same objects, each with OnHand (a number).
+    /// a blank one is any). RowsJson: the same objects, each with OnHand and UnitCost (numbers):
+    /// UnitCost is the item's cost price per inventory unit at the store's site, for its
+    /// configuration, size, colour and style - the value of a count is quantity x UnitCost.
     /// </summary>
     [Wrappable(false), Hookable(false)]
     public HSMobileOpsCountJournalResponse getOnHand(HSMobileOpsCountJournalRequest _request)
@@ -117,6 +120,8 @@ class HSMobileOpsCountJournalService
                 row = new Newtonsoft.Json.Linq.JObject();
                 HSMobileOpsCountJournalService::putKey(row, values);
                 HSMobileOpsCountJournalService::putToken(row, 'OnHand', HSMobileOpsCountJournalService::num(onHand));
+                HSMobileOpsCountJournalService::putToken(row, 'UnitCost', HSMobileOpsCountJournalService::num(
+                    HSMobileOpsCountJournalService::unitCost(values, store)));
                 rows.Add(row);
             }
         }
@@ -699,6 +704,44 @@ class HSMobileOpsCountJournalService
             return [false, 0];
         }
         return [true, value];
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>unitCost</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The item's cost price per inventory unit (price unit applied) at the store's site, for the
+    /// stock's product dimensions - as InventTable.costPcsPrice reads the active cost price. Only
+    /// existing dimension combinations are looked up (nothing is created); without one, the
+    /// site alone, then the item's own cost price.
+    /// </summary>
+    private static CostPrice unitCost(container _values, InventLocationId _store)
+    {
+        InventTable inventTable = InventTable::find(conPeek(_values, 1));
+        InventDim   dim;
+        InventDim   found;
+
+        if (!inventTable.RecId)
+        {
+            return 0;
+        }
+        dim.clear();
+        dim.InventSiteId     = InventLocation::find(_store).InventSiteId;
+        dim.InventLocationId = _store;
+        dim.configId         = conPeek(_values, 2);
+        dim.InventSizeId     = conPeek(_values, 3);
+        dim.InventColorId    = conPeek(_values, 4);
+        dim.InventStyleId    = conPeek(_values, 5);
+        found = InventDim::findDim(dim);
+        if (!found.inventDimId)
+        {
+            dim.clear();
+            dim.InventSiteId = InventLocation::find(_store).InventSiteId;
+            found = InventDim::findDim(dim);
+        }
+        return inventTable.costPcsPrice(found.inventDimId);
     }
 ]]></Source>
 			</Method>

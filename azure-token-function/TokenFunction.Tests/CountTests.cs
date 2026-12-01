@@ -12,8 +12,12 @@ internal sealed class FakeD365Counting : ID365Counting
     public HashSet<string> Posted { get; } = [];
     private int _next = 610300;
 
-    public Task<IReadOnlyList<decimal>?> OnHandAsync(string resource, string company, string store, IReadOnlyList<CountLine> lines, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<decimal>?>(Down ? null : lines.Select(l => 10m).ToList());
+    public int OnHandCalls;
+    public Task<IReadOnlyList<(decimal OnHand, decimal? UnitCost)>?> OnHandAsync(string resource, string company, string store, IReadOnlyList<CountLine> lines, CancellationToken ct)
+    {
+        OnHandCalls++;
+        return Task.FromResult<IReadOnlyList<(decimal, decimal?)>?>(Down ? null : lines.Select(l => (10m, (decimal?)2.5m)).ToList());
+    }
 
     public Task<(string JournalId, string Error)> WriteJournalAsync(string resource, string company, string store, string journalId, string reference,
         IReadOnlyList<(CountLine Key, decimal Counted)> lines, CancellationToken ct)
@@ -160,7 +164,18 @@ public class CountTests
         Assert.Equal(CountStates.Counting, (await svc.ViewAsync(Co, id, default))!.State);
         Assert.True((await svc.SubmitBinAsync(Co, id, "f03", "s3", false, [L("41020", 30)], "TC52-0193", Worker(), default)).Success);
         Assert.Equal(CountStates.Review, (await svc.ViewAsync(Co, id, default))!.State);
-        Assert.Equal(10m, (await store.GetLinesAsync(Co, id, "F01", 1, default))[0].OnHand);
+        // On-hand and cost: not read bin by bin, but for the whole count when it is reviewed - one call.
+        Assert.Equal(0, d365.OnHandCalls);
+        Assert.Null((await store.GetLinesAsync(Co, id, "F01", 1, default))[0].OnHand);
+        Assert.Equal(3, await svc.OnHandForReviewAsync(Co, id, default));
+        Assert.Equal(1, d365.OnHandCalls);
+        var f01Line = (await store.GetLinesAsync(Co, id, "F01", 1, default))[0];
+        Assert.Equal((10m, 2.5m), (f01Line.OnHand, f01Line.UnitCost));
+        // F01 v1: 11 + 8 counted at 2.50 = 47.50; on-hand 10 each, so (1 - 2) x 2.50 = -2.50.
+        var v1 = (await svc.ViewAsync(Co, id, default))!.Bins.Single(b => b.BinId == "F01").Versions[0];
+        Assert.Equal((47.50m, -2.50m, 2), (v1.Value!.Value, v1.VarianceValue!.Value, v1.VarianceLines));
+        Assert.Equal(0, await svc.OnHandForReviewAsync(Co, id, default)); // read already: D365FO not asked again
+        Assert.Equal(1, d365.OnHandCalls);
 
         // Recount F01: blind, saved as v2; v1 kept.
         Assert.True((await svc.RecountAsync(Co, id, ["F01"], Sup, default)).Success);

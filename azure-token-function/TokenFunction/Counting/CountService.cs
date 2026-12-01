@@ -304,13 +304,12 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             var number = b.Versions.Count + 1;
             var recount = b.State == BinStates.RecountRequested || b.Versions.Count > 0;
             var keep = lines.Select((l, i) => { l.LineId = string.IsNullOrEmpty(l.LineId) ? $"{i + 1:00000}" : l.LineId; return l; }).ToList();
-            var onHand = await d365.OnHandAsync(v.Header.Resource, company, v.Header.Store, keep, ct);
-            if (onHand is not null) for (var i = 0; i < keep.Count; i++) keep[i].OnHand = onHand[i];
+            // On-hand and cost are not read here, bin by bin: the review reads them for the whole
+            // count in one call (OnHandForReviewAsync) - far fewer calls to D365FO (user, 1 Dec 2026).
             b.Versions.Add(new BinVersion
             {
                 Number = number, CountedBy = who.User, DeviceId = deviceId, SubmissionId = submissionId, Submitted = Now, Empty = empty,
                 LineCount = keep.Count, Quantity = keep.Sum(l => l.Quantity), IsRecount = recount,
-                VarianceLines = keep.Count(l => l.OnHand is { } oh && oh != l.Quantity),
             });
             var late = b.State == BinStates.Accepted || v.Header.JournalRequested;
             if (!late) b.State = empty ? BinStates.Empty : BinStates.Counted;
@@ -332,6 +331,54 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
     }
 
     // ---------- supervisor: review ----------
+
+    /// <summary>Stock keys asked of D365FO in one call; a count larger than this takes a few.</summary>
+    public const int OnHandBatch = 500;
+
+    /// <summary>
+    /// D365FO on-hand and unit cost for every counted line of the count not read yet - all bins and
+    /// versions together, each stock key once - in one call (or one per <see cref="OnHandBatch"/>
+    /// keys). Versions already read are skipped without reading their lines, so opening the review
+    /// again costs D365FO nothing. Answers how many versions were filled; 0 when D365FO is not reached.
+    /// </summary>
+    public async Task<int> OnHandForReviewAsync(string company, string countId, CancellationToken ct)
+    {
+        var v = await ViewAsync(company, countId, ct);
+        if (v is null) return 0;
+        var todo = new List<(CountBin Bin, BinVersion Version, List<CountLine> Lines)>();
+        foreach (var b in v.Bins.Where(b => !b.IsDeleted))
+            foreach (var ver in b.Versions.Where(x => !x.OnHandRead))
+                todo.Add((b, ver, (await store.GetLinesAsync(company, countId, b.BinId, ver.Number, ct)).ToList()));
+        if (todo.Count == 0) return 0;
+        var keys = todo.SelectMany(t => t.Lines).Where(l => l.OnHand is null || l.UnitCost is null)
+            .GroupBy(l => l.StockKey).Select(g => g.First()).ToList();
+        var read = new Dictionary<string, (decimal OnHand, decimal? UnitCost)>();
+        foreach (var chunk in keys.Chunk(OnHandBatch))
+        {
+            var answer = await d365.OnHandAsync(v.Header.Resource, company, v.Header.Store, chunk, ct);
+            if (answer is null) return 0; // D365FO not reached: tried again the next time the review opens
+            for (var i = 0; i < chunk.Length; i++) read[chunk[i].StockKey] = answer[i];
+        }
+        var filled = 0;
+        foreach (var (bin, ver, lines) in todo)
+        {
+            foreach (var l in lines)
+                if (read.TryGetValue(l.StockKey, out var r)) { l.OnHand ??= r.OnHand; l.UnitCost ??= r.UnitCost; }
+            await store.SaveLinesAsync(company, countId, bin.BinId, ver.Number, lines, ct);
+            ver.VarianceLines = lines.Count(l => l.OnHand is { } oh && oh != l.Quantity);
+            ver.Value = Math.Round(lines.Where(l => l.UnitCost is not null).Sum(l => l.Quantity * l.UnitCost!.Value), 2);
+            ver.VarianceValue = Math.Round(lines.Where(l => l.UnitCost is not null && l.OnHand is not null).Sum(l => (l.Quantity - l.OnHand!.Value) * l.UnitCost!.Value), 2);
+            ver.OnHandRead = true;
+            filled++;
+        }
+        foreach (var bin in todo.Select(t => t.Bin).Distinct())
+        {
+            try { await store.SaveBinAsync(company, countId, bin, ct); }
+            catch (ConcurrencyException) { /* the bin changed meanwhile: its versions are read again next time */ }
+        }
+        if (keys.Count > 0) await Log(company, countId, new Actor("Middleware", "D365FO"), $"On-hand and cost read for {keys.Count} item(s) in {(keys.Count + OnHandBatch - 1) / OnHandBatch} call(s)", ct);
+        return filled;
+    }
 
     public async Task<CountResult> RecountAsync(string company, string countId, IReadOnlyList<string>? binIds, Actor who, CancellationToken ct)
     {

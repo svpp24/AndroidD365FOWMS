@@ -104,8 +104,14 @@ public sealed class BinVersion
     public int LineCount { get; set; }
     public decimal Quantity { get; set; }
     public bool IsRecount { get; set; }
-    /// <summary>Lines whose quantity differs from D365FO on-hand when the version arrived (lines without on-hand not counted).</summary>
+    /// <summary>Lines whose quantity differs from D365FO on-hand (lines without on-hand not counted).</summary>
     public int VarianceLines { get; set; }
+    /// <summary>On-hand and cost read from D365FO for every line (at review, all versions of a count in one call).</summary>
+    public bool OnHandRead { get; set; }
+    /// <summary>Counted quantity x unit cost, over the lines with a cost (null until read).</summary>
+    public decimal? Value { get; set; }
+    /// <summary>(Counted - on-hand) x unit cost, over the lines with both (null until read).</summary>
+    public decimal? VarianceValue { get; set; }
 }
 
 /// <summary>A counted item in a bin version. The stock key is what D365FO knows; the bin is not part of it.</summary>
@@ -123,8 +129,10 @@ public sealed class CountLine
     public decimal Quantity { get; set; }
     public string UnitId { get; set; } = "";
     public DateTimeOffset? CountedAt { get; set; }
-    /// <summary>D365FO physical on-hand for the stock key when the version arrived; null when D365FO could not be asked.</summary>
+    /// <summary>D365FO physical on-hand for the stock key, read when the count is reviewed; null until then.</summary>
     public decimal? OnHand { get; set; }
+    /// <summary>The item's cost price per inventory unit at the store (D365FO); value = quantity x UnitCost.</summary>
+    public decimal? UnitCost { get; set; }
 
     public string StockKey => string.Join("|", ItemId, ConfigId, InventSizeId, InventColorId, InventStyleId, InventBatchId, InventSerialId, WMSLocationId).ToUpperInvariant();
 }
