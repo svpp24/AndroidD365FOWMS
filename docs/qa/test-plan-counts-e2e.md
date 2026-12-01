@@ -92,3 +92,23 @@ the signed-in browser), handheld as 002. Emulator set up with a one-use setup co
 | E2E-C-10/11 | Pass | journal BSP-JN-000552054, 4 lines sent; on hold. D365FO lines after the spread not checked here |
 
 Journals BSP-JN-000552052, -053 and -054 are on hold in the portal (not posted). Test counts AAC-C-0010 and -0011 cancelled.
+
+## Run 2 - two locations (1 Dec 2026 23:40-00:20 UAE)
+
+Each count: bins A1, A2 in location **AAC** and D1, D2 in **AAC-DE** (bin locations set at creation). Handheld 002 on the
+build with Carbon dialogs (b967506). Per count: D1 scanned before any location, then D1 scanned while in AAC; A1
+PAR74518 × 5, A2 SIMB2 × 3, D1 PAR74518 × 2, D2 empty; 001 asks a recount of A2 (counted 4); accept all; journal; hold.
+
+| Test ID | Result | Notes |
+|---|---|---|
+| E2E-L-01 location step | Pass | count opens on "Scan a location": AAC 2 bins to count, AAC-DE 2 bins to count |
+| E2E-L-02 bin before location | Pass | "Scan the location label first, then the bin." |
+| E2E-L-03 bin of the other location | Pass | in AAC, D1: "D1 is in AAC-DE. Scan AAC-DE first."; only A1, A2 listed in AAC |
+| E2E-L-04 location done | Pass | after A2: "AAC counted · Scan the next location" |
+| E2E-L-05 lines carry the location | Pass | A1/A2 lines at AAC (on-hand 474 / 453), D1 at AAC-DE (on-hand 0: new stock there) |
+| E2E-L-06 recount in a location | Pass | the count reopens on the location step (AAC 1 bin to count, AAC-DE Counted); A2 shows "Recount asked by 001" |
+| E2E-L-A Hazard | Pass | AAC-C-0017 → BSP-JN-000552055, 3 lines (AAC PAR74518 5, AAC SIMB2 4, AAC-DE PAR74518 2); on hold |
+| E2E-L-B Wall to wall | Pass | AAC-C-0018 → BSP-JN-000552056, same 3 lines; on hold |
+| E2E-L-C Cycle | Pass | AAC-C-0019 → BSP-JN-000552057, 5 lines: the 3 above + BSR-28255-0 other stock 0 + BSR-71300-0 not found 0 (both store-wide, the count has no location); on hold |
+
+Journals BSP-JN-000552055 to -057 are on hold (not posted).
