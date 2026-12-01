@@ -473,7 +473,7 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String) -
                             else -> RowState.Open
                         },
                         subtitle = listOfNotNull(
-                            b.location.takeIf { it.isNotBlank() },
+                            b.location.takeIf { it.isNotBlank() && !inLocation },
                             b.description.takeIf { it.isNotBlank() },
                             b.recountAskedBy.takeIf { b.isRecount && it.isNotBlank() }?.let { "Recount asked by $it" },
                             lockedBy?.let { "Counting: $it" },
@@ -497,7 +497,7 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String) -
                         title = b.binId,
                         titleIsCode = true,
                         state = RowState.Done,
-                        subtitle = b.location.takeIf { it.isNotBlank() },
+                        subtitle = b.location.takeIf { it.isNotBlank() && !inLocation },
                         count = when {
                             state.localDone(b) -> "Waiting to send"
                             b.state == CountBin.EMPTY -> "Empty"
