@@ -122,8 +122,13 @@ and replay checks clean themselves.
 | APPLICATIONINSIGHTS_CONNECTION_STRING | Application Insights (setup.ps1 makes and sets it; never printed) |
 
 ## If the middleware breaks
-Status: backup, restore and the alerts are built and unit-tested (1 Dec 2026); not yet deployed or
-run in Azure.
+Status: built, unit-tested and tried on dev (1 Dec 2026): a backup (17 tables, 3,716 rows), a merge
+restore, the events in Application Insights, the alerts and the availability test made with the
+commands below. Then switched **off on dev** to save cost: `AzureWebJobs.backupDaily.Disabled=true`,
+`APPLICATIONINSIGHTS_CONNECTION_STRING` removed, the 6 alert rules and the availability test disabled
+(nothing deleted; turn back on with `az monitor scheduled-query update --disabled false`,
+`az monitor app-insights web-test update --enabled true`, and the two settings). The dev backup account
+`stbkhsmobileopsdevuaen` is made but not used yet: granting the app write access needs Owner.
 
 **What the handhelds do while it is down.** They keep working on what they already hold, and send
 later:
@@ -183,12 +188,13 @@ alerts match their names, so keep them):
 | Alert | Rule | Checked |
 |---|---|---|
 | `<name>-http-5xx` | over 5 in 100 requests answered 5xx (at least 20 requests) | every 5 min, last 15 min |
-| `<name>-not-answering` (sev 1) | availability test `<name>-ping` (GET `/api/portal/`, 3 regions, every 5 min) failed 3 times | every 5 min, last 15 min |
+| `<name>-not-answering` (sev 1) | availability test `<name>-ping` (GET `/api/portal/`) failed: `-AvailabilityTest Basic` (default) 1 region every 15 min, 2 failures; `Full` 3 regions every 5 min, 3 failures | Basic every 15 min, last hour; Full every 5 min, last 15 min |
 | `<name>-d365-unreachable` | 3 or more `HSMO_D365_UNREACHABLE` | every 5 min, last 15 min |
 | `<name>-postings-failing` | any `HSMO_POSTING_FAILED` | every 15 min, last hour |
 | `<name>-backup-failed` | `HSMO_BACKUP_FAILED`, or the `backupDaily` run failed | hourly |
 | `<name>-backup-missing` | no `HSMO_BACKUP_OK` in 26 hours | every 6 hours, last 2 days |
-The availability test calls the function about 26,000 times a month (inside the free grant). Right
+Cost: the backup is well under $1 a month; Basic availability test about $3 (Full about $25, billed
+per run); 6 alert rules about $5; Application Insights free up to 5 GB a month, then per GB (capped by `-LogsDailyCapGb`). Right
 after setup `backup-missing` fires until the first backup: take one with `restore.ps1 -Run`.
 A monitoring step that az refuses is reported and skipped (setup carries on); make it in the Azure portal.
 

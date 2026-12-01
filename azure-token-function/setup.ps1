@@ -53,7 +53,8 @@
   Monitoring: a Log Analytics workspace (<name>-logs, 30 days, -LogsDailyCapGb a day) and a
   workspace-based Application Insights (<name>) connected to the Function App. With -AlertEmail, Azure
   Monitor alerts mail that address: HTTP 5xx above 5 %, the middleware not answering (availability test
-  on /api/portal/ every 5 minutes from 3 regions), D365FO unreachable, postings failing, the backup
+  on /api/portal/: -AvailabilityTest Basic, 1 region every 15 minutes, about $3 a month; Full, 3 regions
+  every 5 minutes, about $25 a month), D365FO unreachable, postings failing, the backup
   failing or missing for 26 hours. Nothing secret is printed.
 
 .EXAMPLE
@@ -76,7 +77,8 @@ param(
     [ValidateSet('Separate', 'SeparateGrs', 'Same')] [string] $BackupStorage = 'Separate',
     [ValidateRange(1, 3650)] [int] $BackupKeepDays = 35,
     [string] $AlertEmail,
-    [ValidateRange(0.1, 100)] [double] $LogsDailyCapGb = 1
+    [ValidateRange(0.1, 100)] [double] $LogsDailyCapGb = 1,
+    [ValidateSet('Basic', 'Full')] [string] $AvailabilityTest = 'Basic'
 )
 $ErrorActionPreference = 'Stop'
 # The az CLI itself: a function named Az would otherwise call itself (PowerShell names ignore case).
@@ -284,19 +286,26 @@ if ($AlertEmail) {
     Az extension add --name scheduled-query --upgrade --yes --only-show-errors
     Az monitor action-group create -g $ResourceGroup -n "$Name-alerts" --short-name hsmoalerts --action email admin $AlertEmail -o none
     $actionGroup = Az monitor action-group show -g $ResourceGroup -n "$Name-alerts" --query id -o tsv
-    # The middleware answering: /api/portal/ (a static page - no storage, no D365FO) from 3 regions every 5 minutes.
+    # The middleware answering: /api/portal/ (a static page - no storage, no D365FO). Standard tests are billed
+    # per run: Basic is 1 region every 15 minutes (about 2,900 runs a month), Full 3 regions every 5 minutes (about 26,000).
     $ping = "$Name-ping"
+    if ($AvailabilityTest -eq 'Full') {
+        $pingEvery = 300; $pingWhere = @('--locations', 'Id=emea-nl-ams-azr', '--locations', 'Id=emea-fr-pra-edge', '--locations', 'Id=apac-sg-sin-azr')
+        $down = @{ every = '5m'; window = '15m'; failed = 3; text = '3 times in 15 minutes' }
+    } else {
+        $pingEvery = 900; $pingWhere = @('--locations', 'Id=emea-nl-ams-azr')
+        $down = @{ every = '15m'; window = '1h'; failed = 2; text = '2 times in an hour' }
+    }
     TryAz monitor app-insights web-test create -g $ResourceGroup -n $ping -l $Location --web-test-kind standard --defined-web-test-name $ping `
-        --synthetic-monitor-id $ping --enabled true --frequency 300 --timeout 30 --retry-enabled true --http-verb GET `
-        --request-url "https://$hostName/api/portal/" --expected-status-code 200 `
-        --locations Id=emea-nl-ams-azr --locations Id=emea-fr-pra-edge --locations Id=apac-sg-sin-azr --tags "hidden-link:$insightsId=Resource"
+        --synthetic-monitor-id $ping --enabled true --frequency $pingEvery --timeout 30 --retry-enabled true --http-verb GET `
+        --request-url "https://$hostName/api/portal/" --expected-status-code 200 @pingWhere --tags "hidden-link:$insightsId=Resource"
     # One log alert per rule: the query returns a row when the rule is broken. (No double quotes or percent
     # signs in the queries: az is a .cmd file on Windows.)
     $rules = @(
         @{ n = 'http-5xx'; sev = 2; every = '5m'; window = '15m'; what = 'More than 5 in 100 middleware requests answered 5xx (at least 20 requests).'
            q = 'requests | where toint(resultCode) >= 100 | summarize total = count(), failed = countif(toint(resultCode) >= 500) | where total >= 20 and failed * 100.0 / total > 5' },
-        @{ n = 'not-answering'; sev = 1; every = '5m'; window = '15m'; what = "The middleware did not answer the availability test ($ping) 3 times in 15 minutes."
-           q = "availabilityResults | where name == '$ping' | summarize failed = countif(tostring(success) in ('0', 'False', 'false')) | where failed >= 3" },
+        @{ n = 'not-answering'; sev = 1; every = $down.every; window = $down.window; what = "The middleware did not answer the availability test ($ping) $($down.text)."
+           q = "availabilityResults | where name == '$ping' | summarize failed = countif(tostring(success) in ('0', 'False', 'false')) | where failed >= $($down.failed)" },
         @{ n = 'd365-unreachable'; sev = 2; every = '5m'; window = '15m'; what = 'D365FO could not be reached (or answered errors) 3 or more times in 15 minutes.'
            q = "traces | where message startswith 'HSMO_D365_UNREACHABLE' | summarize n = count() | where n >= 3" },
         @{ n = 'postings-failing'; sev = 2; every = '15m'; window = '1h'; what = 'A posting to D365FO failed (journal not written or not posted).'
