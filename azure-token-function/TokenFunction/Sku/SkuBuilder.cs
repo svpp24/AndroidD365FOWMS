@@ -734,6 +734,17 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
     // ---------- the portal ----------
 
     /// <summary>The portal's Item sync page: the copy, the snapshots, the stores, the read running and the last ones.</summary>
+    /// <summary>The portal's Data sync page: one line per kind of data (items, variants, barcodes, units, categories, ...) with its row count.</summary>
+    public sealed record DataLine(string Area, long Rows, int Files, long Bytes);
+
+    private static readonly string[] AreaOrder = ["ITEMS", "VARIANTS", "BARCODES", "UNITS", "CATEGORIES"];
+
+    public static IReadOnlyList<DataLine> Lines(IEnumerable<PartFile> parts) =>
+        parts.GroupBy(p => p.Area, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new DataLine(g.Key.ToUpperInvariant(), g.Sum(p => p.Rows), g.Count(), g.Sum(p => p.Bytes)))
+            .OrderBy(l => Array.IndexOf(AreaOrder, l.Area) is var i && i >= 0 ? i : AreaOrder.Length).ThenBy(l => l.Area, StringComparer.Ordinal)
+            .ToList();
+
     public async Task<object> StatusAsync(string resource, string company, CancellationToken ct)
     {
         var root = SkuStore.Root(resource, company);
@@ -757,7 +768,7 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
             snapshots.Add(new
             {
                 group, items = parts.Where(p => p.Area == "ITEMS").Sum(p => p.Rows), barcodes = parts.Where(p => p.Area == "BARCODES").Sum(p => p.Rows),
-                files = parts.Count, bytes = parts.Sum(p => p.Bytes), builtAtUtc = built, made = m["built"]?.ToString() ?? "",
+                files = parts.Count, bytes = parts.Sum(p => p.Bytes), builtAtUtc = built, made = m["built"]?.ToString() ?? "", lines = Lines(parts),
                 stores = stores.Stores.Where(s => SkuStore.GroupOf(s.Value) == group && group.Length > 0).Select(s => s.Key).Order().ToList(),
             });
         }
@@ -768,7 +779,7 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
                 builtAtUtc = b.BuiltAtUtc, lastFull = b.LastFullUtc, lastIncremental = b.LastIncrementalUtc,
                 items = b.Parts.GetValueOrDefault("ITEMS")?.Sum(p => p.Rows) ?? 0, barcodes = b.Parts.GetValueOrDefault("BARCODES")?.Sum(p => p.Rows) ?? 0,
                 variants = b.Parts.GetValueOrDefault("VARIANTS")?.Sum(p => p.Rows) ?? 0, units = b.Parts.GetValueOrDefault("UNITS")?.Sum(p => p.Rows) ?? 0,
-                bytes = b.Parts.Values.SelectMany(p => p).Sum(p => p.Bytes),
+                bytes = b.Parts.Values.SelectMany(p => p).Sum(p => p.Bytes), lines = Lines(b.Parts.Values.SelectMany(p => p)),
             },
             schedule = new { readHourUtc = _o.ReadHourUtc, fullReadDays = _o.FullReadDays },
             stores = stores.Stores.Select(s => new { warehouse = s.Key, group = SkuStore.GroupOf(s.Value), assortments = s.Value,

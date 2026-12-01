@@ -66,7 +66,7 @@ Azure admin --(function key)----> /api/backup-admin/*                 backups an
 - **Hazard counts** from an outside system: `POST /api/counts/hazard` makes a Draft count with the
   requested items (same reference = the same count); `GET /api/counts/hazard/{reference}` its state.
 
-## Item sync (the middleware builds the snapshots; D365FO keeps none - 1 Dec 2026)
+## Data sync (portal page; the item copy - the middleware builds the snapshots; D365FO keeps none - 1 Dec 2026)
 - **The copy.** The middleware keeps its own copy of the company's items, barcodes, variants and
   units (with conversions) in the `hsmo-sku` container (`Sku/SkuBuilder.cs`). It is read from
   D365FO with `getSkuPage`, **one request at a time** - never in parallel:
@@ -79,7 +79,7 @@ Azure admin --(function key)----> /api/backup-admin/*                 backups an
   `ASSORTMENTS` a signature of each assortment's lines; an assortment's lines (`ASSORTITEMS`) are
   read again only when they changed. Stores with the same assortments form a group with one
   snapshot, **cut from the copy in the middleware** - no D365FO work per store. Checked every 30 minutes.
-- **Per store.** The portal's *Item sync* page has **Full read** and **Incremental read** for one
+- **Per store.** The portal's *Data sync* page lists each kind of data (items, variants, barcodes, units, categories) with its line count, for the copy and each snapshot, and has **Full read** and **Incremental read** for one
   store or all stores. A store's full read refreshes its item list in D365FO (`SCOPEREFRESH`) and
   re-reads only that store's items.
 - **Safe.** A read is kept after every step and carries on after a stop, throttling (429) or a

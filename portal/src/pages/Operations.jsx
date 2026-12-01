@@ -145,7 +145,7 @@ export function DeviceHealthPage({ company, go, store }) {
           ['Silent for 2+ days', silent, silent ? 'red' : 'teal', null, 'alert'],
           ['On an older app version', list.filter(old).length, 'navy', null, 'phone'],
         ]} />
-        <div className="card"><div className="scroll"><table><thead><tr><th>Device</th><th>Store</th><th>Last check-in</th><th>Waiting to send</th><th>Last item sync</th><th>App</th></tr></thead><tbody>
+        <div className="card"><div className="scroll"><table><thead><tr><th>Device</th><th>Store</th><th>Last check-in</th><th>Waiting to send</th><th>Last data sync</th><th>App</th></tr></thead><tbody>
           {rows.map((d) => {
             const a = age(d.lastCheckIn)
             const cls = a < 3600 ? 'green' : a < 2 * 86400 ? 'amber' : 'red'
@@ -168,7 +168,11 @@ export function DeviceHealthPage({ company, go, store }) {
   </>)
 }
 
-// ---------------- Item sync (the middleware builds the snapshots, 1 Dec 2026) ----------------
+// ---------------- Data sync (the middleware builds the snapshots, 1 Dec 2026) ----------------
+
+// What each kind of data in the sync is called on the page (the middleware's area names).
+const DATA_KINDS = { ITEMS: 'Items', VARIANTS: 'Variants', BARCODES: 'Barcodes', UNITS: 'Units and conversions', CATEGORIES: 'Categories' }
+const kindName = (area) => DATA_KINDS[area] || area.charAt(0) + area.slice(1).toLowerCase()
 
 export function ItemSyncPage({ company, run }) {
   const q = useLoad(() => api.itemSync(company).catch((e) => (e.status === 404 ? null : Promise.reject(e))), [company])
@@ -189,13 +193,18 @@ export function ItemSyncPage({ company, run }) {
     run: () => run(() => api.readItems(company, kind, store), 'Read asked for - it starts within 5 minutes.').then(() => q.reload()),
   })
   return (<>
-    <PageHead caption={`${company} · devices`} title="Item sync" />
+    <PageHead caption={`${company} · devices`} title="Data sync" />
     <Loaded q={q}>{(s) => {
       if (!s) return <div className="card pad"><p className="mtext"><b>Not available yet.</b></p></div>
       const c = s.copy
+      const lines = c?.lines || []
+      const total = lines.reduce((n, l) => n + l.rows, 0)
+      // Snapshot columns: every kind of data any snapshot holds, in the middleware's order.
+      const kinds = [...new Set([...lines.map((l) => l.area), ...s.snapshots.flatMap((x) => (x.lines || []).map((l) => l.area))])]
+      const rowsOf = (x, area) => (x.lines || []).find((l) => l.area === area)?.rows
       return (<>
         <Tiles items={[
-          ['Items in the middleware', c ? c.items.toLocaleString() : '—', 'teal', c ? `${c.barcodes.toLocaleString()} barcodes` : 'not read yet', 'sync'],
+          ['Lines in the middleware', c ? total.toLocaleString() : '—', 'teal', c ? `${lines.length} kind(s) of data` : 'not read yet', 'sync'],
           ['Data as of', c ? when(c.builtAtUtc + 'Z') : '—', 'teal', c?.lastIncremental ? `incremental ${ago(c.lastIncremental)}` : null, 'clock'],
           ['Last full read', c?.lastFull ? ago(c.lastFull) : '—', 'teal', `every ${s.schedule.fullReadDays} days, nightly reads at ${String(s.schedule.readHourUtc).padStart(2, '0')}:00 UTC`, 'refresh'],
           ['Snapshots', s.snapshots.length, 'teal', `${s.stores.length} store(s) by assortment`, 'store'],
@@ -215,13 +224,20 @@ export function ItemSyncPage({ company, run }) {
           {s.running && <p className="mtext">Running: <b>{s.running.kind}</b> read for {s.running.store || 'all stores'} — {s.running.step}{s.running.reading ? ` ${s.running.reading}` : ''}{s.running.step === 'cut' ? ` (${s.running.groups} snapshot(s))` : ''} · {s.running.d365Calls} D365FO requests, {duration(s.running.d365Seconds)} in D365FO · asked by {s.running.by}</p>}
           {s.queued.map((x) => <p key={x.kind + x.store} className="note">Waiting: {x.kind} read for {x.store || 'all stores'} ({x.by})</p>)}
         </div>
-        <div className="card"><header><h2>Snapshots the handhelds download</h2></header><div className="scroll"><table><thead><tr><th>For</th><th className="num">Items</th><th className="num">Barcodes</th><th>Files</th><th>Data as of</th></tr></thead><tbody>
+        <div className="card"><header><h2>What the middleware holds</h2></header><div className="scroll"><table><thead><tr><th>Data</th><th className="num">Lines</th><th className="num">Files</th><th className="num">Size</th></tr></thead><tbody>
+          {lines.map((l) => <tr key={l.area}>
+            <td><b>{kindName(l.area)}</b></td><td className="num">{l.rows.toLocaleString()}</td><td className="num">{l.files}</td><td className="num">{bytes(l.bytes)}</td>
+          </tr>)}
+          {lines.length > 0 && <tr><td><b>Total</b></td><td className="num"><b>{total.toLocaleString()}</b></td><td className="num">{lines.reduce((n, l) => n + l.files, 0)}</td><td className="num">{bytes(c.bytes)}</td></tr>}
+          {!lines.length && <tr><td colSpan="4" className="empty">Nothing read yet. The first read starts when the first handheld syncs, or with Full read.</td></tr>}
+        </tbody></table></div></div>
+        <div className="card"><header><h2>Snapshots the handhelds download</h2></header><div className="scroll"><table><thead><tr><th>For</th>{kinds.map((k) => <th key={k} className="num">{kindName(k)}</th>)}<th>Files</th><th>Data as of</th></tr></thead><tbody>
           {s.snapshots.map((x) => <tr key={x.group || 'all'}>
             <td><b>{x.group ? 'Store assortment' : 'All items'}</b><div className="note">{x.group ? x.stores.join(', ') : 'stores not syncing by assortment'}</div></td>
-            <td className="num">{x.items.toLocaleString()}</td><td className="num">{x.barcodes.toLocaleString()}</td>
+            {kinds.map((k) => <td key={k} className="num">{rowsOf(x, k) != null ? rowsOf(x, k).toLocaleString() : '—'}</td>)}
             <td>{x.files} · {bytes(x.bytes)}</td><td>{when(x.builtAtUtc + 'Z')}</td>
           </tr>)}
-          {!s.snapshots.length && <tr><td colSpan="5" className="empty">None yet. The first read starts when the first handheld syncs, or with Full read.</td></tr>}
+          {!s.snapshots.length && <tr><td colSpan={kinds.length + 3} className="empty">None yet. The first read starts when the first handheld syncs, or with Full read.</td></tr>}
         </tbody></table></div></div>
         <div className="card"><header><h2>Recent reads</h2></header><div className="scroll"><table><thead><tr><th>Read</th><th>Started</th><th>Took</th><th className="num">D365FO requests</th><th>Result</th></tr></thead><tbody>
           {s.history.map((h) => <tr key={h.started}>

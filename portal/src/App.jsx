@@ -30,7 +30,7 @@ const ADMIN_PAGES = ['setup', 'cleanup', 'stores', 'users', 'status', 'devices',
 const NAV = [
   ['Counting', [['overview', 'Overview', 'home'], ['counts', 'Counts', 'count', 'open'], ['queue', 'To review', 'review', 'toReview'], ['counters', 'Counters', 'users'], ['log', 'Count log', 'log']]],
   ['Operations', [['failed', 'Failed postings', 'alert', 'failed', true], ['feedback', 'Feedback', 'msg', 'feedback']]],
-  ['Devices', [['devices', 'Devices', 'phone', 'devices', true], ['codes', 'Setup codes', 'qr', 'codes', true], ['health', 'Device health', 'pulse', null, true], ['itemsync', 'Item sync', 'sync', null, true]]],
+  ['Devices', [['devices', 'Devices', 'phone', 'devices', true], ['codes', 'Setup codes', 'qr', 'codes', true], ['health', 'Device health', 'pulse', null, true], ['itemsync', 'Data sync', 'sync', null, true]]],
   ['People', [['users', 'Users', 'users', 'users', true], ['menus', 'Menus and switches', 'menu', null, true]]],
   ['Admin', [['setup', 'Count setup', 'gear', null, true], ['cleanup', 'Clean-up', 'trash', null, true], ['stores', 'Stores', 'store', null, true], ['licence', 'Licence', 'key', null, true], ['status', 'System status', 'pulse', null, true]]],
 ]

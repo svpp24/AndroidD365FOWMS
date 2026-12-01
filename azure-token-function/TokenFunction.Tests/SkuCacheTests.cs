@@ -340,3 +340,20 @@ public class SkuCacheTests
         Assert.All(now, f => Assert.True(w.Files.ExistsAsync(SkuStore.PartPath(Root, f.Id), default).Result));
     }
 }
+
+public class DataSyncLinesTests
+{
+    [Fact]
+    public void Lines_give_one_row_per_kind_of_data_with_its_count_in_a_fixed_order()
+    {
+        var parts = new[]
+        {
+            new Sku.PartFile(1, "BARCODES", 0, 100, 40, ""), new Sku.PartFile(2, "ITEMS", 0, 500, 1000, ""), new Sku.PartFile(3, "ITEMS", 1, 300, 250, ""),
+            new Sku.PartFile(4, "ZEXTRA", 0, 5, 3, ""), new Sku.PartFile(5, "units", 0, 10, 7, ""),
+        };
+        var lines = Sku.SkuBuilder.Lines(parts);
+        Assert.Equal(["ITEMS", "BARCODES", "UNITS", "ZEXTRA"], lines.Select(l => l.Area));
+        Assert.Equal(new Sku.SkuBuilder.DataLine("ITEMS", 1250, 2, 800), lines[0]);
+        Assert.Empty(Sku.SkuBuilder.Lines([]));
+    }
+}
