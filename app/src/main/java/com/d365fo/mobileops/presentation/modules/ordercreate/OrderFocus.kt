@@ -51,7 +51,7 @@ internal fun OrderToolsMenu(items: List<OrderMenuItem>) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Default.MoreVert, contentDescription = "More", tint = FocusColors.ink)
+            Icon(Icons.Default.MoreVert, contentDescription = "More", tint = FocusColors.onBar)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             items.forEach { item ->

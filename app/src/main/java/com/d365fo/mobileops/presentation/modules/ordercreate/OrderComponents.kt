@@ -1,5 +1,7 @@
 package com.d365fo.mobileops.presentation.modules.ordercreate
 
+import com.d365fo.mobileops.presentation.common.focus.bottomEdge
+
 import com.d365fo.mobileops.presentation.common.theme.WarehouseDimens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -447,15 +449,16 @@ fun TapToTypeField(value: String, onValueChange: (String) -> Unit, placeholder: 
                 tint = com.d365fo.mobileops.presentation.common.theme.FocusColors.muted,
             )
         },
-        // The Focus pill: grey until typing, then white with the orange focus border.
+        // Carbon field: white with a grey underline until typing, then the orange focus border.
         shape = com.d365fo.mobileops.presentation.common.theme.FocusShapes.pill,
         colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-            unfocusedContainerColor = com.d365fo.mobileops.presentation.common.theme.FocusColors.divider,
+            unfocusedContainerColor = com.d365fo.mobileops.presentation.common.theme.FocusColors.surface,
             focusedContainerColor = com.d365fo.mobileops.presentation.common.theme.FocusColors.surface,
             unfocusedBorderColor = Color.Transparent,
             focusedBorderColor = com.d365fo.mobileops.presentation.common.theme.FocusColors.action,
         ),
-        modifier = modifier.fillMaxWidth().heightIn(min = 60.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = 60.dp)
+            .then(if (typing) Modifier else Modifier.bottomEdge(com.d365fo.mobileops.presentation.common.theme.FocusColors.iconMuted, 1.dp)),
     )
 }
 

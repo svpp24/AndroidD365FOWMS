@@ -420,7 +420,7 @@ fun SegmentTabs(
                             label,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = if (on) FontWeight.ExtraBold else FontWeight.Bold,
-                            color = if (on) WarehouseStatusColors.accent else WarehouseStatusColors.text3,
+                            color = if (on) com.d365fo.mobileops.presentation.common.theme.FocusColors.ink else WarehouseStatusColors.text3,
                             textAlign = TextAlign.Center,
                         )
                         badges[i]?.takeIf { it > 0 }?.let {
@@ -440,7 +440,7 @@ fun SegmentTabs(
                         Modifier
                             .fillMaxWidth()
                             .heightIn(min = 3.dp, max = 3.dp)
-                            .background(if (on) WarehouseStatusColors.accent else Color.Transparent),
+                            .background(if (on) com.d365fo.mobileops.presentation.common.theme.FocusColors.teal else Color.Transparent),
                     )
                 }
             }
