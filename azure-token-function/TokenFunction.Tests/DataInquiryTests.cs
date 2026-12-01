@@ -85,6 +85,13 @@ public class DataInquiryTests
     }
 
     [Fact]
+    public void Numbers_lose_trailing_zeros_and_other_text_stays()
+    {
+        Assert.Equal(["1", "0", "0.5", "12", "Health.Vitamins", "5023652020900", "1.5.0"],
+            new[] { "1.0000000000", "0.000000", "0.500000", "12", "Health.Vitamins", "5023652020900", "1.5.0" }.Select(InquiryAreas.Number));
+    }
+
+    [Fact]
     public async Task Pages_hold_100_rows_and_the_total_counts_every_match()
     {
         var files = new MemorySkuFiles();

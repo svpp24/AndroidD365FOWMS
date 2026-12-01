@@ -46,10 +46,18 @@ public static class InquiryAreas
 
     private static string Text(JsonElement e) => e.ValueKind switch
     {
-        JsonValueKind.String => e.GetString() ?? "",
+        JsonValueKind.String => Number(e.GetString() ?? ""),
         JsonValueKind.Null or JsonValueKind.Undefined => "",
-        _ => e.GetRawText(),
+        _ => Number(e.GetRawText()),
     };
+
+    /// <summary>D365FO's decimals without trailing zeros: "1.0000000000" is 1, "0.500000" is 0.5. Other text as it is.</summary>
+    public static string Number(string s)
+    {
+        if (s.Length < 3 || !s.Contains('.') || !decimal.TryParse(s, System.Globalization.NumberStyles.AllowDecimalPoint | System.Globalization.NumberStyles.AllowLeadingSign,
+                System.Globalization.CultureInfo.InvariantCulture, out var d)) return s;
+        return d.ToString("0.##########", System.Globalization.CultureInfo.InvariantCulture);
+    }
 
     /// <summary>Rows whose any cell holds every word of the filter text (case ignored).</summary>
     public static bool Matches(IReadOnlyList<string> cells, string[] words) =>
