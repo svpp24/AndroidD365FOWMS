@@ -33,7 +33,12 @@ Sign-in error codes: `INVALID_CREDENTIALS`, `LOCKED_OUT`, `NO_PORTAL_ACCESS`, `M
 |---|---|---|
 | `GET /stores?company=` | | `[{id}]`: the stores the user can use (admin: every store seen in the company's users and counts) |
 | `GET /counts?company=&store=` | | `[CountSummary]`, newest first |
-| `POST /counts?company=` | `{store, type: "Blind"\|"Hazard"\|"WallToWall", location, description, due (ISO or null), bins: [{binId, location, description}], release: bool}` | `{countId, added, duplicates, errors: [str]}` |
+| `POST /counts?company=` | `{store, type: "Blind"\|"Hazard"\|"WallToWall"\|"Cycle", location, description, due (ISO or null), bins: [{binId, location, description}], release: bool}`; a cycle count also `items: ["8000027", ...]`, `categories: ["Health Care > Vitamins", ...]` | `{countId, added, duplicates, errors: [str]}`. Cycle: the items are worked out from the store's items now (picked ones it has + every item of the categories, sub-categories included); `NO_ITEMS` when none, `TOO_MANY_ITEMS` above 20,000, 409 `NO_ITEM_COPY` before the first item read |
+| `GET /item-categories?company=&store=` | | `[{category, items}]`: every category path and level of the store's items (a store by assortment: its assortment's items), with how many items are in it |
+| `GET /items?company=&store=&q=` | | `[{itemId, name, category}]`, up to 50, item number or name containing `q` |
+| `POST /items/lookup?company=` | `{store, ids: [str]}` | `{found: [{itemId, name, category}], notFound: [str]}` |
+| `POST /items/preview?company=` | `{store, items, categories}` | `{items, max}`: how many items the cycle count would have |
+| `GET /counts/{id}/items?company=` | | a cycle count's items `[{itemId, name, category}]`; `CountSummary` has `itemCount` and `categories` |
 | `GET /counts/{id}?company=` | | `{count: CountSummary, bins: [Bin]}` |
 | `GET /counts/{id}/bins/{bin}/versions/{n}?company=` | | `[Line]` |
 | `GET /counts/{id}/log?company=` | | `[{at, who, where, what}]`, newest first |
@@ -49,7 +54,7 @@ Sign-in error codes: `INVALID_CREDENTIALS`, `LOCKED_OUT`, `NO_PORTAL_ACCESS`, `M
 | `POST /counts/{id}/bins/{bin}/accept?company=` | `{version}` | `{}` |
 | `POST /counts/{id}/accept-all?company=` | | `{accepted}` |
 | `GET /counts/{id}/overlaps?company=` | | `[Overlap]` |
-| `GET /counts/{id}/journal-lines?company=` | | what the journal holds or will hold: `[{itemId, configId, inventSizeId, inventColorId, inventStyleId, inventBatchId, inventSerialId, wmsLocationId, counted, onHand (number or null), bins}]`, after overlap decisions. D365FO may still spread a line over batches. |
+| `GET /counts/{id}/journal-lines?company=` | | what the journal holds or will hold: `[{itemId, configId, inventSizeId, inventColorId, inventStyleId, inventBatchId, inventSerialId, wmsLocationId, counted, onHand (number or null), bins, notFound}]`, after overlap decisions. D365FO may still spread a line over batches. A cycle count adds `notFound: true` lines: its items nobody counted, 0 on the item alone. |
 | `POST /counts/{id}/overlaps?company=` | `{stockKey, otherCountId, decision: "Sum"\|"This"\|"Other"}` | `{}` |
 | `POST /counts/{id}/journal?company=` | | `{journalId, lines}` |
 | `POST /counts/{id}/post?company=` | | `{}` |

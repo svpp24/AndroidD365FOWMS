@@ -135,7 +135,7 @@ data class BinCountServiceResponse(
 data class BinCount(
     @SerialName("CountId") val countId: String = "",
     @SerialName("Store") val store: String = "",
-    /** Blind, Hazard or WallToWall. */
+    /** Blind, Hazard, WallToWall or Cycle. */
     @SerialName("Type") val type: String = "",
     @SerialName("Description") val description: String = "",
     @SerialName("Location") val location: String = "",
@@ -150,6 +150,7 @@ data class BinCount(
         "WallToWall" -> "Wall to wall count"
         "Hazard" -> "Hazard count"
         "Blind" -> "Blind count"
+        "Cycle" -> "Cycle count"
         else -> "Count"
     }
 }
@@ -184,6 +185,8 @@ data class CountBin(
 data class BinCountDetail(
     @SerialName("Count") val count: BinCount = BinCount(),
     @SerialName("BinList") val bins: List<CountBin> = emptyList(),
+    /** A cycle count's items (item numbers): only these are counted. Empty for the other types. */
+    @SerialName("Items") val items: List<String> = emptyList(),
 )
 
 /** A bin the supervisor sent back for a recount (listRecounts). */

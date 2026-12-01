@@ -35,6 +35,9 @@ public interface ICountStore
     /// <summary>A company's named setting (JSON), e.g. CLEANUP; null when never saved.</summary>
     Task<string?> GetSettingAsync(string company, string name, CancellationToken ct);
     Task SaveSettingAsync(string company, string name, string json, CancellationToken ct);
+    /// <summary>A cycle count's items (item numbers); empty for the other types.</summary>
+    Task<IReadOnlyList<string>> GetItemsAsync(string company, string countId, CancellationToken ct);
+    Task SaveItemsAsync(string company, string countId, IReadOnlyList<string> items, CancellationToken ct);
     /// <summary>The count and everything of it: bins, every version's lines, the log (the clean-up's job).</summary>
     Task DeleteCountAsync(string company, string countId, CancellationToken ct);
 }
@@ -68,6 +71,7 @@ public sealed class MemoryCountStore : ICountStore
             _counts.Remove($"{company}|{countId}");
             _bins.Remove($"{company}|{countId}");
             _log.Remove($"{company}|{countId}");
+            _items.Remove($"{company}|{countId}");
             foreach (var k in _lines.Keys.Where(k => k.StartsWith($"{company}|{countId}|", StringComparison.Ordinal)).ToList()) _lines.Remove(k);
         }
         return Task.CompletedTask;
@@ -146,6 +150,19 @@ public sealed class MemoryCountStore : ICountStore
     public Task DeleteBinAsync(string company, string countId, string binId, CancellationToken ct)
     {
         lock (_gate) { _bins.GetValueOrDefault($"{company}|{countId}")?.Remove(binId); return Task.CompletedTask; }
+    }
+
+    private readonly Dictionary<string, List<string>> _items = [];
+
+    public Task<IReadOnlyList<string>> GetItemsAsync(string company, string countId, CancellationToken ct)
+    {
+        lock (_gate) return Task.FromResult<IReadOnlyList<string>>(_items.GetValueOrDefault($"{company}|{countId}")?.ToList() ?? []);
+    }
+
+    public Task SaveItemsAsync(string company, string countId, IReadOnlyList<string> items, CancellationToken ct)
+    {
+        lock (_gate) _items[$"{company}|{countId}"] = items.ToList();
+        return Task.CompletedTask;
     }
 
     public Task<IReadOnlyList<CountLine>> GetLinesAsync(string company, string countId, string binId, int version, CancellationToken ct)

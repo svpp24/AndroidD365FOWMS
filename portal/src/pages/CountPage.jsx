@@ -10,6 +10,8 @@ const REFRESH = 20000
 export default function CountPage({ company, route, go, say, run }) {
   const q = useLoad(() => api.count(company, route.id), [company, route.id], { refreshMs: REFRESH })
   const log = useLoad(() => api.countLog(company, route.id), [company, route.id], { refreshMs: REFRESH })
+  // A cycle count's items (only these are counted).
+  const items = useLoad(() => (q.data?.count?.type === 'Cycle' ? api.countItems(company, route.id) : Promise.resolve([])), [company, route.id, q.data?.count?.type])
   const [adding, setAdding] = useState('')
   const [busy, setBusy] = useState(false)
   const [releasing, setReleasing] = useState(null)
@@ -58,6 +60,7 @@ export default function CountPage({ company, route, go, say, run }) {
             </tbody></table></div> : <p className="note pad">Any item in the bins.</p>}
           </div>
         )}
+        {c.type === 'Cycle' && <CycleItems c={c} items={items} />}
         {st === 'Draft' && <div className="warn mb acts"><span className="grow">Draft: not on the handhelds yet.</span><button className="btn o" disabled={busy || !live.length} onClick={() => act(() => api.release(company, c.countId), 'Released. Handhelds notified.')}>Release to store</button></div>}
         {st === 'JournalWaiting' && <div className="warn mb">Journal waiting to be written to D365FO.{c.journalError ? ` D365FO said: ${c.journalError}` : ''}</div>}
         <Tiles items={[['Bins', live.length], ['Counted', n('Counted', 'Accepted'), 'green'], ['Empty', n('Empty')], ['Counting now', n('Counting')], ['Not started', n('NotStarted')], ['Recount out', n('RecountRequested'), 'violet'], ['Deleted', bins.length - live.length]]} />
@@ -125,4 +128,23 @@ function ReleaseBin({ company, countId, bin, onClose, onDone }) {
       <p className="note">Keep lines: they become the bin's count. Delete: the bin goes back to be counted again. Either way {bin.claimedBy}'s handheld stops counting it.</p>
     </Modal>
   )
+}
+
+/** A cycle count's items: only these are counted; one nobody finds goes to the journal as 0. */
+function CycleItems({ c, items }) {
+  const [open, setOpen] = useState(false)
+  const [filter, setFilter] = useState('')
+  const list = (items.data || []).filter((i) => !filter || `${i.itemId} ${i.name} ${i.category}`.toLowerCase().includes(filter.toLowerCase()))
+  return (<div className="card mb"><header><h2>Items to count · {(c.itemCount || 0).toLocaleString()}</h2><span className="grow" />
+    <button className="btn" onClick={() => setOpen(!open)}>{open ? 'Hide items' : 'Show items'}</button></header>
+    <p className="note pad">Only these items are counted; handhelds refuse any other. An item nobody finds goes to the journal as 0.
+      {c.categories?.length > 0 && <> Categories: <b>{c.categories.join('; ')}</b>.</>}</p>
+    {open && <Loaded q={items}>{() => (<>
+      <div className="pad"><label className="field"><span>Filter</span><input value={filter} placeholder="Item number, name or category" onChange={(e) => setFilter(e.target.value)} /></label></div>
+      <div className="scroll"><table><thead><tr><th>Item</th><th>Name</th><th>Category</th></tr></thead><tbody>
+        {list.slice(0, 500).map((i) => <tr key={i.itemId}><td className="code">{i.itemId}</td><td>{i.name || '—'}</td><td className="note">{i.category || '—'}</td></tr>)}
+        {list.length > 500 && <tr><td colSpan="3" className="empty">{(list.length - 500).toLocaleString()} more - filter to find one.</td></tr>}
+        {!list.length && <tr><td colSpan="3" className="empty">No item matches.</td></tr>}
+      </tbody></table></div></>)}</Loaded>}
+  </div>)
 }

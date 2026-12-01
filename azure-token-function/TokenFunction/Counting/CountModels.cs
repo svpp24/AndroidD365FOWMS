@@ -9,8 +9,8 @@ namespace HsMobileOps.TokenFunction.Counting;
 
 public static class CountTypes
 {
-    public const string Blind = "Blind", Hazard = "Hazard", WallToWall = "WallToWall";
-    public static readonly string[] All = [Blind, Hazard, WallToWall];
+    public const string Blind = "Blind", Hazard = "Hazard", WallToWall = "WallToWall", Cycle = "Cycle";
+    public static readonly string[] All = [Blind, Hazard, WallToWall, Cycle];
 }
 
 /// <summary>What a count's state is, worked out from its bins (CountRules.Status).</summary>
@@ -44,6 +44,9 @@ public sealed class CountHeader
     public string ExternalRef { get; set; } = "";
     /// <summary>A hazard count's items, as the outside system asked for them (HazardApi); empty: anything in the bins.</summary>
     public List<RequestedItem> Requested { get; set; } = [];
+    /// <summary>A cycle count: how many items it counts (the list itself: ICountStore.GetItemsAsync) and the categories chosen for it.</summary>
+    public int ItemCount { get; set; }
+    public List<string> Categories { get; set; } = [];
     /// <summary>Create journal was asked for: the totals are sent to D365FO (now, or by the timer).</summary>
     public bool JournalRequested { get; set; }
     public string JournalId { get; set; } = "";
@@ -154,7 +157,7 @@ public sealed record CountView(CountHeader Header, IReadOnlyList<CountBin> Bins,
 /// <summary>A company's count settings (the portal's Setup page).</summary>
 public sealed class CountSetup
 {
-    public Dictionary<string, bool> AutoPost { get; set; } = new() { [CountTypes.Blind] = true, [CountTypes.Hazard] = true, [CountTypes.WallToWall] = false };
+    public Dictionary<string, bool> AutoPost { get; set; } = new() { [CountTypes.Blind] = true, [CountTypes.Hazard] = true, [CountTypes.WallToWall] = false, [CountTypes.Cycle] = true };
     /// <summary>The hour (UTC) the nightly auto-post runs. 20 = 23:00 at UTC+3.</summary>
     public int AutoPostHourUtc { get; set; } = 20;
 }

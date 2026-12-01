@@ -1,0 +1,182 @@
+// Cycle counts (user, 1 Dec 2026): only the chosen items are counted; a chosen item nobody finds
+// goes to the journal as 0; items are chosen one by one or by category, from the store's items.
+using System.Text;
+using System.Text.Json.Nodes;
+using HsMobileOps.TokenFunction.Counting;
+using HsMobileOps.TokenFunction.Portal;
+using HsMobileOps.TokenFunction.Users;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace HsMobileOps.TokenFunction.Tests;
+
+internal sealed class FakeCatalog(params CatalogItem[] items) : IItemCatalog
+{
+    public bool Missing { get; set; }
+    public Task<IReadOnlyList<CatalogItem>?> ItemsAsync(string resource, string company, string store, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<CatalogItem>?>(Missing ? null : items);
+}
+
+public class CycleCountTests
+{
+    private const string Co = "bsp", D365 = "https://contoso.operations.dynamics.com";
+    private static readonly Actor Sup = new("SAHMED", "Portal");
+    private static readonly Actor Worker = new("Aisha", "Handheld TC52-0193");
+
+    private static readonly CatalogItem[] Items =
+    [
+        new("8000010", "Multivitamin tablets 30s", "Health Care > Vitamins > Multivitamins"),
+        new("8000011", "Vitamin C 1000mg", "Health Care > Vitamins > Vitamin C"),
+        new("8000020", "Paracetamol 500mg", "Health Care > Pain relief"),
+        new("8000030", "Sunscreen SPF50", "Beauty > Skin care > Sun care"),
+        new("8000031", "Daily moisturiser", "Beauty > Skin care > Moisturisers"),
+        new("8000040", "Argan shampoo", "Beauty > Hair care"),
+        new("8000050", "No category", ""),
+    ];
+
+    private static (CountService Svc, FakeD365Counting D365, MemoryCountStore Store) New()
+    {
+        var store = new MemoryCountStore();
+        var d365 = new FakeD365Counting();
+        return (new CountService(store, d365, NullLogger.Instance, () => DateTimeOffset.FromUnixTimeSeconds(1_800_000_000)), d365, store);
+    }
+
+    private static CountLine L(string item, decimal q, string batch = "") => new() { ItemId = item, Quantity = q, InventBatchId = batch };
+    private static string Id(CountResult r) => (string)r.Payload!.GetType().GetProperty("CountId")!.GetValue(r.Payload)!;
+
+    [Fact]
+    public void Categories_count_items_at_every_level_and_skip_items_without_one()
+    {
+        var c = ItemPicks.Categories(Items).ToDictionary(x => x.Category, x => x.Items);
+        Assert.Equal(3, c["Health Care"]);
+        Assert.Equal(2, c["Health Care > Vitamins"]);
+        Assert.Equal(1, c["Beauty > Skin care > Sun care"]);
+        Assert.Equal(3, c["Beauty"]);
+        Assert.DoesNotContain("", c.Keys);
+        Assert.Equal(10, c.Count);
+    }
+
+    [Fact]
+    public void Resolve_takes_picked_items_the_store_has_and_every_item_of_a_category_with_its_sub_categories()
+    {
+        var ids = ItemPicks.Resolve(Items, ["8000040", "9999999", "8000040"], ["health care > vitamins", "Beauty > Skin care"]);
+        Assert.Equal(["8000040", "8000010", "8000011", "8000030", "8000031"], ids);
+        // "Beauty > Skin" is not a category of "Beauty > Skin care": whole levels only.
+        Assert.Empty(ItemPicks.Resolve(Items, [], ["Beauty > Skin"]));
+    }
+
+    [Fact]
+    public void Search_puts_the_exact_item_number_first_and_lookup_reports_numbers_the_store_lacks()
+    {
+        Assert.Equal(["8000011", "8000010"], ItemPicks.Search(Items, "vitamin").Select(i => i.ItemId).OrderByDescending(i => i == "8000011").ToList());
+        Assert.Equal("8000020", ItemPicks.Search(Items, "8000020")[0].ItemId);
+        Assert.Empty(ItemPicks.Search(Items, "  "));
+        var (found, missing) = ItemPicks.Lookup(Items, ["8000030", " 8000031 ", "X1", "8000030"]);
+        Assert.Equal(["8000030", "8000031"], found.Select(i => i.ItemId));
+        Assert.Equal(["X1"], missing);
+    }
+
+    [Fact]
+    public async Task A_cycle_count_needs_items_and_keeps_its_list_apart_from_the_count()
+    {
+        var (svc, _, store) = New();
+        Assert.Equal("NO_ITEMS", (await svc.CreateAsync(D365, Co, "S0104", CountTypes.Cycle, "", "", null, [new BinInput("F01")], true, Sup, default)).ErrorCode);
+        var many = Enumerable.Range(0, ItemPicks.MaxItems + 1).Select(i => $"I{i}").ToList();
+        Assert.Equal("TOO_MANY_ITEMS", (await svc.CreateAsync(D365, Co, "S0104", CountTypes.Cycle, "", "", null, [new BinInput("F01")], true, Sup, default, cycleItems: many)).ErrorCode);
+
+        var r = await svc.CreateAsync(D365, Co, "S0104", CountTypes.Cycle, "", "Vitamins", null, [new BinInput("F01")], true, Sup, default,
+            cycleItems: ["8000010", "8000011", "8000010"], categories: ["Health Care > Vitamins"]);
+        Assert.True(r.Success, r.Message);
+        var h = (await svc.ViewAsync(Co, Id(r), default))!.Header;
+        Assert.Equal((2, "Health Care > Vitamins"), (h.ItemCount, h.Categories.Single()));
+        Assert.Equal(["8000010", "8000011"], await store.GetItemsAsync(Co, Id(r), default));
+        // Other types carry no list.
+        var blind = await svc.CreateAsync(D365, Co, "S0104", CountTypes.Blind, "", "", null, [new BinInput("F01")], true, Sup, default, cycleItems: ["8000010"]);
+        Assert.Empty(await store.GetItemsAsync(Co, Id(blind), default));
+    }
+
+    [Fact]
+    public async Task Lines_of_other_items_are_left_out_and_logged_and_a_bin_of_only_those_is_empty()
+    {
+        var (svc, _, store) = New();
+        var id = Id(await svc.CreateAsync(D365, Co, "S0104", CountTypes.Cycle, "", "", null, [new BinInput("F01"), new BinInput("F02")], true, Sup, default,
+            cycleItems: ["8000010", "8000011"]));
+        Assert.True((await svc.SubmitBinAsync(Co, id, "F01", "s1", false, [L("8000010", 4), L("8000040", 2), L("8000011", 1)], "dev", Worker, default)).Success);
+        var lines = await store.GetLinesAsync(Co, id, "F01", 1, default);
+        Assert.Equal(["8000010", "8000011"], lines.Select(l => l.ItemId));
+        Assert.Contains(await store.GetLogAsync(Co, id, default), e => e.What.Contains("1 item(s) not in this cycle count left out (8000040)"));
+
+        Assert.True((await svc.SubmitBinAsync(Co, id, "F02", "s2", false, [L("8000040", 2)], "dev", Worker, default)).Success);
+        var f02 = (await svc.ViewAsync(Co, id, default))!.Bins.Single(b => b.BinId == "F02");
+        Assert.True(f02.Latest!.Empty);
+    }
+
+    [Fact]
+    public async Task Chosen_items_nobody_found_go_to_the_journal_as_0_on_the_item_alone()
+    {
+        var (svc, d365, _) = New();
+        var id = Id(await svc.CreateAsync(D365, Co, "S0104", CountTypes.Cycle, "", "", null, [new BinInput("F01")], true, Sup, default,
+            cycleItems: ["8000010", "8000011", "8000020"]));
+        // 8000010 counted by batch, 8000011 counted without a batch, 8000020 not found.
+        Assert.True((await svc.SubmitBinAsync(Co, id, "F01", "s1", false, [L("8000010", 4, "B1"), L("8000011", 1)], "dev", Worker, default)).Success);
+        Assert.True((await svc.AcceptAllAsync(Co, id, Sup, default)).Success);
+        var j = await svc.CreateJournalAsync(Co, id, Sup, default);
+        Assert.True(j.Success, j.Message);
+        var lines = d365.Written.Single().Lines.Select(l => (l.Key.ItemId, l.Key.InventBatchId, l.Counted)).OrderBy(l => l.ItemId).ThenBy(l => l.InventBatchId).ToList();
+        // 8000010 gets a 0 on the item alone too: its other batches at the store were not found.
+        Assert.Equal([("8000010", "", 0m), ("8000010", "B1", 4m), ("8000011", "", 1m), ("8000020", "", 0m)], lines);
+    }
+
+    [Fact]
+    public void Zero_lines_carry_the_count_location()
+    {
+        var h = new CountHeader { Type = CountTypes.Cycle, Location = "FRONT" };
+        var z = CountService.ZeroLines(h, ["A", "B"], [new CountLine { ItemId = "A", WMSLocationId = "front" }]).ToList();
+        Assert.Equal(("B", "FRONT", 0m), (z.Single().Key.ItemId, z.Single().Key.WMSLocationId, z.Single().Counted));
+    }
+
+    [Fact]
+    public async Task Portal_resolves_categories_when_the_count_is_made_and_answers_its_items()
+    {
+        const string salt = "AAECAwQFBgcICQoLDA0ODw==";
+        var (svc, _, store) = New();
+        var catalog = new FakeCatalog(Items);
+        var users = new UserDirectory(new MemoryUserStore());
+        await users.SaveAsync(new HubUser
+        {
+            Company = "BSP", UserId = "SAHMED", Name = "Sara", PasswordHash = UserDirectory.Hash("1234", salt, 1000), PasswordSalt = salt, HashIterations = 1000,
+            Active = true, PortalAccess = true, PortalAdmin = false, Warehouses = ["S0104"],
+        }, default);
+        var api = new PortalApi(users, svc, store, new SessionTokens(Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 7)).ToArray())), () => D365, catalog: catalog);
+        string? cookie = null;
+
+        async Task<(int Status, JsonNode? Body)> Call(string method, string path, string body = "")
+        {
+            var q = new Dictionary<string, string> { ["company"] = "BSP" };
+            var parts = path.Split('?');
+            if (parts.Length > 1) foreach (var kv in parts[1].Split('&')) { var p = kv.Split('='); q[p[0]] = Uri.UnescapeDataString(p[1]); }
+            var a = await api.HandleAsync(new PortalRequest(method, parts[0], q, cookie, body, "application/json"), default);
+            if (a.Headers.TryGetValue("Set-Cookie", out var set)) cookie = set.Split(';')[0];
+            var s = Encoding.UTF8.GetString(a.Body);
+            return (a.Status, s.StartsWith('{') || s.StartsWith('[') ? JsonNode.Parse(s) : null);
+        }
+
+        Assert.Equal(200, (await Call("POST", "signin", "{\"userId\":\"SAHMED\",\"pin\":\"1234\"}")).Status);
+        var cats = await Call("GET", "item-categories?store=S0104");
+        Assert.Equal(200, cats.Status);
+        Assert.Contains(cats.Body!.AsArray(), c => c!["category"]!.GetValue<string>() == "Beauty > Skin care" && c["items"]!.GetValue<int>() == 2);
+        var preview = await Call("POST", "items/preview", "{\"store\":\"S0104\",\"items\":[\"8000020\"],\"categories\":[\"Beauty\"]}");
+        Assert.Equal(4, preview.Body!["items"]!.GetValue<int>());
+        Assert.Equal(403, (await Call("GET", "items?store=S0117&q=vit")).Status);
+        var made = await Call("POST", "counts", "{\"store\":\"S0104\",\"type\":\"Cycle\",\"bins\":[{\"binId\":\"F01\"}],\"release\":true,\"items\":[\"8000020\"],\"categories\":[\"Beauty > Skin care\"]}");
+        Assert.Equal(200, made.Status);
+        var id = made.Body!["countId"]!.GetValue<string>();
+        var items = await Call("GET", $"counts/{id}/items");
+        Assert.Equal(["8000020", "8000030", "8000031"], items.Body!.AsArray().Select(i => i!["itemId"]!.GetValue<string>()));
+        Assert.Equal("Paracetamol 500mg", items.Body![0]!["name"]!.GetValue<string>());
+        Assert.Equal(3, (await Call("GET", $"counts/{id}")).Body!["count"]!["itemCount"]!.GetValue<int>());
+
+        catalog.Missing = true;
+        Assert.Equal(409, (await Call("GET", "items?store=S0104&q=vit")).Status);
+    }
+}

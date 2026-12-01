@@ -60,6 +60,9 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         return list.OrderByDescending(v => v.Header.Created).ToList();
     }
 
+    /// <summary>A cycle count's items (item numbers); empty for the other types.</summary>
+    public Task<IReadOnlyList<string>> ItemsAsync(string company, string countId, CancellationToken ct) => store.GetItemsAsync(company, countId, ct);
+
     /// <summary>Every legal entity that has counts (for the timers).</summary>
     public async Task<IReadOnlyList<string>> CompaniesAsync(CancellationToken ct) =>
         (await store.ListCountsAsync("*", null, ct)).Select(c => c.Company).Distinct().ToList();
@@ -71,9 +74,12 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
 
     public async Task<CountResult> CreateAsync(string resource, string company, string storeId, string type, string location, string description,
         DateTimeOffset? due, IReadOnlyList<BinInput> bins, bool release, Actor who, CancellationToken ct, string externalRef = "",
-        IReadOnlyList<RequestedItem>? requested = null)
+        IReadOnlyList<RequestedItem>? requested = null, IReadOnlyList<string>? cycleItems = null, IReadOnlyList<string>? categories = null)
     {
-        if (!CountTypes.All.Contains(type)) return CountResult.No("BAD_TYPE", "Count type must be Blind, Hazard or Wall to wall.");
+        if (!CountTypes.All.Contains(type)) return CountResult.No("BAD_TYPE", "Count type must be Blind, Hazard, Wall to wall or Cycle count.");
+        var items = type == CountTypes.Cycle ? (cycleItems ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToList() : [];
+        if (type == CountTypes.Cycle && items.Count == 0) return CountResult.No("NO_ITEMS", "Choose the items or categories this cycle count counts.");
+        if (items.Count > ItemPicks.MaxItems) return CountResult.No("TOO_MANY_ITEMS", $"A cycle count can have at most {ItemPicks.MaxItems:N0} items; this one has {items.Count:N0}. Choose fewer categories.");
         if (string.IsNullOrWhiteSpace(storeId)) return CountResult.No("NO_STORE", "Choose a store.");
         var add = CountRules.Add([], bins);
         if (release && add.Added.Count == 0) return CountResult.No("NO_BINS", "Add at least one bin before releasing the count.");
@@ -82,12 +88,13 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         {
             Resource = resource, Company = company, Store = storeId, CountId = $"{storeId}-C-{n:0000}", Type = type, Location = location,
             Description = description, Due = due, CreatedBy = who.User, Created = Now, Released = release, ExternalRef = externalRef,
-            Requested = requested?.ToList() ?? [],
+            Requested = requested?.ToList() ?? [], ItemCount = items.Count, Categories = type == CountTypes.Cycle ? categories?.ToList() ?? [] : [],
         };
         await store.SaveCountAsync(h, ct);
+        if (items.Count > 0) await store.SaveItemsAsync(company, h.CountId, items, ct);
         foreach (var b in add.Added)
             await store.SaveBinAsync(company, h.CountId, new CountBin { BinId = b.BinId, Location = b.Location, Description = b.Description }, ct);
-        await Log(company, h.CountId, who, $"Created with {add.Added.Count} bins{(release ? "; released" : " (draft)")}", ct);
+        await Log(company, h.CountId, who, $"Created with {add.Added.Count} bins{(items.Count > 0 ? $" and {items.Count} item(s) to count" : "")}{(release ? "; released" : " (draft)")}", ct);
         if (release) await Tell(e => e.ReleasedAsync(h, add.Added.Count, ct));
         return CountResult.Ok(new { h.CountId, Added = add.Added.Count, add.Duplicates, add.Errors });
     }
@@ -243,7 +250,8 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             var b = v.Bins.FirstOrDefault(x => x.BinId == CountRules.NormalizeBin(binId));
             if (b is null || b.IsDeleted) return CountResult.No("BIN_DELETED", $"Bin {binId} was removed from this count.");
             if (claimId.Length == 0 || b.ClaimId != claimId) return Released(b);
-            var keep = lines.Select((l, i) => { l.LineId = $"{i + 1:00000}"; return l; }).ToList();
+            var (listed, _) = await OnlyListedAsync(v.Header, lines, ct);
+            var keep = listed.Select((l, i) => { l.LineId = $"{i + 1:00000}"; return l; }).ToList();
             b.ProgressLines = keep.Count;
             b.ProgressQuantity = keep.Sum(l => l.Quantity);
             b.ProgressAt = Now;
@@ -346,7 +354,12 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
 
             var number = b.Versions.Count + 1;
             var recount = b.State == BinStates.RecountRequested || b.Versions.Count > 0;
-            var keep = lines.Select((l, i) => { l.LineId = string.IsNullOrEmpty(l.LineId) ? $"{i + 1:00000}" : l.LineId; return l; }).ToList();
+            // A cycle count keeps only its items: lines of other items (an older app, or offline) are left out and logged.
+            var (listed, leftOut) = await OnlyListedAsync(v.Header, lines, ct);
+            if (leftOut.Count > 0 && attempt == 0)
+                await Log(company, countId, who, $"Bin {b.BinId}: {leftOut.Count} item(s) not in this cycle count left out ({string.Join(", ", leftOut.Take(10))}{(leftOut.Count > 10 ? ", ..." : "")})", ct);
+            if (!empty && listed.Count == 0) empty = true;
+            var keep = listed.Select((l, i) => { l.LineId = string.IsNullOrEmpty(l.LineId) ? $"{i + 1:00000}" : l.LineId; return l; }).ToList();
             // On-hand and cost are not read here, bin by bin: the review reads them for the whole
             // count in one call (OnHandForReviewAsync) - far fewer calls to D365FO (user, 1 Dec 2026).
             b.Versions.Add(new BinVersion
@@ -554,6 +567,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         var h = await store.GetCountAsync(company, StoreOf(countId), countId, ct);
         if (h is null) return NotFound(countId);
         var lines = totals.Select(t => (t.Value.Key, CountRules.Decide(t.Value.Quantity, overlaps!.Where(o => o.StockKey == t.Key)))).ToList();
+        if (h.Type == CountTypes.Cycle) lines.AddRange(ZeroLines(h, await store.GetItemsAsync(company, countId, ct), lines.Select(l => l.Key)));
         string journalId, error;
         try
         {
@@ -571,6 +585,31 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         return journalId.Length > 0
             ? CountResult.Ok(new { JournalId = journalId, Lines = lines.Count })
             : CountResult.No("JOURNAL_NOT_WRITTEN", error);
+    }
+
+    /// <summary>A cycle count's lines of its own items, and the item numbers left out; any other count's lines as they are.</summary>
+    private async Task<(List<CountLine> Listed, List<string> LeftOut)> OnlyListedAsync(CountHeader h, IReadOnlyList<CountLine> lines, CancellationToken ct)
+    {
+        if (h.Type != CountTypes.Cycle) return (lines.ToList(), []);
+        var items = (await store.GetItemsAsync(h.Company, h.CountId, ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var listed = lines.Where(l => items.Contains(l.ItemId.Trim())).ToList();
+        return (listed, lines.Where(l => !items.Contains(l.ItemId.Trim())).Select(l => l.ItemId.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+    }
+
+    /// <summary>
+    /// A cycle count's items nobody counted without a batch, serial or variant: one line of 0 on the
+    /// item alone (at the count's location, blank = the whole store). D365FO's journal writer spreads
+    /// a total without a batch over the item's stock records, leaving batches counted on their own to
+    /// their totals - so what was not found is counted as 0 (user, 1 Dec 2026).
+    /// </summary>
+    public static IEnumerable<(CountLine Key, decimal Counted)> ZeroLines(CountHeader h, IEnumerable<string> items, IEnumerable<CountLine> counted)
+    {
+        var location = h.Location.Trim();
+        var whole = counted.Where(k => k.ConfigId.Length == 0 && k.InventSizeId.Length == 0 && k.InventColorId.Length == 0 && k.InventStyleId.Length == 0
+                && k.InventBatchId.Length == 0 && k.InventSerialId.Length == 0 && k.WMSLocationId.Equals(location, StringComparison.OrdinalIgnoreCase))
+            .Select(k => k.ItemId.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in items.Distinct(StringComparer.OrdinalIgnoreCase).Where(i => !whole.Contains(i)))
+            yield return (new CountLine { ItemId = id, WMSLocationId = location }, 0m);
     }
 
     public async Task<CountResult> PostAsync(string company, string countId, Actor who, CancellationToken ct)

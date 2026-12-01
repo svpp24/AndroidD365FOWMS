@@ -198,8 +198,39 @@ public sealed class TableCountStore : ICountStore
     public async Task SaveSettingAsync(string company, string name, string json, CancellationToken ct) =>
         await _numbers.UpsertEntityAsync(new TableEntity(Key(company), "~" + Key(name)) { ["Json"] = json }, TableUpdateMode.Replace, ct);
 
+    // ---------- a cycle count's items: newline-separated item numbers, ~30K characters a row ----------
+
+    private static string ItemsKey(string company, string countId) => Key(company, countId, "~ITEMS");
+
+    public async Task<IReadOnlyList<string>> GetItemsAsync(string company, string countId, CancellationToken ct)
+    {
+        var rows = new List<(string Rk, string Ids)>();
+        await foreach (var e in _lines.QueryAsync<TableEntity>(TableClient.CreateQueryFilter($"PartitionKey eq {ItemsKey(company, countId)}"), cancellationToken: ct))
+            rows.Add((e.RowKey, e.GetString("Ids") ?? ""));
+        return rows.OrderBy(r => r.Rk, StringComparer.Ordinal).SelectMany(r => r.Ids.Split('\n', StringSplitOptions.RemoveEmptyEntries)).ToList();
+    }
+
+    public async Task SaveItemsAsync(string company, string countId, IReadOnlyList<string> items, CancellationToken ct)
+    {
+        var pk = ItemsKey(company, countId);
+        var old = new List<TableTransactionAction>();
+        await foreach (var e in _lines.QueryAsync<TableEntity>(TableClient.CreateQueryFilter($"PartitionKey eq {pk}"), select: ["RowKey"], cancellationToken: ct))
+            old.Add(new TableTransactionAction(TableTransactionActionType.Delete, new TableEntity(pk, e.RowKey), ETag.All));
+        foreach (var batch in old.Chunk(100)) await _lines.SubmitTransactionAsync(batch, ct);
+        var rows = new List<System.Text.StringBuilder>();
+        foreach (var id in items)
+        {
+            if (rows.Count == 0 || rows[^1].Length + id.Length + 1 > MaxRowChars) rows.Add(new());
+            rows[^1].Append(id).Append('\n');
+        }
+        var actions = rows.Select((r, i) => new TableTransactionAction(TableTransactionActionType.UpsertReplace,
+            new TableEntity(pk, i.ToString("0000")) { ["Ids"] = r.ToString() })).ToList();
+        foreach (var batch in actions.Chunk(100)) await _lines.SubmitTransactionAsync(batch, ct);
+    }
+
     public async Task DeleteCountAsync(string company, string countId, CancellationToken ct)
     {
+        await SaveItemsAsync(company, countId, [], ct);
         foreach (var bin in await GetBinsAsync(company, countId, ct))
         {
             for (var v = 0; v <= bin.Versions.Count; v++) await DeleteLinesAsync(company, countId, bin.BinId, v, ct);

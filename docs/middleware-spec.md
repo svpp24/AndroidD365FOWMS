@@ -63,6 +63,16 @@ Azure admin --(function key)----> /api/backup-admin/*                 backups an
   **once per count** when the review opens (batches of 500 stock keys); value and variance value shown.
 - **Journal:** the accepted totals into a D365FO counting journal (`HSMobileOpsCountJournalSvc`,
   replace-not-append), then posted on request or by the nightly auto-post.
+- **Cycle counts** (user, 1 Dec 2026): made in the portal like the others, plus an *Items* step -
+  pick items (search, or paste item numbers) or whole categories (retail category paths from the
+  middleware's item copy; a category takes its sub-categories). Only the store's items are offered (a
+  store by assortment: its assortment's). The item list is fixed when the count is made, kept in
+  `HsmoBinLines` (`~ITEMS` rows; at most 20,000 items). The handheld gets it with the count and
+  refuses any other item; the middleware leaves other items' lines out too (logged), so an older app
+  can't add them. **A listed item nobody finds goes to the journal as 0** on the item alone (at the
+  count's location): D365FO's journal writer spreads it over the item's stock records, leaving
+  batches counted on their own to their totals. Shown on the journal page as *Not found: counted as 0*.
+  Auto-post on by default, like blind counts.
 - **Hazard counts** from an outside system: `POST /api/counts/hazard` makes a Draft count with the
   requested items (same reference = the same count); `GET /api/counts/hazard/{reference}` its state.
 

@@ -35,7 +35,7 @@ export const REVIEW_BIN_STATE = {
   Deleted: ['Deleted', 'grey'],
 }
 
-export const COUNT_TYPE = { Blind: 'Blind', Hazard: 'Hazard', WallToWall: 'Wall to wall' }
+export const COUNT_TYPE = { Blind: 'Blind', Hazard: 'Hazard', WallToWall: 'Wall to wall', Cycle: 'Cycle count' }
 export const typeLabel = (t) => COUNT_TYPE[t] || t
 
 export const REVIEWABLE = ['ToReview', 'WaitingForRecounts', 'Accepted']

@@ -479,6 +479,9 @@ class BinCountBinViewModel @Inject constructor(
     private val _state = MutableStateFlow(BinCountBinState(countId = countId, binId = binId, lines = saved?.lines.orEmpty(), scanned = !saved?.lines.isNullOrEmpty()))
     val state = _state.asStateFlow()
 
+    /** A cycle count's items (upper case): any other item is refused. Null for the other types. */
+    private var cycleItems: Set<String>? = null
+
     /** The claim on this bin: blank until the middleware gave one (offline counting has none). */
     private var claimId: String = saved?.claimId.orEmpty()
     private var progressJob: kotlinx.coroutines.Job? = null
@@ -491,6 +494,7 @@ class BinCountBinViewModel @Inject constructor(
             online = runCatching { syncStatus.status.first().fullyOnline }.getOrDefault(true)
             val detail = (if (online) (repository.count(countId) as? NetworkResult.Success)?.data else null) ?: repository.cachedCount(countId)
             val bin = detail?.bins?.firstOrNull { it.binId.equals(binId, ignoreCase = true) }
+            if (detail?.count?.type == "Cycle") cycleItems = detail.items.map { i -> i.trim().uppercase() }.toSet()
             _state.update {
                 it.copy(
                     bin = bin,
@@ -589,6 +593,13 @@ class BinCountBinViewModel @Inject constructor(
             when (val found = items.findItem(value, warehouse, offline = !online)) {
                 is NetworkResult.Success -> {
                     val item = found.data
+                    // A cycle count counts only its own items (user, 1 Dec 2026).
+                    val only = cycleItems
+                    if (only != null && item.itemId.trim().uppercase() !in only) {
+                        scanFeedback.error()
+                        _state.update { it.copy(busy = false, error = "Not in this count: ${item.itemId} ${item.itemName} is not one of the items of this cycle count. Don't count it.") }
+                        return@launch
+                    }
                     val variant = item.scannedVariant ?: if (!item.hasProductDimensions) OrderVariant() else item.variants.singleOrNull()
                     scanFeedback.success()
                     _state.update { it.copy(busy = false, pending = PendingCount(item = item, variant = variant)) }

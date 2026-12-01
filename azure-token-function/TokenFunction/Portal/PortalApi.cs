@@ -21,7 +21,7 @@ public sealed record PortalAnswer(int Status, IReadOnlyDictionary<string, string
 
 public sealed class PortalApi(UserDirectory users, CountService counts, ICountStore store, SessionTokens sessions, Func<string> defaultResource,
     Func<DateTimeOffset>? clock = null, HubAdmin? hub = null, Sku.SkuBuilder? sku = null, Cleanup.CleanupService? cleanup = null,
-    Push.PushService? push = null)
+    Push.PushService? push = null, IItemCatalog? catalog = null)
 {
     public const string CookieName = "hsmo_portal";
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(8);
@@ -103,6 +103,9 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 return await Admin(c, m, p, req, ct);
             case "feedback" when hub is not null:
                 return await hub.FeedbackAsync(Caller(c, req), m, p, req.Body, req.Query, ct) ?? Fail(404, "NOT_FOUND", "No such call.");
+            case "item-categories" when m == "GET":
+            case "items" when m == "GET" || m == "POST":
+                return await ItemsAsync(c, m, p, req, ct);
             case "counts":
                 break;
             default:
@@ -117,8 +120,19 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             var storeId = (b["store"]?.ToString() ?? "").Trim().ToUpperInvariant();
             if (!MayUse(c, storeId)) return Fail(403, "NO_ACCESS", $"You can't make counts in {storeId}.");
             DateTimeOffset? due = DateTimeOffset.TryParse(b["due"]?.ToString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var d) ? d : null;
-            return Result(await counts.CreateAsync(defaultResource(), c.Company, storeId, b["type"]?.ToString() ?? "", b["location"]?.ToString() ?? "",
-                b["description"]?.ToString() ?? "", due, Bins(b), b["release"]?.GetValue<bool>() == true, c.Actor, ct));
+            var type = b["type"]?.ToString() ?? "";
+            IReadOnlyList<string>? cycleItems = null;
+            var categories = Strings(b["categories"]);
+            if (type == CountTypes.Cycle)
+            {
+                // The items are worked out here, from the store's items now: picked ones it has, and every item of the categories.
+                var all = catalog is null ? null : await catalog.ItemsAsync(defaultResource(), c.Company, storeId, ct);
+                if (all is null) return Fail(409, "NO_ITEM_COPY", "The middleware has no copy of the items yet. Read them on the Data sync page first.");
+                cycleItems = ItemPicks.Resolve(all, Strings(b["items"]), categories);
+            }
+            return Result(await counts.CreateAsync(defaultResource(), c.Company, storeId, type, b["location"]?.ToString() ?? "",
+                b["description"]?.ToString() ?? "", due, Bins(b), b["release"]?.GetValue<bool>() == true, c.Actor, ct,
+                cycleItems: cycleItems, categories: categories));
         }
 
         var countId = At(1).ToUpperInvariant();
@@ -138,6 +152,14 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             {
                 case "" when p.Length == 2:
                     return Ok(new { count = Summary(view), bins = view.Bins.Select(BinJson).ToList() });
+                case "items":
+                {
+                    // A cycle count's items, with name and category when the item copy has them.
+                    var ids = await store.GetItemsAsync(c.Company, countId, ct);
+                    var known = catalog is null || ids.Count == 0 ? null : await catalog.ItemsAsync(view.Header.Resource, c.Company, view.Header.Store, ct);
+                    var byId = (known ?? []).GroupBy(i => i.ItemId, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+                    return Ok(ids.Select(i => new { itemId = i, name = byId.GetValueOrDefault(i)?.Name ?? "", category = byId.GetValueOrDefault(i)?.Category ?? "" }).ToList());
+                }
                 case "log":
                     return Ok((await store.GetLogAsync(c.Company, countId, ct)).OrderByDescending(e => e.At).Select(e => new { at = e.At, who = e.Who, where = e.Where, what = e.What }).ToList());
                 case "overlaps":
@@ -147,7 +169,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                     // What the journal holds (or will hold): accepted totals per stock key after the
                     // overlap decisions, with D365FO on-hand as read when the counts arrived.
                     var (_, overlaps, totals) = await counts.OverlapsAsync(c.Company, countId, ct);
-                    return Ok(totals.Select(t =>
+                    var rows = totals.Select(t =>
                     {
                         var k = t.Value.Key;
                         return new
@@ -155,9 +177,17 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                             itemId = k.ItemId, configId = k.ConfigId, inventSizeId = k.InventSizeId, inventColorId = k.InventColorId, inventStyleId = k.InventStyleId,
                             inventBatchId = k.InventBatchId, inventSerialId = k.InventSerialId, wmsLocationId = k.WMSLocationId,
                             counted = CountRules.Decide(t.Value.Quantity, overlaps.Where(o => o.StockKey == t.Key)), onHand = k.OnHand, unitCost = k.UnitCost,
-                            bins = t.Value.Bins.Distinct().ToList(),
+                            bins = t.Value.Bins.Distinct().ToList(), notFound = false,
                         };
-                    }).OrderBy(x => x.itemId, StringComparer.Ordinal).ToList());
+                    }).ToList();
+                    // A cycle count: its items nobody found go to the journal as 0 (CountService.ZeroLines).
+                    if (view.Header.Type == CountTypes.Cycle)
+                        rows.AddRange(CountService.ZeroLines(view.Header, await store.GetItemsAsync(c.Company, countId, ct), totals.Values.Select(t => t.Key)).Select(z => new
+                        {
+                            itemId = z.Key.ItemId, configId = "", inventSizeId = "", inventColorId = "", inventStyleId = "", inventBatchId = "", inventSerialId = "",
+                            wmsLocationId = z.Key.WMSLocationId, counted = 0m, onHand = (decimal?)null, unitCost = (decimal?)null, bins = new List<string>(), notFound = true,
+                        }));
+                    return Ok(rows.OrderBy(x => x.itemId, StringComparer.Ordinal).ToList());
                 }
                 case "bins" when At(4) == "versions" && int.TryParse(At(5), out var n):
                     return Ok(await store.GetLinesAsync(c.Company, countId, At(3).ToUpperInvariant(), n, ct));
@@ -342,6 +372,38 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         return ids.Select(s => s.ToUpperInvariant()).Distinct().Order(StringComparer.Ordinal).Select(s => (object)new { id = s }).ToList();
     }
 
+    private static List<string> Strings(JsonNode? n) =>
+        n is JsonArray a ? a.Select(x => x?.ToString().Trim() ?? "").Where(x => x.Length > 0).ToList() : [];
+
+    /// <summary>A store's items for a cycle count: categories, search, item numbers checked, and how many a choice makes.</summary>
+    private async Task<PortalAnswer> ItemsAsync(Ctx c, string m, string[] p, PortalRequest req, CancellationToken ct)
+    {
+        var b = m == "POST" && !string.IsNullOrWhiteSpace(req.Body) ? JsonNode.Parse(req.Body) as JsonObject ?? throw new JsonException() : [];
+        var storeId = ((m == "POST" ? b["store"]?.ToString() : req.Query.GetValueOrDefault("store")) ?? "").Trim().ToUpperInvariant();
+        if (!MayUse(c, storeId)) return Fail(403, "NO_ACCESS", $"You can't make counts in {storeId}.");
+        var all = catalog is null ? null : await catalog.ItemsAsync(defaultResource(), c.Company, storeId, ct);
+        if (all is null) return Fail(409, "NO_ITEM_COPY", "The middleware has no copy of the items yet. Read them on the Data sync page first.");
+        var op = p.Length > 1 ? p[1] : "";
+        switch (p[0], op, m)
+        {
+            case ("item-categories", "", "GET"):
+                return Ok(ItemPicks.Categories(all).Select(x => new { category = x.Category, items = x.Items }).ToList());
+            case ("items", "", "GET"):
+                return Ok(ItemPicks.Search(all, req.Query.GetValueOrDefault("q") ?? "").Select(ItemJson).ToList());
+            case ("items", "lookup", "POST"):
+            {
+                var (found, notFound) = ItemPicks.Lookup(all, Strings(b["ids"]));
+                return Ok(new { found = found.Select(ItemJson).ToList(), notFound });
+            }
+            case ("items", "preview", "POST"):
+                return Ok(new { items = ItemPicks.Resolve(all, Strings(b["items"]), Strings(b["categories"])).Count, max = ItemPicks.MaxItems });
+            default:
+                return Fail(404, "NOT_FOUND", "No such call.");
+        }
+    }
+
+    private static object ItemJson(CatalogItem i) => new { itemId = i.ItemId, name = i.Name, category = i.Category };
+
     private static List<BinInput> Bins(JsonObject b) =>
         (b["bins"] as JsonArray ?? []).Select(x => new BinInput(x?["binId"]?.ToString() ?? "", x?["location"]?.ToString() ?? "", x?["description"]?.ToString() ?? "")).ToList();
 
@@ -353,7 +415,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         {
             countId = v.Header.CountId, company = v.Header.Company, store = v.Header.Store, type = v.Header.Type, description = v.Header.Description,
             location = v.Header.Location, due = v.Header.Due, created = v.Header.Created, createdBy = v.Header.CreatedBy, state = v.State,
-            released = v.Header.Released, hold = v.Header.Hold, externalRef = v.Header.ExternalRef, requested = v.Header.Requested, journalId = v.Header.JournalId, journalError = v.Header.JournalError, posted = v.Header.Posted,
+            released = v.Header.Released, hold = v.Header.Hold, externalRef = v.Header.ExternalRef, requested = v.Header.Requested, itemCount = v.Header.ItemCount, categories = v.Header.Categories, journalId = v.Header.JournalId, journalError = v.Header.JournalError, posted = v.Header.Posted,
             binCounts = new
             {
                 total = live.Count, notStarted = N(BinStates.NotStarted), counting = N(BinStates.Counting), counted = N(BinStates.Counted), empty = N(BinStates.Empty),

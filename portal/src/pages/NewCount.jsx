@@ -32,6 +32,14 @@ export default function NewCount({ company, go, say, run }) {
 function Wizard({ company, stores, go, say, run }) {
   const [step, setStep] = useState(1)
   const [f, setF] = useState({ type: 'Blind', store: stores[0], location: '', due: tomorrow6pm(), desc: '' })
+  // A cycle count counts only chosen items: picked one by one, or every item of the chosen categories.
+  const [picked, setPicked] = useState([])
+  const [cats, setCats] = useState([])
+  const [preview, setPreview] = useState(null)
+  const cycle = f.type === 'Cycle'
+  const steps = cycle ? ['Count', 'Items', 'Bins', 'Release'] : ['Count', 'Bins', 'Release']
+  // Step numbers by name, so the cycle count's extra step moves the rest along.
+  const S = (name) => steps.indexOf(name) + 1
   const [mode, setMode] = useState('gen')
   const [g, setG] = useState({ prefix: 'F', start: 1, digits: 2, n: 12 })
   const [typed, setTyped] = useState('')
@@ -74,6 +82,7 @@ function Wizard({ company, stores, go, say, run }) {
     setBusy(true)
     const r = await run(() => api.createCount(company, {
       store: f.store, type: f.type, location: f.location.trim(), description: f.desc.trim(), due: dueToIso(f.due), bins, release,
+      ...(cycle ? { items: picked.map((i) => i.itemId), categories: cats } : {}),
     }))
     setBusy(false)
     if (!r) return
@@ -83,12 +92,12 @@ function Wizard({ company, stores, go, say, run }) {
   }
 
   return (<>
-    <div className="stepper">{['Count', 'Bins', 'Release'].map((s, i) => <span key={s} className={step === i + 1 ? 'on' : step > i + 1 ? 'done' : ''}>{i + 1} {s}</span>)}</div>
+    <div className="stepper">{steps.map((s, i) => <span key={s} className={step === i + 1 ? 'on' : step > i + 1 ? 'done' : ''}>{i + 1} {s}</span>)}</div>
 
-    {step === 1 && (<><h1>New count</h1><p className="sub">Step 1 of 3 · {company}</p>
+    {step === 1 && (<><h1>New count</h1><p className="sub">Step 1 of {steps.length} · {company}</p>
       <div className="card pad"><div className="form">
         <label>Count type<select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{Object.entries(COUNT_TYPE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
-        <label>Store<select value={f.store} onChange={(e) => setF({ ...f, store: e.target.value, location: '' })}>{stores.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>
+        <label>Store<select value={f.store} onChange={(e) => { setF({ ...f, store: e.target.value, location: '' }); setPicked([]); setCats([]) }}>{stores.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>
         <label>Location<select value={f.location} disabled={locations.loading} onChange={(e) => setF({ ...f, location: e.target.value })}>
           <option value="">{locations.loading ? 'Loading locations…' : 'All locations'}</option>
           {(locations.data || []).map((l) => <option key={l} value={l}>{l}</option>)}
@@ -96,9 +105,13 @@ function Wizard({ company, stores, go, say, run }) {
         <label>Due<input type="datetime-local" value={f.due} onChange={(e) => setF({ ...f, due: e.target.value })} /></label>
         <label>Description<input value={f.desc} placeholder="e.g. December front-shop count" onChange={(e) => setF({ ...f, desc: e.target.value })} /></label>
       </div>
-        <div className="acts"><button className="btn" onClick={() => go('counts')}>Cancel</button><button className="btn p" onClick={() => setStep(2)}>Next: bins</button></div></div></>)}
+        {cycle && <p className="note">A cycle count counts only the items you choose next. Handhelds refuse any other item, and a chosen item nobody finds goes to the journal as 0.</p>}
+        <div className="acts"><button className="btn" onClick={() => go('counts')}>Cancel</button><button className="btn p" onClick={() => setStep(2)}>{cycle ? 'Next: items' : 'Next: bins'}</button></div></div></>)}
 
-    {step === 2 && (<><h1>Bins</h1><p className="sub">Step 2 of 3 · {f.store}</p>
+    {cycle && step === S('Items') && <ItemsStep company={company} store={f.store} picked={picked} setPicked={setPicked} cats={cats} setCats={setCats} say={say}
+      back={() => setStep(1)} next={async () => { setPreview(await run(() => api.cyclePreview(company, f.store, picked.map((i) => i.itemId), cats))); setStep(S('Bins')) }} />}
+
+    {step === S('Bins') && (<><h1>Bins</h1><p className="sub">Step {S('Bins')} of {steps.length} · {f.store}</p>
       <div className="card pad">
         <div className="seg">{[['gen', 'Generate'], ['type', 'Type'], ['up', 'Upload file']].map(([k, l]) => <button key={k} className={mode === k ? 'on' : ''} onClick={() => setMode(k)}>{l}</button>)}</div>
         {mode === 'gen' && (<><div className="form mt">
@@ -121,17 +134,86 @@ function Wizard({ company, stores, go, say, run }) {
         <div className="bins">{bins.length
           ? bins.map((b) => <div key={b.binId} className="bin">{b.binId}{b.location && <small>{b.location}</small>}<button className="x" title="Remove" aria-label={`Remove ${b.binId}`} onClick={() => setBins(bins.filter((x) => x.binId !== b.binId))}>×</button></div>)
           : <span className="note">No bins yet.</span>}</div>
-        <div className="acts mt"><button className="btn" onClick={() => setStep(1)}>Back</button>{bins.length > 0 && <button className="btn d" onClick={() => setBins([])}>Remove all</button>}<button className="btn p" disabled={!bins.length} onClick={() => setStep(3)}>Next: release</button></div>
+        <div className="acts mt"><button className="btn" onClick={() => setStep(S('Bins') - 1)}>Back</button>{bins.length > 0 && <button className="btn d" onClick={() => setBins([])}>Remove all</button>}<button className="btn p" disabled={!bins.length} onClick={() => setStep(S('Release'))}>Next: release</button></div>
       </div></>)}
 
-    {step === 3 && (<><h1>Release</h1><p className="sub">Step 3 of 3</p>
+    {step === S('Release') && (<><h1>Release</h1><p className="sub">Step {S('Release')} of {steps.length}</p>
       <div className="card"><div className="scroll"><table><tbody>
         <tr><td>Type</td><td><b>{typeLabel(f.type)}</b></td></tr>
         <tr><td>Store</td><td><Chip>{f.store}</Chip> {f.location.trim() || 'all locations'}</td></tr>
         <tr><td>Description</td><td>{f.desc.trim() || '—'}</td></tr>
+        {cycle && <tr><td>Items to count</td><td><b>{preview ? preview.items.toLocaleString() : '—'}</b> item(s){picked.length > 0 && <div className="note">{picked.length} picked: {picked.slice(0, 4).map((i) => i.itemId).join(', ')}{picked.length > 4 ? ' …' : ''}</div>}{cats.length > 0 && <div className="note">Categories: {cats.join('; ')}</div>}</td></tr>}
         <tr><td>Bins</td><td>{bins.length} ({bins.slice(0, 4).map((b) => b.binId).join(', ')}{bins.length > 4 ? ' …' : ''})</td></tr>
         <tr><td>Due</td><td>{f.due ? f.due.replace('T', ' ') : 'No due date'}</td></tr>
       </tbody></table></div>
-        <div className="pad acts"><button className="btn" onClick={() => setStep(2)} disabled={busy}>Back</button><button className="btn" disabled={busy} onClick={() => create(false)}>Save as draft</button><button className="btn o" disabled={busy} onClick={() => create(true)}>Release to store</button></div></div></>)}
+        <div className="pad acts"><button className="btn" onClick={() => setStep(S('Release') - 1)} disabled={busy}>Back</button><button className="btn" disabled={busy} onClick={() => create(false)}>Save as draft</button><button className="btn o" disabled={busy} onClick={() => create(true)}>Release to store</button></div></div></>)}
   </>)
+}
+
+// ---------------- Cycle count: which items ----------------
+
+/** Pick items (search, or paste item numbers) or whole categories of the store's items. */
+function ItemsStep({ company, store, picked, setPicked, cats, setCats, say, back, next }) {
+  const [mode, setMode] = useState('items')
+  const [q, setQ] = useState('')
+  const [hits, setHits] = useState(null)
+  const [pasted, setPasted] = useState('')
+  const [catFilter, setCatFilter] = useState('')
+  const categories = useLoad(() => api.itemCategories(company, store), [company, store])
+  const has = (id) => picked.some((p) => p.itemId === id)
+  const addItems = (list) => setPicked((prev) => [...prev, ...list.filter((i) => !prev.some((p) => p.itemId === i.itemId))])
+  const search = async () => { if (q.trim()) setHits(await api.searchItems(company, store, q.trim()).catch(() => [])) }
+  const lookup = async () => {
+    const ids = pasted.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean)
+    if (!ids.length) return
+    const r = await api.lookupItems(company, store, ids).catch(() => null)
+    if (!r) return say('The items could not be checked. Try again.', true)
+    addItems(r.found)
+    say(`${r.found.length} item(s) added.${r.notFound.length ? ` Not in ${store}: ${r.notFound.join(', ')}` : ''}`, r.notFound.length > 0)
+    if (!r.notFound.length) setPasted('')
+  }
+  // A category includes its sub-categories: ticking "Health Care" covers "Health Care > Vitamins".
+  const covered = (path) => cats.some((c) => path === c || path.startsWith(c + ' > '))
+  const toggle = (path) => setCats((prev) => prev.includes(path) ? prev.filter((c) => c !== path) : [...prev.filter((c) => !c.startsWith(path + ' > ')), path])
+  const empty = !picked.length && !cats.length
+
+  return (<><h1>Items</h1><p className="sub">Only these items are counted · {store}</p>
+    <div className="card pad">
+      <div className="seg">{[['items', 'Select items'], ['cats', 'Select categories']].map(([k, l]) => <button key={k} className={mode === k ? 'on' : ''} onClick={() => setMode(k)}>{l}</button>)}</div>
+      {mode === 'items' && (<>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}><label className="field grow"><span>Search item number or name</span>
+          <input value={q} placeholder="e.g. 8000027 or vitamin" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} /></label>
+          <button className="btn p" onClick={search}>Search</button></div>
+        {hits && <div className="scroll mt"><table><thead><tr><th>Item</th><th>Name</th><th>Category</th><th /></tr></thead><tbody>
+          {hits.map((i) => <tr key={i.itemId}><td><b>{i.itemId}</b></td><td>{i.name}</td><td className="note">{i.category || '—'}</td>
+            <td>{has(i.itemId) ? <span className="note">Added</span> : <button className="btn" onClick={() => addItems([i])}>Add</button>}</td></tr>)}
+          {!hits.length && <tr><td colSpan="4" className="empty">No item of {store} matches.</td></tr>}
+        </tbody></table></div>}
+        <label className="mt block">Or paste item numbers (one per line, or separated by commas)<textarea rows="3" value={pasted} onChange={(e) => setPasted(e.target.value)} /></label>
+        <button className="btn" onClick={lookup}>Add these items</button>
+      </>)}
+      {mode === 'cats' && (<Loaded q={categories}>{(list) => (<>
+        <label className="field"><span>Filter</span><input value={catFilter} placeholder="e.g. Vitamins" onChange={(e) => setCatFilter(e.target.value)} /></label>
+        <div className="scroll mt"><table><thead><tr><th>Category</th><th className="num">Items in {store}</th></tr></thead><tbody>
+          {list.filter((c) => !catFilter || c.category.toLowerCase().includes(catFilter.toLowerCase())).map((c) => {
+            const depth = c.category.split(' > ').length - 1
+            const inParent = covered(c.category) && !cats.includes(c.category)
+            return <tr key={c.category}><td><label style={{ display: 'flex', gap: 8, alignItems: 'center', paddingLeft: depth * 20 }}>
+              <input type="checkbox" checked={covered(c.category)} disabled={inParent} onChange={() => toggle(c.category)} />
+              <span>{c.category.split(' > ').pop()}{inParent && <span className="note"> (in {cats.find((x) => c.category.startsWith(x + ' > '))})</span>}</span></label></td>
+              <td className="num">{c.items.toLocaleString()}</td></tr>
+          })}
+          {!list.length && <tr><td colSpan="2" className="empty">No categories in the item copy yet.</td></tr>}
+        </tbody></table></div></>)}</Loaded>)}
+
+      <h3>In this count</h3>
+      {empty ? <span className="note">No items or categories chosen yet.</span> : (<div className="scroll"><table><thead><tr><th>Chosen</th><th>What</th><th /></tr></thead><tbody>
+        {cats.map((c) => <tr key={c}><td>Category</td><td><b>{c}</b><div className="note">every item of {store} in it, sub-categories too</div></td>
+          <td><button className="btn" aria-label={`Remove ${c}`} onClick={() => setCats(cats.filter((x) => x !== c))}>Remove</button></td></tr>)}
+        {picked.map((i) => <tr key={i.itemId}><td>Item</td><td><b>{i.itemId}</b> {i.name}</td>
+          <td><button className="btn" aria-label={`Remove ${i.itemId}`} onClick={() => setPicked(picked.filter((x) => x.itemId !== i.itemId))}>Remove</button></td></tr>)}
+      </tbody></table></div>)}
+      <div className="acts mt"><button className="btn" onClick={back}>Back</button>{!empty && <button className="btn d" onClick={() => { setPicked([]); setCats([]) }}>Remove all</button>}
+        <button className="btn p" disabled={empty} onClick={next}>Next: bins</button></div>
+    </div></>)
 }

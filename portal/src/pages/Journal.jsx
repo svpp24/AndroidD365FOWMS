@@ -34,7 +34,9 @@ export default function Journal({ company, route, go, run }) {
           </>}</header>
           <Loaded q={lines}>{(ls) => {
             const variance = ls.filter((l) => l.onHand !== null && l.onHand !== undefined && Number(l.counted) !== Number(l.onHand))
-            const notRead = ls.filter((l) => l.onHand === null || l.onHand === undefined).length
+            const notRead = ls.filter((l) => !l.notFound && (l.onHand === null || l.onHand === undefined)).length
+            // A cycle count's chosen items nobody found: in the journal as 0 (D365FO spreads it over the item's stock).
+            const notFound = ls.filter((l) => l.notFound)
             const bins = (x) => (Array.isArray(x) ? x.join(', ') : x || '')
             return (<>
               <div className="scroll"><table><thead><tr><th>Item</th><th className="num">Counted</th><th className="num">On-hand</th><th className="num">Variance</th><th className="num">Unit cost</th><th className="num">Counted value</th><th className="num">On-hand value</th><th className="num">Variance value</th></tr></thead><tbody>
@@ -57,7 +59,10 @@ export default function Journal({ company, route, go, run }) {
                   return <tr className="total"><td colSpan="5"><b>Whole count</b><div className="note">every line, with or without variance</div></td><td className="num"><b>{money(counted)}</b></td><td className="num"><b>{money(onHand)}</b></td><td className={`num ${diff < 0 ? 'diff' : 'pos'}`}><b>{diff > 0 ? '+' : ''}{money(diff)}</b></td></tr>
                 })()}
               </tbody></table></div>
-              <p className="note pad">Showing {variance.length} line(s) with variance of {ls.length}{notRead ? ` · ${notRead} without on-hand` : ''}</p>
+              <p className="note pad">Showing {variance.length} line(s) with variance of {ls.length - notFound.length}{notRead ? ` · ${notRead} without on-hand` : ''}</p>
+              {notFound.length > 0 && <div className="pad"><h3>Not found: counted as 0 · {notFound.length}</h3>
+                <p className="note">Items of this cycle count nobody found. Each goes to the journal as 0, so D365FO's on-hand of it here becomes 0 (batches counted on their own keep their count).</p>
+                <p className="code">{notFound.slice(0, 200).map((l) => l.itemId).join(', ')}{notFound.length > 200 ? ` … and ${notFound.length - 200} more` : ''}</p></div>}
             </>)
           }}</Loaded></div>
       </>)

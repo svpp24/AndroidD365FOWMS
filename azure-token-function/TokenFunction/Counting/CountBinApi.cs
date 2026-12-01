@@ -70,9 +70,12 @@ public sealed class CountBinApi(CountService counts, Push.PushService? push = nu
     {
         var v = await counts.ViewAsync(company, countId, ct);
         if (v is null) return CountResult.No("NO_COUNT", $"Count {countId} was not found.");
+        // A cycle count: the handheld counts only these items and refuses any other (the middleware leaves others out too).
+        var items = v.Header.Type == CountTypes.Cycle ? await counts.ItemsAsync(company, countId, ct) : [];
         return CountResult.Ok(new
         {
             Count = Summary(v),
+            Items = items,
             // Blind: the handheld gets the bins and their state, never quantities or on-hand.
             BinList = v.Bins.Where(b => !b.IsDeleted).Select(b => new
             {
