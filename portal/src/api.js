@@ -57,6 +57,7 @@ export const api = {
   uploadBins: (company, id, csv) => call('POST', `${cp(id)}/bins/upload`, { company, csv }),
   deleteBin: (company, id, bin) => call('POST', `${cp(id)}/bins/${enc(bin)}/delete`, { company }),
   restoreBin: (company, id, bin) => call('POST', `${cp(id)}/bins/${enc(bin)}/restore`, { company }),
+  releaseBin: (company, id, bin, keep) => call('POST', `${cp(id)}/bins/${enc(bin)}/release`, { company, body: { keep } }),
   release: (company, id) => call('POST', `${cp(id)}/release`, { company }),
   cancel: (company, id) => call('POST', `${cp(id)}/cancel`, { company }),
   recount: (company, id, bins) => call('POST', `${cp(id)}/recount`, { company, body: { bins } }),

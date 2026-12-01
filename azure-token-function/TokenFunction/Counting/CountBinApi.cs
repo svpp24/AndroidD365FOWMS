@@ -42,8 +42,11 @@ public sealed class CountBinApi(CountService counts)
                 })).ToList()),
             "claimBin" => await counts.ClaimBinAsync(company, S("CountId"), S("BinId"), who, ct),
             "submitBin" => await Submit(company, S("CountId"), S("BinId"), S("SubmissionId"), S("Empty").Equals("true", StringComparison.OrdinalIgnoreCase),
-                S("LinesJson"), session.DeviceId, who, ct),
-            // Notifications come with the handheld screens (phase 4); accepted now so the app can call it.
+                S("LinesJson"), session.DeviceId, who, ct, S("ClaimId")),
+            "saveProgress" => Lines(S("LinesJson"), out var progress) is { } bad ? bad
+                : await counts.SaveProgressAsync(company, S("CountId"), S("BinId"), S("ClaimId"), progress, session.DeviceId, who, ct),
+            "releaseClaim" => await counts.ReleaseClaimAsync(company, S("CountId"), S("BinId"), S("ClaimId"), who, ct),
+            // Notifications: not built yet (polling is used); accepted so the app can call it.
             "registerDevice" => CountResult.Ok(),
             _ => null,
         };
@@ -77,18 +80,25 @@ public sealed class CountBinApi(CountService counts)
     }
 
     private async Task<CountResult> Submit(string company, string countId, string binId, string submissionId, bool empty, string linesJson,
-        string deviceId, Actor who, CancellationToken ct)
+        string deviceId, Actor who, CancellationToken ct, string claimId)
     {
-        List<CountLine> lines;
+        if (Lines(linesJson, out var lines) is { } bad) return bad;
+        return await counts.SubmitBinAsync(company, countId, binId, submissionId, empty, lines, deviceId, who, ct, claimId);
+    }
+
+    /// <summary>LinesJson read; an answer only when it can't be.</summary>
+    private static CountResult? Lines(string linesJson, out List<CountLine> lines)
+    {
         try
         {
             lines = string.IsNullOrWhiteSpace(linesJson) ? [] : JsonSerializer.Deserialize<List<CountLine>>(linesJson, Json) ?? [];
+            return null;
         }
         catch (JsonException)
         {
+            lines = [];
             return CountResult.No("INVALID_REQUEST", "LinesJson must be a JSON array of lines.");
         }
-        return await counts.SubmitBinAsync(company, countId, binId, submissionId, empty, lines, deviceId, who, ct);
     }
 
     private static GatewayAnswer Answer(int status, CountResult r)

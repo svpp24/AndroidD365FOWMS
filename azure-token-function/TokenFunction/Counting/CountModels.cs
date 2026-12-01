@@ -72,8 +72,16 @@ public sealed class CountBin
     /// <summary>The state before the deleted marker went on, so Restore can put it back.</summary>
     public string StateBeforeDelete { get; set; } = "";
     public string DeletedBy { get; set; } = "";
+    /// <summary>The worker counting the bin now: nobody else can open it (user, 1 Dec 2026) until they finish or a supervisor releases it.</summary>
     public string ClaimedBy { get; set; } = "";
     public DateTimeOffset? ClaimedAt { get; set; }
+    /// <summary>This claim; changes when a supervisor releases the bin, so the old handheld's lines are refused after that.</summary>
+    public string ClaimId { get; set; } = "";
+    /// <summary>Lines the claiming handheld has counted so far (kept as version 0 until submitted or released).</summary>
+    public int ProgressLines { get; set; }
+    public decimal ProgressQuantity { get; set; }
+    public DateTimeOffset? ProgressAt { get; set; }
+    public string ProgressDevice { get; set; } = "";
     public int AcceptedVersion { get; set; }
     public string RecountAskedBy { get; set; } = "";
     public List<BinVersion> Versions { get; set; } = [];

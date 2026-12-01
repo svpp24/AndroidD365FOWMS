@@ -66,6 +66,12 @@ interface CountBinServiceApi {
 
     @POST("HSMobileOpsServiceGroup/HSMobileOpsCountBinSvc/submitBin")
     suspend fun submitBin(@Body body: BinCountServiceRequest): Response<BinCountServiceResponse>
+
+    @POST("HSMobileOpsServiceGroup/HSMobileOpsCountBinSvc/saveProgress")
+    suspend fun saveProgress(@Body body: BinCountServiceRequest): Response<BinCountServiceResponse>
+
+    @POST("HSMobileOpsServiceGroup/HSMobileOpsCountBinSvc/releaseClaim")
+    suspend fun releaseClaim(@Body body: BinCountServiceRequest): Response<BinCountServiceResponse>
 }
 
 @Serializable
@@ -81,6 +87,16 @@ data class BinCountRequestBody(
     @SerialName("SubmissionId") val submissionId: String = "",
     @SerialName("Empty") val empty: Boolean = false,
     @SerialName("LinesJson") val linesJson: String = "",
+    /** The claim this handheld holds on the bin (claimBin's answer); blank when counted offline. */
+    @SerialName("ClaimId") val claimId: String = "",
+)
+
+/** claimBin's answer: the bin is this worker's until submitted, left untouched, or released in the portal. */
+@Serializable
+data class BinClaim(
+    @SerialName("BinId") val binId: String = "",
+    @SerialName("ClaimedBy") val claimedBy: String = "",
+    @SerialName("ClaimId") val claimId: String = "",
 )
 
 @Serializable
@@ -198,6 +214,8 @@ data class BinDraft(
     val countId: String,
     val binId: String,
     val lines: List<BinDraftLine> = emptyList(),
+    /** The claim the lines were counted under. */
+    val claimId: String = "",
 )
 
 /** A finished bin waiting for the middleware - or refused by it ([refused] set). */
@@ -218,6 +236,7 @@ data class BinSubmission(
     /** The middleware said no for good (bin removed, count cancelled): kept to tell the counter. */
     val refused: String = "",
     val wasRecount: Boolean = false,
+    val claimId: String = "",
 )
 
 @Singleton
@@ -272,9 +291,32 @@ class BinCountRepository @Inject constructor(
         errorMapper.safeCall { api.listRecounts(body(warehouseId = warehouseId)) }
             .payload(ListSerializer(RecountBin.serializer()))
 
-    /** "Counting: name" for the others - a hint only; offline it is skipped. */
-    suspend fun claim(countId: String, binId: String): NetworkResult<Unit> =
-        errorMapper.safeCall { api.claimBin(body(countId = countId, binId = binId)) }.payload(null)
+    /** The bin is this worker's now; refused with BIN_LOCKED while another worker counts it. */
+    suspend fun claim(countId: String, binId: String): NetworkResult<BinClaim> =
+        errorMapper.safeCall { api.claimBin(body(countId = countId, binId = binId)) }.payload(BinClaim.serializer())
+
+    /** The lines counted so far, so the supervisor can see them - and keep them if the bin is released. */
+    suspend fun saveProgress(countId: String, binId: String, claimId: String, lines: List<BinDraftLine>, location: String): NetworkResult<Unit> =
+        errorMapper.safeCall {
+            api.saveProgress(
+                BinCountServiceRequest(
+                    BinCountRequestBody(
+                        dataAreaId = company(), userName = userName(), countId = countId, binId = binId, claimId = claimId,
+                        linesJson = json.encodeToString(ListSerializer(BinLineDto.serializer()), lines.toDtos(location)),
+                    ),
+                ),
+            )
+        }.payload<Unit>(null)
+
+    /** Left the bin with nothing counted: free for the others again. Best effort, in the background. */
+    fun releaseClaim(countId: String, binId: String, claimId: String) {
+        if (claimId.isBlank()) return
+        val request = BinCountServiceRequest(BinCountRequestBody(dataAreaId = company(), userName = userName(), countId = countId, binId = binId, claimId = claimId))
+        scope.launch { runCatching { errorMapper.safeCall { api.releaseClaim(request) } } }
+    }
+
+    /** The supervisor released the bin: this device's lines for it go (the portal decided what to keep). */
+    fun dropDraft(countId: String, binId: String) = secureStore.remove(draftKey(countId, binId))
 
     fun draft(countId: String, binId: String): BinDraft? =
         get(draftKey(countId, binId))?.let { runCatching { json.decodeFromString(BinDraft.serializer(), it) }.getOrNull() }
@@ -291,7 +333,7 @@ class BinCountRepository @Inject constructor(
      * The bin is finished on this device: it goes into the outbox (kept across restarts), its
      * draft is cleared, and it is sent now - or by WorkManager once there is a connection.
      */
-    fun finish(countId: String, bin: CountBin, warehouseId: String, empty: Boolean, lines: List<BinDraftLine>, location: String) {
+    fun finish(countId: String, bin: CountBin, warehouseId: String, empty: Boolean, lines: List<BinDraftLine>, location: String, claimId: String = "") {
         val sub = BinSubmission(
             submissionId = UUID.randomUUID().toString(),
             company = company(),
@@ -304,6 +346,7 @@ class BinCountRepository @Inject constructor(
             lines = if (empty) emptyList() else lines,
             queuedAt = System.currentTimeMillis(),
             wasRecount = bin.isRecount,
+            claimId = claimId,
         )
         updateOutbox { it + sub }
         secureStore.remove(draftKey(countId, bin.binId))
@@ -330,18 +373,13 @@ class BinCountRepository @Inject constructor(
     suspend fun sendPending(): Boolean = sendLock.withLock {
         var allDone = true
         for (sub in _outbox.value.filter { it.refused.isEmpty() }) {
-            val lines = sub.lines.mapIndexed { i, l ->
-                BinLineDto(
-                    lineId = "%05d".format(i + 1), itemId = l.itemId, configId = l.configId, sizeId = l.sizeId,
-                    colorId = l.colorId, styleId = l.styleId, batchId = l.batchId, serialId = l.serialId,
-                    locationId = sub.location, quantity = l.quantity, unitId = l.unitId,
-                )
-            }
+            val lines = sub.lines.toDtos(sub.location)
             val request = BinCountServiceRequest(
                 BinCountRequestBody(
                     dataAreaId = sub.company, userName = sub.userName, warehouseId = sub.warehouseId, countId = sub.countId,
                     binId = sub.binId, submissionId = sub.submissionId, empty = sub.empty,
                     linesJson = if (sub.empty) "" else json.encodeToString(ListSerializer(BinLineDto.serializer()), lines),
+                    claimId = sub.claimId,
                 ),
             )
             when (val r = errorMapper.safeCall { api.submitBin(request) }.payload<Unit>(null)) {
@@ -379,6 +417,14 @@ class BinCountRepository @Inject constructor(
                     }
                 },
             ),
+        )
+    }
+
+    private fun List<BinDraftLine>.toDtos(location: String) = mapIndexed { i, l ->
+        BinLineDto(
+            lineId = "%05d".format(i + 1), itemId = l.itemId, configId = l.configId, sizeId = l.sizeId,
+            colorId = l.colorId, styleId = l.styleId, batchId = l.batchId, serialId = l.serialId,
+            locationId = location, quantity = l.quantity, unitId = l.unitId,
         )
     }
 
@@ -421,7 +467,7 @@ class BinCountRepository @Inject constructor(
         const val WORK_NAME = "bin-count-submit"
 
         /** Answers that will not change by sending again. */
-        private val FINAL_CODES = setOf("BIN_DELETED", "COUNT_CANCELLED", "NO_COUNT", "NO_LINES", "EMPTY_WITH_LINES", "BAD_LINE", "INVALID_REQUEST")
+        private val FINAL_CODES = setOf("BIN_DELETED", "BIN_RELEASED", "COUNT_CANCELLED", "NO_COUNT", "NO_LINES", "EMPTY_WITH_LINES", "BAD_LINE", "INVALID_REQUEST")
     }
 }
 

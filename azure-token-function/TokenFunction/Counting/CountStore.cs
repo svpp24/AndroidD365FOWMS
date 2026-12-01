@@ -23,6 +23,7 @@ public interface ICountStore
 
     Task<IReadOnlyList<CountLine>> GetLinesAsync(string company, string countId, string binId, int version, CancellationToken ct);
     Task SaveLinesAsync(string company, string countId, string binId, int version, IReadOnlyList<CountLine> lines, CancellationToken ct);
+    Task DeleteLinesAsync(string company, string countId, string binId, int version, CancellationToken ct);
 
     /// <summary>The company's count setup as JSON (CountSetup), or null when never saved.</summary>
     Task<string?> GetSetupAsync(string company, CancellationToken ct);
@@ -125,6 +126,11 @@ public sealed class MemoryCountStore : ICountStore
     public Task SaveLinesAsync(string company, string countId, string binId, int version, IReadOnlyList<CountLine> lines, CancellationToken ct)
     {
         lock (_gate) { _lines[$"{company}|{countId}|{binId}|{version}"] = Copy(lines.ToList()); return Task.CompletedTask; }
+    }
+
+    public Task DeleteLinesAsync(string company, string countId, string binId, int version, CancellationToken ct)
+    {
+        lock (_gate) { _lines.Remove($"{company}|{countId}|{binId}|{version}"); return Task.CompletedTask; }
     }
 
     private readonly Dictionary<string, string> _setup = [];

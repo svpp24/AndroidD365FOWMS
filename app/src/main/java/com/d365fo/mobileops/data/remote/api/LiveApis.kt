@@ -731,4 +731,8 @@ class LiveCountBinServiceApi @Inject constructor(
     override suspend fun claimBin(body: com.d365fo.mobileops.data.bincount.BinCountServiceRequest) = delegate.get().claimBin(body)
 
     override suspend fun submitBin(body: com.d365fo.mobileops.data.bincount.BinCountServiceRequest) = delegate.get().submitBin(body)
+
+    override suspend fun saveProgress(body: com.d365fo.mobileops.data.bincount.BinCountServiceRequest) = delegate.get().saveProgress(body)
+
+    override suspend fun releaseClaim(body: com.d365fo.mobileops.data.bincount.BinCountServiceRequest) = delegate.get().releaseClaim(body)
 }

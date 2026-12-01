@@ -174,6 +174,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 return Result(await counts.DeleteBinAsync(c.Company, countId, At(3), c.Actor, ct));
             case "bins" when At(4) == "restore":
                 return Result(await counts.RestoreBinAsync(c.Company, countId, At(3), c.Actor, ct));
+            case "bins" when At(4) == "release":
+                return Result(await counts.ReleaseBinAsync(c.Company, countId, At(3), Body()["keep"]?.GetValue<bool>() ?? false, c.Actor, ct));
             case "bins" when At(4) == "accept":
                 return Result(await counts.AcceptAsync(c.Company, countId, At(3), Body()["version"]?.GetValue<int>() ?? 0, c.Actor, ct));
             case "release":

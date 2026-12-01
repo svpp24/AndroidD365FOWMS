@@ -145,21 +145,131 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
     public async Task<IReadOnlyList<CountView>> WorkAsync(string company, string storeId, CancellationToken ct) =>
         (await ListAsync(company, storeId, ct)).Where(v => v.State is CountStates.Counting or CountStates.Recounts or CountStates.Review).ToList();
 
+    /// <summary>
+    /// A worker opens a bin: it is theirs until they submit it, leave it untouched, or a supervisor
+    /// releases it in the portal (user, 1 Dec 2026). Anyone else is refused with BIN_LOCKED.
+    /// </summary>
     public async Task<CountResult> ClaimBinAsync(string company, string countId, string binId, Actor who, CancellationToken ct)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            var v = await ViewAsync(company, countId, ct);
+            if (v is null) return NotFound(countId);
+            if (v.State is CountStates.Cancelled) return CountResult.No("COUNT_CANCELLED", "This count was cancelled.");
+            var b = v.Bins.FirstOrDefault(x => x.BinId == CountRules.NormalizeBin(binId));
+            if (b is null || b.IsDeleted) return CountResult.No("BIN_DELETED", $"Bin {binId} was removed from this count.");
+            if (b.State is not (BinStates.NotStarted or BinStates.RecountRequested or BinStates.Counting))
+                return CountResult.No("BIN_COUNTED", $"Bin {b.BinId} is already counted. Your supervisor sends it back if it needs a recount.");
+            if (b.ClaimedBy.Length > 0 && !b.ClaimedBy.Equals(who.User, StringComparison.OrdinalIgnoreCase))
+                return CountResult.No("BIN_LOCKED", $"Bin {b.BinId} is being counted by {b.ClaimedBy}. Your supervisor can release it in the portal.",
+                    new { b.BinId, b.ClaimedBy });
+            if (b.ClaimedBy.Length == 0 || b.ClaimId.Length == 0)
+            {
+                b.ClaimedBy = who.User;
+                b.ClaimId = Guid.NewGuid().ToString("N");
+            }
+            b.ClaimedAt = Now;
+            if (b.State == BinStates.NotStarted) b.State = BinStates.Counting;
+            try { await store.SaveBinAsync(company, countId, b, ct); }
+            catch (ConcurrencyException) when (attempt < 4) { continue; } // someone opened it at the same moment: read again
+            return CountResult.Ok(new { b.BinId, b.State, b.ClaimedBy, b.ClaimId });
+        }
+    }
+
+    /// <summary>The worker left the bin without counting anything: it is free again.</summary>
+    public async Task<CountResult> ReleaseClaimAsync(string company, string countId, string binId, string claimId, Actor who, CancellationToken ct)
     {
         var v = await ViewAsync(company, countId, ct);
         if (v is null) return NotFound(countId);
         var b = v.Bins.FirstOrDefault(x => x.BinId == CountRules.NormalizeBin(binId));
-        if (b is null || b.IsDeleted) return CountResult.No("BIN_DELETED", $"Bin {binId} was removed from this count.");
-        if (b.State is BinStates.NotStarted or BinStates.RecountRequested or BinStates.Counting)
-        {
-            b.ClaimedBy = who.User;
-            b.ClaimedAt = Now;
-            if (b.State == BinStates.NotStarted) b.State = BinStates.Counting;
-            try { await store.SaveBinAsync(company, countId, b, ct); } catch (ConcurrencyException) { /* someone else touched it: the claim is only a hint */ }
-        }
-        return CountResult.Ok(new { b.BinId, b.State, b.ClaimedBy });
+        if (b is null || b.ClaimId.Length == 0 || b.ClaimId != claimId) return CountResult.Ok(new { Released = false });
+        if (b.ProgressLines > 0) return CountResult.Ok(new { Released = false }); // lines counted: kept for the supervisor
+        Unclaim(b);
+        try { await store.SaveBinAsync(company, countId, b, ct); } catch (ConcurrencyException) { return CountResult.Ok(new { Released = false }); }
+        return CountResult.Ok(new { Released = true });
     }
+
+    /// <summary>
+    /// The lines counted so far in a claimed bin, sent as the worker counts: the supervisor sees
+    /// them and can keep them when releasing the bin. Refused with BIN_RELEASED once the claim is gone.
+    /// </summary>
+    public async Task<CountResult> SaveProgressAsync(string company, string countId, string binId, string claimId, IReadOnlyList<CountLine> lines,
+        string deviceId, Actor who, CancellationToken ct)
+    {
+        if (lines.Any(l => string.IsNullOrWhiteSpace(l.ItemId) || l.Quantity < 0)) return CountResult.No("BAD_LINE", "Every line needs an item and a quantity of 0 or more.");
+        for (var attempt = 0; ; attempt++)
+        {
+            var v = await ViewAsync(company, countId, ct);
+            if (v is null) return NotFound(countId);
+            var b = v.Bins.FirstOrDefault(x => x.BinId == CountRules.NormalizeBin(binId));
+            if (b is null || b.IsDeleted) return CountResult.No("BIN_DELETED", $"Bin {binId} was removed from this count.");
+            if (claimId.Length == 0 || b.ClaimId != claimId) return Released(b);
+            var keep = lines.Select((l, i) => { l.LineId = $"{i + 1:00000}"; return l; }).ToList();
+            b.ProgressLines = keep.Count;
+            b.ProgressQuantity = keep.Sum(l => l.Quantity);
+            b.ProgressAt = Now;
+            b.ProgressDevice = deviceId;
+            try
+            {
+                await store.SaveBinAsync(company, countId, b, ct);
+            }
+            catch (ConcurrencyException) when (attempt < 4)
+            {
+                continue;
+            }
+            await store.DeleteLinesAsync(company, countId, b.BinId, 0, ct);
+            if (keep.Count > 0) await store.SaveLinesAsync(company, countId, b.BinId, 0, keep, ct);
+            return CountResult.Ok(new { b.BinId, Lines = keep.Count });
+        }
+    }
+
+    /// <summary>
+    /// Supervisor or admin, in the portal: frees a bin a worker holds. With <paramref name="keep"/>
+    /// the lines that worker counted so far become the bin's next version (as if they had submitted
+    /// it); without, they are deleted and the bin can be counted again. Either way the worker's
+    /// handheld is told the bin was released and its lines there are not sent.
+    /// </summary>
+    public async Task<CountResult> ReleaseBinAsync(string company, string countId, string binId, bool keep, Actor who, CancellationToken ct)
+    {
+        var v = await ViewAsync(company, countId, ct);
+        if (v is null) return NotFound(countId);
+        if (!Editable(v.State)) return Closed(v);
+        var b = v.Bins.FirstOrDefault(x => x.BinId == CountRules.NormalizeBin(binId));
+        if (b is null || b.IsDeleted) return CountResult.No("NO_BIN", $"Bin {binId} is not in this count.");
+        if (b.ClaimedBy.Length == 0) return CountResult.No("NOT_LOCKED", $"Nobody is counting bin {b.BinId}.");
+        var holder = b.ClaimedBy;
+        if (keep && b.ProgressLines > 0)
+        {
+            var lines = await store.GetLinesAsync(company, countId, b.BinId, 0, ct);
+            var kept = await SubmitBinAsync(company, countId, b.BinId, "release-" + b.ClaimId, false, lines.ToList(), b.ProgressDevice,
+                new Actor(holder, $"Kept by {who.User} when releasing the bin in the portal"), ct, claimId: b.ClaimId);
+            if (!kept.Success) return kept;
+            await Log(company, countId, who, $"Bin {b.BinId} released from {holder}: their {lines.Count} line(s) kept", ct);
+            return CountResult.Ok(new { b.BinId, Kept = lines.Count });
+        }
+        var dropped = b.ProgressLines;
+        Unclaim(b);
+        await store.SaveBinAsync(company, countId, b, ct);
+        await store.DeleteLinesAsync(company, countId, b.BinId, 0, ct);
+        await Log(company, countId, who, $"Bin {b.BinId} released from {holder}" + (dropped > 0 ? $": their {dropped} line(s) deleted" : ""), ct);
+        return CountResult.Ok(new { b.BinId, Kept = 0 });
+    }
+
+    /// <summary>Claim and progress off; a bin nobody has counted yet goes back to Not started.</summary>
+    private static void Unclaim(CountBin b)
+    {
+        b.ClaimedBy = "";
+        b.ClaimId = "";
+        b.ClaimedAt = null;
+        b.ProgressLines = 0;
+        b.ProgressQuantity = 0;
+        b.ProgressAt = null;
+        b.ProgressDevice = "";
+        if (b.State == BinStates.Counting) b.State = b.Versions.Count == 0 ? BinStates.NotStarted : BinStates.Counted;
+    }
+
+    private static CountResult Released(CountBin b) => CountResult.No("BIN_RELEASED",
+        $"Your supervisor released bin {b.BinId} in the portal. The lines on this handheld were not sent.");
 
     /// <summary>
     /// A bin counted (or marked empty) on a handheld - first count or recount, possibly sent hours
@@ -169,7 +279,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
     /// can be; if it can't, the version is kept without it.
     /// </summary>
     public async Task<CountResult> SubmitBinAsync(string company, string countId, string binId, string submissionId, bool empty,
-        IReadOnlyList<CountLine> lines, string deviceId, Actor who, CancellationToken ct)
+        IReadOnlyList<CountLine> lines, string deviceId, Actor who, CancellationToken ct, string claimId = "")
     {
         if (string.IsNullOrWhiteSpace(submissionId)) return CountResult.No("INVALID_REQUEST", "SubmissionId is required.");
         if (!empty && lines.Count == 0) return CountResult.No("NO_LINES", "Nothing was counted. Count the items, or mark the bin empty.");
@@ -186,6 +296,10 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             if (same is not null) return CountResult.Ok(new { b.BinId, Version = same.Number, Existing = true });
             if (b.IsDeleted)
                 return CountResult.No("BIN_DELETED", $"Bin {binId} was removed from this count. Your count was not needed.");
+            // Counted under a claim the supervisor has since released: their decision stands.
+            // (A bin counted offline, never claimed, is still kept - nothing counted is lost.)
+            if (claimId.Length > 0 && b.ClaimId != claimId) return Released(b);
+            var hadProgress = b.ClaimId.Length > 0 && (claimId.Length > 0 || b.ClaimedBy.Equals(who.User, StringComparison.OrdinalIgnoreCase));
 
             var number = b.Versions.Count + 1;
             var recount = b.State == BinStates.RecountRequested || b.Versions.Count > 0;
@@ -200,7 +314,8 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             });
             var late = b.State == BinStates.Accepted || v.Header.JournalRequested;
             if (!late) b.State = empty ? BinStates.Empty : BinStates.Counted;
-            b.ClaimedBy = "";
+            // The claim ends with the count: its own, or the counter's own claim from another handheld.
+            if (hadProgress) { var st = b.State; Unclaim(b); b.State = st; }
             try
             {
                 await store.SaveLinesAsync(company, countId, b.BinId, number, keep, ct);
@@ -210,6 +325,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             {
                 continue; // two handhelds sent the same bin at once: read again, the other one is kept too
             }
+            if (hadProgress) await store.DeleteLinesAsync(company, countId, b.BinId, 0, ct);
             await Log(company, countId, who, $"{b.BinId} v{number} {(empty ? "marked empty" : $"counted ({keep.Count} lines)")}{(recount ? " - recount" : "")}{(late ? " - arrived after the bin was closed, kept for reference" : "")}", ct);
             return CountResult.Ok(new { b.BinId, Version = number, Existing = false, Late = late });
         }

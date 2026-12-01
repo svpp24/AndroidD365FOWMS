@@ -42,6 +42,7 @@ Sign-in error codes: `INVALID_CREDENTIALS`, `LOCKED_OUT`, `NO_PORTAL_ACCESS`, `M
 | `GET /bins-template` | | the CSV template (download) |
 | `POST /counts/{id}/bins/{bin}/delete?company=` | | `{removed: bool}`: true means deleted outright, false means the deleted marker |
 | `POST /counts/{id}/bins/{bin}/restore?company=` | | `{}` |
+| `POST /counts/{id}/bins/{bin}/release?company=` | `{keep: bool}` | `{binId, kept}`: frees a bin a worker holds. `keep` makes the lines they counted so far (version 0, `GET .../versions/0`) the bin's next version; otherwise they are deleted. Refused `NOT_LOCKED` when nobody holds it. |
 | `POST /counts/{id}/release?company=` | | `{}` |
 | `POST /counts/{id}/cancel?company=` | | `{}` |
 | `POST /counts/{id}/recount?company=` | `{bins: ["F01", ...]}`, or `{bins: null}` for all | `{bins}` |

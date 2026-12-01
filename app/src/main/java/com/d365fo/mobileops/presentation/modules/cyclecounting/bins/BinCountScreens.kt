@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.outlined.Dialpad
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -257,6 +258,8 @@ data class BinCountState(
 ) {
     private val bins: List<CountBin> get() = detail?.bins.orEmpty()
     fun localDone(b: CountBin): Boolean = b.binId.uppercase() in waiting
+    /** Another worker is counting it: locked until they finish or a supervisor releases it. */
+    fun lockedBy(b: CountBin): String? = b.claimedBy.takeIf { it.isNotBlank() && !it.equals(user, ignoreCase = true) && b.open }
     val toCount: List<CountBin> get() = bins.filter { it.open && !localDone(it) }
     val done: List<CountBin> get() = bins.filterNot { it.open && !localDone(it) }
 }
@@ -313,18 +316,22 @@ class BinCountViewModel @Inject constructor(
         when {
             bin == null -> { scanFeedback.error(); _state.update { it.copy(error = "$value is not a bin of $countId.") } }
             !bin.open || s.localDone(bin) -> { scanFeedback.warning(); _state.update { it.copy(error = "${bin.binId} is counted. The supervisor sends it back if it needs a recount.") } }
+            s.lockedBy(bin) != null -> { scanFeedback.error(); _state.update { it.copy(error = lockedText(bin.binId, s.lockedBy(bin)!!)) } }
             else -> { scanFeedback.success(); _state.update { it.copy(error = null, open = bin.binId) } }
         }
     }
 
     fun opened() = _state.update { it.copy(open = null) }
+
+    fun showLocked(b: CountBin) = _state.update { it.copy(error = lockedText(b.binId, it.lockedBy(b).orEmpty())) }
 }
 
 @Composable
 fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String) -> Unit, viewModel: BinCountViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { viewModel.refresh() }
+    // Read again each time the list is back in front: a bin just counted, or locked by someone else.
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        viewModel.refresh()
         viewModel.setInFront(true)
         onPauseOrDispose { viewModel.setInFront(false) }
     }
@@ -376,25 +383,30 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String) -
                 item(key = "task") { ListTaskBox("Choose a bin", TaskIcons.Pick) }
                 items(state.toCount, key = { "open-" + it.binId }) { b ->
                     val lines = state.drafts[b.binId.uppercase()] ?: 0
-                    val other = b.state == CountBin.COUNTING && b.claimedBy.isNotBlank() && !b.claimedBy.equals(state.user, ignoreCase = true)
+                    val lockedBy = state.lockedBy(b)
                     FocusListRow(
                         title = b.binId,
                         titleIsCode = true,
                         icon = if (b.isRecount) Icons.Default.Replay else Icons.Default.Inventory2,
-                        state = if (b.isRecount) RowState.Warn else RowState.Open,
+                        state = when {
+                            lockedBy != null -> RowState.Plain
+                            b.isRecount -> RowState.Warn
+                            else -> RowState.Open
+                        },
                         subtitle = listOfNotNull(
                             b.location.takeIf { it.isNotBlank() },
                             b.description.takeIf { it.isNotBlank() },
                             b.recountAskedBy.takeIf { b.isRecount && it.isNotBlank() }?.let { "Recount asked by $it" },
-                            b.claimedBy.takeIf { other }?.let { "Counting: $it" },
+                            lockedBy?.let { "Counting: $it" },
                         ).joinToString(" · ").ifEmpty { null },
                         count = when {
+                            lockedBy != null -> "Locked"
                             lines > 0 -> if (lines == 1) "1 line here" else "$lines lines here"
                             b.isRecount -> "Recount"
                             else -> null
                         },
-                        chevron = true,
-                        onClick = { onBin(state.countId, b.binId) },
+                        chevron = lockedBy == null,
+                        onClick = { if (lockedBy != null) viewModel.showLocked(b) else onBin(state.countId, b.binId) },
                     )
                 }
             }
@@ -435,6 +447,9 @@ data class BinCountBinState(
     val error: String? = null,
     /** Submitted or marked empty: the screen closes. */
     val finished: Boolean = false,
+    /** This bin can't be counted here: another worker holds it, it is counted, or it was released. */
+    val blocked: String? = null,
+    val blockedTitle: String = "",
 )
 
 @HiltViewModel
@@ -454,8 +469,13 @@ class BinCountBinViewModel @Inject constructor(
     /** D365FO answers (items, batches): offline the device's item copy is used. */
     private var online = true
 
-    private val _state = MutableStateFlow(BinCountBinState(countId = countId, binId = binId, lines = repository.draft(countId, binId)?.lines.orEmpty()))
+    private val saved = repository.draft(countId, binId)
+    private val _state = MutableStateFlow(BinCountBinState(countId = countId, binId = binId, lines = saved?.lines.orEmpty()))
     val state = _state.asStateFlow()
+
+    /** The claim on this bin: blank until the middleware gave one (offline counting has none). */
+    private var claimId: String = saved?.claimId.orEmpty()
+    private var progressJob: kotlinx.coroutines.Job? = null
 
     init {
         viewModelScope.launch { syncStatus.status.collect { online = it.fullyOnline } }
@@ -472,9 +492,69 @@ class BinCountBinViewModel @Inject constructor(
                     error = if (bin == null) "Bin $binId is not in the copy of $countId on this device. Open the count again online." else null,
                 )
             }
-            // "Counting: name" for the others; a hint only, so offline it is simply skipped.
-            if (bin != null && online) repository.claim(countId, bin.binId)
+            // The bin is this worker's while counting (user, 1 Dec 2026). Offline it can't be
+            // claimed: counting goes on, and the middleware keeps the count when it arrives.
+            if (bin != null && online) claim(bin.binId)
         }
+    }
+
+    private suspend fun claim(bin: String) {
+        when (val r = repository.claim(countId, bin)) {
+            is NetworkResult.Success -> {
+                val earlier = claimId
+                claimId = r.data.claimId
+                if (earlier.isNotBlank() && earlier != claimId && _state.value.lines.isNotEmpty()) {
+                    // Released in the portal since these lines were counted - the supervisor decided about them.
+                    released()
+                } else if (_state.value.lines.isNotEmpty()) {
+                    save(_state.value.lines)
+                }
+            }
+            is NetworkResult.Error -> {
+                val code = (r.failure as? com.d365fo.mobileops.util.AppFailure.BusinessRule)?.d365ErrorCode
+                when (code) {
+                    "BIN_LOCKED" -> block("Bin locked", r.failure.message)
+                    "BIN_COUNTED" -> {
+                        if (claimId.isNotBlank()) repository.dropDraft(countId, binId)
+                        block("Bin counted", r.failure.message)
+                    }
+                    "BIN_DELETED", "COUNT_CANCELLED" -> block("Not counted", r.failure.message)
+                    else -> Unit // no answer: count on, it is sent when the connection is back
+                }
+            }
+            NetworkResult.Loading -> Unit
+        }
+    }
+
+    private fun block(title: String, message: String) {
+        scanFeedback.error()
+        _state.update { it.copy(blocked = message, blockedTitle = title, pending = null, lines = if (title == "Bin locked") it.lines else emptyList()) }
+    }
+
+    /** The supervisor released this bin: the lines here are not sent (the portal kept or deleted them). */
+    private fun released() {
+        repository.dropDraft(countId, binId)
+        claimId = ""
+        block("Bin released", "Your supervisor released bin $binId in the portal. The lines on this handheld were not sent.")
+    }
+
+    /** The lines so far to the middleware, a moment after the last change - the supervisor sees them. */
+    private fun sendProgress() {
+        if (claimId.isBlank() || !online) return
+        progressJob?.cancel()
+        progressJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(PROGRESS_DELAY_MS)
+            val s = _state.value
+            val r = repository.saveProgress(countId, binId, claimId, s.lines, s.location)
+            if (r is NetworkResult.Error && (r.failure as? com.d365fo.mobileops.util.AppFailure.BusinessRule)?.d365ErrorCode == "BIN_RELEASED") released()
+        }
+    }
+
+    override fun onCleared() {
+        // Opened and left with nothing counted: the bin is free for the others again.
+        val s = _state.value
+        if (!s.finished && s.lines.isEmpty() && s.blocked == null) repository.releaseClaim(countId, binId, claimId)
+        super.onCleared()
     }
 
     fun onCameraDecoded(value: String) = scannerBridge.submitCameraScan(value)
@@ -484,7 +564,7 @@ class BinCountBinViewModel @Inject constructor(
     private fun onScan(raw: String) {
         val value = raw.trim()
         val s = _state.value
-        if (value.isBlank() || s.bin == null || s.finished || s.busy) return
+        if (value.isBlank() || s.bin == null || s.finished || s.busy || s.blocked != null) return
         val pending = s.pending
         when {
             pending != null && pending.needsSerial && !pending.needsVariant && !pending.needsBatch -> {
@@ -559,16 +639,19 @@ class BinCountBinViewModel @Inject constructor(
 
     private fun save(lines: List<BinDraftLine>) {
         _state.update { it.copy(lines = lines) }
-        repository.saveDraft(BinDraft(countId, binId, lines))
+        repository.saveDraft(BinDraft(countId, binId, lines, claimId))
+        sendProgress()
     }
 
     /** Submit bin, or Mark bin empty: into the outbox and sent (now, or once online). */
     fun finish(empty: Boolean) {
         val s = _state.value
         val bin = s.bin ?: return
+        if (s.blocked != null) return
         if (!empty && s.lines.isEmpty()) return
         if (empty && s.lines.isNotEmpty()) return _state.update { it.copy(error = "Remove the counted lines to mark the bin empty.") }
-        repository.finish(countId, bin, warehouse, empty, s.lines, s.location)
+        progressJob?.cancel()
+        repository.finish(countId, bin, warehouse, empty, s.lines, s.location, claimId)
         _state.update { it.copy(finished = true) }
     }
 }
@@ -593,6 +676,22 @@ fun BinCountBinScreen(onBack: () -> Unit, viewModel: BinCountBinViewModel = hilt
     if (showLines) {
         androidx.activity.compose.BackHandler { showLines = false }
         BinLines(state, onClose = { showLines = false }, onRemove = viewModel::remove, onSetQuantity = viewModel::setLineQuantity)
+        return
+    }
+    val blocked = state.blocked
+    if (blocked != null) {
+        FocusScreen(
+            title = state.binId,
+            onBack = onBack,
+            actions = { FocusButton("Back", onClick = onBack, primary = true, modifier = Modifier.weight(1f)) },
+        ) {
+            FocusCenter(
+                task = FocusTask(state.blockedTitle, null, Icons.Outlined.Lock, warn = true),
+                caption = "Bin",
+                code = listOf(state.location, state.binId).filter { it.isNotBlank() }.joinToString(" › ").ifBlank { state.binId },
+                description = blocked,
+            )
+        }
         return
     }
     val bin = state.bin
@@ -794,6 +893,10 @@ private fun BinLines(
         }
     }
 }
+
+private const val PROGRESS_DELAY_MS = 1_500L
+
+private fun lockedText(bin: String, by: String) = "$bin is being counted by $by. Your supervisor can release it in the portal."
 
 private fun binsText(n: Int) = if (n == 1) "1 bin" else "$n bins"
 private fun qtyText(qty: Double): String = java.math.BigDecimal.valueOf(qty).stripTrailingZeros().toPlainString()

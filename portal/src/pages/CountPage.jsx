@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, templateUrl } from '../api.js'
-import { Chip, LoadError, Loaded, LogTable, Pill, Tiles } from '../components.jsx'
+import { Chip, LoadError, Loaded, LogTable, Modal, Pill, Tiles } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { BIN_RE, BIN_STATE, CLOSED, HAS_JOURNAL, REVIEWABLE, fileToCsv, typeLabel, when } from '../labels.js'
 import { addResultText } from './NewCount.jsx'
@@ -12,11 +12,15 @@ export default function CountPage({ company, route, go, say, run }) {
   const log = useLoad(() => api.countLog(company, route.id), [company, route.id], { refreshMs: REFRESH })
   const [adding, setAdding] = useState('')
   const [busy, setBusy] = useState(false)
+  const [releasing, setReleasing] = useState(null)
 
   const act = async (fn, ok) => { setBusy(true); const r = await run(fn, ok); setBusy(false); q.reload(); log.reload(); return r }
 
   return (<>
     <div className="crumb"><a onClick={() => go('counts')}>Counts</a> › {route.id}</div>
+    {releasing && <ReleaseBin company={company} countId={route.id} bin={releasing} onClose={() => setReleasing(null)}
+      onDone={(keep) => act(() => api.releaseBin(company, route.id, releasing.binId, keep),
+        (r) => r.kept ? `${releasing.binId} released: ${r.kept} line${r.kept === 1 ? '' : 's'} kept as its count.` : `${releasing.binId} released.`)} />}
     <Loaded q={q}>{({ count: c, bins }) => {
       const st = c.state
       const live = bins.filter((b) => b.state !== 'Deleted')
@@ -71,6 +75,7 @@ export default function CountPage({ company, route, go, say, run }) {
               <div key={b.binId} className={`bin b-${b.state}`} title={v ? `v${v.number} · ${v.countedBy} · ${when(v.submitted)}` : b.description || ''}>
                 {b.binId}<small><span className={`st ${cls}`}>{label}</span>{b.claimedBy && b.state === 'Counting' ? ` ${b.claimedBy}` : v ? ` ${v.countedBy}` : ''}{b.versions?.length > 1 ? ` · v${b.versions.length}` : ''}</small>
                 {b.location && <small>{b.location}</small>}
+                {b.claimedBy && !closed && <small>Locked{b.progressLines ? ` · ${b.progressLines} line${b.progressLines === 1 ? '' : 's'} so far` : ''} · <a onClick={() => !busy && setReleasing(b)}>Release</a></small>}
                 {!closed && <button className="x" title="Delete bin" aria-label={`Delete ${b.binId}`} disabled={busy} onClick={() => del(b)}>×</button>}
               </div>
             )
@@ -83,4 +88,34 @@ export default function CountPage({ company, route, go, say, run }) {
     <div className="card"><header><h2>Count log</h2></header>
       <Loaded q={log}>{(rows) => <LogTable rows={rows} />}</Loaded></div>
   </>)
+}
+
+/**
+ * A bin a worker holds (user, 1 Dec 2026): nobody else can count it until it is released here. The
+ * lines that worker has counted so far are shown; keep them as the bin's count, or delete them so the
+ * bin can be counted again. The worker's handheld is told either way.
+ */
+function ReleaseBin({ company, countId, bin, onClose, onDone }) {
+  const has = bin.progressLines > 0
+  const lines = useLoad(() => (has ? api.version(company, countId, bin.binId, 0) : Promise.resolve([])), [company, countId, bin.binId])
+  const [busy, setBusy] = useState(false)
+  const done = async (keep) => { setBusy(true); try { await onDone(keep) } finally { setBusy(false); onClose() } }
+  return (
+    <Modal title={`Release bin ${bin.binId}`} onClose={onClose} busy={busy} actions={<>
+      <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+      {has
+        ? <><button className="btn d" onClick={() => done(false)} disabled={busy}>Delete lines and release</button>
+          <button className="btn o" onClick={() => done(true)} disabled={busy}>{busy ? 'Working…' : 'Keep lines'}</button></>
+        : <button className="btn o" onClick={() => done(false)} disabled={busy}>{busy ? 'Working…' : 'Release'}</button>}
+    </>}>
+      <p className="mtext">{bin.claimedBy} is counting this bin{bin.claimedAt ? ` since ${when(bin.claimedAt)}` : ''}. {has
+        ? `${bin.progressLines} line${bin.progressLines === 1 ? '' : 's'} counted so far${bin.progressAt ? `, last sent ${when(bin.progressAt)}` : ''}.`
+        : 'No lines counted yet.'}</p>
+      {has && <Loaded q={lines}>{(rows) => (
+        <table className="tbl"><thead><tr><th>Item</th><th>Batch</th><th className="num">Counted</th></tr></thead>
+          <tbody>{rows.map((l) => <tr key={l.lineId}><td className="code">{l.itemId}{[l.configId, l.inventSizeId, l.inventColorId, l.inventStyleId].filter(Boolean).length ? ` · ${[l.configId, l.inventSizeId, l.inventColorId, l.inventStyleId].filter(Boolean).join(' / ')}` : ''}</td><td>{l.inventBatchId || l.inventSerialId}</td><td className="num">{l.quantity}</td></tr>)}</tbody></table>
+      )}</Loaded>}
+      <p className="note">Keep lines: they become the bin's count. Delete: the bin goes back to be counted again. Either way {bin.claimedBy}'s handheld stops counting it.</p>
+    </Modal>
+  )
 }

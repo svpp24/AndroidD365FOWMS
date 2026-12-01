@@ -150,6 +150,15 @@ public sealed class TableCountStore : ICountStore
         foreach (var batch in actions.Chunk(100)) await _lines.SubmitTransactionAsync(batch, ct);
     }
 
+    public async Task DeleteLinesAsync(string company, string countId, string binId, int version, CancellationToken ct)
+    {
+        var pk = LinesKey(company, countId, binId, version);
+        var rows = new List<TableTransactionAction>();
+        await foreach (var e in _lines.QueryAsync<TableEntity>(TableClient.CreateQueryFilter($"PartitionKey eq {pk}"), select: ["RowKey"], cancellationToken: ct))
+            rows.Add(new TableTransactionAction(TableTransactionActionType.Delete, new TableEntity(pk, e.RowKey), ETag.All));
+        foreach (var batch in rows.Chunk(100)) await _lines.SubmitTransactionAsync(batch, ct);
+    }
+
     // ---------- setup ----------
 
     public async Task<string?> GetSetupAsync(string company, CancellationToken ct)

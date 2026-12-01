@@ -57,6 +57,80 @@ public class CountTests
         return (string)r.Payload!.GetType().GetProperty("CountId")!.GetValue(r.Payload)!;
     }
 
+    private static string Claim(CountResult r) => (string)r.Payload!.GetType().GetProperty("ClaimId")!.GetValue(r.Payload)!;
+
+    [Fact]
+    public async Task A_claimed_bin_is_locked_for_other_workers_until_submitted()
+    {
+        var (svc, _, _) = New();
+        var id = await Released(svc, "F01");
+        var mine = await svc.ClaimBinAsync(Co, id, "F01", Worker(), default);
+        Assert.True(mine.Success);
+        var other = await svc.ClaimBinAsync(Co, id, "F01", Worker("Lena"), default);
+        Assert.Equal("BIN_LOCKED", other.ErrorCode);
+        Assert.Contains("Aisha", other.Message);
+        // The same worker again (another handheld, or reopened): the same claim.
+        Assert.Equal(Claim(mine), Claim(await svc.ClaimBinAsync(Co, id, "f01", Worker("AISHA"), default)));
+        Assert.True((await svc.SubmitBinAsync(Co, id, "F01", "s1", false, [L("40115", 3)], "TC52-0193", Worker(), default, Claim(mine))).Success);
+        var b = (await svc.ViewAsync(Co, id, default))!.Bins.Single();
+        Assert.Equal(("", BinStates.Counted), (b.ClaimedBy, b.State));
+        Assert.Equal("BIN_COUNTED", (await svc.ClaimBinAsync(Co, id, "F01", Worker("Lena"), default)).ErrorCode);
+    }
+
+    [Fact]
+    public async Task Leaving_an_untouched_bin_frees_it_but_not_one_with_lines()
+    {
+        var (svc, _, _) = New();
+        var id = await Released(svc, "F01", "F02");
+        var c1 = Claim(await svc.ClaimBinAsync(Co, id, "F01", Worker(), default));
+        Assert.True((await svc.ReleaseClaimAsync(Co, id, "F01", c1, Worker(), default)).Success);
+        var f01 = (await svc.ViewAsync(Co, id, default))!.Bins.Single(b => b.BinId == "F01");
+        Assert.Equal(("", BinStates.NotStarted), (f01.ClaimedBy, f01.State));
+
+        var c2 = Claim(await svc.ClaimBinAsync(Co, id, "F02", Worker(), default));
+        Assert.True((await svc.SaveProgressAsync(Co, id, "F02", c2, [L("40115", 4)], "TC52-0193", Worker(), default)).Success);
+        await svc.ReleaseClaimAsync(Co, id, "F02", c2, Worker(), default);
+        Assert.Equal("Aisha", (await svc.ViewAsync(Co, id, default))!.Bins.Single(b => b.BinId == "F02").ClaimedBy);
+    }
+
+    [Fact]
+    public async Task A_supervisor_releases_a_bin_keeping_the_workers_lines()
+    {
+        var (svc, _, store) = New();
+        var id = await Released(svc, "F01");
+        var claim = Claim(await svc.ClaimBinAsync(Co, id, "F01", Worker(), default));
+        Assert.True((await svc.SaveProgressAsync(Co, id, "F01", claim, [L("40115", 4), L("40388", 2)], "TC52-0193", Worker(), default)).Success);
+        var b = (await svc.ViewAsync(Co, id, default))!.Bins.Single();
+        Assert.Equal((2, 6m), (b.ProgressLines, b.ProgressQuantity));
+
+        Assert.True((await svc.ReleaseBinAsync(Co, id, "F01", keep: true, Sup, default)).Success);
+        b = (await svc.ViewAsync(Co, id, default))!.Bins.Single();
+        Assert.Equal(("", BinStates.Counted, 1, "Aisha"), (b.ClaimedBy, b.State, b.Versions.Count, b.Versions[0].CountedBy));
+        Assert.Equal(2, (await store.GetLinesAsync(Co, id, "F01", 1, default)).Count);
+        Assert.Empty(await store.GetLinesAsync(Co, id, "F01", 0, default));
+        // The worker's handheld sends later with the old claim: refused, nothing added.
+        Assert.Equal("BIN_RELEASED", (await svc.SubmitBinAsync(Co, id, "F01", "late", false, [L("40115", 9)], "TC52-0193", Worker(), default, claim)).ErrorCode);
+        Assert.Equal("BIN_RELEASED", (await svc.SaveProgressAsync(Co, id, "F01", claim, [L("40115", 9)], "TC52-0193", Worker(), default)).ErrorCode);
+        Assert.Single((await svc.ViewAsync(Co, id, default))!.Bins.Single().Versions);
+    }
+
+    [Fact]
+    public async Task A_supervisor_releases_a_bin_deleting_the_workers_lines()
+    {
+        var (svc, _, store) = New();
+        var id = await Released(svc, "F01");
+        var claim = Claim(await svc.ClaimBinAsync(Co, id, "F01", Worker(), default));
+        await svc.SaveProgressAsync(Co, id, "F01", claim, [L("40115", 4)], "TC52-0193", Worker(), default);
+        Assert.True((await svc.ReleaseBinAsync(Co, id, "F01", keep: false, Sup, default)).Success);
+        var b = (await svc.ViewAsync(Co, id, default))!.Bins.Single();
+        Assert.Equal(("", BinStates.NotStarted, 0, 0), (b.ClaimedBy, b.State, b.Versions.Count, b.ProgressLines));
+        Assert.Empty(await store.GetLinesAsync(Co, id, "F01", 0, default));
+        Assert.Equal("NOT_LOCKED", (await svc.ReleaseBinAsync(Co, id, "F01", keep: false, Sup, default)).ErrorCode);
+        // Free for anyone now.
+        Assert.True((await svc.ClaimBinAsync(Co, id, "F01", Worker("Lena"), default)).Success);
+        Assert.Equal("BIN_RELEASED", (await svc.SubmitBinAsync(Co, id, "F01", "late", false, [L("40115", 9)], "TC52-0193", Worker(), default, claim)).ErrorCode);
+    }
+
     [Fact]
     public void Bins_are_generated_padded_and_bad_names_are_reported_by_row()
     {
