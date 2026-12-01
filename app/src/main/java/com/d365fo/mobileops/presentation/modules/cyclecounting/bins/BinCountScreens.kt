@@ -1,0 +1,805 @@
+package com.d365fo.mobileops.presentation.modules.cyclecounting.bins
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ListAlt
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.outlined.Dialpad
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.d365fo.mobileops.data.bincount.BinCount
+import com.d365fo.mobileops.data.bincount.BinCountDetail
+import com.d365fo.mobileops.data.bincount.BinCountRepository
+import com.d365fo.mobileops.data.bincount.BinDraft
+import com.d365fo.mobileops.data.bincount.BinDraftLine
+import com.d365fo.mobileops.data.bincount.BinSubmission
+import com.d365fo.mobileops.data.bincount.CountBin
+import com.d365fo.mobileops.data.bincount.RecountBin
+import com.d365fo.mobileops.data.repository.OrderCreationRepository
+import com.d365fo.mobileops.data.repository.OrderVariant
+import com.d365fo.mobileops.data.repository.WorkerSessionRepository
+import com.d365fo.mobileops.data.sync.SyncStatusProvider
+import com.d365fo.mobileops.domain.repository.OnDemandLookupRepository
+import com.d365fo.mobileops.presentation.common.focus.BandKind
+import com.d365fo.mobileops.presentation.common.focus.BandState
+import com.d365fo.mobileops.presentation.common.focus.FocusButton
+import com.d365fo.mobileops.presentation.common.focus.FocusCaption
+import com.d365fo.mobileops.presentation.common.focus.FocusCenter
+import com.d365fo.mobileops.presentation.common.focus.FocusLineCard
+import com.d365fo.mobileops.presentation.common.focus.FocusListRow
+import com.d365fo.mobileops.presentation.common.focus.FocusScreen
+import com.d365fo.mobileops.presentation.common.focus.FocusTask
+import com.d365fo.mobileops.presentation.common.focus.HoldToConfirmButton
+import com.d365fo.mobileops.presentation.common.focus.ListTaskBox
+import com.d365fo.mobileops.presentation.common.focus.QuantityPadSheet
+import com.d365fo.mobileops.presentation.common.focus.RowState
+import com.d365fo.mobileops.presentation.common.focus.ScanPillField
+import com.d365fo.mobileops.presentation.common.focus.TaskIcons
+import com.d365fo.mobileops.presentation.common.scan.HidScannerBridge
+import com.d365fo.mobileops.presentation.common.scan.ScanFeedback
+import com.d365fo.mobileops.presentation.common.theme.FocusColors
+import com.d365fo.mobileops.presentation.common.theme.FocusType
+import com.d365fo.mobileops.presentation.modules.cyclecounting.store.PendingCount
+import com.d365fo.mobileops.presentation.modules.ordercreate.VariantPickerDialog
+import com.d365fo.mobileops.util.NetworkResult
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.util.UUID
+import javax.inject.Inject
+
+// =================================================================================================
+// Bin counts made in the portal (plan phase 4): Counts (the store's counts) and Recount (bins the
+// supervisor sent back), a count's bins, and counting one bin. Blind: no quantities or on-hand.
+// =================================================================================================
+
+data class BinCountListState(
+    val recount: Boolean = false,
+    val warehouseId: String? = null,
+    val loading: Boolean = true,
+    val counts: List<BinCount> = emptyList(),
+    val recounts: List<RecountBin> = emptyList(),
+    val error: String? = null,
+    /** Not answered: the list is the device's saved copy. */
+    val saved: Boolean = false,
+    val outbox: List<BinSubmission> = emptyList(),
+) {
+    val waiting: Int get() = outbox.count { it.refused.isEmpty() }
+    val refused: List<BinSubmission> get() = outbox.filter { it.refused.isNotEmpty() }
+}
+
+@HiltViewModel
+class BinCountListViewModel @Inject constructor(
+    private val repository: BinCountRepository,
+    workerSession: WorkerSessionRepository,
+    savedStateHandle: SavedStateHandle,
+) : ViewModel() {
+    private val warehouse = workerSession.session.value?.selected?.warehouseId
+    private val _state = MutableStateFlow(
+        BinCountListState(recount = savedStateHandle.get<String>("recount") == "1", warehouseId = warehouse),
+    )
+    val state = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch { repository.outbox.collect { list -> _state.update { it.copy(outbox = list) } } }
+    }
+
+    fun refresh() {
+        val wh = warehouse ?: return _state.update { it.copy(loading = false, error = "No warehouse is assigned to you.") }
+        _state.update { it.copy(loading = true, error = null) }
+        if (repository.outbox.value.any { it.refused.isEmpty() }) repository.sendSoon()
+        viewModelScope.launch {
+            if (_state.value.recount) {
+                when (val r = repository.recounts(wh)) {
+                    is NetworkResult.Success -> _state.update { it.copy(loading = false, recounts = r.data, saved = false) }
+                    is NetworkResult.Error -> _state.update { it.copy(loading = false, error = r.failure.message) }
+                    NetworkResult.Loading -> Unit
+                }
+            } else {
+                when (val r = repository.counts(wh)) {
+                    is NetworkResult.Success -> _state.update { it.copy(loading = false, counts = r.data, saved = false) }
+                    is NetworkResult.Error -> {
+                        val cached = repository.cachedCounts(wh)
+                        _state.update {
+                            if (cached != null && r.failure.retryable) it.copy(loading = false, counts = cached, saved = true)
+                            else it.copy(loading = false, error = r.failure.message)
+                        }
+                    }
+                    NetworkResult.Loading -> Unit
+                }
+            }
+        }
+    }
+
+    fun dismiss(submissionId: String) = repository.dismiss(submissionId)
+}
+
+/** Counts (the store's counts from the portal) or, with recount on, the bins to count again. */
+@Composable
+fun BinCountListScreen(
+    onBack: () -> Unit,
+    onCount: (countId: String) -> Unit,
+    onBin: (countId: String, binId: String) -> Unit,
+    viewModel: BinCountListViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.refresh() }
+    val store = state.warehouseId.orEmpty()
+    FocusScreen(
+        title = if (state.recount) "Recount" else "Counts",
+        onBack = onBack,
+        counter = if (state.loading) null else (if (state.recount) state.recounts.size else state.counts.size).toString(),
+        band = when {
+            state.error != null -> BandState(BandKind.Bad, "Not loaded", state.error)
+            state.loading -> BandState(BandKind.Info, "Loading", "Asking for the counts of $store")
+            state.saved -> BandState(BandKind.Warn, "Offline", "Showing the copy saved on this device")
+            state.waiting > 0 -> BandState(BandKind.Info, "Waiting to send", binsText(state.waiting) + " counted on this device")
+            state.recount && state.recounts.isEmpty() -> BandState(BandKind.Info, "Nothing to recount", "No bins sent back in $store")
+            !state.recount && state.counts.isEmpty() -> BandState(BandKind.Info, "Nothing to count", "No counts released for $store")
+            else -> null
+        },
+        topBarTrailing = {
+            IconButton(onClick = viewModel::refresh) { Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = FocusColors.ink) }
+        },
+    ) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+            if (state.refused.isNotEmpty()) {
+                FocusCaption("Not taken", Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
+                state.refused.forEach { s ->
+                    FocusListRow(
+                        title = s.binId,
+                        titleIsCode = true,
+                        state = RowState.Warn,
+                        subtitle = "${s.countId} · ${s.refused}",
+                        count = "OK",
+                        countColor = FocusColors.navy,
+                        onClick = { viewModel.dismiss(s.submissionId) },
+                    )
+                }
+            }
+            if (state.recount) {
+                ListTaskBox("Choose a bin", TaskIcons.Pick)
+                state.recounts.forEach { r ->
+                    FocusListRow(
+                        title = r.binId,
+                        titleIsCode = true,
+                        icon = Icons.Default.Replay,
+                        state = RowState.Warn,
+                        subtitle = listOfNotNull(
+                            r.countId,
+                            r.location.takeIf { it.isNotBlank() },
+                            r.description.takeIf { it.isNotBlank() },
+                            r.recountAskedBy.takeIf { it.isNotBlank() }?.let { "Asked by $it" },
+                        ).joinToString(" · "),
+                        chevron = true,
+                        onClick = { onBin(r.countId, r.binId) },
+                    )
+                }
+            } else {
+                ListTaskBox("Choose a count", TaskIcons.Pick)
+                state.counts.forEach { c ->
+                    FocusListRow(
+                        title = c.countId,
+                        titleIsCode = true,
+                        icon = Icons.Default.Inventory2,
+                        state = if (c.toCount + c.toRecount == 0) RowState.Done else RowState.Open,
+                        subtitle = listOfNotNull(
+                            c.typeLabel,
+                            c.description.takeIf { it.isNotBlank() },
+                            c.location.takeIf { it.isNotBlank() },
+                            c.due.takeIf { it.isNotBlank() }?.let { "Due ${dueLabel(it)}" },
+                        ).joinToString(" · "),
+                        count = when {
+                            c.toRecount > 0 -> "${c.toRecount} to recount"
+                            c.toCount > 0 -> "${c.toCount} of ${c.bins} to count"
+                            else -> "Counted"
+                        },
+                        chevron = true,
+                        onClick = { onCount(c.countId) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// A count's bins
+// ---------------------------------------------------------------------------------------------
+
+data class BinCountState(
+    val countId: String = "",
+    val detail: BinCountDetail? = null,
+    val loading: Boolean = true,
+    val error: String? = null,
+    val saved: Boolean = false,
+    val drafts: Map<String, Int> = emptyMap(),
+    val waiting: Set<String> = emptySet(),
+    val user: String = "",
+    /** A bin scanned on the list: the screen opens it. */
+    val open: String? = null,
+) {
+    private val bins: List<CountBin> get() = detail?.bins.orEmpty()
+    fun localDone(b: CountBin): Boolean = b.binId.uppercase() in waiting
+    val toCount: List<CountBin> get() = bins.filter { it.open && !localDone(it) }
+    val done: List<CountBin> get() = bins.filterNot { it.open && !localDone(it) }
+}
+
+@HiltViewModel
+class BinCountViewModel @Inject constructor(
+    private val repository: BinCountRepository,
+    private val scannerBridge: HidScannerBridge,
+    private val scanFeedback: ScanFeedback,
+    savedStateHandle: SavedStateHandle,
+) : ViewModel() {
+    private val countId: String = savedStateHandle.get<String>("countId").orEmpty()
+    private val _state = MutableStateFlow(BinCountState(countId = countId, detail = repository.cachedCount(countId), user = repository.userName()))
+    val state = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            repository.outbox.collect { list ->
+                _state.update { s ->
+                    s.copy(waiting = list.filter { it.countId.equals(countId, true) && it.refused.isEmpty() }.map { it.binId.uppercase() }.toSet())
+                }
+            }
+        }
+        viewModelScope.launch { scannerBridge.scans.collect { onScan(it.value) } }
+    }
+
+    fun onCameraDecoded(value: String) = scannerBridge.submitCameraScan(value)
+
+    /** Scans reach every screen still open: this list takes them only while it is in front. */
+    private var inFront = false
+    fun setInFront(front: Boolean) { inFront = front }
+
+    fun refresh() {
+        _state.update { it.copy(loading = true, error = null, drafts = drafts(it.detail)) }
+        viewModelScope.launch {
+            when (val r = repository.count(countId)) {
+                is NetworkResult.Success -> _state.update { it.copy(loading = false, detail = r.data, saved = false, drafts = drafts(r.data)) }
+                is NetworkResult.Error -> _state.update {
+                    if (it.detail != null && r.failure.retryable) it.copy(loading = false, saved = true) else it.copy(loading = false, error = r.failure.message)
+                }
+                NetworkResult.Loading -> Unit
+            }
+        }
+    }
+
+    private fun drafts(detail: BinCountDetail?): Map<String, Int> =
+        detail?.let { d -> repository.draftLines(countId, d.bins.map { it.binId }).mapKeys { it.key.uppercase() } }.orEmpty()
+
+    private fun onScan(raw: String) {
+        if (!inFront) return
+        val value = raw.trim().uppercase()
+        val s = _state.value
+        val bin = s.detail?.bins?.firstOrNull { it.binId.equals(value, ignoreCase = true) }
+        when {
+            bin == null -> { scanFeedback.error(); _state.update { it.copy(error = "$value is not a bin of $countId.") } }
+            !bin.open || s.localDone(bin) -> { scanFeedback.warning(); _state.update { it.copy(error = "${bin.binId} is counted. The supervisor sends it back if it needs a recount.") } }
+            else -> { scanFeedback.success(); _state.update { it.copy(error = null, open = bin.binId) } }
+        }
+    }
+
+    fun opened() = _state.update { it.copy(open = null) }
+}
+
+@Composable
+fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String) -> Unit, viewModel: BinCountViewModel = hiltViewModel()) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.refresh() }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        viewModel.setInFront(true)
+        onPauseOrDispose { viewModel.setInFront(false) }
+    }
+    LaunchedEffect(state.open) { state.open?.let { viewModel.opened(); onBin(state.countId, it) } }
+    var showCamera by remember { mutableStateOf(false) }
+    if (showCamera) {
+        com.d365fo.mobileops.presentation.common.scan.CameraScannerSheet(
+            onDecoded = { viewModel.onCameraDecoded(it); showCamera = false },
+            onDismiss = { showCamera = false },
+        )
+    }
+    val detail = state.detail
+    val total = detail?.bins?.size ?: 0
+    FocusScreen(
+        title = state.countId,
+        onBack = onBack,
+        counter = if (detail == null) null else "${state.done.size}/$total",
+        progress = if (total > 0) state.done.size.toFloat() / total else null,
+        band = when {
+            state.error != null -> BandState(BandKind.Bad, if (detail == null) "Not loaded" else "Check", state.error)
+            state.loading && detail == null -> BandState(BandKind.Info, "Loading", "Reading the bins of ${state.countId}")
+            state.saved -> BandState(BandKind.Warn, "Offline", "Counting from the copy saved on this device")
+            detail != null && state.toCount.isEmpty() -> BandState(BandKind.Ok, "All bins counted", "The supervisor reviews ${state.countId}")
+            else -> null
+        },
+        scanPill = if (state.toCount.isNotEmpty()) { { ScanPillField(label = "Scan a bin") } } else null,
+        topBarTrailing = {
+            IconButton(onClick = { showCamera = true }, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.PhotoCamera, contentDescription = "Camera scan", tint = FocusColors.ink)
+            }
+            IconButton(onClick = viewModel::refresh, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = FocusColors.ink)
+            }
+        },
+    ) {
+        if (state.loading && detail != null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp))
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            detail?.count?.let { c ->
+                item(key = "head") {
+                    Text(
+                        listOfNotNull(c.typeLabel, c.description.takeIf { it.isNotBlank() }, c.location.takeIf { it.isNotBlank() }).joinToString(" · "),
+                        style = FocusType.description,
+                        color = FocusColors.muted,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
+                }
+            }
+            if (state.toCount.isNotEmpty()) {
+                item(key = "task") { ListTaskBox("Choose a bin", TaskIcons.Pick) }
+                items(state.toCount, key = { "open-" + it.binId }) { b ->
+                    val lines = state.drafts[b.binId.uppercase()] ?: 0
+                    val other = b.state == CountBin.COUNTING && b.claimedBy.isNotBlank() && !b.claimedBy.equals(state.user, ignoreCase = true)
+                    FocusListRow(
+                        title = b.binId,
+                        titleIsCode = true,
+                        icon = if (b.isRecount) Icons.Default.Replay else Icons.Default.Inventory2,
+                        state = if (b.isRecount) RowState.Warn else RowState.Open,
+                        subtitle = listOfNotNull(
+                            b.location.takeIf { it.isNotBlank() },
+                            b.description.takeIf { it.isNotBlank() },
+                            b.recountAskedBy.takeIf { b.isRecount && it.isNotBlank() }?.let { "Recount asked by $it" },
+                            b.claimedBy.takeIf { other }?.let { "Counting: $it" },
+                        ).joinToString(" · ").ifEmpty { null },
+                        count = when {
+                            lines > 0 -> if (lines == 1) "1 line here" else "$lines lines here"
+                            b.isRecount -> "Recount"
+                            else -> null
+                        },
+                        chevron = true,
+                        onClick = { onBin(state.countId, b.binId) },
+                    )
+                }
+            }
+            if (state.done.isNotEmpty()) {
+                item(key = "done-caption") { FocusCaption("Counted", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)) }
+                items(state.done, key = { "done-" + it.binId }) { b ->
+                    FocusListRow(
+                        title = b.binId,
+                        titleIsCode = true,
+                        state = RowState.Done,
+                        subtitle = b.location.takeIf { it.isNotBlank() },
+                        count = when {
+                            state.localDone(b) -> "Waiting to send"
+                            b.state == CountBin.EMPTY -> "Empty"
+                            b.state == CountBin.ACCEPTED -> "Accepted"
+                            else -> "Counted"
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Counting one bin
+// ---------------------------------------------------------------------------------------------
+
+data class BinCountBinState(
+    val countId: String = "",
+    val binId: String = "",
+    val bin: CountBin? = null,
+    val location: String = "",
+    val lines: List<BinDraftLine> = emptyList(),
+    val pending: PendingCount? = null,
+    val busy: Boolean = false,
+    val message: String? = null,
+    val error: String? = null,
+    /** Submitted or marked empty: the screen closes. */
+    val finished: Boolean = false,
+)
+
+@HiltViewModel
+class BinCountBinViewModel @Inject constructor(
+    private val repository: BinCountRepository,
+    private val items: OrderCreationRepository,
+    private val lookup: OnDemandLookupRepository,
+    private val scannerBridge: HidScannerBridge,
+    private val scanFeedback: ScanFeedback,
+    private val syncStatus: SyncStatusProvider,
+    workerSession: WorkerSessionRepository,
+    savedStateHandle: SavedStateHandle,
+) : ViewModel() {
+    private val countId: String = savedStateHandle.get<String>("countId").orEmpty()
+    private val binId: String = savedStateHandle.get<String>("binId").orEmpty()
+    private val warehouse = workerSession.session.value?.selected?.warehouseId.orEmpty()
+    /** D365FO answers (items, batches): offline the device's item copy is used. */
+    private var online = true
+
+    private val _state = MutableStateFlow(BinCountBinState(countId = countId, binId = binId, lines = repository.draft(countId, binId)?.lines.orEmpty()))
+    val state = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch { syncStatus.status.collect { online = it.fullyOnline } }
+        viewModelScope.launch { scannerBridge.scans.collect { onScan(it.value) } }
+        viewModelScope.launch {
+            // Read fresh when online: a recount asked since the copy was saved must show as one.
+            online = runCatching { syncStatus.status.first().fullyOnline }.getOrDefault(true)
+            val detail = (if (online) (repository.count(countId) as? NetworkResult.Success)?.data else null) ?: repository.cachedCount(countId)
+            val bin = detail?.bins?.firstOrNull { it.binId.equals(binId, ignoreCase = true) }
+            _state.update {
+                it.copy(
+                    bin = bin,
+                    location = bin?.location?.takeIf { l -> l.isNotBlank() } ?: detail?.count?.location.orEmpty(),
+                    error = if (bin == null) "Bin $binId is not in the copy of $countId on this device. Open the count again online." else null,
+                )
+            }
+            // "Counting: name" for the others; a hint only, so offline it is simply skipped.
+            if (bin != null && online) repository.claim(countId, bin.binId)
+        }
+    }
+
+    fun onCameraDecoded(value: String) = scannerBridge.submitCameraScan(value)
+
+    fun dismissMessage() = _state.update { it.copy(message = null, error = null) }
+
+    private fun onScan(raw: String) {
+        val value = raw.trim()
+        val s = _state.value
+        if (value.isBlank() || s.bin == null || s.finished || s.busy) return
+        val pending = s.pending
+        when {
+            pending != null && pending.needsSerial && !pending.needsVariant && !pending.needsBatch -> {
+                scanFeedback.success(); _state.update { it.copy(pending = pending.copy(serialId = value)) }
+            }
+            pending != null && pending.needsBatch && !pending.needsVariant -> setBatch(value)
+            else -> scanItem(value)
+        }
+    }
+
+    private fun scanItem(value: String) {
+        _state.update { it.copy(busy = true, error = null, message = null) }
+        viewModelScope.launch {
+            when (val found = items.findItem(value, warehouse, offline = !online)) {
+                is NetworkResult.Success -> {
+                    val item = found.data
+                    val variant = item.scannedVariant ?: if (!item.hasProductDimensions) OrderVariant() else item.variants.singleOrNull()
+                    scanFeedback.success()
+                    _state.update { it.copy(busy = false, pending = PendingCount(item = item, variant = variant)) }
+                }
+                is NetworkResult.Error -> { scanFeedback.error(); _state.update { it.copy(busy = false, error = found.failure.message) } }
+                NetworkResult.Loading -> _state.update { it.copy(busy = false) }
+            }
+        }
+    }
+
+    /** A batch is checked against D365FO when online; offline it is taken as scanned. */
+    private fun setBatch(value: String) {
+        val pending = _state.value.pending ?: return
+        fun accept() { scanFeedback.success(); _state.update { s -> s.copy(busy = false, error = null, pending = s.pending?.copy(batchId = value)) } }
+        if (!online) return accept()
+        _state.update { it.copy(busy = true, error = null) }
+        viewModelScope.launch {
+            when (val r = lookup.isBatchRegistered(pending.item.itemId, value)) {
+                is NetworkResult.Success -> if (r.data) accept() else {
+                    scanFeedback.error(); _state.update { it.copy(busy = false, error = "No batch $value of ${pending.item.itemId} in D365FO - not counted.") }
+                }
+                is NetworkResult.Error -> if (r.failure.retryable) accept() else {
+                    scanFeedback.error(); _state.update { it.copy(busy = false, error = r.failure.message) }
+                }
+                NetworkResult.Loading -> _state.update { it.copy(busy = false) }
+            }
+        }
+    }
+
+    fun pickVariant(variant: OrderVariant) = _state.update { s -> s.copy(pending = s.pending?.copy(variant = variant)) }
+    fun cancelPending() = _state.update { it.copy(pending = null) }
+
+    fun confirmQuantity(text: String) {
+        val s = _state.value
+        val pending = s.pending ?: return
+        val qty = text.toDoubleOrNull()?.takeIf { it >= 0 } ?: return
+        val variant = pending.variant ?: OrderVariant()
+        val line = BinDraftLine(
+            lineId = UUID.randomUUID().toString(),
+            itemId = pending.item.itemId,
+            itemName = pending.item.itemName,
+            configId = variant.configId, sizeId = variant.sizeId, colorId = variant.colorId, styleId = variant.styleId,
+            batchId = pending.batchId, serialId = pending.serialId,
+            quantity = qty, unitId = pending.item.inventUnit, countedAt = System.currentTimeMillis(),
+        )
+        save(listOf(line) + s.lines)
+        _state.update { it.copy(pending = null, message = "${line.itemId} · ${qtyText(qty)}") }
+    }
+
+    fun setLineQuantity(line: BinDraftLine, quantity: Double) {
+        if (quantity < 0) return
+        save(_state.value.lines.map { if (it.lineId == line.lineId) it.copy(quantity = quantity) else it })
+    }
+
+    fun remove(line: BinDraftLine) = save(_state.value.lines.filterNot { it.lineId == line.lineId })
+
+    private fun save(lines: List<BinDraftLine>) {
+        _state.update { it.copy(lines = lines) }
+        repository.saveDraft(BinDraft(countId, binId, lines))
+    }
+
+    /** Submit bin, or Mark bin empty: into the outbox and sent (now, or once online). */
+    fun finish(empty: Boolean) {
+        val s = _state.value
+        val bin = s.bin ?: return
+        if (!empty && s.lines.isEmpty()) return
+        if (empty && s.lines.isNotEmpty()) return _state.update { it.copy(error = "Remove the counted lines to mark the bin empty.") }
+        repository.finish(countId, bin, warehouse, empty, s.lines, s.location)
+        _state.update { it.copy(finished = true) }
+    }
+}
+
+@Composable
+fun BinCountBinScreen(onBack: () -> Unit, viewModel: BinCountBinViewModel = hiltViewModel()) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state.finished) { if (state.finished) onBack() }
+    var showCamera by remember { mutableStateOf(false) }
+    var showLines by rememberSaveable { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    if (showCamera) {
+        com.d365fo.mobileops.presentation.common.scan.CameraScannerSheet(
+            onDecoded = { viewModel.onCameraDecoded(it); showCamera = false },
+            onDismiss = { showCamera = false },
+        )
+    }
+    val pending = state.pending
+    if (pending != null && pending.needsVariant) {
+        VariantPickerDialog(item = pending.item, onPick = viewModel::pickVariant, onDismiss = viewModel::cancelPending)
+    }
+    if (showLines) {
+        androidx.activity.compose.BackHandler { showLines = false }
+        BinLines(state, onClose = { showLines = false }, onRemove = viewModel::remove, onSetQuantity = viewModel::setLineQuantity)
+        return
+    }
+    val bin = state.bin
+    val recount = bin?.isRecount == true
+    val padOpen = pending != null && !pending.needsVariant && !pending.needsBatch && !pending.needsSerial
+    val place = listOf(state.location, state.binId).filter { it.isNotBlank() }.joinToString(" › ")
+    FocusScreen(
+        title = state.binId,
+        onBack = onBack,
+        counter = state.lines.size.takeIf { it > 0 }?.let { if (it == 1) "1 line" else "$it lines" },
+        band = when {
+            state.error != null -> BandState(BandKind.Bad, "Check", state.error)
+            recount && state.lines.isEmpty() && pending == null -> BandState(
+                BandKind.Warn,
+                "Recount",
+                listOfNotNull(bin?.recountAskedBy?.takeIf { it.isNotBlank() }?.let { "Asked by $it" }, "count the bin again from the start").joinToString(" - "),
+            )
+            else -> null
+        },
+        scanPill = if (bin != null) {
+            {
+                ScanPillField(
+                    label = when {
+                        pending?.needsBatch == true -> "Scan the batch number"
+                        pending?.needsSerial == true -> "Scan the serial number"
+                        else -> "Scan an item to count"
+                    },
+                    enabled = !state.busy,
+                )
+            }
+        } else {
+            null
+        },
+        topBarTrailing = {
+            Box {
+                IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "More", tint = FocusColors.ink)
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Camera scan") },
+                        leadingIcon = { Icon(Icons.Default.PhotoCamera, contentDescription = null) },
+                        enabled = !state.busy,
+                        onClick = { menuOpen = false; showCamera = true },
+                        modifier = Modifier.heightIn(min = 56.dp),
+                    )
+                }
+            }
+        },
+        actions = {
+            when {
+                bin == null -> FocusButton("Back", onClick = onBack, modifier = Modifier.weight(1f))
+                pending != null && (pending.needsBatch || pending.needsSerial) ->
+                    FocusButton("Undo", onClick = viewModel::cancelPending, icon = Icons.AutoMirrored.Filled.Undo, modifier = Modifier.weight(1f))
+                state.lines.isEmpty() -> HoldToConfirmButton(
+                    "Hold: bin is empty",
+                    onConfirm = { viewModel.finish(empty = true) },
+                    enabled = !state.busy,
+                    modifier = Modifier.weight(1f),
+                )
+                else -> {
+                    FocusButton("Lines", onClick = { showLines = true }, icon = Icons.AutoMirrored.Filled.ListAlt, enabled = !state.busy, modifier = Modifier.weight(1f))
+                    HoldToConfirmButton(
+                        if (recount) "Hold to submit recount" else "Hold to submit bin",
+                        onConfirm = { viewModel.finish(empty = false) },
+                        enabled = !state.busy,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        },
+        overlay = if (padOpen) { {
+            QuantityPadSheet(
+                initial = if (pending!!.item.serialActive) "1" else "",
+                onSet = viewModel::confirmQuantity,
+                onDismiss = viewModel::cancelPending,
+                allowDecimal = true,
+                title = "Enter the count",
+                subtitle = listOf(
+                    pending.item.itemId,
+                    listOfNotNull(
+                        pending.item.itemName.takeIf { it.isNotBlank() && !it.equals(pending.item.itemId, true) },
+                        pending.variant?.takeIf { pending.item.hasProductDimensions }?.label,
+                        pending.batchId.takeIf { it.isNotBlank() }?.let { "Batch $it" },
+                        pending.serialId.takeIf { it.isNotBlank() }?.let { "Serial $it" },
+                        pending.item.inventUnit.takeIf { it.isNotBlank() },
+                    ).joinToString(" · "),
+                ),
+            )
+        } } else {
+            null
+        },
+    ) {
+        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp))
+        val last = state.lines.firstOrNull()
+        when {
+            bin == null -> FocusCenter(caption = "Bin", code = state.binId, description = state.countId)
+            pending != null && !pending.needsVariant -> FocusCenter(
+                task = when {
+                    pending.needsBatch -> FocusTask("Scan the batch", "on the box of ${pending.item.itemId}", Icons.Outlined.QrCodeScanner)
+                    pending.needsSerial -> FocusTask("Scan the serial", "on ${pending.item.itemId}", Icons.Outlined.QrCodeScanner)
+                    else -> FocusTask("Enter the count", "how many you see", Icons.Outlined.Dialpad)
+                },
+                caption = "Item",
+                code = pending.item.itemId,
+                description = listOfNotNull(
+                    pending.item.itemName.takeIf { it.isNotBlank() && !it.equals(pending.item.itemId, ignoreCase = true) },
+                    pending.variant?.takeIf { pending.item.hasProductDimensions }?.label,
+                    pending.batchId.takeIf { it.isNotBlank() }?.let { "Batch $it" },
+                ).joinToString(" · ").ifEmpty { null },
+                unitLine = place,
+            )
+            last == null -> FocusCenter(
+                task = FocusTask(if (recount) "Recount the bin" else "Scan an item", "or hold the button if the bin is empty", Icons.Outlined.QrCodeScanner),
+                caption = "Bin",
+                code = place.ifBlank { state.binId },
+                description = listOfNotNull(state.countId, bin.description.takeIf { it.isNotBlank() }).joinToString(" · "),
+            )
+            else -> FocusCenter(
+                task = FocusTask("Scan an item", null, Icons.Outlined.QrCodeScanner, done = true),
+                caption = "Last counted",
+                code = last.itemId,
+                description = listOfNotNull(
+                    last.itemName.takeIf { it.isNotBlank() && !it.equals(last.itemId, ignoreCase = true) },
+                    OrderVariant(last.configId, last.sizeId, last.colorId, last.styleId).takeIf { v -> v != OrderVariant() }?.label,
+                    last.batchId.takeIf { it.isNotBlank() }?.let { "Batch $it" },
+                    last.serialId.takeIf { it.isNotBlank() }?.let { "Serial $it" },
+                ).joinToString(" · ").ifEmpty { null },
+                quantity = qtyText(last.quantity),
+                unitLine = listOfNotNull(last.unitId.takeIf { it.isNotBlank() }, place.takeIf { it.isNotBlank() }).joinToString(" · "),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BinLines(
+    state: BinCountBinState,
+    onClose: () -> Unit,
+    onRemove: (BinDraftLine) -> Unit,
+    onSetQuantity: (BinDraftLine, Double) -> Unit,
+) {
+    var typing by remember { mutableStateOf<BinDraftLine?>(null) }
+    var confirming by remember { mutableStateOf<BinDraftLine?>(null) }
+    confirming?.let { line ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirming = null },
+            title = { Text("Remove this line?") },
+            text = { Text("${line.itemId} · ${qtyText(line.quantity)} ${line.unitId}".trim()) },
+            confirmButton = {
+                com.d365fo.mobileops.presentation.common.components.DialogButtonRow(
+                    dismiss = { com.d365fo.mobileops.presentation.common.components.CancelOutlinedButton(onClick = { confirming = null }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text("Keep") } },
+                    confirm = { com.d365fo.mobileops.presentation.common.components.CancelButton(onClick = { confirming = null; onRemove(line) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text("Remove") } },
+                )
+            },
+        )
+    }
+    FocusScreen(
+        title = "Lines in ${state.binId}",
+        onBack = onClose,
+        counter = state.lines.size.toString(),
+        overlay = typing?.let { line ->
+            {
+                QuantityPadSheet(
+                    initial = qtyText(line.quantity),
+                    onSet = { t -> typing = null; t.toDoubleOrNull()?.let { onSetQuantity(line, it) } },
+                    onDismiss = { typing = null },
+                    allowDecimal = true,
+                    title = "Enter the count",
+                    subtitle = listOf(line.itemId, listOfNotNull(line.itemName.takeIf { it.isNotBlank() }, line.unitId.takeIf { it.isNotBlank() }).joinToString(" · ")),
+                )
+            }
+        },
+    ) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            item(key = "task") { ListTaskBox("Check the lines", TaskIcons.Lines) }
+            items(state.lines, key = { it.lineId }) { line ->
+                val editable = line.serialId.isBlank()
+                FocusLineCard(
+                    code = line.itemId,
+                    name = line.itemName,
+                    details = listOf(
+                        listOfNotNull(
+                            OrderVariant(line.configId, line.sizeId, line.colorId, line.styleId).takeIf { v -> v != OrderVariant() }?.label,
+                            line.batchId.takeIf { it.isNotBlank() }?.let { "Batch $it" },
+                            line.serialId.takeIf { it.isNotBlank() }?.let { "Serial $it" },
+                        ).joinToString(" · "),
+                    ).filter { it.isNotBlank() },
+                    quantity = qtyText(line.quantity),
+                    unit = line.unitId,
+                    canMinus = editable,
+                    canPlus = editable,
+                    onMinus = if (editable) { { if (line.quantity <= 1.0) confirming = line else onSetQuantity(line, line.quantity - 1.0) } } else null,
+                    onPlus = if (editable) { { onSetQuantity(line, line.quantity + 1.0) } } else null,
+                    onQuantityTap = if (editable) { { typing = line } } else null,
+                    onRemove = { confirming = line },
+                )
+            }
+        }
+    }
+}
+
+private fun binsText(n: Int) = if (n == 1) "1 bin" else "$n bins"
+private fun qtyText(qty: Double): String = java.math.BigDecimal.valueOf(qty).stripTrailingZeros().toPlainString()
+
+/** "2026-12-01T16:00:00.0000000+00:00" in the device's time zone: "1 Dec 20:00". */
+internal fun dueLabel(iso: String): String = runCatching {
+    java.time.format.DateTimeFormatter.ofPattern("d MMM HH:mm").withZone(java.time.ZoneId.systemDefault())
+        .format(java.time.OffsetDateTime.parse(iso).toInstant())
+}.getOrDefault(iso)

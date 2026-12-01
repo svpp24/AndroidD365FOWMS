@@ -1,0 +1,437 @@
+package com.d365fo.mobileops.data.bincount
+
+import android.content.Context
+import androidx.hilt.work.HiltWorker
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.d365fo.mobileops.data.remote.error.D365ErrorMapper
+import com.d365fo.mobileops.data.remote.interceptor.IdempotentRead
+import com.d365fo.mobileops.data.repository.WorkerSessionRepository
+import com.d365fo.mobileops.data.security.CompanyProvider
+import com.d365fo.mobileops.data.security.SecureStore
+import com.d365fo.mobileops.util.AppFailure
+import com.d365fo.mobileops.util.NetworkResult
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import retrofit2.Response
+import retrofit2.http.Body
+import retrofit2.http.POST
+import retrofit2.http.Tag
+import timber.log.Timber
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+
+// =================================================================================================
+// Bin counts made in the portal (plan phase 4). The middleware answers these itself
+// (CountBinApi): the supervisor creates a count and its bins in the portal, the handheld counts
+// each bin - or marks it empty - and sends it as a new version. Recounts come back the same way.
+// Works offline: the count is kept on the device when it is opened, each bin's lines are a draft
+// on the device, and a finished bin waits in an outbox until the middleware has it. Sending the
+// same bin again is harmless - the middleware knows it by its submission id.
+// =================================================================================================
+
+/** `HSMobileOpsCountBinSvc` - answered by the middleware, never by D365FO. */
+interface CountBinServiceApi {
+    @POST("HSMobileOpsServiceGroup/HSMobileOpsCountBinSvc/listCounts")
+    suspend fun listCounts(@Body body: BinCountServiceRequest, @Tag tag: IdempotentRead = IdempotentRead): Response<BinCountServiceResponse>
+
+    @POST("HSMobileOpsServiceGroup/HSMobileOpsCountBinSvc/getCount")
+    suspend fun getCount(@Body body: BinCountServiceRequest, @Tag tag: IdempotentRead = IdempotentRead): Response<BinCountServiceResponse>
+
+    @POST("HSMobileOpsServiceGroup/HSMobileOpsCountBinSvc/listRecounts")
+    suspend fun listRecounts(@Body body: BinCountServiceRequest, @Tag tag: IdempotentRead = IdempotentRead): Response<BinCountServiceResponse>
+
+    @POST("HSMobileOpsServiceGroup/HSMobileOpsCountBinSvc/claimBin")
+    suspend fun claimBin(@Body body: BinCountServiceRequest): Response<BinCountServiceResponse>
+
+    @POST("HSMobileOpsServiceGroup/HSMobileOpsCountBinSvc/submitBin")
+    suspend fun submitBin(@Body body: BinCountServiceRequest): Response<BinCountServiceResponse>
+}
+
+@Serializable
+data class BinCountServiceRequest(@SerialName("_request") val request: BinCountRequestBody)
+
+@Serializable
+data class BinCountRequestBody(
+    @SerialName("DataAreaId") val dataAreaId: String,
+    @SerialName("UserName") val userName: String = "",
+    @SerialName("WarehouseId") val warehouseId: String = "",
+    @SerialName("CountId") val countId: String = "",
+    @SerialName("BinId") val binId: String = "",
+    @SerialName("SubmissionId") val submissionId: String = "",
+    @SerialName("Empty") val empty: Boolean = false,
+    @SerialName("LinesJson") val linesJson: String = "",
+)
+
+@Serializable
+data class BinCountServiceResponse(
+    @SerialName("Success") val success: Boolean = false,
+    @SerialName("ErrorCode") val errorCode: String? = null,
+    @SerialName("Message") val message: String? = null,
+    @SerialName("PayloadJson") val payloadJson: String? = null,
+)
+
+/** A count of the store with work on it (listCounts). */
+@Serializable
+data class BinCount(
+    @SerialName("CountId") val countId: String = "",
+    @SerialName("Store") val store: String = "",
+    /** Blind, Hazard or WallToWall. */
+    @SerialName("Type") val type: String = "",
+    @SerialName("Description") val description: String = "",
+    @SerialName("Location") val location: String = "",
+    @SerialName("Due") val due: String = "",
+    /** Counting, WaitingForRecounts or ToReview. */
+    @SerialName("State") val state: String = "",
+    @SerialName("Bins") val bins: Int = 0,
+    @SerialName("ToCount") val toCount: Int = 0,
+    @SerialName("ToRecount") val toRecount: Int = 0,
+) {
+    val typeLabel: String get() = when (type) {
+        "WallToWall" -> "Wall to wall count"
+        "Hazard" -> "Hazard count"
+        "Blind" -> "Blind count"
+        else -> "Count"
+    }
+}
+
+/** A bin of a count, as the handheld sees it: no quantities (blind). */
+@Serializable
+data class CountBin(
+    @SerialName("BinId") val binId: String = "",
+    @SerialName("Location") val location: String = "",
+    @SerialName("Description") val description: String = "",
+    /** NotStarted, Counting, Counted, Empty, RecountRequested or Accepted. */
+    @SerialName("State") val state: String = "",
+    @SerialName("ClaimedBy") val claimedBy: String = "",
+    @SerialName("RecountAskedBy") val recountAskedBy: String = "",
+    @SerialName("Versions") val versions: Int = 0,
+) {
+    /** A bin the handheld may count now. */
+    val open: Boolean get() = state == NOT_STARTED || state == COUNTING || state == RECOUNT
+    val isRecount: Boolean get() = state == RECOUNT
+
+    companion object {
+        const val NOT_STARTED = "NotStarted"
+        const val COUNTING = "Counting"
+        const val COUNTED = "Counted"
+        const val EMPTY = "Empty"
+        const val RECOUNT = "RecountRequested"
+        const val ACCEPTED = "Accepted"
+    }
+}
+
+@Serializable
+data class BinCountDetail(
+    @SerialName("Count") val count: BinCount = BinCount(),
+    @SerialName("BinList") val bins: List<CountBin> = emptyList(),
+)
+
+/** A bin the supervisor sent back for a recount (listRecounts). */
+@Serializable
+data class RecountBin(
+    @SerialName("CountId") val countId: String = "",
+    @SerialName("BinId") val binId: String = "",
+    @SerialName("Location") val location: String = "",
+    @SerialName("Description") val description: String = "",
+    @SerialName("RecountAskedBy") val recountAskedBy: String = "",
+    /** Versions so far: the recount will be the next one. */
+    @SerialName("Recount") val versions: Int = 0,
+)
+
+/** A line as the middleware keeps it (CountLine). */
+@Serializable
+data class BinLineDto(
+    @SerialName("LineId") val lineId: String,
+    @SerialName("ItemId") val itemId: String,
+    @SerialName("ConfigId") val configId: String = "",
+    @SerialName("InventSizeId") val sizeId: String = "",
+    @SerialName("InventColorId") val colorId: String = "",
+    @SerialName("InventStyleId") val styleId: String = "",
+    @SerialName("InventBatchId") val batchId: String = "",
+    @SerialName("InventSerialId") val serialId: String = "",
+    @SerialName("WMSLocationId") val locationId: String = "",
+    @SerialName("Quantity") val quantity: Double,
+    @SerialName("UnitId") val unitId: String = "",
+)
+
+/** One line counted in a bin, kept on the device. */
+@Serializable
+data class BinDraftLine(
+    val lineId: String,
+    val itemId: String,
+    val itemName: String = "",
+    val configId: String = "",
+    val sizeId: String = "",
+    val colorId: String = "",
+    val styleId: String = "",
+    val batchId: String = "",
+    val serialId: String = "",
+    val quantity: Double,
+    val unitId: String = "",
+    val countedAt: Long = 0,
+)
+
+/** The lines of one bin counted so far on this device. */
+@Serializable
+data class BinDraft(
+    val countId: String,
+    val binId: String,
+    val lines: List<BinDraftLine> = emptyList(),
+)
+
+/** A finished bin waiting for the middleware - or refused by it ([refused] set). */
+@Serializable
+data class BinSubmission(
+    val submissionId: String,
+    val company: String,
+    val warehouseId: String,
+    val userName: String,
+    val countId: String,
+    val binId: String,
+    val location: String = "",
+    val empty: Boolean = false,
+    val lines: List<BinDraftLine> = emptyList(),
+    val queuedAt: Long = 0,
+    val attempts: Int = 0,
+    val lastError: String = "",
+    /** The middleware said no for good (bin removed, count cancelled): kept to tell the counter. */
+    val refused: String = "",
+    val wasRecount: Boolean = false,
+)
+
+@Singleton
+class BinCountRepository @Inject constructor(
+    private val api: CountBinServiceApi,
+    private val errorMapper: D365ErrorMapper,
+    private val companyProvider: CompanyProvider,
+    private val secureStore: SecureStore,
+    private val workerSession: WorkerSessionRepository,
+    @param:ApplicationContext private val context: Context,
+    private val scope: CoroutineScope,
+) {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val sendLock = Mutex()
+
+    private val _outbox = MutableStateFlow(loadOutbox())
+    /** Bins finished on this device and not yet with the middleware, and those it refused. */
+    val outbox: StateFlow<List<BinSubmission>> = _outbox.asStateFlow()
+
+    fun company(): String = companyProvider()?.takeIf { it.isNotBlank() }?.uppercase().orEmpty()
+    fun userName(): String = workerSession.session.value?.userName.orEmpty()
+
+    private fun body(
+        warehouseId: String = "",
+        countId: String = "",
+        binId: String = "",
+        company: String = company(),
+        user: String = userName(),
+    ) = BinCountServiceRequest(BinCountRequestBody(dataAreaId = company, userName = user, warehouseId = warehouseId, countId = countId, binId = binId))
+
+    /** The store's counts with work on them; kept on the device for offline. */
+    suspend fun counts(warehouseId: String): NetworkResult<List<BinCount>> =
+        errorMapper.safeCall { api.listCounts(body(warehouseId = warehouseId)) }
+            .payload(ListSerializer(BinCount.serializer()))
+            .also { r -> if (r is NetworkResult.Success) put(listKey(warehouseId), json.encodeToString(ListSerializer(BinCount.serializer()), r.data)) }
+
+    fun cachedCounts(warehouseId: String): List<BinCount>? =
+        get(listKey(warehouseId))?.let { runCatching { json.decodeFromString(ListSerializer(BinCount.serializer()), it) }.getOrNull() }
+
+    /** A count and its bins; kept on the device so it can be counted offline. */
+    suspend fun count(countId: String): NetworkResult<BinCountDetail> =
+        errorMapper.safeCall { api.getCount(body(countId = countId)) }
+            .payload(BinCountDetail.serializer())
+            .also { r -> if (r is NetworkResult.Success) saveCached(r.data) }
+
+    fun cachedCount(countId: String): BinCountDetail? =
+        get(countKey(countId))?.let { runCatching { json.decodeFromString(BinCountDetail.serializer(), it) }.getOrNull() }
+
+    private fun saveCached(detail: BinCountDetail) = put(countKey(detail.count.countId), json.encodeToString(BinCountDetail.serializer(), detail))
+
+    suspend fun recounts(warehouseId: String): NetworkResult<List<RecountBin>> =
+        errorMapper.safeCall { api.listRecounts(body(warehouseId = warehouseId)) }
+            .payload(ListSerializer(RecountBin.serializer()))
+
+    /** "Counting: name" for the others - a hint only; offline it is skipped. */
+    suspend fun claim(countId: String, binId: String): NetworkResult<Unit> =
+        errorMapper.safeCall { api.claimBin(body(countId = countId, binId = binId)) }.payload(null)
+
+    fun draft(countId: String, binId: String): BinDraft? =
+        get(draftKey(countId, binId))?.let { runCatching { json.decodeFromString(BinDraft.serializer(), it) }.getOrNull() }
+
+    fun saveDraft(draft: BinDraft) =
+        if (draft.lines.isEmpty()) secureStore.remove(draftKey(draft.countId, draft.binId))
+        else put(draftKey(draft.countId, draft.binId), json.encodeToString(BinDraft.serializer(), draft))
+
+    /** Bins of [countId] with lines on this device not finished yet. */
+    fun draftLines(countId: String, bins: List<String>): Map<String, Int> =
+        bins.mapNotNull { b -> draft(countId, b)?.lines?.size?.takeIf { it > 0 }?.let { b to it } }.toMap()
+
+    /**
+     * The bin is finished on this device: it goes into the outbox (kept across restarts), its
+     * draft is cleared, and it is sent now - or by WorkManager once there is a connection.
+     */
+    fun finish(countId: String, bin: CountBin, warehouseId: String, empty: Boolean, lines: List<BinDraftLine>, location: String) {
+        val sub = BinSubmission(
+            submissionId = UUID.randomUUID().toString(),
+            company = company(),
+            warehouseId = warehouseId,
+            userName = userName(),
+            countId = countId,
+            binId = bin.binId,
+            location = location,
+            empty = empty,
+            lines = if (empty) emptyList() else lines,
+            queuedAt = System.currentTimeMillis(),
+            wasRecount = bin.isRecount,
+        )
+        updateOutbox { it + sub }
+        secureStore.remove(draftKey(countId, bin.binId))
+        sendSoon()
+    }
+
+    /** A refused bin read by the counter: gone from the list. */
+    fun dismiss(submissionId: String) = updateOutbox { list -> list.filterNot { it.submissionId == submissionId } }
+
+    /** Sends now, and leaves a WorkManager job to finish when offline. */
+    fun sendSoon() {
+        scope.launch { runCatching { sendPending() }.onFailure { Timber.w(it, "bin send failed") } }
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            WORK_NAME,
+            ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<BinSubmitWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                .build(),
+        )
+    }
+
+    /** Sends every waiting bin. False while some could not reach the middleware (try again later). */
+    suspend fun sendPending(): Boolean = sendLock.withLock {
+        var allDone = true
+        for (sub in _outbox.value.filter { it.refused.isEmpty() }) {
+            val lines = sub.lines.mapIndexed { i, l ->
+                BinLineDto(
+                    lineId = "%05d".format(i + 1), itemId = l.itemId, configId = l.configId, sizeId = l.sizeId,
+                    colorId = l.colorId, styleId = l.styleId, batchId = l.batchId, serialId = l.serialId,
+                    locationId = sub.location, quantity = l.quantity, unitId = l.unitId,
+                )
+            }
+            val request = BinCountServiceRequest(
+                BinCountRequestBody(
+                    dataAreaId = sub.company, userName = sub.userName, warehouseId = sub.warehouseId, countId = sub.countId,
+                    binId = sub.binId, submissionId = sub.submissionId, empty = sub.empty,
+                    linesJson = if (sub.empty) "" else json.encodeToString(ListSerializer(BinLineDto.serializer()), lines),
+                ),
+            )
+            when (val r = errorMapper.safeCall { api.submitBin(request) }.payload<Unit>(null)) {
+                is NetworkResult.Success -> {
+                    updateOutbox { list -> list.filterNot { it.submissionId == sub.submissionId } }
+                    markSent(sub)
+                }
+                is NetworkResult.Error -> {
+                    val code = (r.failure as? AppFailure.BusinessRule)?.d365ErrorCode
+                    if (code in FINAL_CODES) {
+                        updateOutbox { list -> list.map { if (it.submissionId == sub.submissionId) it.copy(refused = r.failure.message) else it } }
+                    } else {
+                        allDone = false
+                        updateOutbox { list ->
+                            list.map { if (it.submissionId == sub.submissionId) it.copy(attempts = it.attempts + 1, lastError = r.failure.message) else it }
+                        }
+                    }
+                }
+                NetworkResult.Loading -> allDone = false
+            }
+        }
+        allDone
+    }
+
+    /** The device's copy of the count shows the bin as counted until it is read again. */
+    private fun markSent(sub: BinSubmission) {
+        val cached = cachedCount(sub.countId) ?: return
+        saveCached(
+            cached.copy(
+                bins = cached.bins.map {
+                    if (it.binId.equals(sub.binId, ignoreCase = true)) {
+                        it.copy(state = if (sub.empty) CountBin.EMPTY else CountBin.COUNTED, claimedBy = "", versions = it.versions + 1)
+                    } else {
+                        it
+                    }
+                },
+            ),
+        )
+    }
+
+    private fun <T> NetworkResult<BinCountServiceResponse>.payload(serializer: kotlinx.serialization.KSerializer<T>?): NetworkResult<T> =
+        when (this) {
+            is NetworkResult.Error -> this
+            NetworkResult.Loading -> NetworkResult.Error(AppFailure.Fatal("unexpected Loading"))
+            is NetworkResult.Success -> if (!data.success) {
+                NetworkResult.Error(
+                    AppFailure.BusinessRule(data.message?.takeIf { it.isNotBlank() } ?: (data.errorCode ?: "The middleware refused."), d365ErrorCode = data.errorCode),
+                )
+            } else if (serializer == null) {
+                @Suppress("UNCHECKED_CAST")
+                NetworkResult.Success(Unit as T)
+            } else {
+                runCatching { json.decodeFromString(serializer, data.payloadJson.orEmpty().ifBlank { "null" }) }
+                    .fold({ NetworkResult.Success(it) }, { NetworkResult.Error(AppFailure.Fatal("Unreadable answer from the middleware.", it)) })
+            }
+        }
+
+    @Synchronized
+    private fun updateOutbox(change: (List<BinSubmission>) -> List<BinSubmission>) {
+        val next = change(_outbox.value)
+        _outbox.value = next
+        if (next.isEmpty()) secureStore.remove(OUTBOX_KEY)
+        else put(OUTBOX_KEY, json.encodeToString(ListSerializer(BinSubmission.serializer()), next))
+    }
+
+    private fun loadOutbox(): List<BinSubmission> =
+        get(OUTBOX_KEY)?.let { runCatching { json.decodeFromString(ListSerializer(BinSubmission.serializer()), it) }.getOrNull() }.orEmpty()
+
+    private fun get(key: String): String? = runCatching { secureStore.getString(key) }.getOrNull()
+    private fun put(key: String, value: String) = secureStore.putString(key, value)
+    private fun listKey(wh: String) = "bincount::list::${company()}::${wh.uppercase()}"
+    private fun countKey(countId: String) = "bincount::count::${company()}::${countId.uppercase()}"
+    private fun draftKey(countId: String, binId: String) = "bincount::draft::${company()}::${countId.uppercase()}::${binId.uppercase()}"
+
+    companion object {
+        private const val OUTBOX_KEY = "bincount::outbox"
+        const val WORK_NAME = "bin-count-submit"
+
+        /** Answers that will not change by sending again. */
+        private val FINAL_CODES = setOf("BIN_DELETED", "COUNT_CANCELLED", "NO_COUNT", "NO_LINES", "EMPTY_WITH_LINES", "BAD_LINE", "INVALID_REQUEST")
+    }
+}
+
+/** Sends the bins waiting in the outbox once there is a connection; retried with backoff. */
+@HiltWorker
+class BinSubmitWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
+    private val repository: BinCountRepository,
+) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result =
+        if (runCatching { repository.sendPending() }.getOrDefault(false)) Result.success() else Result.retry()
+}

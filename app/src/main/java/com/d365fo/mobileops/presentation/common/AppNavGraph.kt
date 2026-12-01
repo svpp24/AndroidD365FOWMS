@@ -184,6 +184,14 @@ object Routes {
 
     /** The open and finished counts of one kind (Hazard, Wall to wall, Blind). See CountListScreen. */
     const val COUNTING_LIST = "counting/list/{type}"
+
+    /** Bin counts made in the portal: Counts (recount=0) and Recount (recount=1). */
+    const val BIN_COUNTS = "counting/bincounts?recount={recount}"
+    fun binCounts(recount: Boolean) = "counting/bincounts?recount=${if (recount) 1 else 0}"
+    const val BIN_COUNT = "counting/bincount/{countId}"
+    fun binCount(countId: String) = "counting/bincount/${android.net.Uri.encode(countId)}"
+    const val BIN_COUNT_BIN = "counting/bincount/{countId}/bin/{binId}"
+    fun binCountBin(countId: String, binId: String) = "counting/bincount/${android.net.Uri.encode(countId)}/bin/${android.net.Uri.encode(binId)}"
     fun countingList(type: com.d365fo.mobileops.data.counting.CountType) = "counting/list/${type.route}"
 
     /** A cycle count supervisor's new count (Blind, Hazard, Wall to wall). See CountCreateScreen. */
@@ -526,6 +534,40 @@ fun AppNavGraph(
                         onJournals = { kind -> navController.navigate(Routes.countingJournals(kind)) },
                         onAccuracy = { navController.navigate(Routes.COUNTING_ACCURACY) },
                         onCountType = { type -> navController.navigate(Routes.countingList(type)) },
+                        onBinCounts = { recount -> navController.navigate(Routes.binCounts(recount)) },
+                    )
+                }
+
+                composable(
+                    Routes.BIN_COUNTS,
+                    arguments = listOf(navArgument("recount") { type = NavType.StringType; nullable = true; defaultValue = "0" }),
+                ) {
+                    com.d365fo.mobileops.presentation.modules.cyclecounting.bins.BinCountListScreen(
+                        onBack = { navController.popBackStackSafely() },
+                        onCount = { countId -> navController.navigate(Routes.binCount(countId)) },
+                        onBin = { countId, binId -> navController.navigate(Routes.binCountBin(countId, binId)) },
+                    )
+                }
+
+                composable(
+                    Routes.BIN_COUNT,
+                    arguments = listOf(navArgument("countId") { type = NavType.StringType }),
+                ) {
+                    com.d365fo.mobileops.presentation.modules.cyclecounting.bins.BinCountScreen(
+                        onBack = { navController.popBackStackSafely() },
+                        onBin = { countId, binId -> navController.navigate(Routes.binCountBin(countId, binId)) },
+                    )
+                }
+
+                composable(
+                    Routes.BIN_COUNT_BIN,
+                    arguments = listOf(
+                        navArgument("countId") { type = NavType.StringType },
+                        navArgument("binId") { type = NavType.StringType },
+                    ),
+                ) {
+                    com.d365fo.mobileops.presentation.modules.cyclecounting.bins.BinCountBinScreen(
+                        onBack = { navController.popBackStackSafely() },
                     )
                 }
 

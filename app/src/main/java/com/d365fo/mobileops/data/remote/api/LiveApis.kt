@@ -707,3 +707,28 @@ class LiveCountControlServiceApi @Inject constructor(
     override suspend fun postStoreJournal(body: com.d365fo.mobileops.data.remote.dto.CountControlServiceRequest) =
         delegate.get().postStoreJournal(body)
 }
+
+/** `HSMobileOpsCountBinSvc` - bin counts made in the portal, answered by the middleware (see BinCountRepository). */
+@Singleton
+class LiveCountBinServiceApi @Inject constructor(
+    factory: D365RetrofitFactory,
+    gateway: com.d365fo.mobileops.data.security.MiddlewareGateway,
+) : com.d365fo.mobileops.data.bincount.CountBinServiceApi {
+
+    private val delegate = RebuildingApi(factory, com.d365fo.mobileops.data.bincount.CountBinServiceApi::class.java) {
+        gateway.servicesRoot()
+    }
+
+    override suspend fun listCounts(body: com.d365fo.mobileops.data.bincount.BinCountServiceRequest, tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead) =
+        delegate.get().listCounts(body, tag)
+
+    override suspend fun getCount(body: com.d365fo.mobileops.data.bincount.BinCountServiceRequest, tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead) =
+        delegate.get().getCount(body, tag)
+
+    override suspend fun listRecounts(body: com.d365fo.mobileops.data.bincount.BinCountServiceRequest, tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead) =
+        delegate.get().listRecounts(body, tag)
+
+    override suspend fun claimBin(body: com.d365fo.mobileops.data.bincount.BinCountServiceRequest) = delegate.get().claimBin(body)
+
+    override suspend fun submitBin(body: com.d365fo.mobileops.data.bincount.BinCountServiceRequest) = delegate.get().submitBin(body)
+}

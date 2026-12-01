@@ -245,6 +245,8 @@ object DemoBackend {
         )
 
         val bins = mutableListOf("A-01" to "MAIN", "A-02" to "MAIN", "B-01" to "BACK")
+        /** A portal bin count (HSMobileOpsCountBinSvc): bin -> state, versions. */
+        val portalBins = linkedMapOf("E1" to ("NotStarted" to 0), "E2" to ("NotStarted" to 0), "E3" to ("RecountRequested" to 1))
         val stages = mutableMapOf<String, String>()
         val queue = mutableListOf<JsonObject>()
         val documents = mutableMapOf<String, JsonObject>()
@@ -282,6 +284,7 @@ object DemoBackend {
             "HSMobileOpsTransferSvc" -> transfer(op, r)
             "HSMobileOpsCountRequestSvc" -> countRequest(op, r)
             "HSMobileOpsCountStageSvc" -> countStage(op, r)
+            "HSMobileOpsCountBinSvc" -> countBin(op, r)
             "HSMobileOpsCountTaskSvc" -> countTask(op, r)
             "HSMobileOpsCountingSvc" -> if (op == "listOpenJournals") ok(obj("Success" to true, "Rows" to emptyList<Any>())) else fallback(rest)
             "HSMobileOpsInquirySvc" -> inquiry(op, r)
@@ -714,6 +717,36 @@ object DemoBackend {
             ok(obj("Success" to true, "MasterId" to count.masterId, "StageId" to stageId, "Accepted" to removed, "Duplicates" to 0, "MasterType" to count.type))
         }
         else -> ok(obj("Success" to true))
+    }
+
+    /** Bin counts made in the portal - one demo count, DEMO-C-0001, with three bins. */
+    private fun countBin(op: String, r: JsonObject): Reply {
+        val bins = state.portalBins
+        val toCount = bins.values.count { it.first == "NotStarted" || it.first == "Counting" }
+        val toRecount = bins.values.count { it.first == "RecountRequested" }
+        val count = obj(
+            "CountId" to "DEMO-C-0001", "Store" to "MAIN", "Type" to "Blind", "Description" to "Demo bin count", "Location" to "MAIN",
+            "Due" to "", "State" to "Counting", "Bins" to bins.size, "ToCount" to toCount, "ToRecount" to toRecount,
+        )
+        fun payload(v: Any?) = ok(obj("Success" to true, "ErrorCode" to "", "Message" to "", "PayloadJson" to element(v).toString()))
+        return when (op) {
+            "listCounts" -> payload(listOf(count))
+            "getCount" -> payload(obj("Count" to count, "BinList" to bins.map { (b, v) ->
+                obj("BinId" to b, "Location" to "MAIN", "Description" to "", "State" to v.first, "ClaimedBy" to "",
+                    "RecountAskedBy" to if (v.first == "RecountRequested") "DEMO" else "", "Versions" to v.second)
+            }))
+            "listRecounts" -> payload(bins.filter { it.value.first == "RecountRequested" }.map { (b, v) ->
+                obj("CountId" to "DEMO-C-0001", "BinId" to b, "Location" to "MAIN", "Description" to "", "RecountAskedBy" to "DEMO", "Recount" to v.second)
+            })
+            "claimBin" -> payload(obj("BinId" to r.s("BinId"), "State" to "Counting"))
+            "submitBin" -> {
+                val b = r.s("BinId").uppercase()
+                val v = bins[b] ?: return ok(obj("Success" to false, "ErrorCode" to "BIN_DELETED", "Message" to "Bin $b was removed from this count.", "PayloadJson" to ""))
+                bins[b] = (if (r.b("Empty")) "Empty" else "Counted") to v.second + 1
+                payload(obj("BinId" to b, "Version" to v.second + 1))
+            }
+            else -> payload(null)
+        }
     }
 
     private fun countTask(op: String, r: JsonObject): Reply = when (op) {

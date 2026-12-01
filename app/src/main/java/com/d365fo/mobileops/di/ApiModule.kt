@@ -65,6 +65,12 @@ abstract class ApiModule {
 
     @Binds
     @Singleton
+    abstract fun bindCountBinServiceApi(
+        live: com.d365fo.mobileops.data.remote.api.LiveCountBinServiceApi,
+    ): com.d365fo.mobileops.data.bincount.CountBinServiceApi
+
+    @Binds
+    @Singleton
     abstract fun bindCountStageServiceApi(
         live: com.d365fo.mobileops.data.remote.api.LiveCountStageServiceApi,
     ): com.d365fo.mobileops.data.remote.api.CountStageServiceApi

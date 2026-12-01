@@ -15,6 +15,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -63,6 +65,8 @@ fun CountingHubScreen(
     onJournals: (CountKind) -> Unit,
     onAccuracy: () -> Unit,
     onCountType: (com.d365fo.mobileops.data.counting.CountType) -> Unit = {},
+    /** Bin counts made in the portal: false = Counts, true = Recount (plan phase 4, 1 Dec 2026). */
+    onBinCounts: (recount: Boolean) -> Unit = {},
 ) {
 
     // The Count menu in the Focus design (brief section 9): one row per kind of count, its name only
@@ -74,6 +78,17 @@ fun CountingHubScreen(
             // Three kinds of count only (user, 10 Nov 2026): none starts with a journal - counts go to
             // the control center and the supervisor creates the journal. Cycle count and Count
             // accuracy are no longer on this menu; the journal wall-to-wall count is gone (30 Nov 2026).
+            // Counts released in the portal, and the bins the supervisor sent back (plan phase 4).
+            com.d365fo.mobileops.presentation.common.focus.FocusListRow(
+                title = "Counts",
+                icon = Icons.Default.Inventory2, chevron = true,
+                onClick = { onBinCounts(false) },
+            )
+            com.d365fo.mobileops.presentation.common.focus.FocusListRow(
+                title = "Recount",
+                icon = Icons.Default.Replay, chevron = true,
+                onClick = { onBinCounts(true) },
+            )
             com.d365fo.mobileops.presentation.common.focus.FocusListRow(
                 title = com.d365fo.mobileops.data.counting.CountType.HAZARD.label,
                 icon = Icons.Default.ReportProblem, chevron = true,
