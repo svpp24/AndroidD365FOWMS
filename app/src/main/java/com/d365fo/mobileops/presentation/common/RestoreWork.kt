@@ -117,7 +117,7 @@ class RestoreWorkViewModel @Inject constructor(
         _state.value = _state.value.copy(busy = true)
         viewModelScope.launch {
             val ok = backup.releaseFrom(saved.deviceId, user)
-            _state.value = if (ok) RestoreState(message = "Removed from D365FO") else _state.value.copy(busy = false, message = "Couldn't reach D365FO - try again")
+            _state.value = if (ok) RestoreState(message = "Removed from the online copy") else _state.value.copy(busy = false, message = "Couldn't reach the server - try again")
         }
     }
 

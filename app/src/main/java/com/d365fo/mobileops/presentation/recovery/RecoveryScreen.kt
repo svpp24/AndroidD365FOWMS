@@ -87,8 +87,8 @@ class WorkSaveViewModel @Inject constructor(
         }
     }
 
-    fun backUp() = run("Saving to D365FO…") {
-        if (backup.backUpNow()) "Saved in D365FO" else "Couldn't reach D365FO - save to a file instead"
+    fun backUp() = run("Saving a copy online…") {
+        if (backup.backUpNow()) "Copy saved online" else "Couldn't reach the server - save to a file instead"
     }
 
     fun export(uri: Uri, pin: String) = run("Saving…") {
@@ -270,7 +270,7 @@ fun UnsentWorkPanel(viewModel: WorkSaveViewModel = hiltViewModel()) {
         state.unsent ?: "Nothing unsent on this device",
         when {
             waiting -> "Not in D365FO yet - waiting for a connection"
-            lastBackup != null -> "Copy saved in D365FO at " + com.d365fo.mobileops.util.Formatters.clockTime(lastBackup!!)
+            lastBackup != null -> "Copy saved online at " + com.d365fo.mobileops.util.Formatters.clockTime(lastBackup!!)
             else -> null
         },
     )
@@ -305,7 +305,7 @@ fun UnsentWorkPanel(viewModel: WorkSaveViewModel = hiltViewModel()) {
             com.d365fo.mobileops.presentation.common.focus.TimedResultBand(
                 com.d365fo.mobileops.presentation.common.focus.BandState(
                     com.d365fo.mobileops.presentation.common.focus.BandKind.Ok,
-                    (if (message.startsWith("Saved in D365FO")) message + " · " + com.d365fo.mobileops.util.Formatters.clockTime(System.currentTimeMillis()) else message.substringBefore(". ")),
+                    (if (message.startsWith("Copy saved online")) message + " · " + com.d365fo.mobileops.util.Formatters.clockTime(System.currentTimeMillis()) else message.substringBefore(". ")),
                     message.substringAfter(". ", "").ifBlank { state.unsent },
                     autoHideMs = 4_000L,
                 ),
@@ -330,7 +330,7 @@ fun UnsentWorkPanel(viewModel: WorkSaveViewModel = hiltViewModel()) {
         icon = androidx.compose.material.icons.Icons.Filled.FileDownload,
         subtitle = "For when D365FO can't be reached.",
         chevron = true,
-        modifier = if (failed && message.contains("D365FO")) Modifier.background(colors.infoBg.copy(alpha = 0.5f)) else Modifier,
+        modifier = if (failed && message.contains("server")) Modifier.background(colors.infoBg.copy(alpha = 0.5f)) else Modifier,
         onClick = if (state.busy) null else ({ pinFor = PinPurpose.EXPORT }),
     )
     com.d365fo.mobileops.presentation.common.focus.FocusListRow(
