@@ -86,6 +86,7 @@ fun BoxScope.QuantityPadSheet(
             .shadow(16.dp, FocusShapes.sheet)
             .clip(FocusShapes.sheet)
             .background(FocusColors.surface)
+            .topEdge(FocusColors.teal, 3.dp)
             // Taps inside the sheet must not reach the dimmed area behind it.
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .padding(FocusDimens.side),
@@ -152,7 +153,7 @@ private fun PadKey(label: String, enabled: Boolean, modifier: Modifier, onClick:
         contentAlignment = Alignment.Center,
         modifier = modifier
             .heightIn(min = WarehouseDimens.MinTouchTarget)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(0.dp))
             .background(if (set) FocusColors.action else FocusColors.padKey)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
     ) {
@@ -201,7 +202,8 @@ fun FocusListRow(
         RowState.Warn -> (icon ?: Icons.Filled.Warning) to FocusColors.warnIcon
         RowState.Plain -> icon to FocusColors.navy
     }
-    Column(modifier = modifier.fillMaxWidth()) {
+    // Carbon list: white rows on the grey page, a hairline between them.
+    Column(modifier = modifier.fillMaxWidth().background(FocusColors.surface)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -253,7 +255,7 @@ fun HamburgerButton(open: Boolean, onClick: () -> Unit, modifier: Modifier = Mod
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(48.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(0.dp))
             .background(if (open) (if (onDark) Color.White.copy(alpha = 0.18f) else FocusColors.navy) else Color.Transparent)
             .clickable(role = Role.Button, onClickLabel = if (open) "Close menu" else "Open menu", onClick = guardedClick(onClick)),
     ) {
@@ -285,8 +287,8 @@ fun FocusMenu(open: Boolean, onDismiss: () -> Unit, items: List<FocusMenuItem>) 
                     .align(Alignment.TopEnd)
                     .padding(top = 60.dp, end = 16.dp)
                     .width(250.dp)
-                    .shadow(8.dp, RoundedCornerShape(16.dp))
-                    .clip(RoundedCornerShape(16.dp))
+                    .shadow(8.dp, RoundedCornerShape(0.dp))
+                    .clip(RoundedCornerShape(0.dp))
                     .background(FocusColors.surface),
             ) {
                 items.forEachIndexed { i, item ->
@@ -351,7 +353,8 @@ fun HomeRow(
     countColor: Color = FocusColors.muted,
     iconColor: Color = FocusColors.navy,
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
+    // Carbon list: white rows on the grey page, a hairline between them.
+    Column(modifier = modifier.fillMaxWidth().background(FocusColors.surface)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),

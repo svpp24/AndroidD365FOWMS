@@ -157,7 +157,7 @@ fun AppTourOverlay(steps: List<TourStep>, targets: TourTargets, onFinish: () -> 
             modifier = cardModifier
                 .padding(horizontal = 16.dp)
                 .fillMaxWidth()
-                .background(Color.White, RoundedCornerShape(20.dp))
+                .background(Color.White, RoundedCornerShape(0.dp))
                 .padding(horizontal = 20.dp, vertical = 16.dp),
         ) {
             Text(step.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = FocusColors.navy)
@@ -182,7 +182,7 @@ fun AppTourOverlay(steps: List<TourStep>, targets: TourTargets, onFinish: () -> 
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .background(FocusColors.navy, RoundedCornerShape(14.dp))
+                        .background(FocusColors.navy, RoundedCornerShape(0.dp))
                         .clickable { if (index < steps.lastIndex) index++ else onFinish() }
                         .padding(horizontal = 24.dp, vertical = 12.dp),
                 ) {

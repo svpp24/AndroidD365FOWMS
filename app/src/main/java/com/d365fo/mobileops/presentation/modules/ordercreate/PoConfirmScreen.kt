@@ -70,11 +70,11 @@ fun PoConfirmScreen(onBack: () -> Unit, viewModel: PoConfirmViewModel = hiltView
         topBarTrailing = {
             if (detail == null) {
                 IconButton(onClick = { showCamera = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Icon(Icons.Default.PhotoCamera, contentDescription = "Camera scan", tint = com.d365fo.mobileops.presentation.common.theme.FocusColors.ink)
+                    Icon(Icons.Default.PhotoCamera, contentDescription = "Camera scan", tint = com.d365fo.mobileops.presentation.common.theme.FocusColors.onBar)
                 }
                 if (online) {
                     IconButton(onClick = viewModel::refresh, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = com.d365fo.mobileops.presentation.common.theme.FocusColors.ink)
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = com.d365fo.mobileops.presentation.common.theme.FocusColors.onBar)
                     }
                 }
             }

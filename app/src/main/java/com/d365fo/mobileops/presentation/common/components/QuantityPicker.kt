@@ -109,7 +109,7 @@ fun QuantityPicker(
                         .fillMaxWidth()
                         .focusRequester(park)
                         .focusable()
-                        .border(2.dp, WarehouseStatusColors.accent, androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                        .border(2.dp, WarehouseStatusColors.accent, androidx.compose.foundation.shape.RoundedCornerShape(0.dp))
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
                 problem?.let { Text(it, color = WarehouseStatusColors.red, style = MaterialTheme.typography.bodyMedium) }

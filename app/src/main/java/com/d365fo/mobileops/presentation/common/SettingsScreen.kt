@@ -962,7 +962,7 @@ private fun DisplayScaleRow(
         modifier = Modifier
             .padding(horizontal = SIDE)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(0.dp))
             .background(colors.divider)
             .padding(4.dp),
     ) {
@@ -976,7 +976,7 @@ private fun DisplayScaleRow(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = WarehouseDimens.MinTouchTarget)
-                    .clip(RoundedCornerShape(11.dp))
+                    .clip(RoundedCornerShape(0.dp))
                     .background(if (on) colors.surface else Color.Transparent)
                     .selectable(selected = on, role = Role.RadioButton) { onSelect(option) }
                     .wrapContentHeight(Alignment.CenterVertically),

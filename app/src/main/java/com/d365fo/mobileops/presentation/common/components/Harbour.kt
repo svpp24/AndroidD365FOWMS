@@ -72,7 +72,7 @@ import kotlinx.coroutines.launch
  * an outlined button beside a gradient one - "Hold to post" where a tap must not post by accident.
  */
 
-private val RowShape = RoundedCornerShape(12.dp)
+private val RowShape = RoundedCornerShape(0.dp)
 
 /** Runs edge to edge through a parent's side padding of [horizontal] - for the dock and tabs. */
 fun Modifier.bleed(horizontal: androidx.compose.ui.unit.Dp): Modifier = this.then(
@@ -90,7 +90,7 @@ fun ContextPill(icon: ImageVector?, text: String, modifier: Modifier = Modifier)
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(0.dp))
             .background(WarehouseStatusColors.accentDim)
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
@@ -214,9 +214,9 @@ fun StatusTag(text: String, kind: Lead) {
         letterSpacing = 0.3.sp,
         color = fg,
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(0.dp))
             .background(bg)
-            .border(1.dp, fg, RoundedCornerShape(12.dp))
+            .border(1.dp, fg, RoundedCornerShape(0.dp))
             .padding(horizontal = 7.dp, vertical = 2.dp),
     )
 }
@@ -357,7 +357,7 @@ fun ModuleCard(
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(c.fill),
+            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(0.dp)).background(c.fill),
         ) { Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp)) }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
@@ -376,9 +376,9 @@ fun ModuleCard(
                             letterSpacing = 0.3.sp,
                             color = c.fill,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(0.dp))
                                 .background(c.tint)
-                                .border(1.dp, c.fill, RoundedCornerShape(12.dp))
+                                .border(1.dp, c.fill, RoundedCornerShape(0.dp))
                                 .padding(horizontal = 7.dp, vertical = 1.dp),
                         )
                     }
@@ -430,7 +430,7 @@ fun SegmentTabs(
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(RoundedCornerShape(0.dp))
                                     .background(if (i == alertTab) WarehouseStatusColors.red else WarehouseStatusColors.accent)
                                     .padding(horizontal = 5.dp),
                             )
@@ -461,7 +461,7 @@ fun FlowDock(modifier: Modifier = Modifier, content: @Composable RowScope.() -> 
     )
 }
 
-private val DockShape = RoundedCornerShape(12.dp)
+private val DockShape = RoundedCornerShape(0.dp)
 
 /** The dock's secondary button: accent outline, accent label. */
 @Composable

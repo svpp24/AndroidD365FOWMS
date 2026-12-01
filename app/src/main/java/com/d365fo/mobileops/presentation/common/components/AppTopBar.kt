@@ -57,7 +57,8 @@ fun AppTopBar(
     menuItems: (@Composable ColumnScope.(close: () -> Unit) -> Unit)? = null,
 ) {
     // Focus design: the page colour, ink icons and the 18sp bold title (brief section 6).
-    Column(modifier = modifier.background(com.d365fo.mobileops.presentation.common.theme.FocusColors.page)) {
+    // Carbon header (user, 1 Dec 2026): navy, white text and icons, a 3dp teal edge.
+    Column(modifier = modifier.background(com.d365fo.mobileops.presentation.common.theme.FocusColors.navy)) {
         // Not Material3's TopAppBar: that one has a fixed height, so a title that wraps was cut
         // off. [expandedHeight] is the bar's minimum here, and a long title grows it instead of
         // being truncated. Spacing follows Material's: 4dp at both ends, the title 16dp from the
@@ -70,7 +71,7 @@ fun AppTopBar(
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CompositionLocalProvider(LocalContentColor provides com.d365fo.mobileops.presentation.common.theme.FocusColors.ink) {
+            CompositionLocalProvider(LocalContentColor provides com.d365fo.mobileops.presentation.common.theme.FocusColors.onBar) {
                 NavigationSlot(navigationIcon)
             }
             Box(
@@ -80,13 +81,13 @@ fun AppTopBar(
                     .semantics { heading() },
             ) {
                 CompositionLocalProvider(
-                    LocalContentColor provides com.d365fo.mobileops.presentation.common.theme.FocusColors.ink,
+                    LocalContentColor provides com.d365fo.mobileops.presentation.common.theme.FocusColors.onBar,
                     LocalTextStyle provides com.d365fo.mobileops.presentation.common.theme.FocusType.topBarTitle,
                 ) {
                     title()
                 }
             }
-            CompositionLocalProvider(LocalContentColor provides com.d365fo.mobileops.presentation.common.theme.FocusColors.ink) {
+            CompositionLocalProvider(LocalContentColor provides com.d365fo.mobileops.presentation.common.theme.FocusColors.onBar) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     status()
                     // Online/offline at a glance on every screen - see ConnectionIcon.
@@ -97,7 +98,7 @@ fun AppTopBar(
                 }
             }
         }
-        HorizontalDivider(color = com.d365fo.mobileops.presentation.common.theme.FocusColors.divider)
+        HorizontalDivider(color = com.d365fo.mobileops.presentation.common.theme.FocusColors.teal, thickness = 3.dp)
     }
 }
 

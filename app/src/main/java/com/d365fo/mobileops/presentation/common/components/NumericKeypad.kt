@@ -78,7 +78,7 @@ private fun KeypadButton(
         modifier = modifier
             .heightIn(min = 52.dp)
             // Harbour: soft grey filled keys, no outline.
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(0.dp))
             .background(WarehouseStatusColors.surface2)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,

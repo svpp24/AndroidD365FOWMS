@@ -80,9 +80,9 @@ fun FocusLineCard(
             val box = Modifier
                 .widthIn(min = 64.dp)
                 .heightIn(min = 44.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(0.dp))
                 .background(FocusColors.surface)
-                .border(1.5.dp, if (onQuantityTap != null) FocusColors.navy else FocusColors.divider, RoundedCornerShape(8.dp))
+                .border(1.5.dp, if (onQuantityTap != null) FocusColors.navy else FocusColors.divider, RoundedCornerShape(0.dp))
                 .then(if (onQuantityTap != null) Modifier.clickable(role = Role.Button, onClickLabel = "Type the quantity", onClick = onQuantityTap) else Modifier)
                 .padding(horizontal = 12.dp, vertical = 10.dp)
             Text(quantity, style = FocusType.rowTitle, color = FocusColors.navy, textAlign = TextAlign.Center, modifier = box)
@@ -103,7 +103,7 @@ fun FocusLineCard(
 
 @Composable
 private fun StepButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(0.dp)
     Icon(
         icon,
         contentDescription = label,
@@ -143,9 +143,9 @@ fun MiniStepper(
             modifier = Modifier
                 .widthIn(min = 52.dp)
                 .heightIn(min = 44.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(0.dp))
                 .background(if (highlighted) FocusColors.taskBg else FocusColors.surface)
-                .border(1.dp, if (highlighted) FocusColors.navy else FocusColors.divider, RoundedCornerShape(8.dp))
+                .border(1.dp, if (highlighted) FocusColors.navy else FocusColors.divider, RoundedCornerShape(0.dp))
                 .clickable(role = Role.Button, onClickLabel = "Type the quantity", onClick = onTap)
                 .padding(horizontal = 8.dp, vertical = 12.dp),
         )

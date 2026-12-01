@@ -175,8 +175,8 @@ internal fun SyncStatusSection(viewModel: SyncStatusViewModel = hiltViewModel())
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp)
-                .background(FocusColors.surface, RoundedCornerShape(12.dp))
-                .border(1.dp, FocusColors.divider, RoundedCornerShape(12.dp))
+                .background(FocusColors.surface, RoundedCornerShape(0.dp))
+                .border(1.dp, FocusColors.divider, RoundedCornerShape(0.dp))
                 .padding(14.dp),
         ) {
             val lastAt = status.lastAt
@@ -347,7 +347,7 @@ private fun SyncRow(icon: ImageVector, title: String, detail: String, time: Stri
                 pill,
                 style = FocusType.pill,
                 color = FocusColors.warnText,
-                modifier = Modifier.background(FocusColors.warnBg, RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
+                modifier = Modifier.background(FocusColors.warnBg, RoundedCornerShape(0.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
             )
         } else if (time != null) {
             Text(time, style = FocusType.rowDetail, color = FocusColors.muted)

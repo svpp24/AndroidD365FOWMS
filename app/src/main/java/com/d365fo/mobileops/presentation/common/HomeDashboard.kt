@@ -67,7 +67,7 @@ private val HeroBox = Color.White.copy(alpha = 0.19f)
 private val HeroBoxTeal = Color(0xFFF2B544).copy(alpha = 0.55f)
 private val HeroLift = Color.White.copy(alpha = 0.24f)
 private val HeroWheel = Color.White.copy(alpha = 0.34f)
-private val CardShape = RoundedCornerShape(10.dp)
+private val CardShape = RoundedCornerShape(0.dp)
 
 /**
  * "Hello Abdul" with the worker's initials - the tabs' top bar title. With [onWarehouse], the
@@ -83,7 +83,7 @@ internal fun HomeGreeting(onWarehouse: (() -> Unit)? = null, viewModel: Warehous
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(WarehouseStatusColors.accentGradient),
+            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(0.dp)).background(WarehouseStatusColors.accentGradient),
         ) {
             Text(initials.ifBlank { "?" }, color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold)
         }
@@ -223,7 +223,7 @@ internal fun TipsRow(modifier: Modifier = Modifier) {
                     .background(Color.White)
                     .padding(12.dp),
             ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(34.dp).background(tip.tint, RoundedCornerShape(9.dp))) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(34.dp).background(tip.tint, RoundedCornerShape(0.dp))) {
                     Icon(tip.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -280,7 +280,7 @@ internal fun ServiceCard(
             .padding(12.dp),
     ) {
         // Badge above the title: beside it, "Inventory management" broke mid-word (20 Oct).
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(32.dp).background(tint, RoundedCornerShape(8.dp))) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(32.dp).background(tint, RoundedCornerShape(0.dp))) {
             Icon(module.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
         }
         Text(
@@ -300,7 +300,7 @@ internal fun ServiceCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 40.dp)
-                .border(1.5.dp, if (usable) WarehouseStatusColors.accent else WarehouseStatusColors.border, RoundedCornerShape(8.dp)),
+                .border(1.5.dp, if (usable) WarehouseStatusColors.accent else WarehouseStatusColors.border, RoundedCornerShape(0.dp)),
         ) {
             Text(
                 text = when {

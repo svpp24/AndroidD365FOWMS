@@ -54,7 +54,7 @@ fun QuickNotice(message: QuickNoticeMessage?, onShown: () -> Unit, durationMs: L
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .padding(horizontal = 16.dp)
-                .background(if (message.hint) WarehouseStatusColors.amber else WarehouseStatusColors.green, RoundedCornerShape(24.dp))
+                .background(if (message.hint) WarehouseStatusColors.amber else WarehouseStatusColors.green, RoundedCornerShape(0.dp))
                 .padding(horizontal = 18.dp, vertical = 12.dp),
         ) {
             Icon(if (message.hint) Icons.Default.Info else Icons.Default.CheckCircle, contentDescription = null, tint = Color.White)

@@ -271,7 +271,7 @@ internal fun FocusHomeLayout(
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
                             color = FocusColors.surface,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(0.dp))
                                 .background(LogoOrange)
                                 .padding(horizontal = 9.dp, vertical = 5.dp),
                         )
@@ -442,8 +442,8 @@ internal fun StatusAvatar(initials: String, tag: String, online: Boolean, modifi
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .offset(x = 10.dp, y = 6.dp)
-                    .border(2.dp, FocusColors.page, androidx.compose.foundation.shape.RoundedCornerShape(7.dp))
-                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(7.dp))
+                    .border(2.dp, FocusColors.page, androidx.compose.foundation.shape.RoundedCornerShape(0.dp))
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(0.dp))
                     .background(FocusColors.action)
                     .padding(horizontal = 6.dp, vertical = 1.dp),
             )

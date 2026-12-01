@@ -66,7 +66,7 @@ fun PoOfTodayScreen(
         },
         topBarTrailing = {
             IconButton(onClick = viewModel::refresh, enabled = !state.busy, modifier = Modifier.heightIn(min = 48.dp)) {
-                Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = FocusColors.ink)
+                Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = FocusColors.onBar)
             }
         },
     ) {

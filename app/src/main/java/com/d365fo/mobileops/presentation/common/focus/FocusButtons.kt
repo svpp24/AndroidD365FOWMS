@@ -88,7 +88,7 @@ fun FocusButton(
     primary: Boolean = false,
     icon: ImageVector? = null,
     enabled: Boolean = true,
-    contentColor: Color = if (primary) FocusColors.surface else FocusColors.navy,
+    contentColor: Color = if (primary) FocusColors.surface else FocusColors.link,
     /** Three buttons in a row on a phone: no icon, less padding, so labels never break mid-word. */
     compact: Boolean = false,
 ) {
@@ -101,9 +101,10 @@ fun FocusButton(
             .then(if (inRow) Modifier.fillMaxHeight() else Modifier)
             .heightIn(min = FocusDimens.button)
             .alpha(if (enabled) 1f else 0.45f)
-            .then(if (primary) Modifier else Modifier.shadow(2.dp, FocusShapes.button))
             .clip(FocusShapes.button)
             .background(bg)
+            // Carbon secondary: white with a 1dp edge in the text colour, no shadow.
+            .then(if (primary) Modifier else Modifier.border(1.dp, contentColor, FocusShapes.button))
             .clickable(enabled = enabled, role = Role.Button, onClick = guardedClick(onClick))
             .padding(horizontal = if (compact) 8.dp else 16.dp, vertical = 8.dp),
     ) {
@@ -220,7 +221,9 @@ fun ScanPill(
             .heightIn(min = FocusDimens.scanPill)
             .alpha(if (enabled) 1f else 0.45f)
             .clip(FocusShapes.pill)
-            .background(if (onPanel) FocusColors.surface else FocusColors.divider)
+            // Carbon scan field: pale teal, a 2dp teal underline.
+            .background(if (onPanel) FocusColors.surface else FocusColors.tealBg)
+            .bottomEdge(FocusColors.teal, 2.dp)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Type a code", onClick = guardedClick(onTap))
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
@@ -241,4 +244,4 @@ internal fun Modifier.typingPill(): Modifier = this
     .heightIn(min = FocusDimens.scanPill)
     .clip(FocusShapes.pill)
     .background(FocusColors.surface)
-    .border(3.dp, FocusColors.action, FocusShapes.pill)
+    .border(2.dp, FocusColors.action, FocusShapes.pill)

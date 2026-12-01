@@ -127,15 +127,18 @@ fun FlowTopBar(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
+            // Carbon header: navy, a 3dp teal edge under it, white text and icons.
+            .background(FocusColors.navy)
+            .bottomEdge(FocusColors.teal, 3.dp)
             .heightIn(min = FocusDimens.topBar)
-            .padding(horizontal = 8.dp),
+            .padding(start = 8.dp, end = 8.dp, bottom = 3.dp),
     ) {
         if (onBack != null) {
             IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Back",
-                    tint = FocusColors.ink,
+                    tint = FocusColors.onBar,
                     modifier = Modifier.size(26.dp),
                 )
             }
@@ -145,7 +148,7 @@ fun FlowTopBar(
         Text(
             title.breakAfterHyphens(),
             style = FocusType.topBarTitle,
-            color = FocusColors.ink,
+            color = FocusColors.onBar,
             modifier = Modifier
                 .weight(1f)
                 .padding(vertical = 8.dp)
@@ -155,12 +158,14 @@ fun FlowTopBar(
             Text(
                 it,
                 style = FocusType.topBarCounter,
-                color = FocusColors.ink,
+                color = FocusColors.onBar,
                 textAlign = TextAlign.End,
                 modifier = Modifier.padding(start = 8.dp, end = 12.dp),
             )
         }
-        trailing?.invoke(this)
+        trailing?.let { t ->
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides FocusColors.onBar) { t(this) }
+        }
     }
 }
 

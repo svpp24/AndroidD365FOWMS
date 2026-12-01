@@ -55,7 +55,7 @@ fun FocusSearchField(
     val shell = if (focused) {
         Modifier.clip(FocusShapes.pill).background(FocusColors.surface).border(3.dp, FocusColors.action, FocusShapes.pill)
     } else {
-        Modifier.clip(FocusShapes.pill).background(FocusColors.divider)
+        Modifier.clip(FocusShapes.pill).background(FocusColors.surface).bottomEdge(FocusColors.iconMuted, 1.dp)
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,

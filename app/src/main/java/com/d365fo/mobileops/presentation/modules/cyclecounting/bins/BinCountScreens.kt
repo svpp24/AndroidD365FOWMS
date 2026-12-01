@@ -176,7 +176,7 @@ fun BinCountListScreen(
             else -> null
         },
         topBarTrailing = {
-            IconButton(onClick = viewModel::refresh) { Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = FocusColors.ink) }
+            IconButton(onClick = viewModel::refresh) { Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = FocusColors.onBar) }
         },
     ) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
@@ -411,10 +411,10 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String) -
         },
         topBarTrailing = {
             IconButton(onClick = { showCamera = true }, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Default.PhotoCamera, contentDescription = "Camera scan", tint = FocusColors.ink)
+                Icon(Icons.Default.PhotoCamera, contentDescription = "Camera scan", tint = FocusColors.onBar)
             }
             IconButton(onClick = viewModel::refresh, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = FocusColors.ink)
+                Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = FocusColors.onBar)
             }
         },
     ) {
@@ -832,7 +832,7 @@ fun BinCountBinScreen(onBack: () -> Unit, viewModel: BinCountBinViewModel = hilt
         topBarTrailing = {
             Box {
                 IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "More", tint = FocusColors.ink)
+                    Icon(Icons.Default.MoreVert, contentDescription = "More", tint = FocusColors.onBar)
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(

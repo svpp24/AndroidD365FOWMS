@@ -95,7 +95,9 @@ fun ResultBand(
             .padding(horizontal = FocusDimens.side)
             .fillMaxWidth()
             .clip(FocusShapes.band)
-            .background(look.bg),
+            .background(look.bg)
+            // Carbon note: a 3dp edge in the kind's colour.
+            .leftEdge(if (state.kind == BandKind.Warn) FocusColors.warnEdge else look.iconTint, 3.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -333,22 +335,25 @@ private fun ColumnScope.TaskCenter(
 fun FocusTaskBox(task: FocusTask, modifier: Modifier = Modifier) {
     val boxBg = when { task.warn -> FocusColors.warnBg; task.done -> FocusColors.okBg; else -> FocusColors.taskBg }
     val iconTint = when { task.warn -> FocusColors.warnIcon; task.done -> FocusColors.okIcon; else -> FocusColors.action }
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+    val edge = when { task.warn -> FocusColors.warnEdge; task.done -> FocusColors.okIcon; else -> FocusColors.teal }
+    // Carbon task: white, a 4dp teal edge on the left, the orange icon beside the title.
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier
                 .fillMaxWidth()
                 .clip(FocusShapes.band)
                 .background(boxBg)
+                .leftEdge(edge, 4.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite }
-                .padding(horizontal = 16.dp, vertical = 20.dp),
+                .padding(start = 18.dp, end = 14.dp, top = 14.dp, bottom = 14.dp),
         ) {
-            Icon(task.icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(34.dp))
+            Icon(task.icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(30.dp))
             Text(
                 task.title,
                 style = FocusType.taskTitle,
-                color = FocusColors.navy,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 6.dp),
+                color = FocusColors.ink,
+                modifier = Modifier.weight(1f),
             )
             // Title only (user, 17 Nov 2026): anything worth knowing goes in the card under it.
         }

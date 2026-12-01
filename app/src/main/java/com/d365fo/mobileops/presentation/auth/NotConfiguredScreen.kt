@@ -205,7 +205,7 @@ private fun TryOtherProfilesHint() {
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
             .offset(x = if (still) 0.dp else nudge.dp)
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(0.dp))
             .background(FocusColors.infoBg)
             .padding(horizontal = 12.dp, vertical = 7.dp),
     ) {

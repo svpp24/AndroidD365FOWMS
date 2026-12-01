@@ -52,7 +52,7 @@ fun heroFieldColors() = OutlinedTextFieldDefaults.colors(
     cursorColor = WarehouseStatusColors.accent,
 )
 
-val HeroFieldShape = RoundedCornerShape(10.dp)
+val HeroFieldShape = RoundedCornerShape(0.dp)
 
 /** The round accent "enter" badge at the end of a hero field - purely a visual cue; the field
  * around it is what takes the tap. */
@@ -62,7 +62,7 @@ fun HeroEnterBadge() {
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(38.dp)
-            .background(WarehouseStatusColors.accent, RoundedCornerShape(8.dp)),
+            .background(WarehouseStatusColors.accent, RoundedCornerShape(0.dp)),
     ) {
         Icon(
             Icons.AutoMirrored.Filled.KeyboardReturn,
@@ -139,7 +139,7 @@ private fun HeroLink(icon: androidx.compose.ui.graphics.vector.ImageVector, labe
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(0.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .heightIn(min = 44.dp)
             .padding(horizontal = 4.dp),

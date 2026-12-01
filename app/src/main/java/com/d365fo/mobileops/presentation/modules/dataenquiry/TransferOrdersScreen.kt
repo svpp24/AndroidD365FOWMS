@@ -158,7 +158,7 @@ fun TransferOrdersScreen(
         },
         topBarTrailing = {
             IconButton(onClick = { viewModel.refresh(fresh = true) }, enabled = !state.busy, modifier = Modifier.heightIn(min = 48.dp)) {
-                Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = com.d365fo.mobileops.presentation.common.theme.FocusColors.ink)
+                Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = com.d365fo.mobileops.presentation.common.theme.FocusColors.onBar)
             }
         },
     ) {

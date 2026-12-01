@@ -255,7 +255,7 @@ private fun PictureThumb(file: java.io.File, onOpen: () -> Unit, onRemove: () ->
         Box(
             modifier = Modifier
                 .size(width = 72.dp, height = 100.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(0.dp))
                 .background(FocusColors.divider)
                 .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "See picture", onClick = onOpen),
         ) {
@@ -289,7 +289,7 @@ private fun AddPictureTile(enabled: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .padding(top = 8.dp)
             .size(width = 72.dp, height = 100.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(0.dp))
             .background(FocusColors.infoBg.copy(alpha = 0.5f))
             .drawBehind {
                 drawRoundRect(

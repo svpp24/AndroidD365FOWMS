@@ -44,22 +44,24 @@ import com.d365fo.mobileops.data.security.DisplayScale
 // navy brand, orange action, and fixed ok/bad/warn/info bands. The base colours below are the
 // Focus tokens, so every screen picks the new look up through the Material roles and
 // [WarehouseStatusColors]; [FocusColors] names each token for the Focus components.
-private val Bg = Color(0xFFF8FAFC) // page
+// Carbon (user, 1 Dec 2026: mocks app-carbon-look / app-carbon-all-screens): grey 10 page,
+// white layers, grey 100 text, square corners.
+private val Bg = Color(0xFFF4F4F4) // page
 private val Surface = Color(0xFFFFFFFF) // surface
 // The number-pad keys and quiet tiles in the Focus mock-ups.
-private val Surface2 = Color(0xFFF1F5F9)
+private val Surface2 = Color(0xFFF4F4F4)
 // Field outlines and card edges: slate, a step darker than the divider so an input still reads as
 // one under warehouse lighting (the divider alone, #E2E8F0, all but disappears on the page).
-private val Border = Color(0xFFCBD5E1)
-private val Green = Color(0xFF16A34A) // okIcon
-private val GreenDim = Color(0xFFDCFCE7) // okBg
-private val Amber = Color(0xFFD97706) // warnIcon
-private val AmberDim = Color(0xFFFEF3C7) // warnBg
-private val Red = Color(0xFFDC2626) // badIcon
-private val RedDim = Color(0xFFFEE2E2) // badBg
-private val Text1 = Color(0xFF1E293B) // ink
-private val Text2 = Color(0xFF334155) // inkSoft
-private val Text3 = Color(0xFF475569) // muted
+private val Border = Color(0xFF8D8D8D)
+private val Green = Color(0xFF24A148) // okIcon
+private val GreenDim = Color(0xFFDEFBE6) // okBg
+private val Amber = Color(0xFF8E6A00) // warnIcon
+private val AmberDim = Color(0xFFFFF8E1) // warnBg
+private val Red = Color(0xFFDA1E28) // badIcon
+private val RedDim = Color(0xFFFFF1F1) // badBg
+private val Text1 = Color(0xFF161616) // ink
+private val Text2 = Color(0xFF393939) // inkSoft
+private val Text3 = Color(0xFF525252) // muted
 
 /**
  * The one thing a worker can personalise: which accent colour reads as "this app" to them.
@@ -348,12 +350,13 @@ private fun warehouseTypography(scale: Float) = Typography(
  * one of these five tokens; buttons and hand-built surfaces use [WarehouseDimens.CardCorner]
  * instead, which is kept in step with `medium` here.
  */
+// Carbon: square corners everywhere (user, 1 Dec 2026).
 private val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(20.dp),
+    extraSmall = RoundedCornerShape(0.dp),
+    small = RoundedCornerShape(0.dp),
+    medium = RoundedCornerShape(0.dp),
+    large = RoundedCornerShape(0.dp),
+    extraLarge = RoundedCornerShape(0.dp),
 )
 
 /** Unscaled bases for [WarehouseDimens.MinTouchTarget]/[WarehouseDimens.StepperButton] - see
@@ -379,7 +382,7 @@ object WarehouseDimens {
     /** Card/button corner - see [AppShapes]. Kept as its own token: call sites that build a
      * shape by hand (`RoundedCornerShape(WarehouseDimens.CardCorner)`, for a `Box`/custom-drawn
      * surface Material's own `Shapes` slots never reach, and the button wrappers) all follow it. */
-    val CardCorner = 12.dp
+    val CardCorner = 0.dp
 
     /** Same `mutableStateOf` treatment as [MinTouchTarget], and the same reason. */
     var StepperButton by mutableStateOf(BaseStepperButton)
@@ -443,39 +446,50 @@ fun D365MobileTheme(
  * the chevron / open-line circle and the menu backdrop of the Focus mock-ups.
  */
 object FocusColors {
-    val page = Color(0xFFF8FAFC)
+    // Carbon tokens (user, 1 Dec 2026): app-carbon-look.html / app-carbon-all-screens.html.
+    val page = Color(0xFFF4F4F4)
     val surface = Color(0xFFFFFFFF)
-    val ink = Color(0xFF1E293B)
-    val inkSoft = Color(0xFF334155)
-    val muted = Color(0xFF475569)
-    val caption = Color(0xFF64748B)
-    val divider = Color(0xFFE2E8F0)
-    val navy = Color(0xFF1E3A8A)
-    val navyDim = Color(0xFFDBEAFE)
-    val navyText = Color(0xFFBFDBFE)
+    val ink = Color(0xFF161616)
+    val inkSoft = Color(0xFF393939)
+    val muted = Color(0xFF525252)
+    val caption = Color(0xFF6F6F6F)
+    val divider = Color(0xFFE0E0E0)
+    /** The header and On-hand panel: Carbon's deep navy. */
+    val navy = Color(0xFF00203E)
+    val navyDim = Color(0xFFEDF5FF)
+    val navyText = Color(0xFFA8C4DD)
+    /** Links and secondary buttons. */
+    val link = Color(0xFF1E3A8A)
+    /** The header's teal edge, the scan field's underline, the task box's edge, the selected tab. */
+    val teal = Color(0xFF00A5A4)
+    val tealBg = Color(0xFFE8F7F7)
+    /** Text and icons on the navy header. */
+    val onBar = Color(0xFFFFFFFF)
+    val barSub = Color(0xFFA8B8C8)
     val action = Color(0xFFEA6A12)
-    /** The task box (FocusTask): a light tint of [action], and its detail line. */
-    val taskBg = Color(0xFFFDF0E7)
-    val taskText = Color(0xFF8A4512)
+    /** The task box (FocusTask): white, with the teal edge, and its detail line. */
+    val taskBg = Color(0xFFFFFFFF)
+    val taskText = Color(0xFF525252)
 
-    val okBg = Color(0xFFDCFCE7)
-    val okIcon = Color(0xFF16A34A)
-    val okText = Color(0xFF14532D)
-    val badBg = Color(0xFFFEE2E2)
-    val badIcon = Color(0xFFDC2626)
-    val badText = Color(0xFF7F1D1D)
-    val warnBg = Color(0xFFFEF3C7)
-    val warnIcon = Color(0xFFD97706)
-    val warnText = Color(0xFF78350F)
-    val infoBg = Color(0xFFDBEAFE)
+    val okBg = Color(0xFFDEFBE6)
+    val okIcon = Color(0xFF24A148)
+    val okText = Color(0xFF0E6027)
+    val badBg = Color(0xFFFFF1F1)
+    val badIcon = Color(0xFFDA1E28)
+    val badText = Color(0xFFA2191F)
+    val warnBg = Color(0xFFFFF8E1)
+    val warnIcon = Color(0xFF8E6A00)
+    val warnEdge = Color(0xFFF1C21B)
+    val warnText = Color(0xFF684E00)
+    val infoBg = Color(0xFFEFF6FF)
     val infoIcon = Color(0xFF1E3A8A)
     val infoText = Color(0xFF1E3A8A)
 
-    val availableQty = Color(0xFF15803D)
+    val availableQty = Color(0xFF198038)
 
-    val padKey = Color(0xFFF1F5F9)
-    val iconMuted = Color(0xFF94A3B8)
-    val scrim = Color(0xFF0F172A).copy(alpha = 0.35f)
+    val padKey = Color(0xFFF4F4F4)
+    val iconMuted = Color(0xFF8D8D8D)
+    val scrim = Color(0xFF161616).copy(alpha = 0.5f)
 }
 
 /**
@@ -514,42 +528,43 @@ object FocusType {
         lineHeight = (size * scale).sp,
     )
 
-    val topBarTitle get() = nunito(18f, FontWeight.Bold)
-    val topBarCounter get() = nunito(17f, FontWeight.Bold)
-    val bandTitle get() = nunito(19f, FontWeight.ExtraBold, line = 1.2f)
+    val topBarTitle get() = nunito(18f, FontWeight.SemiBold)
+    val topBarCounter get() = nunito(17f, FontWeight.SemiBold)
+    val bandTitle get() = nunito(19f, FontWeight.SemiBold, line = 1.2f)
     /** The task box's words - the biggest text on a flow screen (FocusTask). */
-    val taskTitle get() = nunito(28f, FontWeight.ExtraBold, line = 1.2f)
+    val taskTitle get() = nunito(24f, FontWeight.SemiBold, line = 1.2f)
     val bandDetail get() = nunito(14f, FontWeight.SemiBold, line = 1.3f)
-    val caption get() = nunito(14f, FontWeight.Bold, spacing = 1.4f)
+    val caption get() = nunito(14f, FontWeight.SemiBold, spacing = 1.4f)
     val code get() = code(50f)
     val description get() = nunito(19f, FontWeight.SemiBold)
     val bigQuantity get() = code(96f)
-    val unitLine get() = nunito(15f, FontWeight.Bold)
-    val rowTitle get() = nunito(19f, FontWeight.Bold)
+    val unitLine get() = nunito(15f, FontWeight.SemiBold)
+    val rowTitle get() = nunito(19f, FontWeight.SemiBold)
     val rowCode get() = code(26f)
     val rowCount get() = code(30f)
     val rowDetail get() = nunito(14f, FontWeight.SemiBold)
     /** A row's right-hand value when it is a word ("Ship", "Picked") rather than a number. */
-    val rowWord get() = nunito(16f, FontWeight.Bold)
-    val button get() = nunito(18f, FontWeight.Bold)
+    val rowWord get() = nunito(16f, FontWeight.SemiBold)
+    val button get() = nunito(18f, FontWeight.Medium)
     val pill get() = nunito(17f, FontWeight.SemiBold)
-    val remaining get() = nunito(17f, FontWeight.Bold)
-    val homeRow get() = nunito(20f, FontWeight.Bold)
-    val panelTitle get() = nunito(24f, FontWeight.ExtraBold)
+    val remaining get() = nunito(17f, FontWeight.SemiBold)
+    val homeRow get() = nunito(20f, FontWeight.SemiBold)
+    val panelTitle get() = nunito(24f, FontWeight.SemiBold)
     val panelSubtitle get() = nunito(15f, FontWeight.SemiBold)
-    val menuItem get() = nunito(19f, FontWeight.Bold)
+    val menuItem get() = nunito(19f, FontWeight.SemiBold)
     val holdHint get() = nunito(13f, FontWeight.SemiBold)
     val padNumber get() = code(72f)
-    val padKey get() = nunito(22f, FontWeight.Bold)
-    val fieldValue get() = nunito(20f, FontWeight.Bold)
+    val padKey get() = nunito(22f, FontWeight.SemiBold)
+    val fieldValue get() = nunito(20f, FontWeight.SemiBold)
 }
 
 /** The Focus shapes (brief section 5): buttons and bands 16dp, Home panel 24dp, the scan pill
  *  fully rounded, bottom sheets 24dp at the top. */
 object FocusShapes {
-    val button = RoundedCornerShape(16.dp)
-    val band = RoundedCornerShape(16.dp)
-    val panel = RoundedCornerShape(24.dp)
-    val pill = RoundedCornerShape(percent = 50)
-    val sheet = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    // Carbon: square (user, 1 Dec 2026).
+    val button = RoundedCornerShape(0.dp)
+    val band = RoundedCornerShape(0.dp)
+    val panel = RoundedCornerShape(0.dp)
+    val pill = RoundedCornerShape(0.dp)
+    val sheet = RoundedCornerShape(0.dp)
 }
