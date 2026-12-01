@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api.js'
-import { Chip, LoadError, Loaded, Pill } from '../components.jsx'
+import { Chip, Confirm, LoadError, Loaded, Pill } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { REVIEW_BIN_STATE, typeLabel, money } from '../labels.js'
 
@@ -26,10 +26,12 @@ export default function Review({ company, route, go, say, run }) {
   const q = useLoad(() => api.count(company, route.id), [company, route.id], { refreshMs: 20000 })
   const [sel, setSel] = useState(new Set())
   const [busy, setBusy] = useState(false)
+  const [ask, setAsk] = useState(null)
   const act = async (fn, ok) => { setBusy(true); const r = await run(fn, ok); setBusy(false); q.reload(); return r }
 
   return (<>
     <div className="crumb"><a onClick={() => go('queue')}>To review</a> › {route.id}</div>
+    <Confirm ask={ask} onClose={() => setAsk(null)} />
     <Loaded q={q}>{({ count: c, bins }) => {
       const st = c.state
       const live = bins.filter((b) => b.state !== 'Deleted')
@@ -48,7 +50,7 @@ export default function Review({ company, route, go, say, run }) {
         {st === 'Counting' && <div className="warn mb">Still counting.</div>}
         <div className="card"><header><h2>Bins</h2><span className="grow" />
           <button className="btn v" disabled={busy || !picked.length} onClick={() => recount(picked)}>Recount selected ({picked.length})</button>
-          <button className="btn v" disabled={busy || !live.some((b) => CAN_PICK.includes(b.state))} onClick={() => { if (confirm(`Ask for a recount of every bin in ${c.countId}?`)) recount(null) }}>Recount all bins</button>
+          <button className="btn v" disabled={busy || !live.some((b) => CAN_PICK.includes(b.state))} onClick={() => setAsk({ title: `Recount every bin in ${c.countId}?`, text: 'Every bin goes back to the handhelds to be counted again.', yes: 'Recount all bins', no: 'Not now', danger: false, run: () => recount(null) })}>Recount all bins</button>
           <button className="btn p" disabled={busy || !toAccept} onClick={() => act(() => api.acceptAll(company, c.countId), (r) => `${r?.accepted ?? 0} bin(s) accepted.`)}>Accept all</button>
           <button className="btn o" disabled={busy || st !== 'Accepted'} onClick={journal}>Create journal</button></header>
           <div className="scroll"><table><thead><tr><th /><th>Bin</th><th>Version</th><th>Counted by</th><th className="num">Lines</th><th className="num">Qty</th><th className="num">Lines with variance</th><th className="num">Value</th><th className="num">Variance value</th><th>Status</th><th /></tr></thead><tbody>

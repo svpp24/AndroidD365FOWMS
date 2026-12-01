@@ -5,6 +5,9 @@ import { useLoad } from '../hooks.js'
 import { MODULES, moduleLabel } from '../labels.js'
 
 const KINDS = { Module: 'Module', SubMenu: 'Sub-menu' }
+// Switches in the handheld's order (labels.js MODULES), unknown ones last.
+const order = (m) => { const i = Object.keys(MODULES).indexOf(m); return i < 0 ? 999 : i }
+const inAppOrder = (list) => [...list].sort((a, b) => order(a.module) - order(b.module))
 const renumber = (lines) => lines.map((l, i) => ({ ...l, lineNum: i + 1 }))
 
 export function MenusPage({ company, run }) {
@@ -13,7 +16,7 @@ export function MenusPage({ company, run }) {
   return (<>
     <PageHead caption={`${company} · people`} title="Menus and switches" />
     <div className="split even">
-      <Loaded q={switches}>{(list) => <SwitchesCard key={JSON.stringify(list)} company={company} run={run} initial={list} reload={switches.reload} />}</Loaded>
+      <Loaded q={switches}>{(list) => <SwitchesCard key={JSON.stringify(list)} company={company} run={run} initial={inAppOrder(list)} reload={switches.reload} />}</Loaded>
       <Loaded q={menus}>{(list) => <MenusCard company={company} run={run} menus={list} reload={menus.reload} />}</Loaded>
     </div>
   </>)

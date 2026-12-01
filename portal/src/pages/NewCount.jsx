@@ -193,7 +193,7 @@ function ItemsStep({ company, store, picked, setPicked, cats, setCats, say, back
           <input value={q} placeholder="e.g. 8000027 or vitamin" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} /></label>
           <button className="btn p" onClick={search}>Search</button></div>
         {hits && <div className="scroll mt"><table><thead><tr><th>Item</th><th>Name</th><th>Category</th><th /></tr></thead><tbody>
-          {hits.map((i) => <tr key={i.itemId}><td><b>{i.itemId}</b></td><td>{i.name}</td><td className="note">{i.category || '—'}</td>
+          {hits.map((i) => <tr key={i.itemId}><td><b><span className="iid">{i.itemId}</span></b></td><td>{i.name}</td><td className="note">{i.category || '—'}</td>
             <td>{has(i.itemId) ? <span className="note">Added</span> : <button className="btn" onClick={() => addItems([i])}>Add</button>}</td></tr>)}
           {!hits.length && <tr><td colSpan="4" className="empty">No item of {store} matches.</td></tr>}
         </tbody></table></div>}
@@ -218,7 +218,7 @@ function ItemsStep({ company, store, picked, setPicked, cats, setCats, say, back
       {empty ? <span className="note">No items or categories chosen yet.</span> : (<div className="scroll"><table><thead><tr><th>Chosen</th><th>What</th><th /></tr></thead><tbody>
         {cats.map((c) => <tr key={c}><td>Category</td><td><b>{c}</b><div className="note">every item of {store} in it, sub-categories too</div></td>
           <td><button className="btn" aria-label={`Remove ${c}`} onClick={() => setCats(cats.filter((x) => x !== c))}>Remove</button></td></tr>)}
-        {picked.map((i) => <tr key={i.itemId}><td>Item</td><td><b>{i.itemId}</b> {i.name}</td>
+        {picked.map((i) => <tr key={i.itemId}><td>Item</td><td><b><span className="iid">{i.itemId}</span></b> {i.name}</td>
           <td><button className="btn" aria-label={`Remove ${i.itemId}`} onClick={() => setPicked(picked.filter((x) => x.itemId !== i.itemId))}>Remove</button></td></tr>)}
       </tbody></table></div>)}
       <div className="acts mt"><button className="btn" onClick={back}>Back</button>{!empty && <button className="btn d" onClick={() => { setPicked([]); setCats([]) }}>Remove all</button>}

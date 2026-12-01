@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, templateUrl } from '../api.js'
-import { Chip, LoadError, Loaded, LogTable, Modal, Pill, Tiles } from '../components.jsx'
+import { Chip, Confirm, LoadError, Loaded, LogTable, Modal, Pill, Tiles } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { BIN_RE, BIN_STATE, CLOSED, HAS_JOURNAL, REVIEWABLE, fileToCsv, typeLabel, when } from '../labels.js'
 import { addResultText } from './NewCount.jsx'
@@ -15,11 +15,13 @@ export default function CountPage({ company, route, go, say, run }) {
   const [adding, setAdding] = useState('')
   const [busy, setBusy] = useState(false)
   const [releasing, setReleasing] = useState(null)
+  const [ask, setAsk] = useState(null)
 
   const act = async (fn, ok) => { setBusy(true); const r = await run(fn, ok); setBusy(false); q.reload(); log.reload(); return r }
 
   return (<>
     <div className="crumb"><a onClick={() => go('counts')}>Counts</a> › {route.id}</div>
+    <Confirm ask={ask} onClose={() => setAsk(null)} />
     {releasing && <ReleaseBin company={company} countId={route.id} bin={releasing} onClose={() => setReleasing(null)}
       onDone={(keep) => act(() => api.releaseBin(company, route.id, releasing.binId, keep),
         (r) => r.kept ? `${releasing.binId} released: ${r.kept} line${r.kept === 1 ? '' : 's'} kept as its count.` : `${releasing.binId} released.`)} />}
@@ -31,11 +33,13 @@ export default function CountPage({ company, route, go, say, run }) {
       const addId = adding.trim().toUpperCase()
 
       const del = (b) => {
-        if (b.state === 'NotStarted' && !b.versions?.length) {
-          if (confirm(`Delete bin ${b.binId}?`)) act(() => api.deleteBin(company, c.countId, b.binId), (r) => r.removed ? `${b.binId} deleted.` : `${b.binId} marked deleted.`)
-        } else if (confirm(`Mark bin ${b.binId} as deleted?`)) {
-          act(() => api.deleteBin(company, c.countId, b.binId), (r) => r.removed ? `${b.binId} deleted.` : `${b.binId} marked deleted.`)
-        }
+        const fresh = b.state === 'NotStarted' && !b.versions?.length
+        setAsk({
+          title: fresh ? `Delete bin ${b.binId}?` : `Mark bin ${b.binId} as deleted?`,
+          text: fresh ? 'Nobody has counted it yet, so it is removed from the count.' : 'It stays on the count, marked deleted, and is left out of the journal.',
+          yes: fresh ? 'Delete bin' : 'Mark deleted', no: 'Keep bin',
+          run: () => act(() => api.deleteBin(company, c.countId, b.binId), (r) => r.removed ? `${b.binId} deleted.` : `${b.binId} marked deleted.`),
+        })
       }
       const upload = async (file) => {
         let csv
@@ -56,7 +60,7 @@ export default function CountPage({ company, route, go, say, run }) {
         {(c.externalRef || c.requested?.length > 0) && (
           <div className="card mb"><header><h2>Asked for{c.externalRef ? ` · reference ${c.externalRef}` : ''}</h2></header>
             {c.requested?.length > 0 ? <div className="scroll"><table><thead><tr><th>Item</th><th>Variant</th><th>Batch</th></tr></thead><tbody>
-              {c.requested.map((r, i) => <tr key={i}><td className="code">{r.itemId}</td><td>{[r.configId, r.inventSizeId, r.inventColorId, r.inventStyleId].filter(Boolean).join(' / ') || 'Any'}</td><td>{r.inventBatchId || 'Any'}</td></tr>)}
+              {c.requested.map((r, i) => <tr key={i}><td className="code"><span className="iid">{r.itemId}</span></td><td>{[r.configId, r.inventSizeId, r.inventColorId, r.inventStyleId].filter(Boolean).join(' / ') || 'Any'}</td><td>{r.inventBatchId || 'Any'}</td></tr>)}
             </tbody></table></div> : <p className="note pad">Any item in the bins.</p>}
           </div>
         )}
@@ -91,7 +95,7 @@ export default function CountPage({ company, route, go, say, run }) {
             )
           })}{!bins.length && <span className="note">No bins yet.</span>}</div>
             {st === 'Counting' && <p className="warn mt">Review opens when every bin is counted or empty.</p>}
-            {!closed && <div className="acts mt"><span className="grow" /><button className="btn d" disabled={busy} onClick={() => { if (confirm(`Cancel count ${c.countId}? The handhelds stop counting it and no journal is made.`)) act(() => api.cancel(company, c.countId), `${c.countId} cancelled.`) }}>Cancel count</button></div>}
+            {!closed && <div className="acts mt"><span className="grow" /><button className="btn d" disabled={busy} onClick={() => setAsk({ title: `Cancel count ${c.countId}?`, text: 'The handhelds stop counting it and no journal is made.', yes: 'Cancel count', no: 'Keep count', run: () => act(() => api.cancel(company, c.countId), `${c.countId} cancelled.`) })}>Cancel count</button></div>}
           </div></div>
       </>)
     }}</Loaded>
@@ -123,7 +127,7 @@ function ReleaseBin({ company, countId, bin, onClose, onDone }) {
         : 'No lines counted yet.'}</p>
       {has && <Loaded q={lines}>{(rows) => (
         <table className="tbl"><thead><tr><th>Item</th><th>Batch</th><th className="num">Counted</th></tr></thead>
-          <tbody>{rows.map((l) => <tr key={l.lineId}><td className="code">{l.itemId}{[l.configId, l.inventSizeId, l.inventColorId, l.inventStyleId].filter(Boolean).length ? ` · ${[l.configId, l.inventSizeId, l.inventColorId, l.inventStyleId].filter(Boolean).join(' / ')}` : ''}</td><td>{l.inventBatchId || l.inventSerialId}</td><td className="num">{l.quantity}</td></tr>)}</tbody></table>
+          <tbody>{rows.map((l) => <tr key={l.lineId}><td className="code"><span className="iid">{l.itemId}</span>{[l.configId, l.inventSizeId, l.inventColorId, l.inventStyleId].filter(Boolean).length ? ` · ${[l.configId, l.inventSizeId, l.inventColorId, l.inventStyleId].filter(Boolean).join(' / ')}` : ''}</td><td>{l.inventBatchId || l.inventSerialId}</td><td className="num">{l.quantity}</td></tr>)}</tbody></table>
       )}</Loaded>}
       <p className="note">Keep lines: they become the bin's count. Delete: the bin goes back to be counted again. Either way {bin.claimedBy}'s handheld stops counting it.</p>
     </Modal>
@@ -142,7 +146,7 @@ function CycleItems({ c, items }) {
     {open && <Loaded q={items}>{() => (<>
       <div className="pad"><label className="field"><span>Filter</span><input value={filter} placeholder="Item number, name or category" onChange={(e) => setFilter(e.target.value)} /></label></div>
       <div className="scroll"><table><thead><tr><th>Item</th><th>Name</th><th>Category</th></tr></thead><tbody>
-        {list.slice(0, 500).map((i) => <tr key={i.itemId}><td className="code">{i.itemId}</td><td>{i.name || '—'}</td><td className="note">{i.category || '—'}</td></tr>)}
+        {list.slice(0, 500).map((i) => <tr key={i.itemId}><td className="code"><span className="iid">{i.itemId}</span></td><td>{i.name || '—'}</td><td className="note">{i.category || '—'}</td></tr>)}
         {list.length > 500 && <tr><td colSpan="3" className="empty">{(list.length - 500).toLocaleString()} more - filter to find one.</td></tr>}
         {!list.length && <tr><td colSpan="3" className="empty">No item matches.</td></tr>}
       </tbody></table></div></>)}</Loaded>}

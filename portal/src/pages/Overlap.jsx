@@ -31,7 +31,7 @@ export default function Overlap({ company, route, go, say, run }) {
             const name = `ov-${o.stockKey}-${o.otherCountId}`
             return (
               <tr key={`${o.stockKey}|${o.otherCountId}`}>
-                <td><b>{o.itemId}</b></td>
+                <td><b><span className="iid">{o.itemId}</span></b></td>
                 <td>{o.thisQuantity} <span className="note">bins {list(o.thisBins)}</span></td>
                 <td>{o.otherQuantity} <span className="note">{o.otherCountId} · bins {list(o.otherBins)}</span>
                   <div><span className={`st ${o.otherAccepted ? 'green' : 'violet'}`}>{o.otherAccepted ? 'accepted' : 'still open'}</span>{o.sameBin && <span className="st amber" style={{ marginLeft: 6 }}>Same bin in both</span>}</div></td>

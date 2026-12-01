@@ -255,6 +255,8 @@ data class BinCountState(
     val user: String = "",
     /** A bin scanned on the list: the screen opens it. */
     val open: String? = null,
+    /** The location scanned (location step, user 1 Dec 2026): only its bins show. Blank until one is. */
+    val location: String = "",
 ) {
     private val bins: List<CountBin> get() = detail?.bins.orEmpty()
     fun localDone(b: CountBin): Boolean = b.binId.uppercase() in waiting
@@ -262,6 +264,21 @@ data class BinCountState(
     fun lockedBy(b: CountBin): String? = b.claimedBy.takeIf { it.isNotBlank() && !it.equals(user, ignoreCase = true) && b.open }
     val toCount: List<CountBin> get() = bins.filter { it.open && !localDone(it) }
     val done: List<CountBin> get() = bins.filterNot { it.open && !localDone(it) }
+
+    private val binsHaveLocations: Boolean get() = bins.any { it.location.isNotBlank() }
+    /**
+     * The locations a worker scans before the bins: the bins' own locations, else the count's
+     * location. None at all - no location step. A bin without a location shows in every location.
+     */
+    val locations: List<String> get() = bins.map { it.location.trim() }.filter { it.isNotBlank() }.distinctBy { it.uppercase() }
+        .ifEmpty { listOfNotNull(detail?.count?.location?.trim()?.takeIf { it.isNotBlank() }) }
+    fun inLocation(b: CountBin, loc: String = location): Boolean =
+        !binsHaveLocations || b.location.isBlank() || b.location.trim().equals(loc, ignoreCase = true)
+    fun toCountIn(loc: String): Int = toCount.count { inLocation(it, loc) }
+    val toCountHere: List<CountBin> get() = toCount.filter { inLocation(it) }
+    val doneHere: List<CountBin> get() = done.filter { inLocation(it) }
+    /** Scan a location first: none scanned yet, or the scanned one is counted and others are not. */
+    val needsLocation: Boolean get() = locations.isNotEmpty() && toCount.isNotEmpty() && (location.isBlank() || toCountHere.isEmpty())
 }
 
 @HiltViewModel
@@ -269,10 +286,15 @@ class BinCountViewModel @Inject constructor(
     private val repository: BinCountRepository,
     private val scannerBridge: HidScannerBridge,
     private val scanFeedback: ScanFeedback,
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     private val countId: String = savedStateHandle.get<String>("countId").orEmpty()
-    private val _state = MutableStateFlow(BinCountState(countId = countId, detail = repository.cachedCount(countId), user = repository.userName()))
+    private val _state = MutableStateFlow(
+        BinCountState(
+            countId = countId, detail = repository.cachedCount(countId), user = repository.userName(),
+            location = savedStateHandle.get<String>(KEY_LOCATION).orEmpty(),
+        ),
+    )
     val state = _state.asStateFlow()
 
     init {
@@ -313,7 +335,17 @@ class BinCountViewModel @Inject constructor(
         val value = raw.trim().uppercase()
         val s = _state.value
         val bin = s.detail?.bins?.firstOrNull { it.binId.equals(value, ignoreCase = true) }
+        val location = s.locations.firstOrNull { it.equals(value, ignoreCase = true) }
+        // A location label: that location's bins show (also to move on to another location).
+        if (location != null && bin == null) {
+            scanFeedback.success()
+            setLocation(location)
+            return
+        }
         when {
+            s.needsLocation && bin != null -> { scanFeedback.error(); _state.update { it.copy(error = "Scan the location label first, then the bin.") } }
+            s.needsLocation -> { scanFeedback.error(); _state.update { it.copy(error = "$value is not a location of $countId.") } }
+            bin != null && !s.inLocation(bin) -> { scanFeedback.error(); _state.update { it.copy(error = "${bin.binId} is in ${bin.location.trim()}. Scan ${bin.location.trim()} first.") } }
             bin == null -> { scanFeedback.error(); _state.update { it.copy(error = "$value is not a bin of $countId.") } }
             !bin.open || s.localDone(bin) -> { scanFeedback.warning(); _state.update { it.copy(error = "${bin.binId} is counted. The supervisor sends it back if it needs a recount.") } }
             s.lockedBy(bin) != null -> { scanFeedback.error(); _state.update { it.copy(error = lockedText(bin.binId, s.lockedBy(bin)!!)) } }
@@ -322,6 +354,18 @@ class BinCountViewModel @Inject constructor(
     }
 
     fun opened() = _state.update { it.copy(open = null) }
+
+    private fun setLocation(location: String) {
+        savedStateHandle[KEY_LOCATION] = location
+        _state.update { it.copy(location = location, error = null) }
+    }
+
+    /** Back on the bins of a location: to the location step again. */
+    fun leaveLocation() = setLocation("")
+
+    fun askToScanLocation() = _state.update { it.copy(error = "Scan the location label to count its bins.") }
+
+    private companion object { const val KEY_LOCATION = "location" }
 
     fun showLocked(b: CountBin) = _state.update { it.copy(error = lockedText(b.binId, it.lockedBy(b).orEmpty())) }
 }
@@ -345,9 +389,11 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String) -
     }
     val detail = state.detail
     val total = detail?.bins?.size ?: 0
+    val inLocation = state.location.isNotBlank() && !state.needsLocation
+    androidx.activity.compose.BackHandler(enabled = inLocation) { viewModel.leaveLocation() }
     FocusScreen(
         title = state.countId,
-        onBack = onBack,
+        onBack = { if (inLocation) viewModel.leaveLocation() else onBack() },
         counter = if (detail == null) null else "${state.done.size}/$total",
         progress = if (total > 0) state.done.size.toFloat() / total else null,
         band = when {
@@ -355,9 +401,14 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String) -
             state.loading && detail == null -> BandState(BandKind.Info, "Loading", "Reading the bins of ${state.countId}")
             state.saved -> BandState(BandKind.Warn, "Offline", "Counting from the copy saved on this device")
             detail != null && state.toCount.isEmpty() -> BandState(BandKind.Ok, "All bins counted", "The supervisor reviews ${state.countId}")
+            state.needsLocation && state.location.isNotBlank() -> BandState(BandKind.Ok, "${state.location} counted", "Scan the next location")
             else -> null
         },
-        scanPill = if (state.toCount.isNotEmpty()) { { ScanPillField(label = "Scan a bin") } } else null,
+        scanPill = when {
+            state.toCount.isEmpty() -> null
+            state.needsLocation -> { { ScanPillField(label = "Scan a location") } }
+            else -> { { ScanPillField(label = "Scan a bin") } }
+        },
         topBarTrailing = {
             IconButton(onClick = { showCamera = true }, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Default.PhotoCamera, contentDescription = "Camera scan", tint = FocusColors.ink)
@@ -379,9 +430,37 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String) -
                     )
                 }
             }
-            if (state.toCount.isNotEmpty()) {
+            if (state.needsLocation) {
+                // Location step: scan the location label; its bins show next.
+                item(key = "loc-task") { ListTaskBox("Scan a location", TaskIcons.Place) }
+                items(state.locations, key = { "loc-" + it.uppercase() }) { loc ->
+                    val left = state.toCountIn(loc)
+                    FocusListRow(
+                        title = loc,
+                        titleIsCode = true,
+                        icon = TaskIcons.Place,
+                        state = if (left == 0) RowState.Done else RowState.Open,
+                        count = if (left == 0) "Counted" else binsText(left) + " to count",
+                        onClick = { if (left > 0) viewModel.askToScanLocation() },
+                    )
+                }
+            }
+            if (inLocation) {
+                item(key = "loc-here") {
+                    FocusListRow(
+                        title = state.location,
+                        titleIsCode = true,
+                        icon = TaskIcons.Place,
+                        subtitle = "Location",
+                        count = if (state.locations.size > 1) "Change" else null,
+                        chevron = state.locations.size > 1,
+                        onClick = if (state.locations.size > 1) viewModel::leaveLocation else null,
+                    )
+                }
+            }
+            if (!state.needsLocation && state.toCountHere.isNotEmpty()) {
                 item(key = "task") { ListTaskBox("Choose a bin", TaskIcons.Pick) }
-                items(state.toCount, key = { "open-" + it.binId }) { b ->
+                items(state.toCountHere, key = { "open-" + it.binId }) { b ->
                     val lines = state.drafts[b.binId.uppercase()] ?: 0
                     val lockedBy = state.lockedBy(b)
                     FocusListRow(
@@ -410,9 +489,10 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String) -
                     )
                 }
             }
-            if (state.done.isNotEmpty()) {
+            val counted = if (state.needsLocation) emptyList() else if (inLocation) state.doneHere else state.done
+            if (counted.isNotEmpty()) {
                 item(key = "done-caption") { FocusCaption("Counted", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)) }
-                items(state.done, key = { "done-" + it.binId }) { b ->
+                items(counted, key = { "done-" + it.binId }) { b ->
                     FocusListRow(
                         title = b.binId,
                         titleIsCode = true,

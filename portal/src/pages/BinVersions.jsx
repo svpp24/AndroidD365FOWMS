@@ -73,7 +73,7 @@ export default function BinVersions({ company, route, go, run, say }) {
                   <table><tbody>{[...rows.entries()].map(([k, row]) => {
                     const l = ls.find((x) => keyOf(x) === k)
                     const diff = l && l.onHand !== null && l.onHand !== undefined && l.quantity !== l.onHand
-                    return <tr key={k}><td>{row.itemId}{dimsText(row) && <div className="note">{dimsText(row)}</div>}</td><td className={`num ${diff ? 'diff' : ''}`}>{l ? `${l.quantity}${l.unitId ? ` ${l.unitId}` : ''}` : '—'}</td></tr>
+                    return <tr key={k}><td><span className="iid">{row.itemId}</span>{dimsText(row) && <div className="note">{dimsText(row)}</div>}</td><td className={`num ${diff ? 'diff' : ''}`}>{l ? `${l.quantity}${l.unitId ? ` ${l.unitId}` : ''}` : '—'}</td></tr>
                   })}{!rows.size && <tr><td className="note">No lines.</td></tr>}</tbody></table>
                 )}
               </div>
@@ -84,7 +84,7 @@ export default function BinVersions({ company, route, go, run, say }) {
               <table><tbody>{[...rows.entries()].map(([k, row]) => {
                 const oh = onHand(k)
                 const cost = unitCost(k)
-                return <tr key={k}><td>{row.itemId}{dimsText(row) && <div className="note">{dimsText(row)}</div>}{cost !== null && <div className="note">unit cost {money(cost, true)}</div>}</td>
+                return <tr key={k}><td><span className="iid">{row.itemId}</span>{dimsText(row) && <div className="note">{dimsText(row)}</div>}{cost !== null && <div className="note">unit cost {money(cost, true)}</div>}</td>
                   <td className="num">{oh === null ? <span className="note">not read yet</span> : oh}{oh !== null && cost !== null && <div className="note">{money(oh * cost)}</div>}</td></tr>
               })}</tbody></table></div>
           )}
