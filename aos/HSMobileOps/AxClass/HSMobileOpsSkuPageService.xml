@@ -60,6 +60,10 @@ class HSMobileOpsSkuPageService
         HSMobileOpsSkuPageResponse response = new HSMobileOpsSkuPageResponse();
         int          pageSize;
         int          bigPage = _request && _request.parmPageSize() > 0 ? min(_request.parmPageSize(), 50000) : 20000;
+        // The middleware reads a full feed in key ranges side by side (1 Dec 2026): AfterKey "after..upTo".
+        str          afterKey = _request ? _request.parmAfterKey() : '';
+        str          upToKey;
+        int          rangeAt = strScan(afterKey, '..', 1, strLen(afterKey));
         utcdatetime  since = DateTimeUtil::minValue();
 
         response.parmSuccess(false);
@@ -79,6 +83,11 @@ class HSMobileOpsSkuPageService
         {
             since = DateTimeUtil::parse(_request.parmChangedSinceUtc());
         }
+        if (rangeAt)
+        {
+            upToKey  = subStr(afterKey, rangeAt + 2, strLen(afterKey));
+            afterKey = subStr(afterKey, 1, rangeAt - 1);
+        }
 
         changecompany (_request.parmDataAreaId())
         {
@@ -88,10 +97,10 @@ class HSMobileOpsSkuPageService
             switch (_request.parmFeed())
             {
                 case 'ITEMS':
-                    HSMobileOpsSkuPageService::itemPage(response, _request.parmAfterKey(), since, pageSize, '', scope);
+                    HSMobileOpsSkuPageService::itemPage(response, afterKey, since, pageSize, upToKey, scope);
                     break;
                 case 'BARCODES':
-                    HSMobileOpsSkuPageService::barcodePage(response, str2Int64(_request.parmAfterKey()), since, pageSize, 0, scope);
+                    HSMobileOpsSkuPageService::barcodePage(response, str2Int64(afterKey), since, pageSize, str2Int64(upToKey), scope);
                     break;
                 case 'VARIANTS':
                     HSMobileOpsSkuPageService::variantPage(response, str2Int64(_request.parmAfterKey()), pageSize, scope);
@@ -100,7 +109,7 @@ class HSMobileOpsSkuPageService
                     HSMobileOpsSkuPageService::categoryPage(response, _request.parmAfterKey(), since, pageSize, scope);
                     break;
                 case 'UNITS':
-                    HSMobileOpsSkuPageService::unitPage(response, _request.parmAfterKey(), since, pageSize, '', scope);
+                    HSMobileOpsSkuPageService::unitPage(response, afterKey, since, pageSize, upToKey, scope);
                     break;
                 // For the middleware, which builds the item snapshots (1 Dec 2026): light reads only.
                 case 'STORES':
@@ -114,6 +123,9 @@ class HSMobileOpsSkuPageService
                     break;
                 case 'ITEMKEYS':
                     HSMobileOpsSkuPageService::itemKeysPage(response, _request.parmAfterKey(), bigPage);
+                    break;
+                case 'BARCODERANGE':
+                    HSMobileOpsSkuPageService::barcodeRange(response);
                     break;
                 case 'BARCODEKEYS':
                     HSMobileOpsSkuPageService::barcodeKeysPage(response, str2Int64(_request.parmAfterKey()), bigPage);
@@ -381,6 +393,24 @@ class HSMobileOpsSkuPageService
         _response.parmRowCount(rows);
         _response.parmNextKey(int642Str(last ? last : _after));
         _response.parmHasMore(more);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>barcodeRange</Name>
+				<Source><![CDATA[
+
+    /// <summary>BARCODERANGE: [[lowest RecId, highest RecId]] of the barcodes - the middleware splits a full BARCODES read by it.</summary>
+    internal static void barcodeRange(HSMobileOpsSkuPageResponse _response)
+    {
+        InventItemBarcode low;
+        InventItemBarcode high;
+
+        select minOf(RecId) from low;
+        select maxOf(RecId) from high;
+        _response.parmRowsJson(strFmt('[[%1,%2]]', int642Str(low.RecId), int642Str(high.RecId)));
+        _response.parmRowCount(1);
+        _response.parmHasMore(false);
     }
 ]]></Source>
 			</Method>

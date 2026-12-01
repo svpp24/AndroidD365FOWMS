@@ -34,6 +34,9 @@ internal sealed class FakeSkuD365 : ISkuD365
             if (Calls.Count > ThrottleAfter) throw new ThrottledException(30);
         }
         var after = request["AfterKey"]?.ToString() ?? "";
+        var upTo = "";
+        if (after.Contains("..")) { upTo = after[(after.IndexOf("..") + 2)..]; after = after[..after.IndexOf("..")]; }
+        bool Within(object key) => upTo.Length == 0 || (key is long l ? l <= long.Parse(upTo) : string.Compare(key.ToString(), upTo, StringComparison.OrdinalIgnoreCase) <= 0);
         var since = request["ChangedSinceUtc"]?.ToString() ?? "";
         var size = int.TryParse(request["PageSize"]?.ToString(), out var s) && s > 0 ? s : 2000;
         var wh = request["Warehouse"]?.ToString() ?? "";
@@ -44,7 +47,7 @@ internal sealed class FakeSkuD365 : ISkuD365
 
         JsonObject Page<TK>(IEnumerable<(TK Key, JsonNode Row)> rows, Func<TK, string> keyText, int pageSize)
         {
-            var list = rows.Take(pageSize + 1).ToList();
+            var list = rows.Where(r => Within(r.Key!)).Take(pageSize + 1).ToList();
             var more = list.Count > pageSize;
             if (more) list.RemoveAt(list.Count - 1);
             return new JsonObject
@@ -79,6 +82,7 @@ internal sealed class FakeSkuD365 : ISkuD365
             "ASSORTMENTS" => Page(Assortments.Select(a => (a.Key, (JsonNode)new JsonArray(a.Key, a.Value.Count, a.Value.Sum(l => l.RecId)))), k => k, 1000),
             "ASSORTITEMS" => Page((Assortments.GetValueOrDefault(wh) ?? []).Where(l => l.RecId > AfterId())
                 .Select(l => (l.RecId, (JsonNode)new JsonArray(l.Item, l.From, l.To))), k => k.ToString(), size),
+            "BARCODERANGE" => Page(new[] { (0L, (JsonNode)new JsonArray(Barcodes.Keys.Min(), Barcodes.Keys.Max())) }, k => "", 1),
             "SCOPEREFRESH" => Page(Array.Empty<(string, JsonNode)>(), k => k, 1),
             _ => new JsonObject { ["Success"] = false, ["ErrorCode"] = "INVALID_REQUEST" },
         };
@@ -188,6 +192,23 @@ public class SkuCacheTests
         Assert.Contains("\"builtAtUtc\":\"2026-12-01T10:00:00\"", manifest["RowsJson"]!.ToString());
         // D365FO was only ever asked one page at a time, for getSkuPage.
         Assert.DoesNotContain(w.Fake.Calls, c => c.Feed is "SCOPEREFRESH");
+    }
+
+    [Fact]
+    public async Task A_big_full_read_is_split_into_ranges_read_side_by_side_with_nothing_lost_or_twice()
+    {
+        var w = New(items: 450);
+        await w.Builder.AskAsync(D365, "BSP", "full", "", "test", default);
+        await RunAll(w);
+        var rows = await Download(w, "ZZZ");
+        Assert.Equal(450, rows["ITEMS"].Count);
+        Assert.Equal(450, Ids(rows, "ITEMS").Distinct().Count());
+        Assert.Equal(450, rows["BARCODES"].Count);
+        Assert.Equal(450, rows["UNITS"].Count);
+        // Read in ranges: item and unit pages bounded by item numbers, barcodes by their keys.
+        Assert.Contains(w.Fake.Calls, c => c.Feed == "ITEMS" && c.Request["AfterKey"]!.ToString().Contains(".."));
+        Assert.Contains(w.Fake.Calls, c => c.Feed == "BARCODES" && c.Request["AfterKey"]!.ToString().Contains(".."));
+        Assert.Contains(w.Fake.Calls, c => c.Feed == "BARCODERANGE");
     }
 
     [Fact]

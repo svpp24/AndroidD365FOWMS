@@ -85,6 +85,8 @@ public sealed class SkuRead
     public string After { get; set; } = "";
     public string Warehouse { get; set; } = "";
     public bool Keys { get; set; }
+    /// <summary>The last key of this read's range (blank: to the end) - a big feed is read in ranges side by side.</summary>
+    public string UpTo { get; set; } = "";
     /// <summary>Where this feed has got to: the key to read after, pages read, finished.</summary>
     public string Cursor { get; set; } = "";
     public int Page { get; set; }
@@ -209,6 +211,7 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         {
             case "lists": return await ListsStepAsync(resource, root, company, job, ct);
             case "scope": return await ScopeStepAsync(resource, root, company, job, ct);
+            case "plan": return await PlanStepAsync(resource, company, job, ct);
             case "read": return await ReadStepAsync(resource, root, company, job, ct);
             case "merge": return await MergeStepAsync(root, job, ct);
             case "commit": return await CommitStepAsync(root, job, ct);
@@ -339,7 +342,7 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         }
         if (job.Kind == "full" && job.Store.Length > 0) { job.Step = "scope"; return true; }
         PlanReads(job, await store.ReadAsync<SkuBase>(BasePath(root), ct));
-        job.Step = "read";
+        job.Step = job.Reads.Count == 0 ? "plan" : "read";
         return true;
     }
 
@@ -354,7 +357,7 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
             job.Store = "";
         }
         PlanReads(job, await store.ReadAsync<SkuBase>(BasePath(root), ct));
-        job.Step = "read";
+        job.Step = job.Reads.Count == 0 ? "plan" : "read";
         return true;
     }
 
@@ -364,6 +367,8 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         if (job.Kind == "full" || b is null)
         {
             if (job.Kind != "full") job.Kind = "full";
+            // The company's full read is planned in ranges first (PlanStepAsync); one store's is small.
+            if (job.Store.Length == 0) return;
             foreach (var feed in SkuStore.Areas) job.Reads.Add(new SkuRead { Feed = feed, Warehouse = job.Store });
             return;
         }
@@ -379,6 +384,42 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
     }
 
     // ---------- read: a page a step, kept in work/ ----------
+
+    /// <summary>
+    /// A full read of the company, planned so that ReadLanes requests are busy for the whole read (1 Dec
+    /// 2026: the slowest feed alone took 37 minutes): items and units split into ranges of equal size by
+    /// the item numbers (a light key read), barcodes by their key span. Each range is one read.
+    /// </summary>
+    private async Task<bool> PlanStepAsync(string resource, string company, SkuJob job, CancellationToken ct)
+    {
+        var parts = Math.Max(1, _o.ReadLanes);
+        var items = new List<string>();
+        var after = "";
+        while (true)
+        {
+            var page = await CallAsync(resource, company, job, "ITEMKEYS", after, "", "", _o.KeyPageSize, ct);
+            foreach (var k in JsonNode.Parse(page["RowsJson"]?.ToString() ?? "[]")!.AsArray()) items.Add(k!.ToString());
+            after = page["NextKey"]?.ToString() ?? "";
+            if (!SkuStore.True(page["HasMore"])) break;
+        }
+        var span = JsonNode.Parse((await CallAsync(resource, company, job, "BARCODERANGE", "", "", "", 1, ct))["RowsJson"]?.ToString() ?? "[]")!.AsArray();
+        long low = span.Count > 0 ? SkuStore.Long(span[0]![0]) ?? 0 : 0, high = span.Count > 0 ? SkuStore.Long(span[0]![1]) ?? 0 : 0;
+        if (items.Count < parts * 100) parts = 1; // a small company: not worth splitting
+        var itemCuts = Enumerable.Range(1, parts - 1).Select(i => items[items.Count * i / parts - 1]).ToList();
+        var barcodeCuts = high > low ? Enumerable.Range(1, parts - 1).Select(i => (low - 1 + (high - low + 1) * i / parts).ToString(CultureInfo.InvariantCulture)).ToList() : [];
+        static string Edge(List<string> cuts, int i, bool start) => start ? (i == 0 ? "" : cuts[i - 1]) : (i == cuts.Count ? "" : cuts[i]);
+        job.Reads.Clear();
+        for (var i = 0; i < parts; i++)
+        {
+            job.Reads.Add(new SkuRead { Feed = "ITEMS", After = Edge(itemCuts, i, true), UpTo = Edge(itemCuts, i, false) });
+            if (i <= barcodeCuts.Count) job.Reads.Add(new SkuRead { Feed = "BARCODES", After = Edge(barcodeCuts, i, true), UpTo = Edge(barcodeCuts, i, false) });
+            job.Reads.Add(new SkuRead { Feed = "UNITS", After = Edge(itemCuts, i, true), UpTo = Edge(itemCuts, i, false) });
+        }
+        job.Reads.Add(new SkuRead { Feed = "VARIANTS" });
+        logger.LogInformation("item read: full read planned - {Items} items in {Parts} ranges, {Reads} reads, {Lanes} at a time", items.Count, parts, job.Reads.Count, _o.ReadLanes);
+        job.Step = "read";
+        return true;
+    }
 
     private async Task<bool> ReadStepAsync(string resource, string root, string company, SkuJob job, CancellationToken ct)
     {
@@ -429,10 +470,12 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
     private async Task<JsonObject> ReadPageAsync(string resource, string root, string company, SkuJob job, SkuRead r, CancellationToken ct)
     {
         if (!r.Started) { r.Cursor = r.After; r.Started = true; }
-        var page = await CallAsync(resource, company, job, r.Feed, r.Cursor, r.Since, r.Warehouse, r.Keys ? _o.KeyPageSize : _o.PageSize, ct);
+        var key = r.UpTo.Length > 0 ? r.Cursor + ".." + r.UpTo : r.Cursor;
+        var page = await CallAsync(resource, company, job, r.Feed, key, r.Since, r.Warehouse, r.Keys ? _o.KeyPageSize : _o.PageSize, ct);
         var rows = page["RowsJson"]?.ToString() ?? "[]";
+        // Named by the read's place in the plan, then the page: a feed's ranges are merged in key order.
         if (rows.Length > 2)
-            await Files.PutAsync($"{Work(root, job)}/{r.Feed}/{r.Page:D6}.json", Encoding.UTF8.GetBytes(rows), "application/json", ct);
+            await Files.PutAsync($"{Work(root, job)}/{r.Feed}/{job.Reads.IndexOf(r):D3}-{r.Page:D6}.json", Encoding.UTF8.GetBytes(rows), "application/json", ct);
         return page;
     }
 
