@@ -1,8 +1,8 @@
 # Inventory hub — end-to-end test plan: bin counts (portal + handheld)
 
 Scope: one count of each kind made in the portal and counted on a handheld, through review,
-recount and journal creation in D365FO: **Blind**, **Wall to wall** and **Cycle** counts.
-(Hazard counts are made by the outside system's API, not in the portal; covered in docs/qa elsewhere.)
+recount and journal creation in D365FO: **Hazard**, **Wall to wall** and **Cycle** counts.
+(New blind counts are refused since a02a4c0, 1 Dec 2026: "Blind counts are now hazard counts".)
 
 Environment: dev middleware `func-hsmobileops-token-dev-uaen` (portal `/api/portal`), dev D365FO,
 company `BSP`, store **AAC** (BSP - American Academy of Cosmetic Surgery Hospital), Android
@@ -30,12 +30,12 @@ separate decision.
 
 ---
 
-## Scenario A — Blind count
+## Scenario A — Hazard count (was Blind)
 
 | Test ID | Step | Who | Action | Expected |
 |---|---|---|---|---|
-| E2E-A-01 | Create | 001 | Portal → New count: type Blind, store AAC, all locations, description "E2E A blind", bins B1, B2, B3 (Type), Release to store | Count AAC-C-nnnn created and Released; state Counting; 3 bins Not started |
-| E2E-A-02 | See it | 002 | Handheld → Count → Counts (Refresh) | The count is listed as "Blind count · E2E A blind", 3 of 3 to count; no quantities or on-hand shown anywhere |
+| E2E-A-01 | Create | 001 | Portal → New count: type Hazard, store AAC, all locations, description "E2E A hazard", bins B1, B2, B3 (Type), Release to store | Count AAC-C-nnnn created and Released; state Counting; 3 bins Not started |
+| E2E-A-02 | See it | 002 | Handheld → Count → Counts (Refresh) | The count is listed as "Hazard count · E2E A hazard", 3 of 3 to count; no quantities or on-hand shown anywhere |
 | E2E-A-03 | Count B1 | 002 | Open B1, scan `5000223074098`, batch `PAR74518`, quantity 5, Set; hold to close bin | Bin B1 Counted; portal shows B1 To review, version 1, 1 line |
 | E2E-A-04 | Count B2 | 002 | Open B2, scan the item, batch `SIMB2`, quantity 3, close bin | B2 Counted |
 | E2E-A-05 | Empty bin | 002 | Open B3, hold "bin is empty" without scanning | B3 Empty (version 1, Empty); count state To review |
@@ -70,6 +70,25 @@ Expected differences: listed as "Wall to wall count"; auto-post is off by defaul
 
 ## Results
 
+Run 1 Dec 2026 22:45-23:20 (UAE), dev middleware + dev D365FO, emulator debug build 4b55215-dirty, portal as 001 (API calls in
+the signed-in browser), handheld as 002. Emulator set up with a one-use setup code through the debug SetupCodeReceiver
+(the emulator camera cannot read a QR from the monitor).
+
 | Test ID | Result | Notes |
 |---|---|---|
-| | | |
+| E2E-A-01 | Pass | AAC-C-0014 (Hazard), 3 bins, released. A Blind count was refused BAD_TYPE (by design since a02a4c0) |
+| E2E-A-02 | Pass | "Hazard count · E2E A hazard", 3 of 3 to count |
+| E2E-A-03..05 | Pass | B1 PAR74518 × 5, B2 SIMB2 × 3, B3 empty; handheld "All bins counted" |
+| E2E-A-06 | Not run | bin lock covered by unit tests |
+| E2E-A-07 | Pass | review: B1 5 vs on-hand 474, B2 3 vs 453 |
+| E2E-A-08/09 | Pass | recount B2 asked; handheld Recount "B2 · AAC-C-0014 · Asked by 001"; recounted SIMB2 × 4 (version 2); button reads "Close recount" |
+| E2E-A-10/11 | Pass | accept all (3); journal BSP-JN-000552052, 2 lines (PAR74518 5, SIMB2 4) |
+| E2E-A-12 | Pass | on hold |
+| E2E-B-01..12 | Pass | AAC-C-0015; same counts and recount; no overlaps with AAC-C-0014 (its journal already created); journal BSP-JN-000552053, 2 lines; on hold |
+| E2E-C-01/02 | Pass | AAC-C-0016, 2 items to count; "Cycle count · E2E C cycle" |
+| E2E-C-03 | Pass | BSR-71306-0 refused: "Not in this count: BSR-71306-0 AQUAVIA NATURAL MINERAL WATER-330ML is not one of the items of this cycle count. Don't count it."; no line |
+| E2E-C-04..08 | Pass | B1 PAR74518 × 5 (only), B2 SIMB2 × 3 → recount 4, B3 empty; accepted |
+| E2E-C-09 | Pass, finding | preview: PAR74518 5, SIMB2 4, BSR-28255-0 0 (item only), BSR-71300-0 0 (item only). Finding: the journal page lists BSR-28255-0 under "Not found" though it was found by batch - its 0 is for its other stock. Wording to fix |
+| E2E-C-10/11 | Pass | journal BSP-JN-000552054, 4 lines sent; on hold. D365FO lines after the spread not checked here |
+
+Journals BSP-JN-000552052, -053 and -054 are on hold in the portal (not posted). Test counts AAC-C-0010 and -0011 cancelled.
