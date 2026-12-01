@@ -103,7 +103,16 @@ class LicenseRepository @Inject constructor(
             _state.value = LicenseState.Ok
             return LicenseState.Ok
         }
-        _state.value = LicenseState.Checking
+        // Start-up speed (user, 2 Dec 2026: "performance test of the app and its loading time"):
+        // a device whose last check passed within the offline grace period, with its certificate
+        // still stored, opens at once on that result - the same trust failOrGrace already gives it
+        // when D365FO can't be reached - and the live check below runs behind it. A definite
+        // answer from it (blocked, expired, another tenant, device limit) still replaces Ok.
+        // On a slow link the gate otherwise held the first screen 5-10 s for getLicense.
+        val lastValidation = secureStore.lastLicenseValidationUtcMillis()
+        val trusted = lastValidation != null && secureStore.licenseCertificate() != null &&
+            (System.currentTimeMillis() - lastValidation).let { age -> age >= 0 && age < GRACE_PERIOD_MS }
+        _state.value = if (trusted) LicenseState.Ok else LicenseState.Checking
         val result = runCatching { validateInternal() }
             .getOrElse {
                 // "Any parse or verification exception means invalid, never fail open" - this

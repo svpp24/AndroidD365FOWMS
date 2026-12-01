@@ -51,12 +51,21 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
 
     public async Task<IReadOnlyList<CountView>> ListAsync(string company, string? storeId, CancellationToken ct)
     {
-        var list = new List<CountView>();
-        foreach (var h in await store.ListCountsAsync(company, storeId, ct))
+        // Each count's bins in parallel, 8 at a time (user, 2 Dec 2026: performance): one by one,
+        // a store with 20 counts took ~370 ms for the handheld's count list and Home.
+        var headers = await store.ListCountsAsync(company, storeId, ct);
+        var list = new CountView[headers.Count];
+        using var gate = new SemaphoreSlim(8);
+        await Task.WhenAll(headers.Select(async (h, i) =>
         {
-            var bins = await store.GetBinsAsync(company, h.CountId, ct);
-            list.Add(new CountView(h, bins, CountRules.State(h, bins)));
-        }
+            await gate.WaitAsync(ct);
+            try
+            {
+                var bins = await store.GetBinsAsync(company, h.CountId, ct);
+                list[i] = new CountView(h, bins, CountRules.State(h, bins));
+            }
+            finally { gate.Release(); }
+        }));
         return list.OrderByDescending(v => v.Header.Created).ToList();
     }
 
