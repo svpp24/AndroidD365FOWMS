@@ -75,11 +75,6 @@ class HomeScanViewModel @Inject constructor(
                 // Not on this device, so whether it ships or receives here isn't known.
                 null -> null.also { scanFeedback.error(); _band.value = BandState(BandKind.Bad, "Transfer not on this device", "${route.transferId} · nothing opened") }
             }
-            is ScanRoute.OpenCountJournal -> Open(
-                Routes.COUNTING_CAPTURE.replace("{journalId}", android.net.Uri.encode(route.journalId)),
-                WarehouseWorkflow.INVENTORY_COUNT,
-                null,
-            )
             is ScanRoute.StartStoreCount, is ScanRoute.OpenLocation ->
                 Open(Routes.INQUIRY_LOCATION, WarehouseWorkflow.LOCATION_INQUIRY, raw)
             is ScanRoute.Reject -> null.also { scanFeedback.error(); _band.value = BandState(BandKind.Bad, route.title, route.line) }

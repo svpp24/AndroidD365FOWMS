@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.foundation.background
@@ -26,11 +25,9 @@ import com.d365fo.mobileops.presentation.common.components.AppCard as Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import com.d365fo.mobileops.presentation.common.components.SquareTextButton as TextButton
 import com.d365fo.mobileops.presentation.common.components.AppTopBar as TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,8 +43,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.d365fo.mobileops.R
 import com.d365fo.mobileops.data.local.entity.FailedSyncEntity
 import com.d365fo.mobileops.data.remote.dto.PostLineDto
-import com.d365fo.mobileops.data.repository.CountingActivity
-import com.d365fo.mobileops.data.repository.CountingDownloadTracker
 import com.d365fo.mobileops.data.security.CompanyProvider
 import com.d365fo.mobileops.data.sync.PostQueueEntry
 import com.d365fo.mobileops.data.sync.PostingDispatcher
@@ -77,14 +72,8 @@ class FailedSyncViewModel @Inject constructor(
     private val postingDispatcher: PostingDispatcher,
     private val companyProvider: CompanyProvider,
     private val stagedLines: com.d365fo.mobileops.data.repository.StagedLineRepository,
-    private val countingDownloads: CountingDownloadTracker,
     private val followUp: com.d365fo.mobileops.data.sync.PostingFollowUp,
 ) : ViewModel() {
-
-    /** Counting-journal downloads and submissions, newest first - see [CountingDownloadTracker]. */
-    val countingActivities: StateFlow<List<CountingActivity>> = countingDownloads.activities
-
-    fun dismissActivity(key: String) = countingDownloads.dismiss(key)
 
     val failures: StateFlow<List<FailedSyncEntity>> = syncQueue.observeFailures()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -276,7 +265,6 @@ fun FailedSyncScreen(
     }
     val failures by viewModel.failures.collectAsStateWithLifecycle()
     val waiting by viewModel.waiting.collectAsStateWithLifecycle()
-    val activities by viewModel.countingActivities.collectAsStateWithLifecycle()
     val queueStatus by viewModel.queueStatus.collectAsStateWithLifecycle()
     val queueLoading by viewModel.queueLoading.collectAsStateWithLifecycle()
     val processing by viewModel.processing.collectAsStateWithLifecycle()
@@ -376,13 +364,6 @@ fun FailedSyncScreen(
                         onAcknowledge = { viewModel.acknowledge(failure.failureId) },
                         onRemove = { viewModel.remove(failure.failureId) },
                     )
-                }
-            }
-
-            if (activities.isNotEmpty()) {
-                item { ListHeader(Icons.Filled.Checklist, "Counting", activities.size) }
-                items(activities, key = { it.key }) { activity ->
-                    ActivityCard(activity, onDismiss = { viewModel.dismissActivity(activity.key) })
                 }
             }
 
@@ -540,54 +521,6 @@ private fun operationLabel(operation: com.d365fo.mobileops.data.local.entity.Syn
     com.d365fo.mobileops.data.local.entity.SyncOperation.CONFIRM_PURCHASE_ORDER -> "PO confirmation"
     com.d365fo.mobileops.data.local.entity.SyncOperation.SEND_FEEDBACK -> "Feedback"
     com.d365fo.mobileops.data.local.entity.SyncOperation.CREATE_PURCHASE_RETURN -> "Return to vendor"
-}
-
-@Composable
-private fun ActivityCard(activity: CountingActivity, onDismiss: () -> Unit) {
-    // A run in progress can't move while D365FO can't be reached: say so, rather than show a
-    // progress bar that isn't progressing.
-    val status = com.d365fo.mobileops.presentation.common.components.LocalSyncStatus.current
-    val postingOff = activity.inProgress && status?.postingEnabled == false
-    val waiting = activity.inProgress && (status?.fullyOnline == false || postingOff)
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(WarehouseDimens.ScreenPadding),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(text = activity.journalId, style = MaterialTheme.typography.titleMedium)
-            Text(
-                text = listOfNotNull(activity.title, activity.description?.takeIf { it.isNotBlank() })
-                    .joinToString(" · "),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (activity.failed) {
-                ErrorBanner(message = activity.label)
-            } else {
-                Text(
-                    text = when {
-                        postingOff -> "Held - posting is off"
-                        waiting -> "Waiting for connection"
-                        else -> activity.label
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (activity.warning) WarehouseStatusColors.amber else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (waiting) {
-                Unit
-            } else if (activity.inProgress) {
-                val percent = activity.percent
-                if (percent != null) {
-                    LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
-                } else {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-            } else {
-                TextButton(onClick = onDismiss) { Text("Dismiss") }
-            }
-        }
-    }
 }
 
 @Composable

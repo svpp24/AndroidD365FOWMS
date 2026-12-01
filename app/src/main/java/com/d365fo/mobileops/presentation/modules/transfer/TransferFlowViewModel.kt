@@ -72,7 +72,6 @@ class TransferFlowViewModel @Inject constructor(
     private val notifier: com.d365fo.mobileops.data.sync.SyncNotifier,
     private val postingDispatcher: com.d365fo.mobileops.data.sync.PostingDispatcher,
     private val pendingFlowResume: PendingFlowResume,
-    private val opportunityCounts: com.d365fo.mobileops.data.counting.OpportunityCounts,
     private val picker: com.d365fo.mobileops.data.sync.TransferPicker,
     private val orderCreation: com.d365fo.mobileops.data.repository.OrderCreationRepository,
     private val transferList: com.d365fo.mobileops.data.repository.TransferListRepository,
@@ -238,8 +237,6 @@ class TransferFlowViewModel @Inject constructor(
         scanFeedback.success()
         scanFeedback.success()
         notifier.notifyLineAdded(line.itemName.ifBlank { line.itemId })
-        // Pick (ship) or putaway (receive) confirmed here: maybe an opportunity count.
-        opportunityCounts.afterMovement(capture.locationId, line.itemId)
 
         val banked = CapturedTransferLine(
             lineNumber = line.lineNumber,

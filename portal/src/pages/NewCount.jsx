@@ -38,6 +38,8 @@ function Wizard({ company, stores, go, say, run }) {
   const [bins, setBins] = useState([])
   const [msg, setMsg] = useState(null)
   const [busy, setBusy] = useState(false)
+  // The selected store's locations from D365FO (WarehouseLocations); the count may be of one, or all.
+  const locations = useLoad(() => (f.store ? api.locations(company, f.store).catch(() => []) : Promise.resolve([])), [company, f.store])
 
   // Adds rows to the list; the server checks them again when the count is created.
   const add = (rows, firstRow = 1) => {
@@ -86,8 +88,11 @@ function Wizard({ company, stores, go, say, run }) {
     {step === 1 && (<><h1>New count</h1><p className="sub">Step 1 of 3 · {company}</p>
       <div className="card pad"><div className="form">
         <label>Count type<select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{Object.entries(COUNT_TYPE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
-        <label>Store<select value={f.store} onChange={(e) => setF({ ...f, store: e.target.value })}>{stores.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>
-        <label>Location<input value={f.location} placeholder="All locations" onChange={(e) => setF({ ...f, location: e.target.value })} /></label>
+        <label>Store<select value={f.store} onChange={(e) => setF({ ...f, store: e.target.value, location: '' })}>{stores.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>
+        <label>Location<select value={f.location} disabled={locations.loading} onChange={(e) => setF({ ...f, location: e.target.value })}>
+          <option value="">{locations.loading ? 'Loading locations…' : 'All locations'}</option>
+          {(locations.data || []).map((l) => <option key={l} value={l}>{l}</option>)}
+        </select></label>
         <label>Due<input type="datetime-local" value={f.due} onChange={(e) => setF({ ...f, due: e.target.value })} /></label>
         <label>Description<input value={f.desc} placeholder="e.g. December front-shop count" onChange={(e) => setF({ ...f, desc: e.target.value })} /></label>
       </div>

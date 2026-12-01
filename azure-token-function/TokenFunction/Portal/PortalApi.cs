@@ -89,6 +89,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         {
             case "stores" when m == "GET":
                 return Ok(await Stores(c, ct));
+            case "locations" when m == "GET" && hub is not null:
+                return await hub.LocationsAsync(Caller(c, req), req.Query.GetValueOrDefault("store") ?? "", ct);
             case "log" when m == "GET":
             {
                 var rows = new List<(string CountId, LogEntry Entry)>();

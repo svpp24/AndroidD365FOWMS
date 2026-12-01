@@ -36,7 +36,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.filled.Delete
@@ -229,20 +228,6 @@ fun TransferFlowScreen(
         )
     }
 
-    com.d365fo.mobileops.presentation.modules.cyclecounting.opportunity.OpportunityCountPrompt()
-    val discrepancy = androidx.hilt.navigation.compose.hiltViewModel<
-        com.d365fo.mobileops.presentation.modules.cyclecounting.opportunity.DiscrepancyViewModel,
-    >()
-
-    // The discrepancy dialog lives with its action; the trigger is in the tools menu now.
-    if (mode == TransferMode.SHIP) {
-        com.d365fo.mobileops.presentation.modules.cyclecounting.opportunity.ReportDiscrepancyAction(
-            locationId = state.capture.locationId ?: state.capture.line?.locationId,
-            itemId = state.capture.line?.itemId,
-            showTrigger = false,
-            viewModel = discrepancy,
-        )
-    }
     // Focus design on the existing steps - see ReceivingFlowScreen.
     var menuOpen by remember { mutableStateOf(false) }
     val total = state.order?.outstandingLineCount ?: 0
@@ -266,14 +251,6 @@ fun TransferFlowScreen(
                         text = { Text("Search items") },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         onClick = { menuOpen = false; showItemSearch = true },
-                        modifier = Modifier.heightIn(min = 56.dp),
-                    )
-                }
-                if (mode == TransferMode.SHIP && discrepancy.enabled) {
-                    androidx.compose.material3.DropdownMenuItem(
-                        text = { Text("Report discrepancy") },
-                        leadingIcon = { Icon(Icons.Default.ReportProblem, contentDescription = null) },
-                        onClick = { menuOpen = false; discrepancy.open(state.capture.locationId ?: state.capture.line?.locationId, state.capture.line?.itemId) },
                         modifier = Modifier.heightIn(min = 56.dp),
                     )
                 }

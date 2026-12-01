@@ -246,8 +246,6 @@ fun ReceivingFlowScreen(
         )
     }
 
-    com.d365fo.mobileops.presentation.modules.cyclecounting.opportunity.OpportunityCountPrompt()
-
     // Focus design (brief sections 6 and 9), on the existing steps: the band says what the last
     // scan did, the centre shows the order or the line in hand, the pill takes a typed code.
     var showTodays by rememberSaveable { mutableStateOf(false) }

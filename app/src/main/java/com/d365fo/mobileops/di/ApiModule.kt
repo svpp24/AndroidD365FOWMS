@@ -1,10 +1,8 @@
 package com.d365fo.mobileops.di
 
-import com.d365fo.mobileops.data.remote.api.CountTaskServiceApi
 import com.d365fo.mobileops.data.remote.api.LiveMenuServiceApi
 import com.d365fo.mobileops.data.remote.api.MenuServiceApi
 import com.d365fo.mobileops.data.remote.api.D365ODataApi
-import com.d365fo.mobileops.data.remote.api.LiveCountTaskServiceApi
 import com.d365fo.mobileops.data.remote.api.LiveD365ODataApi
 import dagger.Binds
 import dagger.Module
@@ -33,10 +31,6 @@ abstract class ApiModule {
 
     @Binds
     @Singleton
-    abstract fun bindCountTaskServiceApi(live: LiveCountTaskServiceApi): CountTaskServiceApi
-
-    @Binds
-    @Singleton
     abstract fun bindMenuServiceApi(live: LiveMenuServiceApi): MenuServiceApi
 
     @Binds
@@ -56,10 +50,4 @@ abstract class ApiModule {
     abstract fun bindCountBinServiceApi(
         live: com.d365fo.mobileops.data.remote.api.LiveCountBinServiceApi,
     ): com.d365fo.mobileops.data.bincount.CountBinServiceApi
-
-    @Binds
-    @Singleton
-    abstract fun bindCountStageServiceApi(
-        live: com.d365fo.mobileops.data.remote.api.LiveCountStageServiceApi,
-    ): com.d365fo.mobileops.data.remote.api.CountStageServiceApi
 }

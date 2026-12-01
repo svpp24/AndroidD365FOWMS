@@ -12,7 +12,7 @@ import javax.inject.Inject
  * What a barcode turned out to be - the first half of [ScanRouter] (redesign brief §3.1). The
  * second half, [routeScan], decides what to do with it on the screen in front of the worker.
  */
-enum class ScanKind { ITEM, PURCHASE_ORDER, TRANSFER_ORDER, COUNT_JOURNAL, LOCATION, BIN, UNKNOWN }
+enum class ScanKind { ITEM, PURCHASE_ORDER, TRANSFER_ORDER, LOCATION, BIN, UNKNOWN }
 
 /** Whether this warehouse ships or receives a transfer - from its From / To warehouse. */
 enum class TransferDirection { SHIP, RECEIVE }
@@ -144,16 +144,14 @@ class ScanIdentifier @Inject constructor(
 
     companion object {
         /**
-         * `<company>-PO-<digits>` and so on - BSP-PO-000161763, BSP-TO-000000043,
-         * BSP-JN-000552008. Any company prefix, not only BSP: the number sequences are set up
+         * `<company>-PO-<digits>` and so on - BSP-PO-000161763, BSP-TO-000000043. Any company prefix, not only BSP: the number sequences are set up
          * per company, and the shape is what makes it a document, not the three letters.
          */
-        private val DOCUMENT = Regex("""^[A-Z0-9]+-(PO|TO|JN)-\d+$""")
+        private val DOCUMENT = Regex("""^[A-Z0-9]+-(PO|TO)-\d+$""")
 
         fun documentKind(code: String): ScanKind? = when (DOCUMENT.matchEntire(code.uppercase())?.groupValues?.get(1)) {
             "PO" -> ScanKind.PURCHASE_ORDER
             "TO" -> ScanKind.TRANSFER_ORDER
-            "JN" -> ScanKind.COUNT_JOURNAL
             else -> null
         }
     }

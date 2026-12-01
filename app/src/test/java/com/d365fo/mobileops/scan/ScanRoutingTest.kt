@@ -51,9 +51,14 @@ class ScanRoutingTest {
         }
 
         @Test
-        fun `a counting journal and a location open their screens`() = runTest {
-            assertThat(route("BSP-JN-000552008", ScanContext.Home)).isInstanceOf(ScanRoute.OpenCountJournal::class.java)
+        fun `a location opens its screen`() = runTest {
             assertThat(route("A-01-02", ScanContext.Home)).isInstanceOf(ScanRoute.OpenLocation::class.java)
+        }
+
+        @Test
+        fun `a counting journal number is turned away like any unknown code`() = runTest {
+            val r = route("BSP-JN-000552008", ScanContext.Home) as ScanRoute.Reject
+            assertThat(r.reason).isEqualTo(RejectReason.UNKNOWN)
         }
 
         @Test

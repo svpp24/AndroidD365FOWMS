@@ -16,17 +16,14 @@ data class UnsentSummary(
     val refused: Int,
     /** Scanned lines not posted yet - the "Continue where you left off" jobs. */
     val drafts: Int,
-    /** Journals with counts D365FO hasn't accepted yet. */
-    val counts: Int,
 ) {
-    val isEmpty: Boolean get() = queued + refused + drafts + counts == 0
+    val isEmpty: Boolean get() = queued + refused + drafts == 0
 
     /** "2 postings waiting to send, 1 unfinished job" - for a confirmation message. */
     fun describe(): String = listOfNotNull(
         plural(queued, "posting", "postings").takeIf { queued > 0 }?.let { "$it waiting to send" },
         plural(refused, "posting", "postings").takeIf { refused > 0 }?.let { "$it refused by D365FO and not yet resolved" },
         plural(drafts, "unfinished job", "unfinished jobs").takeIf { drafts > 0 },
-        plural(counts, "counting journal", "counting journals").takeIf { counts > 0 }?.let { "$it with counts not yet in D365FO" },
     ).joinToString(", ")
 
     private fun plural(n: Int, one: String, many: String) = "$n " + if (n == 1) one else many
@@ -42,22 +39,6 @@ interface UnsentWorkDao {
 
     @Query("SELECT COUNT(*) FROM flow_session")
     suspend fun drafts(): Int
-
-    /**
-     * Journals with a count D365FO has not accepted: never submitted, submission not finished
-     * or failed, or counted again after the last submission.
-     */
-    @Query(
-        """
-        SELECT COUNT(DISTINCT l.journalId) FROM invent_journal_line l
-        LEFT JOIN count_submission s ON s.journalId = l.journalId
-        WHERE (l.countedQuantity IS NOT NULL OR l.markedCounted = 1)
-          AND (s.journalId IS NULL
-               OR s.state NOT IN ('SUCCEEDED', 'PARTIAL')
-               OR COALESCE(l.countedAt, 0) > s.submittedAt)
-        """,
-    )
-    suspend fun counts(): Int
 }
 
 /**
@@ -72,6 +53,6 @@ class UnsentWork @Inject constructor(
 ) {
     suspend fun summary(): UnsentSummary = withContext(ioDispatcher) {
         val dao = database.unsentWorkDao()
-        UnsentSummary(queued = dao.queued(), refused = dao.refused(), drafts = dao.drafts(), counts = dao.counts())
+        UnsentSummary(queued = dao.queued(), refused = dao.refused(), drafts = dao.drafts())
     }
 }

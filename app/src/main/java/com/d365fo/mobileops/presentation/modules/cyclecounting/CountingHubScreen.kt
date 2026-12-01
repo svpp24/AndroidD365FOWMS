@@ -45,8 +45,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import androidx.lifecycle.viewModelScope
-import com.d365fo.mobileops.domain.model.CountKind
-import com.d365fo.mobileops.domain.model.kind
 import com.d365fo.mobileops.presentation.common.components.AppTopBar
 import com.d365fo.mobileops.presentation.common.theme.WarehouseDimens
 import com.d365fo.mobileops.presentation.common.theme.WarehouseStatusColors

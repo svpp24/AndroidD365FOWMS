@@ -45,20 +45,17 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
     /// </summary>
     public static readonly HashSet<string> ForwardServices = new(StringComparer.Ordinal)
     {
-        "HSMobileOpsCountControlSvc", "HSMobileOpsCountStageSvc", "HSMobileOpsCountSupervisorSvc", "HSMobileOpsCountTaskSvc",
-        "HSMobileOpsCountingSvc", "HSMobileOpsDmfSvc", "HSMobileOpsInquirySvc", "HSMobileOpsItemSvc", "HSMobileOpsOrderCreateSvc",
-        "HSMobileOpsPostingSvc", "HSMobileOpsPriceCheckSvc", "HSMobileOpsPurchListSvc", "HSMobileOpsReceivingSvc", "HSMobileOpsSearchSvc",
-        "HSMobileOpsSkuPageSvc", "HSMobileOpsTransferListSvc", "HSMobileOpsTransferSvc", "HSMobileOpsUnitSvc",
+        // The old D365FO counting, search and import services were removed (1 Dec 2026): counts are the middleware's.
+        "HSMobileOpsInquirySvc", "HSMobileOpsItemSvc", "HSMobileOpsOrderCreateSvc", "HSMobileOpsPostingSvc", "HSMobileOpsPriceCheckSvc",
+        "HSMobileOpsPurchListSvc", "HSMobileOpsReceivingSvc", "HSMobileOpsSkuPageSvc", "HSMobileOpsTransferListSvc", "HSMobileOpsTransferSvc",
+        "HSMobileOpsUnitSvc",
     };
 
     /// <summary>
-    /// Single operations passed on, of services that are not all reachable: the count request's list,
-    /// get and create (never the hazard ones - those are the middleware's), and the licence file.
+    /// Single operations passed on, of services that are not all reachable: the licence file.
     /// </summary>
     public static readonly HashSet<string> ForwardOperations = new(StringComparer.Ordinal)
     {
-        "HSMobileOpsCountRequestSvc/listCounts", "HSMobileOpsCountRequestSvc/listCategories", "HSMobileOpsCountRequestSvc/getCountItems",
-        "HSMobileOpsCountRequestSvc/getCountResults", "HSMobileOpsCountRequestSvc/createCount",
         "HSMobileOpsLicenseSvc/getLicense",
     };
 

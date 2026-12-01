@@ -216,14 +216,12 @@ object DemoBackend {
             )),
         )
 
-        val bins = mutableListOf("A-01" to "MAIN", "A-02" to "MAIN", "B-01" to "BACK")
         /** A portal bin count (HSMobileOpsCountBinSvc): bin -> state, versions. */
         val portalBins = linkedMapOf("E1" to ("NotStarted" to 0), "E2" to ("NotStarted" to 0), "E3" to ("RecountRequested" to 1))
         val queue = mutableListOf<JsonObject>()
         val documents = mutableMapOf<String, JsonObject>()
         val feedback = mutableListOf<JsonObject>()
         var seq = 0
-        var countSeq = 4
 
         fun next(): Int = ++seq
     }
@@ -254,13 +252,10 @@ object DemoBackend {
             "HSMobileOpsTransferListSvc" -> transferList(op, r)
             "HSMobileOpsTransferSvc" -> transfer(op, r)
             "HSMobileOpsCountBinSvc" -> countBin(op, r)
-            "HSMobileOpsCountTaskSvc" -> countTask(op, r)
-            "HSMobileOpsCountingSvc" -> if (op == "listOpenJournals") ok(obj("Success" to true, "Rows" to emptyList<Any>())) else fallback(rest)
             "HSMobileOpsInquirySvc" -> inquiry(op, r)
             "HSMobileOpsPriceCheckSvc" -> priceCheck(r)
             "HSMobileOpsItemSvc" -> itemSvc(op, r)
             "HSMobileOpsUnitSvc" -> itemUnits(r)
-            "HSMobileOpsSearchSvc" -> search(r)
             "HSMobileOpsSkuPageSvc", "HSMobileOpsSkuSvc" -> skuPage(r)
             "HSMobileOpsOrderCreateSvc" -> orderCreate(op, r)
             "HSMobileOpsFeedbackSvc" -> feedback(op, r)
@@ -560,7 +555,7 @@ object DemoBackend {
     }
 
     // =============================================================================================
-    // Counts: the Stock count control center (Hazard, Blind, Wall to wall)
+    // Counts: bin counts made in the portal (HSMobileOpsCountBinSvc)
     // =============================================================================================
 
     /** Bin counts made in the portal - one demo count, DEMO-C-0001, with three bins. */
@@ -591,19 +586,6 @@ object DemoBackend {
             }
             else -> payload(null)
         }
-    }
-
-    private fun countTask(op: String, r: JsonObject): Reply = when (op) {
-        "getCountBins" -> ok(obj("Success" to true, "Bins" to state.bins.map { (bin, loc) -> obj("BinId" to bin, "Description" to "Bin $bin", "LocationId" to loc) }))
-        "addCountBin" -> {
-            val bin = r.s("BinId").trim().uppercase()
-            val loc = r.s("LocationId").uppercase().ifBlank { "MAIN" }
-            if (bin.isNotEmpty() && state.bins.none { it.first == bin }) state.bins += bin to loc
-            val placed = state.bins.firstOrNull { it.first == bin }
-            ok(obj("Success" to bin.isNotEmpty(), "Accepted" to if (bin.isNotEmpty()) 1 else 0,
-                "Bins" to listOfNotNull(placed?.let { obj("BinId" to it.first, "Description" to "Bin ${it.first}", "LocationId" to it.second) })))
-        }
-        else -> ok(obj("Success" to true, "success" to true))
     }
 
     // =============================================================================================
@@ -690,33 +672,6 @@ object DemoBackend {
                 "StyleId" to key.s("StyleId"), "InventoryUnit" to UNIT, "Units" to units())
         }
         return ok(obj("Success" to true, "Items" to rows))
-    }
-
-    /** Home search: an item (by number, barcode or name), and the orders that match or carry it. */
-    private fun search(r: JsonObject): Reply {
-        val q = r.s("Query").trim()
-        if (q.isEmpty()) return ok(obj("Success" to true, "Hits" to emptyList<Any>()))
-        val found = item(q) ?: items.firstOrNull { it.name.contains(q, true) }
-        val hits = mutableListOf<JsonObject>()
-        state.pos.filter { it.confirmed && (it.id.contains(q, true) || (found != null && it.lines.any { l -> l.itemId == found.id })) }.forEach { po ->
-            val line = found?.let { f -> po.lines.firstOrNull { it.itemId == f.id } }
-            hits += obj(
-                "Kind" to "PO", "Match" to if (po.id.contains(q, true)) "ORDER" else "ITEM", "Reference" to po.id,
-                "Title" to vendorName(po.vendor), "Detail" to (line?.let { "Line ${it.lineNumber.toInt()}" } ?: "${po.lines.size} lines"),
-                "Status" to if (po.open()) "Backorder" else "Received", "Date" to po.deliveryDate(),
-                "Quantity" to (line?.ordered ?: 0.0), "UnitId" to UNIT,
-            )
-        }
-        state.transfers.filter { it.id.contains(q, true) || (found != null && it.lines.any { l -> l.itemId == found.id }) }.forEach { to ->
-            val line = found?.let { f -> to.lines.firstOrNull { it.itemId == f.id } }
-            val out = to.from == WAREHOUSE
-            hits += obj(
-                "Kind" to "TO", "Match" to if (to.id.contains(q, true)) "ORDER" else "ITEM", "Reference" to to.id,
-                "Title" to if (out) "To Second Store" else "From Second Store", "Detail" to (line?.let { "Line ${it.lineNumber.toInt()}" } ?: "${to.lines.size} lines"),
-                "Status" to to.status, "Date" to today(), "Quantity" to (line?.qty ?: 0.0), "UnitId" to UNIT, "Direction" to if (out) "OUT" else "IN",
-            )
-        }
-        return ok(obj("Success" to true, "ItemId" to found?.id, "ItemName" to found?.name, "UnitId" to found?.let { UNIT }, "Hits" to hits))
     }
 
     /** getSkuPage: positional rows per feed, all in one page (see SkuRows for the column order). */

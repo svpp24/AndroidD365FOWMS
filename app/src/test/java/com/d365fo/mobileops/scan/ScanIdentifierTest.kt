@@ -62,9 +62,8 @@ class ScanIdentifierTest {
     }
 
     @Test
-    fun `counting journal number`() = runTest {
-        val id = identify("BSP-JN-000552008") as ScanIdentity.Document
-        assertThat(id.kind).isEqualTo(ScanKind.COUNT_JOURNAL)
+    fun `a counting journal number is no longer a document - journal counting is gone`() = runTest {
+        assertThat(identify("BSP-JN-000552008")).isInstanceOf(ScanIdentity.Unknown::class.java)
     }
 
     @Test

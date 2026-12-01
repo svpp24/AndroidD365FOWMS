@@ -20,34 +20,20 @@ import javax.inject.Singleton
 @Dao
 interface DeviceCleanupDao {
     /**
-     * Counting journals finished before [before]: submitted and accepted (or posted), with nothing
-     * counted since and no unexpected item still unsent.
+     * Counting journals from before [before]. Journal counting is gone from the app (1 Dec 2026),
+     * so none of them can be counted or sent any more - each one left on the device is finished.
      */
     @Query(
         """
-        SELECT j.journalId FROM invent_journal j
-        LEFT JOIN count_submission s ON s.journalId = j.journalId
-        WHERE j.type = 'COUNTING'
-          AND j.status IN ('SUBMITTED', 'POSTED')
-          AND (s.journalId IS NULL OR s.state IN ('SUCCEEDED', 'PARTIAL'))
-          AND COALESCE(s.submittedAt, j.postedAt, j.journalDate) < :before
-          AND NOT EXISTS (SELECT 1 FROM invent_journal_line l WHERE l.journalId = j.journalId
-                          AND (l.countedQuantity IS NOT NULL OR l.markedCounted = 1)
-                          AND COALESCE(l.countedAt, 0) > COALESCE(s.submittedAt, j.postedAt, 0))
-          AND NOT EXISTS (SELECT 1 FROM count_exception e WHERE e.journalId = j.journalId AND e.sentAt IS NULL)
+        SELECT journalId FROM invent_journal
+        WHERE type = 'COUNTING' AND COALESCE(postedAt, journalDate) < :before
         """,
     )
     suspend fun finishedJournals(before: Long): List<String>
 
-    /** Lines, references, attempts, exceptions and location checks go with it (foreign keys). */
+    /** Its lines go with it (foreign key). */
     @Query("DELETE FROM invent_journal WHERE journalId = :journalId")
     suspend fun deleteJournal(journalId: String)
-
-    @Query("DELETE FROM count_submission WHERE journalId = :journalId")
-    suspend fun deleteSubmission(journalId: String)
-
-    @Query("DELETE FROM count_claim WHERE journalId = :journalId")
-    suspend fun deleteClaims(journalId: String)
 
     /** Orders D365FO has answered - created or refused. One still waiting stays. */
     @Query("DELETE FROM created_order WHERE status != 'WAITING' AND updatedAt < :before")
@@ -158,11 +144,7 @@ class DeviceCleanup @Inject constructor(
         if (s.finishedJournalDays > 0) {
             val ids = dao.finishedJournals(now - s.finishedJournalDays * DAY_MS)
             database.withTransaction {
-                ids.forEach { id ->
-                    dao.deleteSubmission(id)
-                    dao.deleteClaims(id)
-                    dao.deleteJournal(id)
-                }
+                ids.forEach { id -> dao.deleteJournal(id) }
             }
             journals = ids.size
         }

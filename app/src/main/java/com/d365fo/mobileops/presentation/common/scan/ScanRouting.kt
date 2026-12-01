@@ -55,8 +55,6 @@ sealed interface ScanRoute {
         val direction: TransferDirection?,
     ) : ScanRoute
 
-    data class OpenCountJournal(override val identity: ScanIdentity, val journalId: String) : ScanRoute
-
     /** A bin label starts a store count there (brief §3.2). */
     data class StartStoreCount(override val identity: ScanIdentity, val bin: BinRef) : ScanRoute
 
@@ -101,8 +99,7 @@ private fun routeFromHome(identity: ScanIdentity): ScanRoute = when (identity) {
     is ScanIdentity.Item -> ScanRoute.OpenOnHand(identity)
     is ScanIdentity.Document -> when (identity.kind) {
         ScanKind.PURCHASE_ORDER -> ScanRoute.OpenPoReceiving(identity, identity.documentId)
-        ScanKind.TRANSFER_ORDER -> ScanRoute.OpenTransfer(identity, identity.documentId, identity.direction)
-        else -> ScanRoute.OpenCountJournal(identity, identity.documentId)
+        else -> ScanRoute.OpenTransfer(identity, identity.documentId, identity.direction)
     }
     is ScanIdentity.Bin -> ScanRoute.StartStoreCount(identity, identity.bin)
     is ScanIdentity.Location -> ScanRoute.OpenLocation(identity, identity.locationId)
@@ -186,11 +183,10 @@ private fun ScanIdentity.documentKey(): String = when (this) {
     is ScanIdentity.Unknown -> raw.value.trim()
 }
 
-/** The brief's band titles: "Not on this PO", "Not on this journal". */
+/** The brief's band titles: "Not on this PO", "Not on this transfer". */
 private fun notOnTitle(kind: ScanKind?): String = when (kind) {
     ScanKind.PURCHASE_ORDER -> "Not on this PO"
     ScanKind.TRANSFER_ORDER -> "Not on this transfer"
-    ScanKind.COUNT_JOURNAL -> "Not on this journal"
     ScanKind.BIN -> "Not on this count"
     else -> "Not on this order"
 }
@@ -199,7 +195,6 @@ private fun ScanKind.noun(): String = when (this) {
     ScanKind.ITEM -> "an item"
     ScanKind.PURCHASE_ORDER -> "a purchase order"
     ScanKind.TRANSFER_ORDER -> "a transfer order"
-    ScanKind.COUNT_JOURNAL -> "a counting journal"
     ScanKind.LOCATION -> "a location"
     ScanKind.BIN -> "a bin label"
     ScanKind.UNKNOWN -> "not recognised"

@@ -118,6 +118,8 @@ data class BinClaim(
     @SerialName("BinId") val binId: String = "",
     @SerialName("ClaimedBy") val claimedBy: String = "",
     @SerialName("ClaimId") val claimId: String = "",
+    /** Something was already scanned in this bin (progress sent): it can no longer be marked empty. */
+    @SerialName("Scanned") val scanned: Boolean = false,
 )
 
 @Serializable

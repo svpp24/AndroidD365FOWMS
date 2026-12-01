@@ -9,13 +9,13 @@ namespace HsMobileOps.TokenFunction.Tests;
 
 internal sealed class FakeD365Cleanup : ID365Cleanup
 {
-    public List<(string Company, int Posted, int Failed, int Stage)> Calls { get; } = [];
+    public List<(string Company, int Posted, int Failed)> Calls { get; } = [];
     public bool Down;
-    public Task<string> CleanUpAsync(string company, int postedDays, int failedDays, int countStageDays, CancellationToken ct)
+    public Task<string> CleanUpAsync(string company, int postedDays, int failedDays, CancellationToken ct)
     {
         if (Down) throw new UnavailableException("down");
-        Calls.Add((company, postedDays, failedDays, countStageDays));
-        return Task.FromResult("Removed: 3 posted and 1 failed postings, 0 counted lines.");
+        Calls.Add((company, postedDays, failedDays));
+        return Task.FromResult("Removed: 3 posted and 1 failed postings.");
     }
 }
 
@@ -51,7 +51,7 @@ public class CleanupTests
 
         var result = await svc.RunAsync("BSP", default);
         Assert.Contains("1 sign-ins, 1 feedback, 1 finished counts", result);
-        Assert.Equal(("BSP", 30, 30, 30), d365.Calls.Single());
+        Assert.Equal(("BSP", 30, 30), d365.Calls.Single());
         Assert.Equal(["new"], (await hub.SignInLog.ListAsync("BSP", default)).Select(r => r.Rk));
         Assert.Equal(["f2"], (await hub.Feedback.ListAsync(HubStores.FeedbackPk, default)).Select(r => r.Rk));
         Assert.Null(await hub.Blobs.GetAsync(AppDeviceServices.PicturePath("f1", 1), default));

@@ -179,7 +179,6 @@ class SyncStatusProvider @Inject constructor(
     syncQueueRepository: SyncQueueRepository,
     watermarkDao: SyncWatermarkDao,
     private val scheduler: SyncScheduler,
-    private val countSubmissions: dagger.Lazy<com.d365fo.mobileops.data.counting.CountSubmissions>,
     private val connectionSettings: com.d365fo.mobileops.data.security.ConnectionSettings,
     private val scope: CoroutineScope,
     private val listCache: com.d365fo.mobileops.data.repository.ListCache,
@@ -211,7 +210,6 @@ class SyncStatusProvider @Inject constructor(
                 if (enabled) {
                     syncQueueRepository.retryAllNow()
                     scheduler.requestImmediatePush()
-                    runCatching { countSubmissions.get().resumeWaiting() }
                 }
             }
         }
@@ -226,8 +224,6 @@ class SyncStatusProvider @Inject constructor(
                     if (reachable) {
                         syncQueueRepository.retryAllNow()
                         scheduler.requestImmediatePush()
-                        // End count runs on its own WorkManager job, with its own backoff.
-                        runCatching { countSubmissions.get().nudgeWaiting() }
                     }
                 }
         }

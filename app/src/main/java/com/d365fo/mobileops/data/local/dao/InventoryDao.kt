@@ -21,17 +21,6 @@ import com.d365fo.mobileops.data.local.entity.TransferOrderWithLines
 import com.d365fo.mobileops.util.Constants
 import kotlinx.coroutines.flow.Flow
 
-/** What [JournalDao.mergeCountingLines] did. */
-data class MergeResult(val added: Int, val removed: Int)
-
-/** One counting journal's line tallies - see [JournalDao.observeCountingProgress]. */
-data class CountingProgressRow(
-    val journalId: String,
-    val total: Int,
-    val withQuantity: Int,
-    val markedOnly: Int,
-)
-
 /**
  * Serves the arrival, movement/adjustment, and cycle-count modules — all three are
  * InventJournalTable postings and differ only by [JournalType] and which columns the UI
@@ -64,102 +53,6 @@ interface JournalDao {
         upsertLinesChunked(lines)
     }
 
-    /** The journal, and by cascade its lines, on-hand references, attempts and exceptions. */
-    @Query("DELETE FROM invent_journal WHERE journalId = :journalId")
-    suspend fun deleteCountingJournal(journalId: String)
-
-    // -- Counting workflow -----------------------------------------------------------------
-
-    /** Every counting journal that has data on this device - the journal list's "has data" and
-     *  count-state source, so it survives the app being restarted (unlike the in-memory
-     *  download tracker). */
-    @Query("SELECT * FROM invent_journal WHERE type = 'COUNTING'")
-    fun observeCountingJournals(): Flow<List<JournalEntity>>
-
-    /** Counting journals started on this device and not yet in D365FO (counting, failed, sending). */
-    @Query(
-        "SELECT COUNT(*) FROM invent_journal WHERE type = 'COUNTING' AND countStartedAt IS NOT NULL " +
-            "AND status IN ('DRAFT', 'PENDING_POST', 'FAILED')",
-    )
-    suspend fun countUnsubmittedCounts(): Int
-
-    /** Total / with-a-quantity / marked-only line counts per counting journal. */
-    @Query(
-        """
-        SELECT journalId,
-               COUNT(*) AS total,
-               SUM(CASE WHEN countedQuantity IS NOT NULL THEN 1 ELSE 0 END) AS withQuantity,
-               SUM(CASE WHEN countedQuantity IS NULL AND (markedCounted = 1 OR (verifyOnly = 1 AND confirmedAt IS NOT NULL)) THEN 1 ELSE 0 END) AS markedOnly
-        FROM invent_journal_line
-        WHERE journalId IN (SELECT journalId FROM invent_journal WHERE type = 'COUNTING')
-        GROUP BY journalId
-        """,
-    )
-    fun observeCountingProgress(): Flow<List<CountingProgressRow>>
-
-    @Query("SELECT * FROM invent_journal_line WHERE journalId = :journalId")
-    suspend fun getLinesOnce(journalId: String): List<JournalLineEntity>
-
-    /**
-     * "Get data again": folds a fresh export of a counting journal into what is already on the
-     * device WITHOUT losing any counting work. Lines are matched on `lineNumber`; for one that is
-     * already here the counted quantity, the marker, the reason code and an already-resolved item
-     * name are kept, while what D365FO owns (on-hand, location, batch, serial, site) is refreshed.
-     * A line that is new in the export is added. A line that has disappeared from the export is
-     * removed only if nothing was done to it - a line with a quantity or a marker is kept rather
-     * than silently discarding a count. One transaction, so a count typed while a refresh is
-     * landing is never overwritten by it.
-     */
-    @Transaction
-    suspend fun mergeCountingLines(journalId: String, incoming: List<JournalLineEntity>): MergeResult {
-        val existing = getLinesOnce(journalId).associateBy { it.lineNumber }
-        val incomingNumbers = incoming.mapTo(HashSet()) { it.lineNumber }
-
-        val merged = incoming.map { fresh ->
-            val old = existing[fresh.lineNumber] ?: return@map fresh
-            fresh.copy(
-                journalLineId = old.journalLineId,
-                itemName = if (old.itemName != old.itemId) old.itemName else fresh.itemName,
-                // What is on the device wins (it may be newer than what was submitted); if the
-                // worker has not counted this line here, take whatever D365FO holds for it.
-                countedQuantity = old.countedQuantity ?: fresh.countedQuantity,
-                markedCounted = old.markedCounted,
-                reasonCode = old.reasonCode,
-                varianceOverridden = old.varianceOverridden,
-                capturedAt = old.capturedAt,
-                countedBy = old.countedBy ?: fresh.countedBy,
-                countedAt = old.countedAt ?: fresh.countedAt,
-                lineCountStartedAt = old.lineCountStartedAt,
-                confirmedBy = old.confirmedBy,
-                confirmedAt = old.confirmedAt,
-                confirmationSentAt = old.confirmationSentAt,
-            )
-        }
-        upsertLinesChunked(merged)
-
-        val removable = existing.values.filter {
-            it.lineNumber !in incomingNumbers && it.countedQuantity == null && !it.markedCounted
-        }
-        removable.forEach { deleteLine(it.journalLineId) }
-
-        return MergeResult(
-            added = incoming.count { it.lineNumber !in existing },
-            removed = removable.size,
-        )
-    }
-
-    /** Only the first press counts - re-pressing Start counting must not reset the time. */
-    @Query("UPDATE invent_journal SET countStartedAt = :at WHERE journalId = :journalId AND countStartedAt IS NULL")
-    suspend fun markCountStarted(journalId: String, at: Long)
-
-    /** Item ids whose name was never resolved (the export has no item name, so a line's
-     *  itemName starts out equal to its itemId). */
-    @Query("SELECT DISTINCT itemId FROM invent_journal_line WHERE journalId = :journalId AND itemName = itemId")
-    suspend fun unnamedItemIds(journalId: String): List<String>
-
-    @Query("UPDATE invent_journal_line SET itemName = :itemName WHERE journalId = :journalId AND itemId = :itemId")
-    suspend fun setItemName(journalId: String, itemId: String, itemName: String)
-
     @Query(
         """
         UPDATE invent_journal
@@ -184,38 +77,6 @@ interface JournalDao {
         """,
     )
     suspend fun markPosted(journalId: String, serverJournalNumber: String?, postedAt: Long)
-
-    /** Counting: the counts reached D365FO. Not "posted" - the journal is still open there. */
-    @Query(
-        """
-        UPDATE invent_journal
-        SET status = 'SUBMITTED', sync_state = 'SYNCED', retry_count = 0, last_error = :warning
-        WHERE journalId = :journalId
-        """,
-    )
-    suspend fun markCountingSubmitted(journalId: String, warning: String?)
-
-    /** What the server says about a counting journal, refreshed on every Get data. */
-    @Query(
-        """
-        UPDATE invent_journal
-        SET transferMode = :transferMode, locationFirst = :locationFirst, zeroStockCheck = :zeroStockCheck,
-            recountOf = :recountOf,
-            originType = :originType, priority = :priority, toleranceInfo = :toleranceInfo, abcClass = :abcClass
-        WHERE journalId = :journalId
-        """,
-    )
-    suspend fun updateCountingAttributes(
-        journalId: String,
-        transferMode: com.d365fo.mobileops.data.local.entity.TransferMode,
-        locationFirst: Boolean,
-        zeroStockCheck: Boolean,
-        recountOf: String?,
-        originType: String,
-        priority: Int,
-        toleranceInfo: String?,
-        abcClass: String?,
-    )
 
     @Query("DELETE FROM invent_journal")
     suspend fun clear()

@@ -39,6 +39,8 @@ public interface ID365Hub
     Task<IReadOnlyList<Worker>> WorkersAsync(CancellationToken ct);
     /// <summary>The company's warehouses with their store's name where a store uses them, at most a day old.</summary>
     Task<IReadOnlyList<StoreChoice>> StoreChoicesAsync(string company, CancellationToken ct);
+    /// <summary>A warehouse's locations (WarehouseLocations), at most an hour old; empty when D365FO can't say.</summary>
+    Task<IReadOnlyList<string>> LocationsAsync(string company, string warehouse, CancellationToken ct);
 }
 
 public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clock = null) : ID365Hub
@@ -148,6 +150,29 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
 
     private (IReadOnlyList<Worker> Value, DateTimeOffset At)? _workers;
     private readonly ConcurrentDictionary<string, (IReadOnlyList<StoreChoice> Value, DateTimeOffset At)> _stores = new();
+    private readonly ConcurrentDictionary<string, (IReadOnlyList<string> Value, DateTimeOffset At)> _locations = new();
+
+    /// <summary>The New count form's Location list: the store's locations, one OData read an hour.</summary>
+    public async Task<IReadOnlyList<string>> LocationsAsync(string company, string warehouse, CancellationToken ct)
+    {
+        var key = (company + "|" + warehouse).ToUpperInvariant();
+        var now = _clock();
+        if (_locations.TryGetValue(key, out var c) && now - c.At < TimeSpan.FromHours(1)) return c.Value;
+        try
+        {
+            static string Q(string s) => s.Replace("'", "''");
+            var filter = $"dataAreaId eq '{Q(company.ToLowerInvariant())}' and WarehouseId eq '{Q(warehouse)}'";
+            var list = (await AllAsync($"{T.DefaultResource}/data/WarehouseLocations?cross-company=true&$filter={Uri.EscapeDataString(filter)}&$select=WarehouseLocationId", ct))
+                .Select(r => S(r, "WarehouseLocationId")).Where(l => l.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Order(StringComparer.OrdinalIgnoreCase).ToList();
+            _locations[key] = (list, now);
+            return list;
+        }
+        catch (Exception x) when (x is UnavailableException or ThrottledException or HttpRequestException or System.Text.Json.JsonException)
+        {
+            return c.Value ?? [];
+        }
+    }
 
     /// <summary>Every page of an OData query (at most 50).</summary>
     private async Task<List<JsonObject>> AllAsync(string url, CancellationToken ct)

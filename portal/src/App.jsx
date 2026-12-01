@@ -125,6 +125,9 @@ export default function App() {
     return ids.map((id) => ({ id, name: names.find((w) => w.id.toUpperCase() === id.toUpperCase())?.name || '' }))
   }, [user?.userId, company])
   const [storeSel, setStoreSel] = useState('')
+  // The left menu can be folded to its icons (user, 1 Dec 2026); remembered on this browser.
+  const [navSmall, setNavSmall] = useState(() => store.get('hsmo.navSmall') === '1')
+  const toggleNav = () => setNavSmall((v) => { store.set('hsmo.navSmall', v ? '0' : '1'); return !v })
   useEffect(() => { setStoreSel(company ? store.get(`hsmo-store-${company}`) || '' : '') }, [company])
   const pickStore = (s) => { setStoreSel(s); if (company) store.set(`hsmo-store-${company}`, s) }
 
@@ -161,7 +164,8 @@ export default function App() {
   // Left nav links (Carbon): icon, label, the count on the right in Plex Mono; an urgent count is a red pill.
   const HOT = ['toReview', 'failed']
   const navItem = (p, label, icon, n, hot) => (
-    <button className={on(p) ? 'on' : ''} onClick={() => go(p)} aria-current={on(p) ? 'page' : undefined}>
+    <button className={on(p) ? 'on' : ''} onClick={() => go(p)} aria-current={on(p) ? 'page' : undefined}
+      title={navSmall ? (n ? `${label} (${n})` : label) : undefined} aria-label={navSmall ? label : undefined}>
       <Icon name={icon} size={16} /><span className="lbl">{label}</span>
       {n ? <em className={hot ? 'hot' : ''}>{n}</em> : null}
     </button>
@@ -187,8 +191,11 @@ export default function App() {
           <button className="signout" onClick={signOut} title="Sign out"><span className="lbl">Sign out</span><Icon name="out" size={16} /></button>
         </div>
       </header>
-      <div className="shell">
-        <nav className="side" aria-label="Pages">
+      <div className={`shell${navSmall ? ' small' : ''}`}>
+        <nav className={`side${navSmall ? ' small' : ''}`} aria-label="Pages">
+          <button className="fold" onClick={toggleNav} aria-expanded={!navSmall} title={navSmall ? 'Show the menu' : 'Hide the menu'}>
+            <Icon name="menu" size={16} /><span className="lbl">Hide menu</span>
+          </button>
           {groups.map(([cap, items]) => <Fragment key={cap}><h6>{cap}</h6>{items.map(([p, label, icon, b]) => <Fragment key={p}>{navItem(p, label, icon, b ? nums[b] : 0, HOT.includes(b))}</Fragment>)}</Fragment>)}
         </nav>
         <main className="page">

@@ -26,7 +26,7 @@ import kotlin.random.Random
 
 /**
  * DEBUG BUILDS ONLY (src/debug). A load generator: simulates N handhelds making the app's read
- * calls - PO lookup, on-hand, journal list, user warehouses - against the configured D365FO, at
+ * calls - PO lookup, on-hand, user warehouses - against the configured D365FO, at
  * a steady rate, and logs latency and status (429 = throttled) under the tag LOADTEST.
  *
  * Runs on the device so it can use the app's own middleware session, through the gateway like
@@ -83,9 +83,6 @@ class LoadTestReceiver : BroadcastReceiver() {
             },
             Op("getOnHand", "HSMobileOpsInquirySvc/getOnHand", 3) {
                 """{"_request":{"DataAreaId":"$company","ItemId":"${items.random()}","WarehouseId":"$warehouse"}}"""
-            },
-            Op("listOpenJournals", "HSMobileOpsCountingSvc/listOpenJournals", 1) {
-                """{"_request":{"DataAreaId":"$company","WarehouseId":"$warehouse","UserId":"$user"}}"""
             },
             Op("getUserWarehouses", "HSMobileOpsUserWarehouseSvc/getUserWarehouses", 1) {
                 """{"_request":{"DataAreaId":"$company","UserId":"$user"}}"""

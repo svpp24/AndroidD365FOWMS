@@ -12,8 +12,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Raw PUT/GET against an Azure Blob Storage SAS URL - the DMF package upload/download for
- * counting-journal lines. See `CountingJournalRepository` and [com.d365fo.mobileops.di.BlobClient]'s
+ * Raw PUT/GET against an Azure Blob Storage SAS URL - the item snapshot download. See
+ * `SkuSyncRepository` and [com.d365fo.mobileops.di.BlobClient]'s
  * own doc comment on why this uses a bare client rather than the shared, AOS-authenticated one.
  *
  * Plain OkHttp rather than Retrofit: both calls move an opaque zip byte array with no JSON body

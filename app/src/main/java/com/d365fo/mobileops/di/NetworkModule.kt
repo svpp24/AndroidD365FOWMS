@@ -168,15 +168,14 @@ object NetworkModule {
         .build()
 
     /**
-     * A bare client for Azure Blob Storage SAS URLs - the counting-journal DMF package
-     * download/upload, see `CountingJournalRepository`.
+     * A bare client for Azure Blob Storage SAS URLs - the item snapshot download, see
+     * `SkuSyncRepository`.
      *
      * Deliberately not the shared OkHttpClient, for the same reason as [provideAadOkHttpClient]:
      * that one carries [AuthInterceptor], which only lets requests to the middleware through.
      * The SAS token embedded in the URL's own query string is the only auth a blob request
-     * needs or gets. Package
-     * downloads/uploads are small (a counting journal's lines, not media), but timeouts are
-     * still generous - warehouse wifi is the same wifi every other client here has to tolerate.
+     * needs or gets. Timeouts are
+     * generous - warehouse wifi is the same wifi every other client here has to tolerate.
      */
     @Provides
     @Singleton

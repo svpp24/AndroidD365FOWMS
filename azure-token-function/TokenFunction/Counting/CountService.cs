@@ -207,18 +207,22 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             if (b.State == BinStates.NotStarted) b.State = BinStates.Counting;
             try { await store.SaveBinAsync(company, countId, b, ct); }
             catch (ConcurrencyException) when (attempt < 4) { continue; } // someone opened it at the same moment: read again
-            return CountResult.Ok(new { b.BinId, b.State, b.ClaimedBy, b.ClaimId });
+            return CountResult.Ok(new { b.BinId, b.State, b.ClaimedBy, b.ClaimId, Scanned = b.ProgressAt is not null || b.ProgressLines > 0 });
         }
     }
 
-    /// <summary>The worker left the bin without counting anything: it is free again.</summary>
+    /// <summary>
+    /// The worker left the bin without counting anything: it is free again. Once anything was
+    /// scanned (progress sent, even if the lines were deleted again) only a supervisor or admin
+    /// releases it, in the portal (user, 1 Dec 2026).
+    /// </summary>
     public async Task<CountResult> ReleaseClaimAsync(string company, string countId, string binId, string claimId, Actor who, CancellationToken ct)
     {
         var v = await ViewAsync(company, countId, ct);
         if (v is null) return NotFound(countId);
         var b = v.Bins.FirstOrDefault(x => x.BinId == CountRules.NormalizeBin(binId));
         if (b is null || b.ClaimId.Length == 0 || b.ClaimId != claimId) return CountResult.Ok(new { Released = false });
-        if (b.ProgressLines > 0) return CountResult.Ok(new { Released = false }); // lines counted: kept for the supervisor
+        if (b.ProgressLines > 0 || b.ProgressAt is not null) return CountResult.Ok(new { Released = false }); // scanned: the supervisor decides
         Unclaim(b);
         try { await store.SaveBinAsync(company, countId, b, ct); } catch (ConcurrencyException) { return CountResult.Ok(new { Released = false }); }
         return CountResult.Ok(new { Released = true });
@@ -335,6 +339,10 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             // (A bin counted offline, never claimed, is still kept - nothing counted is lost.)
             if (claimId.Length > 0 && b.ClaimId != claimId) return Released(b);
             var hadProgress = b.ClaimId.Length > 0 && (claimId.Length > 0 || b.ClaimedBy.Equals(who.User, StringComparison.OrdinalIgnoreCase));
+            // Items were scanned in this bin (user, 1 Dec 2026): it can't be marked empty - count and close it,
+            // or a supervisor releases it.
+            if (empty && hadProgress && (b.ProgressAt is not null || b.ProgressLines > 0))
+                return CountResult.No("BIN_SCANNED", $"Items were scanned in bin {b.BinId}, so it can't be marked empty. Count its items and close it, or ask a supervisor to release it.");
 
             var number = b.Versions.Count + 1;
             var recount = b.State == BinStates.RecountRequested || b.Versions.Count > 0;
@@ -597,10 +605,26 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
     // ---------- timers ----------
 
     /// <summary>Every few minutes: send journals still waiting; notice journals posted in D365FO.</summary>
+    /// <summary>A bin opened and left untouched this long is freed by the sweep (the handheld closed, crashed or was offline when the worker left).</summary>
+    public static readonly TimeSpan IdleClaim = TimeSpan.FromMinutes(60);
+
     public async Task<int> SweepAsync(string company, CancellationToken ct)
     {
         var done = 0;
         var timer = new Actor("Middleware", "Middleware");
+        foreach (var v in (await ListAsync(company, null, ct)).Where(v => Editable(v.State)))
+        {
+            foreach (var b in v.Bins.Where(b => !b.IsDeleted && b.ClaimId.Length > 0 && b.ProgressAt is null && b.ProgressLines == 0
+                && b.ClaimedAt is { } at && Now - at >= IdleClaim))
+            {
+                var holder = b.ClaimedBy;
+                Unclaim(b);
+                try { await store.SaveBinAsync(company, v.Header.CountId, b, ct); }
+                catch (ConcurrencyException) { continue; } // the worker is using it right now
+                await Log(company, v.Header.CountId, timer, $"Bin {b.BinId} released from {holder}: opened {IdleClaim.TotalMinutes:0} minutes ago and nothing counted", ct);
+                done++;
+            }
+        }
         foreach (var v in await ListAsync(company, null, ct))
         {
             if (v.State == CountStates.JournalWaiting) { if ((await WriteJournalAsync(company, v.Header.CountId, timer, ct)).Success) done++; }

@@ -4,7 +4,6 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import com.d365fo.mobileops.data.local.converter.Converters
-import com.d365fo.mobileops.data.local.dao.CountingDao
 import com.d365fo.mobileops.data.local.dao.InventDimDao
 import com.d365fo.mobileops.data.local.dao.ItemDao
 import com.d365fo.mobileops.data.local.dao.JournalDao
@@ -21,11 +20,6 @@ import com.d365fo.mobileops.data.local.dao.ValidationAuditDao
 import com.d365fo.mobileops.data.local.dao.FlowSessionDao
 import com.d365fo.mobileops.data.local.dao.WarehouseDao
 import com.d365fo.mobileops.data.local.entity.BarcodeEntity
-import com.d365fo.mobileops.data.local.entity.CountClaimEntity
-import com.d365fo.mobileops.data.local.entity.CountExceptionEntity
-import com.d365fo.mobileops.data.local.entity.CountLocationCheckEntity
-import com.d365fo.mobileops.data.local.entity.CountSubmissionEntity
-import com.d365fo.mobileops.data.local.entity.CountingLineReferenceEntity
 import com.d365fo.mobileops.data.local.entity.FailedSyncEntity
 import com.d365fo.mobileops.data.local.entity.InventDimEntity
 import com.d365fo.mobileops.data.local.entity.ItemEntity
@@ -69,14 +63,6 @@ import com.d365fo.mobileops.data.local.entity.WorkerPermissionEntity
         // journals (arrival, movement, adjustment, counting)
         JournalEntity::class,
         JournalLineEntity::class,
-        // counting
-        CountingLineReferenceEntity::class,
-        CountClaimEntity::class,
-        CountSubmissionEntity::class,
-        CountExceptionEntity::class,
-        CountLocationCheckEntity::class,
-        com.d365fo.mobileops.data.local.entity.CountBinEntity::class,
-        com.d365fo.mobileops.data.local.entity.CountLineBinEntity::class,
         // transfer orders
         TransferOrderEntity::class,
         TransferLineEntity::class,
@@ -101,7 +87,7 @@ import com.d365fo.mobileops.data.local.entity.WorkerPermissionEntity
         com.d365fo.mobileops.data.local.entity.ItemUnitEntity::class,
         com.d365fo.mobileops.data.local.entity.ItemFtsEntity::class,
     ],
-    version = 28,
+    version = 29,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -122,7 +108,6 @@ abstract class D365Database : RoomDatabase() {
     abstract fun validationAuditDao(): ValidationAuditDao
     abstract fun stagedLineDao(): StagedLineDao
     abstract fun permissionDao(): PermissionDao
-    abstract fun countingDao(): CountingDao
     abstract fun readCacheDao(): ReadCacheDao
     abstract fun orderCreationDao(): com.d365fo.mobileops.data.local.dao.OrderCreationDao
     abstract fun unsentWorkDao(): com.d365fo.mobileops.data.sync.UnsentWorkDao
@@ -638,12 +623,27 @@ abstract class D365Database : RoomDatabase() {
             }
         }
 
+        /**
+         * 28 -> 29: journal counting is gone from the app (1 Dec 2026) - the only counting left is
+         * the portal's bin counts, which keep nothing in Room. Drops the counting tables: claims,
+         * submissions, unexpected items, location checks, virtual bins, per-bin counts and the
+         * on-hand reference. Journals and their lines stay, like every other table.
+         */
+        private val MIGRATION_28_29 = object : androidx.room.migration.Migration(28, 29) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                listOf(
+                    "count_claim", "count_submission", "count_exception", "count_location_check",
+                    "count_bin", "count_line_bin", "counting_line_reference",
+                ).forEach { db.execSQL("DROP TABLE IF EXISTS `$it`") }
+            }
+        }
+
         val MIGRATIONS: Array<androidx.room.migration.Migration> =
             arrayOf(
                 MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
                 MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
                 MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25,
-                MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28,
+                MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29,
             )
     }
 }

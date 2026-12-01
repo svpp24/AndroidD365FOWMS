@@ -83,9 +83,6 @@ import com.d365fo.mobileops.presentation.common.theme.WarehouseStatusColors
 import com.d365fo.mobileops.presentation.modules.dataenquiry.LocationEntryScreen
 import com.d365fo.mobileops.presentation.modules.dataenquiry.LocationInquiryScreen
 import com.d365fo.mobileops.presentation.modules.dataenquiry.PoOfTodayScreen
-import com.d365fo.mobileops.presentation.modules.cyclecounting.CountingCaptureScreen
-import com.d365fo.mobileops.presentation.modules.cyclecounting.CountingJournalListScreen
-import com.d365fo.mobileops.presentation.modules.cyclecounting.CountingScanScreen
 import com.d365fo.mobileops.presentation.modules.stepflow.OnHandEntryScreen
 import com.d365fo.mobileops.presentation.modules.stepflow.OnHandInquiryScreen
 import com.d365fo.mobileops.presentation.modules.transfer.TransferEntryScreen
@@ -122,8 +119,6 @@ object Routes {
 
     /** On-demand on-hand: scan an item, query it live. */
     const val ON_HAND = "inquiry/onhand"
-    /** Home's search: items, orders, journals (20 Oct). */
-    const val SEARCH = "search"
 
     /**
      * Transfer orders, one route per direction.
@@ -152,25 +147,6 @@ object Routes {
 
     /** Inventory count: Hazard, Wall to wall and Blind count as sub-menus. See CountingHubScreen. */
     const val COUNTING_HUB = "counting"
-
-    /** Open counting journals for the worker's warehouse, of one kind or all. See CountingJournalListScreen. */
-    const val COUNTING_JOURNALS = "counting/journals?kind={kind}"
-    fun countingJournals(kind: com.d365fo.mobileops.domain.model.CountKind? = null) =
-        if (kind == null) "counting/journals" else "counting/journals?kind=${kind.route}"
-
-    /** Start counting one imported journal - scan an item, enter its quantity. See CountingScanScreen. */
-    const val COUNTING_CAPTURE = "counting/capture/{journalId}"
-    fun countingCapture(journalId: String) = "counting/capture/$journalId"
-
-    /** The same lines, read-only (search, counted/not-counted filter, marker) - View lines. */
-    const val COUNTING_LINES = "counting/lines/{journalId}"
-    fun countingLines(journalId: String) = "counting/lines/$journalId"
-
-    /** Supervisor only: variance review, approve / reject / recount, post. */
-
-
-
-
 
     /** Bin counts made in the portal: Counts (recount=0) and Recount (recount=1). */
     const val BIN_COUNTS = "counting/bincounts?recount={recount}"
@@ -453,17 +429,6 @@ fun AppNavGraph(
                     )
                 }
 
-                composable(Routes.SEARCH) {
-                    com.d365fo.mobileops.presentation.common.search.SearchScreen(
-                        onBack = { navController.popBackStackSafely() },
-                        onOpenReceiving = { navController.navigate(Routes.RECEIVE_FLOW) },
-                        onOpenShip = { navController.navigate(Routes.TRANSFER_SHIP) },
-                        onOpenTransferReceive = { navController.navigate(Routes.TRANSFER_RECEIVE) },
-                        onOpenJournals = { navController.navigate(Routes.countingJournals()) },
-                        onOpenJournalLines = { journalId -> navController.navigate(Routes.countingLines(journalId)) },
-                    )
-                }
-
                 composable(Routes.INQUIRY_PRICE) {
                     com.d365fo.mobileops.presentation.modules.dataenquiry.PriceCheckScreen(
                         onBack = { navController.popBackStackSafely() },
@@ -548,36 +513,6 @@ fun AppNavGraph(
                     com.d365fo.mobileops.presentation.modules.cyclecounting.bins.BinCountBinScreen(
                         onBack = { navController.popBackStackSafely() },
                     )
-                }
-
-                composable(
-                    Routes.COUNTING_JOURNALS,
-                    arguments = listOf(navArgument("kind") { type = NavType.StringType; nullable = true; defaultValue = null }),
-                ) { entry ->
-                    CountingJournalListScreen(
-                        kind = com.d365fo.mobileops.domain.model.CountKind.fromRoute(entry.arguments?.getString("kind")),
-                        onBack = { navController.popBackStackSafely() },
-                        onViewLines = { journalId ->
-                            navController.navigate(Routes.countingLines(journalId))
-                        },
-                        onStartCounting = { journalId ->
-                            navController.navigate(Routes.countingCapture(journalId))
-                        },
-                    )
-                }
-
-                composable(
-                    Routes.COUNTING_CAPTURE,
-                    arguments = listOf(navArgument("journalId") { type = NavType.StringType }),
-                ) {
-                    CountingScanScreen(onBack = { navController.popBackStackSafely() })
-                }
-
-                composable(
-                    Routes.COUNTING_LINES,
-                    arguments = listOf(navArgument("journalId") { type = NavType.StringType }),
-                ) {
-                    CountingCaptureScreen(onBack = { navController.popBackStackSafely() })
                 }
 
                 composable(Routes.SETTINGS) {

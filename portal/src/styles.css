@@ -79,6 +79,16 @@ input[type=checkbox],input[type=radio]{accent-color:var(--sec)}
 .side button em.hot{background:var(--red);color:var(--onColor);border-radius:8px;padding:0 6px}
 .side button:hover{background:var(--hover);color:var(--ink)}
 .side button.on{background:var(--sel);color:var(--ink);box-shadow:inset 3px 0 0 var(--accent)}
+/* Folded to icons (Carbon rail): 48 px, labels and group captions hidden, a count shows as a dot */
+.side .fold{margin-bottom:8px;color:var(--soft);font-weight:400}
+.shell.small{grid-template-columns:48px minmax(0,1fr)}
+.side.small{overflow-x:hidden}
+.side.small h6{height:1px;margin:8px 12px;background:var(--line);overflow:hidden;color:transparent}
+.side.small h6:first-of-type{display:none}
+.side.small button{justify-content:center;padding:6px 0;min-height:40px;position:relative}
+.side.small button .lbl{display:none}
+.side.small button em{position:absolute;top:6px;right:8px;width:8px;height:8px;padding:0;border-radius:50%;background:var(--accent);color:transparent;font-size:0;overflow:hidden}
+.side.small button em.hot{background:var(--red)}
 .page{padding:24px 32px 96px;min-width:0}
 
 /* Legal-entity picker in the header: the code on an orange chip */
@@ -375,6 +385,11 @@ td .cid{font-size:14px;font-weight:600;color:var(--sec)}
   .shell{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
   .side{position:sticky;top:48px;z-index:10;height:auto;display:flex;padding:0;overflow-x:auto;overflow-y:hidden;border-right:0;border-bottom:1px solid var(--line)}
   .side h6{display:none}
+  .side .fold{display:none}
+  .shell.small{grid-template-columns:minmax(0,1fr)}
+  .side.small button{justify-content:flex-start;padding:12px 16px;min-height:48px}
+  .side.small button .lbl{display:inline}
+  .side.small button em{position:static;width:auto;height:auto;padding:0 4px;border-radius:8px;color:inherit;font-size:12px;background:none}
   .side button{width:auto;flex:none;white-space:nowrap;padding:12px 16px;min-height:48px}
   .side button .lbl{flex:none}
   .side button em{margin-left:4px}

@@ -77,15 +77,8 @@ class SyncNotifier @Inject constructor(
             },
         )
 
-        manager.createNotificationChannel(
-            NotificationChannel(
-                COUNT_CHANNEL_ID,
-                "Count submission",
-                NotificationManager.IMPORTANCE_LOW,
-            ).apply {
-                description = "Counted quantities being sent to D365FO"
-            },
-        )
+        // Journal counting and its submissions are gone (1 Dec 2026): so is their channel.
+        manager.deleteNotificationChannel(COUNT_CHANNEL_ID)
     }
 
     /** A push from the middleware: a new count, a recount, bins added, a count cancelled. Tap opens [open]. */
@@ -110,28 +103,6 @@ class SyncNotifier @Inject constructor(
             .setContentIntent(openApp)
             .build()
         safeNotify(id, notification)
-    }
-
-    /** A new TRIGGERED count for this warehouse - high priority, it jumps the queue. */
-    fun notifyTriggeredCount(journalId: String, description: String?) {
-        if (!hasNotificationPermission()) return
-        val openApp = PendingIntent.getActivity(
-            context,
-            journalId.hashCode(),
-            Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            },
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("New count: $journalId")
-            .setContentText(description?.takeIf { it.isNotBlank() } ?: "A triggered count is waiting in Inventory count.")
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .setContentIntent(openApp)
-            .build()
-        safeNotify(journalId.hashCode(), notification)
     }
 
     /**

@@ -36,11 +36,14 @@ public sealed class SkuBuildOptions
     public TimeSpan ListsEvery { get; init; } = TimeSpan.FromMinutes(30);
     /// <summary>How long files of a replaced snapshot stay, for handhelds part way through a download.</summary>
     public TimeSpan KeepReplaced { get; init; } = TimeSpan.FromHours(6);
+    /// <summary>Feeds read side by side, one request each (items, barcodes, variants, units): the read takes as long as the slowest feed, not their sum.</summary>
+    public int ReadLanes { get; init; } = 4;
 
     public static SkuBuildOptions FromSettings(Func<string, string?> setting) => new()
     {
         ReadHourUtc = int.TryParse(setting("SKU_READ_HOUR_UTC"), out var h) && h is >= 0 and < 24 ? h : 21,
         FullReadDays = int.TryParse(setting("SKU_FULL_READ_DAYS"), out var d) && d >= 0 ? d : 7,
+        ReadLanes = int.TryParse(setting("SKU_READ_LANES"), out var l) && l is >= 1 and <= 8 ? l : 4,
     };
 }
 
@@ -82,6 +85,11 @@ public sealed class SkuRead
     public string After { get; set; } = "";
     public string Warehouse { get; set; } = "";
     public bool Keys { get; set; }
+    /// <summary>Where this feed has got to: the key to read after, pages read, finished.</summary>
+    public string Cursor { get; set; } = "";
+    public int Page { get; set; }
+    public bool Done { get; set; }
+    public bool Started { get; set; }
 }
 
 public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Func<DateTimeOffset>? clock = null, SkuBuildOptions? options = null)
@@ -220,8 +228,11 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         {
             ["DataAreaId"] = company, ["Feed"] = feed, ["AfterKey"] = after, ["ChangedSinceUtc"] = since, ["PageSize"] = pageSize, ["Warehouse"] = warehouse,
         }, ct);
-        job.D365Seconds += watch.Elapsed.TotalSeconds;
-        job.D365Calls++;
+        lock (job)
+        {
+            job.D365Seconds += watch.Elapsed.TotalSeconds;
+            job.D365Calls++;
+        }
         if (!SkuStore.True(a["Success"]))
             throw new InvalidOperationException($"D365FO refused {feed}: {a["ErrorCode"]} {a["Message"]}");
         return a;
@@ -371,32 +382,58 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
 
     private async Task<bool> ReadStepAsync(string resource, string root, string company, SkuJob job, CancellationToken ct)
     {
-        if (job.Index >= job.Reads.Count)
+        // A read saved by the earlier one-feed-at-a-time version: its finished feeds and position carried over.
+        if (job.Index > 0 && !job.Reads.Any(r => r.Started || r.Done))
+        {
+            for (var i = 0; i < Math.Min(job.Index, job.Reads.Count); i++) job.Reads[i].Done = true;
+            if (job.Index < job.Reads.Count) { var cur = job.Reads[job.Index]; cur.Started = true; cur.Page = job.Page; cur.Cursor = job.After; }
+        }
+        var open = job.Reads.Where(r => !r.Done).Take(_o.ReadLanes).ToList();
+        if (open.Count == 0)
         {
             job.Step = "merge";
             job.Index = 0;
-            return true;
-        }
-        var r = job.Reads[job.Index];
-        if (job.Page == 0) job.After = r.After;
-        var page = await CallAsync(resource, company, job, r.Feed, job.After, r.Since, r.Warehouse, r.Keys ? _o.KeyPageSize : _o.PageSize, ct);
-        // The read starts at D365FO's time of its first answer: what changes from then on is read next time.
-        if (job.StartUtc.Length == 0) job.StartUtc = page["ServerUtc"]?.ToString() ?? SkuStore.D365Time(Now);
-        var rows = page["RowsJson"]?.ToString() ?? "[]";
-        if (rows.Length > 2)
-            await Files.PutAsync($"{Work(root, job)}/{r.Feed}/{job.Page:D6}.json", Encoding.UTF8.GetBytes(rows), "application/json", ct);
-        job.Rows[r.Feed] = job.Rows.GetValueOrDefault(r.Feed) + (SkuStore.Long(page["RowCount"]) ?? 0);
-        var next = page["NextKey"]?.ToString() ?? "";
-        if (next.Length > 0) job.After = next;
-        if (r.Feed == "VARIANTS" && next.Length > 0 && next != "0") job.VariantAfter = next;
-        job.Page++;
-        if (!SkuStore.True(page["HasMore"]))
-        {
-            job.Index++;
             job.Page = 0;
             job.After = "";
+            return true;
         }
+        // The first page of each feed starts the clock only when nothing has been read yet: changes after the
+        // earliest start are read next time.
+        var first = job.StartUtc.Length == 0;
+        var results = await Task.WhenAll(open.Select(async r =>
+        {
+            try { return (Read: r, Page: await ReadPageAsync(resource, root, company, job, r, ct), Error: (Exception?)null); }
+            catch (Exception e) when (e is not OperationCanceledException) { return (Read: r, Page: (JsonObject?)null, Error: e); }
+        }));
+        foreach (var (r, page, _) in results)
+        {
+            if (page is null) continue;
+            if (first)
+            {
+                var at = page["ServerUtc"]?.ToString() ?? SkuStore.D365Time(Now);
+                if (job.StartUtc.Length == 0 || string.CompareOrdinal(at, job.StartUtc) < 0) job.StartUtc = at;
+            }
+            job.Rows[r.Feed] = job.Rows.GetValueOrDefault(r.Feed) + (SkuStore.Long(page["RowCount"]) ?? 0);
+            var next = page["NextKey"]?.ToString() ?? "";
+            if (next.Length > 0) r.Cursor = next;
+            if (r.Feed == "VARIANTS" && next.Length > 0 && next != "0") job.VariantAfter = next;
+            r.Page++;
+            if (!SkuStore.True(page["HasMore"])) r.Done = true;
+        }
+        // Pages read are kept; a failure (throttled, D365FO away) is raised after, so the step carries on later from here.
+        if (results.FirstOrDefault(x => x.Error is not null).Error is { } error) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error);
         return true;
+    }
+
+    /// <summary>One page of one feed, saved in work/ before the cursor moves (so a page is never lost or read twice into the copy).</summary>
+    private async Task<JsonObject> ReadPageAsync(string resource, string root, string company, SkuJob job, SkuRead r, CancellationToken ct)
+    {
+        if (!r.Started) { r.Cursor = r.After; r.Started = true; }
+        var page = await CallAsync(resource, company, job, r.Feed, r.Cursor, r.Since, r.Warehouse, r.Keys ? _o.KeyPageSize : _o.PageSize, ct);
+        var rows = page["RowsJson"]?.ToString() ?? "[]";
+        if (rows.Length > 2)
+            await Files.PutAsync($"{Work(root, job)}/{r.Feed}/{r.Page:D6}.json", Encoding.UTF8.GetBytes(rows), "application/json", ct);
+        return page;
     }
 
     private async Task ForEachReadRowAsync(string root, SkuJob job, string feed, Action<JsonElement> each, CancellationToken ct)
@@ -738,7 +775,7 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
                 items = stores.Groups.GetValueOrDefault(SkuStore.GroupOf(s.Value)) }).OrderBy(s => s.warehouse).ToList(),
             storesChecked = stores.Checked,
             running = job is null ? null : new { job.Kind, job.Store, job.Step, job.By, job.Started, job.D365Calls, job.D365Seconds, job.Rows,
-                reading = job.Step == "read" && job.Index < job.Reads.Count ? job.Reads[job.Index].Feed : "", groups = job.Groups.Count, groupBatch = job.Index },
+                reading = job.Step == "read" ? string.Join(", ", job.Reads.Where(r => !r.Done).Take(_o.ReadLanes).Select(r => r.Feed)) : "", groups = job.Groups.Count, groupBatch = job.Index },
             queued, history = history.Select(h => new { h.Kind, h.Store, h.By, h.Started, h.Finished, h.Error, h.D365Calls, h.D365Seconds, h.Rows }),
             snapshots = snapshots,
         };

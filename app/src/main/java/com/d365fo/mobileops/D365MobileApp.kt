@@ -4,8 +4,6 @@ import java.util.concurrent.TimeUnit
 import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
-import com.d365fo.mobileops.data.counting.ClaimHeartbeat
-import com.d365fo.mobileops.data.counting.CountSubmissions
 import com.d365fo.mobileops.data.logging.AppLogTree
 import com.d365fo.mobileops.data.logging.LogStore
 import com.d365fo.mobileops.data.sync.SyncNotifier
@@ -34,11 +32,7 @@ class D365MobileApp : Application(), Configuration.Provider {
     @Inject lateinit var syncScheduler: dagger.Lazy<SyncScheduler>
     @Inject lateinit var skuSync: dagger.Lazy<com.d365fo.mobileops.data.repository.SkuSyncRepository>
     @Inject lateinit var sessions: dagger.Lazy<com.d365fo.mobileops.data.repository.WorkerSessionRepository>
-    @Inject lateinit var claimHeartbeat: dagger.Lazy<ClaimHeartbeat>
     @Inject lateinit var activeSessionGuard: dagger.Lazy<com.d365fo.mobileops.data.sync.ActiveSessionGuard>
-    @Inject lateinit var countSubmissions: dagger.Lazy<CountSubmissions>
-    @Inject lateinit var triggeredCountAlerts: dagger.Lazy<com.d365fo.mobileops.data.counting.TriggeredCountAlerts>
-    @Inject lateinit var featureFlags: dagger.Lazy<com.d365fo.mobileops.domain.FeatureFlags>
     @Inject lateinit var workBackup: dagger.Lazy<com.d365fo.mobileops.data.sync.WorkBackup>
     @Inject lateinit var moduleSwitches: dagger.Lazy<com.d365fo.mobileops.data.sync.ModuleSwitches>
     @Inject lateinit var deviceCleanup: dagger.Lazy<com.d365fo.mobileops.data.sync.DeviceCleanup>
@@ -173,13 +167,8 @@ class D365MobileApp : Application(), Configuration.Provider {
             if (sessions.get().session.value == null) {
                 applicationScope.launch { playIntegrity.get().warmUp() }
             }
-            // Counting: keep claims alive, and give every unfinished End count a job again.
-            claimHeartbeat.get().start()
             // One active device per worker: a sign-in elsewhere signs this device out.
             activeSessionGuard.get().start()
-            triggeredCountAlerts.get().schedule(featureFlags.get().countTriggeredAlerts)
-            runCatching { countSubmissions.get().resumePending() }
-                .onFailure { Timber.w(it, "could not resume pending count submissions") }
         }
     }
 

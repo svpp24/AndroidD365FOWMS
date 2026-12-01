@@ -22,7 +22,7 @@ object Formatters {
 
     /**
      * A D365FO custom-service datetime, e.g. "2026-09-11T12:00:00" — no zone suffix, unlike
-     * OData's own format. Confirmed live against HSMobileOpsCountingSvc::listOpenJournals
+     * OData's own format. Confirmed live against the counting-journal list service
      * (2026-09-23): the field is a `utcdatetime` in X++, serialized without a Z, so the naive
      * local value here is treated as UTC rather than the device's zone.
      */

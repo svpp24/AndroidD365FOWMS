@@ -8,7 +8,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.material.icons.outlined.ReportProblem
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Box
@@ -317,31 +316,12 @@ internal fun ServiceCard(
     }
 }
 
-/**
- * Report / Suggest (the mock's two cards): a stock discrepancy at a location - the counting
- * team's report, which may trigger a count - when that is switched on, and feedback about the app
- * with a screenshot of Home.
- */
+/** Report / Suggest (the mock's cards): feedback about the app with a screenshot of Home. */
 @Composable
 internal fun ReportSuggestCards(modifier: Modifier = Modifier) {
     val launch = LocalFeedbackLauncher.current
     val view = LocalView.current
-    val discrepancy = hiltViewModel<com.d365fo.mobileops.presentation.modules.cyclecounting.opportunity.DiscrepancyViewModel>()
-    // The dialog only; this card opens it.
-    com.d365fo.mobileops.presentation.modules.cyclecounting.opportunity.ReportDiscrepancyAction(
-        locationId = null, itemId = null, showTrigger = false, viewModel = discrepancy,
-    )
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-        if (discrepancy.enabled) {
-            ReportCard(
-                icon = androidx.compose.material.icons.Icons.Outlined.ReportProblem,
-                tint = Color(0xFFB4441A),
-                title = "Discrepancy",
-                text = "Wrong stock at a location",
-                onClick = { discrepancy.open() },
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-            )
-        }
         if (launch != null) {
             ReportCard(
                 icon = Icons.AutoMirrored.Outlined.Chat,

@@ -5,11 +5,9 @@ import androidx.room.Query
 import androidx.room.withTransaction
 import com.d365fo.mobileops.BuildConfig
 import com.d365fo.mobileops.data.local.D365Database
-import com.d365fo.mobileops.data.local.entity.CountExceptionEntity
 import com.d365fo.mobileops.data.local.entity.FailedSyncEntity
 import com.d365fo.mobileops.data.local.entity.FlowSessionEntity
 import com.d365fo.mobileops.data.local.entity.FlowType
-import com.d365fo.mobileops.data.local.entity.JournalLineEntity
 import com.d365fo.mobileops.data.local.entity.OrderDraftEntity
 import com.d365fo.mobileops.data.local.entity.OrderKind
 import com.d365fo.mobileops.data.local.entity.SyncOperation
@@ -66,35 +64,11 @@ interface WorkBackupDao {
     @Query("SELECT * FROM order_draft")
     suspend fun orderDrafts(): List<OrderDraftEntity>
 
-    /** Counted lines D365FO hasn't accepted - the same rule as [UnsentWorkDao.counts]. */
-    @Query(
-        """
-        SELECT l.* FROM invent_journal_line l
-        LEFT JOIN count_submission s ON s.journalId = l.journalId
-        WHERE (l.countedQuantity IS NOT NULL OR l.markedCounted = 1)
-          AND (s.journalId IS NULL
-               OR s.state NOT IN ('SUCCEEDED', 'PARTIAL')
-               OR COALESCE(l.countedAt, 0) > s.submittedAt)
-        """,
-    )
-    suspend fun unacceptedCounts(): List<JournalLineEntity>
-
-    @Query("SELECT * FROM count_exception WHERE sentAt IS NULL")
-    suspend fun unsentExceptions(): List<CountExceptionEntity>
-
-    @Query("SELECT * FROM invent_journal_line WHERE journalLineId = :journalLineId")
-    suspend fun journalLine(journalLineId: String): JournalLineEntity?
-
-    @Query("SELECT COUNT(*) FROM invent_journal WHERE journalId = :journalId")
-    suspend fun journalOnDevice(journalId: String): Int
-
     /** Re-emits whenever any of the tables above changes; the value itself means nothing. */
     @Query(
         """
         SELECT (SELECT COUNT(*) FROM sync_queue) + (SELECT COUNT(*) FROM failed_sync)
              + (SELECT COUNT(*) FROM flow_session) + (SELECT COUNT(*) FROM order_draft)
-             + (SELECT COUNT(*) FROM count_submission) + (SELECT COUNT(*) FROM count_exception)
-             + (SELECT COUNT(*) FROM invent_journal_line WHERE countedQuantity IS NOT NULL OR markedCounted = 1)
         """,
     )
     fun observeChanges(): Flow<Long>
@@ -106,6 +80,8 @@ object WorkKind {
     const val REFUSED = "REFUSED"
     const val JOB = "JOB"
     const val ORDER_DRAFT = "ORDER_DRAFT"
+
+    /** Journal counts, from a backup made before journal counting was removed (1 Dec 2026). Skipped. */
     const val COUNT = "COUNT"
 }
 
@@ -146,39 +122,6 @@ internal data class SavedJob(
 
 @Serializable
 internal data class SavedOrderDraft(val kind: String, val userName: String, val json: String, val updatedAt: Long)
-
-@Serializable
-internal data class SavedCountLine(
-    val journalLineId: String,
-    val countedQuantity: String? = null,
-    val markedCounted: Boolean = false,
-    val countedBy: String? = null,
-    val countedAt: Long? = null,
-)
-
-@Serializable
-internal data class SavedException(
-    val clientId: String,
-    val itemId: String,
-    val locationId: String? = null,
-    val quantity: String,
-    val batchId: String? = null,
-    val serialId: String? = null,
-    val note: String? = null,
-    val capturedBy: String? = null,
-    val capturedAt: Long,
-    val configId: String? = null,
-    val sizeId: String? = null,
-    val colorId: String? = null,
-    val styleId: String? = null,
-)
-
-@Serializable
-internal data class SavedCount(
-    val journalId: String,
-    val lines: List<SavedCountLine> = emptyList(),
-    val exceptions: List<SavedException> = emptyList(),
-)
 
 /** What a restore did: [restored] pieces, and why the rest didn't come over. */
 data class RestoreResult(val restored: Int, val notes: List<String>) {
@@ -418,7 +361,7 @@ class WorkBackup @Inject constructor(
         return if (generation == 0) id else "${id.take(56)}~$generation"
     }
 
-    /** This device's unsent work, one item per posting, refusal, job, draft or journal. */
+    /** This device's unsent work, one item per posting, refusal, job or draft. */
     suspend fun snapshot(): List<DeviceWorkItemDto> {
         val items = mutableListOf<DeviceWorkItemDto>()
         dao.queued().forEach { e ->
@@ -484,36 +427,6 @@ class WorkBackup @Inject constructor(
                 payload = json.encodeToString(SavedOrderDraft.serializer(), SavedOrderDraft(d.kind.name, d.userName, d.json, d.updatedAt)),
             )
         }
-        val lines = dao.unacceptedCounts().groupBy { it.journalId }
-        val exceptions = dao.unsentExceptions().groupBy { it.journalId }
-        (lines.keys + exceptions.keys).sorted().forEach { journalId ->
-            val counted = lines[journalId].orEmpty()
-            val extra = exceptions[journalId].orEmpty()
-            val latest = counted.maxByOrNull { it.countedAt ?: 0 }
-            items += DeviceWorkItemDto(
-                key = "count:$journalId",
-                userName = latest?.countedBy ?: extra.firstNotNullOfOrNull { it.capturedBy }.orEmpty(),
-                warehouseId = counted.firstNotNullOfOrNull { it.warehouseId }.orEmpty(),
-                kind = WorkKind.COUNT,
-                reference = journalId,
-                summary = "Counts $journalId",
-                lineCount = counted.size + extra.size,
-                capturedMs = (counted.mapNotNull { it.countedAt } + extra.map { it.capturedAt }).maxOrNull() ?: 0,
-                payload = json.encodeToString(
-                    SavedCount.serializer(),
-                    SavedCount(
-                        journalId,
-                        counted.map { SavedCountLine(it.journalLineId, it.countedQuantity, it.markedCounted, it.countedBy, it.countedAt) },
-                        extra.map {
-                            SavedException(
-                                it.clientId, it.itemId, it.locationId, it.quantity, it.batchId, it.serialId, it.note,
-                                it.capturedBy, it.capturedAt, it.configId, it.sizeId, it.colorId, it.styleId,
-                            )
-                        },
-                    ),
-                ),
-            )
-        }
         return items
     }
 
@@ -532,9 +445,8 @@ class WorkBackup @Inject constructor(
     }
 
     /**
-     * Brings saved work onto this device. Nothing here is overwritten: a job, draft or count
-     * already on this device wins. Counts need their journal on the device - [RestoreResult.notes]
-     * says which to get first.
+     * Brings saved work onto this device. Nothing here is overwritten: a job or draft already on
+     * this device wins. Journal counts from an older backup are skipped - see [WorkKind.COUNT].
      */
     suspend fun restore(items: List<DeviceWorkItemDto>): RestoreResult {
         var restored = 0
@@ -600,16 +512,6 @@ class WorkBackup @Inject constructor(
                             }
                             true
                         }
-                        WorkKind.COUNT -> {
-                            val c = json.decodeFromString(SavedCount.serializer(), item.payload)
-                            if (dao.journalOnDevice(c.journalId) == 0) {
-                                notes += "Get data for ${c.journalId}, then restore its counts"
-                                false
-                            } else {
-                                restoreCount(c)
-                                true
-                            }
-                        }
                         else -> false
                     }
                 }.onFailure { Timber.w(it, "restore: %s could not be read", item.key) }.getOrDefault(false)
@@ -618,41 +520,6 @@ class WorkBackup @Inject constructor(
         }
         scheduler.requestImmediatePush()
         return RestoreResult(restored, notes)
-    }
-
-    /** Counts already entered on this device win; only lines still uncounted here take the saved count. */
-    private suspend fun restoreCount(c: SavedCount) {
-        val counting = database.countingDao()
-        c.lines.forEach { saved ->
-            val line = dao.journalLine(saved.journalLineId) ?: return@forEach
-            if (line.countedQuantity != null || line.markedCounted) return@forEach
-            val at = saved.countedAt ?: System.currentTimeMillis()
-            if (saved.countedQuantity != null) {
-                counting.recordCount(saved.journalLineId, saved.countedQuantity, saved.countedBy, at)
-            } else if (saved.markedCounted) {
-                counting.recordMarked(saved.journalLineId, true, saved.countedBy, at)
-            }
-        }
-        c.exceptions.forEach { e ->
-            counting.upsertException(
-                CountExceptionEntity(
-                    clientId = e.clientId,
-                    journalId = c.journalId,
-                    itemId = e.itemId,
-                    locationId = e.locationId,
-                    quantity = e.quantity,
-                    batchId = e.batchId,
-                    serialId = e.serialId,
-                    note = e.note,
-                    capturedBy = e.capturedBy,
-                    capturedAt = e.capturedAt,
-                    configId = e.configId,
-                    sizeId = e.sizeId,
-                    colorId = e.colorId,
-                    styleId = e.styleId,
-                ),
-            )
-        }
     }
 
     /**

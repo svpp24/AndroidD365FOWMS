@@ -9,7 +9,9 @@ Consumption) in the customer's own Azure tenant. Handhelds talk **only** to it; 
 for business data and postings and nothing else. It is the master of users, devices, setup codes,
 menus, switches, feedback, the sign-in log, device work, worker sessions, device health, bin counts,
 the item sync cache, push notifications and clean-up. Supervisors and admins work in its portal
-(`/api/portal`). D365FO keeps items, stock, orders, journals, postings and the licence.
+(`/api/portal`). D365FO keeps items, stock, orders, journals, postings and the licence. Its old counting
+(control center, store counts, counting journals on the handheld), device health and search
+objects were removed on 1 Dec 2026 (their rows exported first).
 
 ```
 handheld --(device-key signed)--> /api/register, /api/session      device setup and a gateway session
@@ -99,7 +101,7 @@ timers: countSweep (5 min), countAutoPost (hourly), skuBuild (5 min), cleanUp (d
   handheld announces anything a push missed, never twice.
 
 ## Clean-up (portal, Admin > Clean-up; daily 21:40 UTC)
-Per company, days to keep (0 = for ever): posted and failed postings and stock count lines in D365FO
+Per company, days to keep (0 = for ever): posted and failed postings in D365FO
 (`HSMobileOpsMiddlewareSvc/cleanUp`), the sign-in log, feedback with its files, posted and
 cancelled counts, and the handhelds' own clean-up settings. Item sync files and pages, push tokens
 and replay checks clean themselves.

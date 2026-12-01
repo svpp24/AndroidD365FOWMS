@@ -102,23 +102,6 @@ android {
         // check rather than crashing - see that class's own "never throws" doc comment.
         buildConfigField("String", "INTEGRITY_CLOUD_PROJECT_NUMBER", "\"${secret("INTEGRITY_CLOUD_PROJECT_NUMBER")}\"")
 
-        // Inventory count extensions - each off until its X++ side exists. See FeatureFlags.kt.
-        listOf(
-            "FEATURE_COUNT_CLAIMS",
-            "FEATURE_COUNT_DIRECT",
-            "FEATURE_COUNT_LOCATION_FIRST",
-            "FEATURE_COUNT_EXCEPTIONS",
-            "FEATURE_COUNT_SUPERVISOR",
-            "FEATURE_COUNT_OPPORTUNITY",
-            "FEATURE_COUNT_DISCREPANCY",
-            "FEATURE_COUNT_TRIGGERED_ALERTS",
-            "FEATURE_COUNT_LOCATION_TYPES",
-            "FEATURE_COUNT_EXTERNAL_COUNTERS",
-            "FEATURE_COUNT_ACCURACY",
-        ).forEach { flag ->
-            buildConfigField("boolean", flag, secret(flag, "false").toBoolean().toString())
-        }
-
         ksp { arg("room.schemaLocation", "$projectDir/schemas") }
     }
 

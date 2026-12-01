@@ -140,19 +140,6 @@ class LiveMobileOpsServiceApi @Inject constructor(
         tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead,
     ) = delegate.get().getLocationOnHand(body, tag)
 
-    override suspend fun listOpenJournals(
-        body: com.d365fo.mobileops.data.remote.dto.JournalListServiceRequest,
-        tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead,
-    ) = delegate.get().listOpenJournals(body, tag)
-
-    override suspend fun exportOpenJournals(
-        body: com.d365fo.mobileops.data.remote.dto.ScopeExportServiceRequest,
-    ) = delegate.get().exportOpenJournals(body)
-
-    override suspend fun importCounts(
-        body: com.d365fo.mobileops.data.remote.dto.ImportCountsServiceRequest,
-    ) = delegate.get().importCounts(body)
-
     override suspend fun postProductReceipt(
         body: com.d365fo.mobileops.data.remote.dto.PostServiceRequest,
     ) = delegate.get().postProductReceipt(body)
@@ -185,24 +172,6 @@ class LiveMobileOpsServiceApi @Inject constructor(
     override suspend fun registerDevice(
         body: com.d365fo.mobileops.data.remote.dto.RegisterDeviceServiceRequest,
     ) = delegate.get().registerDevice(body)
-
-    override suspend fun dmfExportToPackage(body: com.d365fo.mobileops.data.remote.dto.DmfServiceRequest) = delegate.get().dmfExportToPackage(body)
-
-    override suspend fun dmfGetExecutionSummaryStatus(body: com.d365fo.mobileops.data.remote.dto.DmfServiceRequest, tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead) =
-        delegate.get().dmfGetExecutionSummaryStatus(body, tag)
-
-    override suspend fun dmfGetExportedPackageUrl(body: com.d365fo.mobileops.data.remote.dto.DmfServiceRequest, tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead) =
-        delegate.get().dmfGetExportedPackageUrl(body, tag)
-
-    override suspend fun dmfGetExecutionErrors(body: com.d365fo.mobileops.data.remote.dto.DmfServiceRequest, tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead) =
-        delegate.get().dmfGetExecutionErrors(body, tag)
-
-    override suspend fun dmfGetAzureWriteUrl(body: com.d365fo.mobileops.data.remote.dto.DmfServiceRequest) = delegate.get().dmfGetAzureWriteUrl(body)
-
-    override suspend fun search(
-        body: com.d365fo.mobileops.data.remote.dto.SearchServiceRequest,
-        tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead,
-    ) = delegate.get().search(body, tag)
 
     override suspend fun listTransferOrders(
         body: com.d365fo.mobileops.data.remote.dto.TransferListServiceRequest,
@@ -418,97 +387,8 @@ class LiveD365ODataApi @Inject constructor(
     override suspend fun followPurchaseLinesLink(nextLink: String) =
         delegate.get().followPurchaseLinesLink(nextLink)
 
-    override suspend fun getAzureWriteUrl(
-        body: com.d365fo.mobileops.data.remote.dto.GetAzureWriteUrlRequest,
-    ) = delegate.get().getAzureWriteUrl(body)
-
-    override suspend fun exportToPackage(
-        body: com.d365fo.mobileops.data.remote.dto.ExportToPackageRequest,
-    ) = delegate.get().exportToPackage(body)
-
-    override suspend fun importFromPackage(
-        body: com.d365fo.mobileops.data.remote.dto.ImportFromPackageRequest,
-    ) = delegate.get().importFromPackage(body)
-
-    override suspend fun getExecutionSummaryStatus(
-        body: com.d365fo.mobileops.data.remote.dto.ExecutionIdRequest,
-    ) = delegate.get().getExecutionSummaryStatus(body)
-
-    override suspend fun getExportedPackageUrl(
-        body: com.d365fo.mobileops.data.remote.dto.ExecutionIdRequest,
-    ) = delegate.get().getExportedPackageUrl(body)
-
-    override suspend fun getExecutionErrors(
-        body: com.d365fo.mobileops.data.remote.dto.ExecutionIdRequest,
-    ) = delegate.get().getExecutionErrors(body)
 }
 
-
-@Singleton
-class LiveCountTaskServiceApi @Inject constructor(
-    factory: D365RetrofitFactory,
-    settings: ConnectionSettings,
-    gateway: com.d365fo.mobileops.data.security.MiddlewareGateway,
-) : CountTaskServiceApi {
-
-    private val delegate = RebuildingApi(factory, CountTaskServiceApi::class.java) {
-        gateway.servicesRoot()
-    }
-
-    override suspend fun getCountBins(
-        body: com.d365fo.mobileops.data.remote.dto.CountBinServiceRequest,
-        tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead,
-    ) = delegate.get().getCountBins(body, tag)
-
-    override suspend fun addCountBin(body: com.d365fo.mobileops.data.remote.dto.CountBinServiceRequest) =
-        delegate.get().addCountBin(body)
-
-    override suspend fun submitBinCounts(body: com.d365fo.mobileops.data.remote.dto.CountBinLinesServiceRequest) =
-        delegate.get().submitBinCounts(body)
-
-    override suspend fun claimJournal(body: com.d365fo.mobileops.data.remote.dto.CountClaimServiceRequest) =
-        delegate.get().claimJournal(body)
-
-    override suspend fun heartbeatClaim(body: com.d365fo.mobileops.data.remote.dto.CountClaimTokenServiceRequest) =
-        delegate.get().heartbeatClaim(body)
-
-    override suspend fun releaseJournal(body: com.d365fo.mobileops.data.remote.dto.CountClaimTokenServiceRequest) =
-        delegate.get().releaseJournal(body)
-
-    override suspend fun getJournalState(
-        body: com.d365fo.mobileops.data.remote.dto.JournalStateServiceRequest,
-        tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead,
-    ) = delegate.get().getJournalState(body, tag)
-
-    override suspend fun getJournalLines(
-        body: com.d365fo.mobileops.data.remote.dto.DirectLinesServiceRequest,
-        tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead,
-    ) = delegate.get().getJournalLines(body, tag)
-
-    override suspend fun submitCounts(body: com.d365fo.mobileops.data.remote.dto.DirectSubmitServiceRequest) =
-        delegate.get().submitCounts(body)
-
-    override suspend fun submitExceptions(body: com.d365fo.mobileops.data.remote.dto.CountExceptionsServiceRequest) =
-        delegate.get().submitExceptions(body)
-
-    override suspend fun getOpportunityCount(
-        body: com.d365fo.mobileops.data.remote.dto.OpportunityServiceRequest,
-        tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead,
-    ) = delegate.get().getOpportunityCount(body, tag)
-
-    override suspend fun reportDiscrepancy(body: com.d365fo.mobileops.data.remote.dto.DiscrepancyServiceRequest) =
-        delegate.get().reportDiscrepancy(body)
-
-    override suspend fun getCounterProfile(
-        body: com.d365fo.mobileops.data.remote.dto.CounterProfileServiceRequest,
-        tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead,
-    ) = delegate.get().getCounterProfile(body, tag)
-
-    override suspend fun getLineAttributes(
-        body: com.d365fo.mobileops.data.remote.dto.LineAttributesServiceRequest,
-        tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead,
-    ) = delegate.get().getLineAttributes(body, tag)
-}
 
 /** `HSMobileOpsMenuSvc` - the handheld menus (see HandheldMenuRepository). */
 @Singleton
@@ -577,33 +457,6 @@ class LiveSessionServiceApi @Inject constructor(
 
     override suspend fun endSession(body: com.d365fo.mobileops.data.remote.dto.SessionServiceRequest) =
         delegate.get().endSession(body)
-}
-
-/** `HSMobileOpsCountStageSvc` - Stock count control center staging (see CountStagingRepository). */
-@Singleton
-class LiveCountStageServiceApi @Inject constructor(
-    factory: D365RetrofitFactory,
-    settings: ConnectionSettings,
-    gateway: com.d365fo.mobileops.data.security.MiddlewareGateway,
-) : CountStageServiceApi {
-
-    private val delegate = RebuildingApi(factory, CountStageServiceApi::class.java) {
-        gateway.servicesRoot()
-    }
-
-    override suspend fun openStage(body: com.d365fo.mobileops.data.remote.dto.CountStageServiceRequest) =
-        delegate.get().openStage(body)
-
-    override suspend fun submitLines(body: com.d365fo.mobileops.data.remote.dto.CountStageServiceRequest) =
-        delegate.get().submitLines(body)
-
-    override suspend fun removeLines(body: com.d365fo.mobileops.data.remote.dto.CountStageServiceRequest) =
-        delegate.get().removeLines(body)
-
-    override suspend fun getStageMode(
-        body: com.d365fo.mobileops.data.remote.dto.CountStageServiceRequest,
-        tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead,
-    ) = delegate.get().getStageMode(body, tag)
 }
 
 /** `HSMobileOpsCountBinSvc` - bin counts made in the portal, answered by the middleware (see BinCountRepository). */

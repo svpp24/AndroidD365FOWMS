@@ -408,7 +408,7 @@ public class HubTests
         await Tweak(w, "002", u => { u.CycleCountSupervisor = true; u.MaxOverPercent = 5.5m; u.MaxOverQty = 2; u.Modules.Add(new ModuleRight { Module = "PO_RECEIVING", Allowed = true }); });
         await w.Call(s, "HSMobileOpsSessionSvc/startSession", new { DataAreaId = "bsp", UserName = "002" });
         var forged = """{"UserId":"002","Active":true,"IsSupervisor":true,"DeviceId":"dev-1"}""";
-        var (status, _) = await w.Call(s, "HSMobileOpsCountSupervisorSvc/postJournal",
+        var (status, _) = await w.Call(s, "HSMobileOpsPostingSvc/postProductReceipt",
             new Dictionary<string, object> { ["DataAreaId"] = "bsp", ["UserId"] = "002", ["JournalId"] = "J1", ["CallerJson"] = forged, ["callerjson"] = "x" });
         Assert.Equal(200, status);
         var sent = w.Cloud.GatewayRequests[^1];
@@ -478,15 +478,15 @@ public class HubTests
         await w.User("002");
         await w.Call(a, "HSMobileOpsSessionSvc/startSession", new { DataAreaId = "bsp", UserName = "002" });
         // dev-b names the worker signed in on dev-a: not vouched for.
-        await w.Call(b, "HSMobileOpsCountTaskSvc/submitCounts", new { DataAreaId = "bsp", UserId = "002", DeviceId = "dev-a" });
+        await w.Call(b, "HSMobileOpsPostingSvc/postProductReceipt", new { DataAreaId = "bsp", UserId = "002", DeviceId = "dev-a" });
         Assert.Equal("""{"UserId":"","Active":false,"DeviceId":"dev-b"}""", w.Cloud.GatewayRequests[^1]["CallerJson"]!.GetValue<string>());
-        await w.Call(a, "HSMobileOpsCountTaskSvc/submitCounts", new { DataAreaId = "bsp", UserId = "002" });
+        await w.Call(a, "HSMobileOpsPostingSvc/postProductReceipt", new { DataAreaId = "bsp", UserId = "002" });
         Assert.Equal(("002", "dev-a"), (Caller(w)["UserId"]!.GetValue<string>(), Caller(w)["DeviceId"]!.GetValue<string>()));
         // The worker moves to dev-b: dev-a loses them.
         await w.Call(b, "HSMobileOpsSessionSvc/startSession", new { DataAreaId = "bsp", UserName = "002" });
-        await w.Call(a, "HSMobileOpsCountTaskSvc/submitCounts", new { DataAreaId = "bsp", UserId = "002" });
+        await w.Call(a, "HSMobileOpsPostingSvc/postProductReceipt", new { DataAreaId = "bsp", UserId = "002" });
         Assert.Equal(("", "dev-a"), (Caller(w)["UserId"]!.GetValue<string>(), Caller(w)["DeviceId"]!.GetValue<string>()));
-        await w.Call(b, "HSMobileOpsCountTaskSvc/submitCounts", new { DataAreaId = "bsp", WorkerId = "002" });
+        await w.Call(b, "HSMobileOpsPostingSvc/postProductReceipt", new { DataAreaId = "bsp", WorkerId = "002" });
         Assert.Equal(("002", "dev-b"), (Caller(w)["UserId"]!.GetValue<string>(), Caller(w)["DeviceId"]!.GetValue<string>()));
     }
 

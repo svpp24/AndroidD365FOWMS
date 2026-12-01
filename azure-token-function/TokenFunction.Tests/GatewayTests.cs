@@ -97,12 +97,12 @@ public class GatewayTests
 
     [Theory]
     // What the app calls (its Retrofit @POST paths) and the hub's own operations.
-    [InlineData("HSMobileOpsCountControlSvc/getCountControl", true)]
-    [InlineData("HSMobileOpsCountStageSvc/submitLines", true)]
-    [InlineData("HSMobileOpsCountSupervisorSvc/postJournal", true)]
-    [InlineData("HSMobileOpsCountTaskSvc/claimJournal", true)]
-    [InlineData("HSMobileOpsCountingSvc/importCounts", true)]
-    [InlineData("HSMobileOpsDmfSvc/exportToPackage", true)]
+    [InlineData("HSMobileOpsCountControlSvc/getCountControl", false)]   // removed 1 Dec 2026
+    [InlineData("HSMobileOpsCountStageSvc/submitLines", false)]   // removed 1 Dec 2026
+    [InlineData("HSMobileOpsCountSupervisorSvc/postJournal", false)]   // removed 1 Dec 2026
+    [InlineData("HSMobileOpsCountTaskSvc/claimJournal", false)]   // removed 1 Dec 2026
+    [InlineData("HSMobileOpsCountingSvc/importCounts", false)]   // removed 1 Dec 2026
+    [InlineData("HSMobileOpsDmfSvc/exportToPackage", false)]   // removed 1 Dec 2026
     [InlineData("HSMobileOpsInquirySvc/getOnHand", true)]
     [InlineData("HSMobileOpsItemSvc/getItem", true)]
     [InlineData("HSMobileOpsOrderCreateSvc/createPurchaseOrder", true)]
@@ -110,16 +110,16 @@ public class GatewayTests
     [InlineData("HSMobileOpsPriceCheckSvc/checkPrice", true)]
     [InlineData("HSMobileOpsPurchListSvc/getOpenOrders", true)]
     [InlineData("HSMobileOpsReceivingSvc/getPurchaseOrder", true)]
-    [InlineData("HSMobileOpsSearchSvc/search", true)]
+    [InlineData("HSMobileOpsSearchSvc/search", false)]   // removed 1 Dec 2026
     [InlineData("HSMobileOpsSkuPageSvc/getSkuPage", true)]
     [InlineData("HSMobileOpsTransferListSvc/listTransferOrders", true)]
     [InlineData("HSMobileOpsTransferSvc/getTransferOrder", true)]
     [InlineData("HSMobileOpsUnitSvc/getItemUnits", true)]
-    [InlineData("HSMobileOpsCountRequestSvc/listCounts", true)]
-    [InlineData("HSMobileOpsCountRequestSvc/listCategories", true)]
-    [InlineData("HSMobileOpsCountRequestSvc/getCountItems", true)]
-    [InlineData("HSMobileOpsCountRequestSvc/getCountResults", true)]
-    [InlineData("HSMobileOpsCountRequestSvc/createCount", true)]
+    [InlineData("HSMobileOpsCountRequestSvc/listCounts", false)]   // removed 1 Dec 2026
+    [InlineData("HSMobileOpsCountRequestSvc/listCategories", false)]   // removed 1 Dec 2026
+    [InlineData("HSMobileOpsCountRequestSvc/getCountItems", false)]   // removed 1 Dec 2026
+    [InlineData("HSMobileOpsCountRequestSvc/getCountResults", false)]   // removed 1 Dec 2026
+    [InlineData("HSMobileOpsCountRequestSvc/createCount", false)]   // removed 1 Dec 2026
     [InlineData("HSMobileOpsLicenseSvc/getLicense", true)]
     [InlineData("HSMobileOpsLicenseSvc/registerDevice", true)]   // answered by the hub
     [InlineData("HSMobileOpsUserSvc/signIn", true)]              // answered by the hub

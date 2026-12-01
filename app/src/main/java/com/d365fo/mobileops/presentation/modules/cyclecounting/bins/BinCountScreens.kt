@@ -450,6 +450,12 @@ data class BinCountBinState(
     /** This bin can't be counted here: another worker holds it, it is counted, or it was released. */
     val blocked: String? = null,
     val blockedTitle: String = "",
+    /**
+     * Something was scanned in this bin, even if the lines were removed again (user, 1 Dec 2026):
+     * the bin stays this worker's until they close it, it can no longer be marked empty, and only a
+     * supervisor or admin releases it in the portal.
+     */
+    val scanned: Boolean = false,
 )
 
 @HiltViewModel
@@ -470,7 +476,7 @@ class BinCountBinViewModel @Inject constructor(
     private var online = true
 
     private val saved = repository.draft(countId, binId)
-    private val _state = MutableStateFlow(BinCountBinState(countId = countId, binId = binId, lines = saved?.lines.orEmpty()))
+    private val _state = MutableStateFlow(BinCountBinState(countId = countId, binId = binId, lines = saved?.lines.orEmpty(), scanned = !saved?.lines.isNullOrEmpty()))
     val state = _state.asStateFlow()
 
     /** The claim on this bin: blank until the middleware gave one (offline counting has none). */
@@ -503,6 +509,7 @@ class BinCountBinViewModel @Inject constructor(
             is NetworkResult.Success -> {
                 val earlier = claimId
                 claimId = r.data.claimId
+                if (r.data.scanned) _state.update { it.copy(scanned = true) }
                 if (earlier.isNotBlank() && earlier != claimId && _state.value.lines.isNotEmpty()) {
                     // Released in the portal since these lines were counted - the supervisor decided about them.
                     released()
@@ -535,7 +542,7 @@ class BinCountBinViewModel @Inject constructor(
     private fun released() {
         repository.dropDraft(countId, binId)
         claimId = ""
-        block("Bin released", "Your supervisor released bin $binId in the portal. The lines on this handheld were not sent.")
+        block("Bin released", "Bin $binId was released - by your supervisor in the portal, or after an hour with nothing counted. The lines on this handheld were not sent.")
     }
 
     /** The lines so far to the middleware, a moment after the last change - the supervisor sees them. */
@@ -551,9 +558,10 @@ class BinCountBinViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        // Opened and left with nothing counted: the bin is free for the others again.
+        // Opened and left with nothing scanned: the bin is free for the others again. Once anything
+        // was scanned, a supervisor or admin releases it in the portal (user, 1 Dec 2026).
         val s = _state.value
-        if (!s.finished && s.lines.isEmpty() && s.blocked == null) repository.releaseClaim(countId, binId, claimId)
+        if (!s.finished && !s.scanned && s.lines.isEmpty() && s.blocked == null) repository.releaseClaim(countId, binId, claimId)
         super.onCleared()
     }
 
@@ -638,7 +646,7 @@ class BinCountBinViewModel @Inject constructor(
     fun remove(line: BinDraftLine) = save(_state.value.lines.filterNot { it.lineId == line.lineId })
 
     private fun save(lines: List<BinDraftLine>) {
-        _state.update { it.copy(lines = lines) }
+        _state.update { it.copy(lines = lines, scanned = it.scanned || lines.isNotEmpty()) }
         repository.saveDraft(BinDraft(countId, binId, lines, claimId))
         sendProgress()
     }
@@ -649,7 +657,7 @@ class BinCountBinViewModel @Inject constructor(
         val bin = s.bin ?: return
         if (s.blocked != null) return
         if (!empty && s.lines.isEmpty()) return
-        if (empty && s.lines.isNotEmpty()) return _state.update { it.copy(error = "Remove the counted lines to mark the bin empty.") }
+        if (empty && (s.lines.isNotEmpty() || s.scanned)) return _state.update { it.copy(error = "Items were scanned in this bin, so it can't be marked empty.") }
         progressJob?.cancel()
         repository.finish(countId, bin, warehouse, empty, s.lines, s.location, claimId)
         _state.update { it.copy(finished = true) }
@@ -704,6 +712,11 @@ fun BinCountBinScreen(onBack: () -> Unit, viewModel: BinCountBinViewModel = hilt
         counter = state.lines.size.takeIf { it > 0 }?.let { if (it == 1) "1 line" else "$it lines" },
         band = when {
             state.error != null -> BandState(BandKind.Bad, "Check", state.error)
+            state.scanned && state.lines.isEmpty() && pending == null -> BandState(
+                BandKind.Warn,
+                "No lines",
+                "Items were scanned here, so the bin can't be marked empty. Scan its items and close it, or ask your supervisor to release it.",
+            )
             recount && state.lines.isEmpty() && pending == null -> BandState(
                 BandKind.Warn,
                 "Recount",
@@ -749,13 +762,14 @@ fun BinCountBinScreen(onBack: () -> Unit, viewModel: BinCountBinViewModel = hilt
                 state.lines.isEmpty() -> HoldToConfirmButton(
                     "Hold: bin is empty",
                     onConfirm = { viewModel.finish(empty = true) },
-                    enabled = !state.busy,
+                    // Not once anything was scanned here (user, 1 Dec 2026).
+                    enabled = !state.busy && !state.scanned,
                     modifier = Modifier.weight(1f),
                 )
                 else -> {
                     FocusButton("Lines", onClick = { showLines = true }, icon = Icons.AutoMirrored.Filled.ListAlt, enabled = !state.busy, modifier = Modifier.weight(1f))
                     HoldToConfirmButton(
-                        if (recount) "Hold to submit recount" else "Hold to submit bin",
+                        if (recount) "Hold to close recount" else "Hold to close bin",
                         onConfirm = { viewModel.finish(empty = false) },
                         enabled = !state.busy,
                         modifier = Modifier.weight(1f),

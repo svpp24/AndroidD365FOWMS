@@ -48,6 +48,7 @@ export const api = {
 
   // counts
   stores: (company) => call('GET', '/stores', { company }),
+  locations: (company, store) => call('GET', '/locations', { company, query: { store } }),
   workers: (company) => call('GET', '/admin/workers', { company }),
   warehouses: (company) => call('GET', '/admin/warehouses', { company }),
   counts: (company, store) => call('GET', '/counts', { company, query: { store } }),

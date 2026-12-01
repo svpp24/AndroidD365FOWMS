@@ -12,10 +12,6 @@ import com.d365fo.mobileops.data.remote.dto.WorkerDirectoryServiceRequest
 import com.d365fo.mobileops.data.remote.dto.WorkerDirectoryServiceResponse
 import com.d365fo.mobileops.data.remote.dto.ChangePasswordServiceResponse
 import com.d365fo.mobileops.data.remote.dto.ChangePasswordServiceRequest
-import com.d365fo.mobileops.data.remote.dto.ImportCountsServiceRequest
-import com.d365fo.mobileops.data.remote.dto.ImportCountsServiceResponse
-import com.d365fo.mobileops.data.remote.dto.JournalListServiceRequest
-import com.d365fo.mobileops.data.remote.dto.JournalListServiceResponse
 import com.d365fo.mobileops.data.remote.dto.LineServiceRequest
 import com.d365fo.mobileops.data.remote.dto.LineServiceResponse
 import com.d365fo.mobileops.data.remote.dto.LocationServiceRequest
@@ -28,8 +24,6 @@ import com.d365fo.mobileops.data.remote.dto.PostServiceRequest
 import com.d365fo.mobileops.data.remote.dto.PostServiceResponse
 import com.d365fo.mobileops.data.remote.dto.PurchOrderServiceRequest
 import com.d365fo.mobileops.data.remote.dto.PurchOrderServiceResponse
-import com.d365fo.mobileops.data.remote.dto.ScopeExportServiceRequest
-import com.d365fo.mobileops.data.remote.dto.ScopeExportServiceResponse
 import com.d365fo.mobileops.data.remote.dto.SerialServiceRequest
 import com.d365fo.mobileops.data.remote.dto.SignInServiceRequest
 import com.d365fo.mobileops.data.remote.dto.SignInServiceResponse
@@ -163,53 +157,6 @@ interface MobileOpsServiceApi {
         @Tag tag: IdempotentRead = IdempotentRead,
     ): Response<OnHandServiceResponse>
 
-    // -- Counting journals ----------------------------------------------------------------------
-    //
-    // Headers only — cheap, same load shape as the inquiry reads above. A journal's lines are a
-    // separate, bulk, DMF-backed fetch once the worker actually opens one; see
-    // HSMobileOpsCountingService's own class doc and CountingJournalRepository.
-
-    /**
-     * Open counting journals with at least one line in [JournalListRequestBody.warehouseId].
-     */
-    @POST("HSMobileOpsServiceGroup/HSMobileOpsCountingSvc/listOpenJournals")
-    suspend fun listOpenJournals(
-        @Body body: JournalListServiceRequest,
-        @Tag tag: IdempotentRead = IdempotentRead,
-    ): Response<JournalListServiceResponse>
-
-    /**
-     * Creates/reuses [ScopeExportRequestBody.journalId]'s own DMF export definition group,
-     * scopes it to just that journal, then runs the export synchronously and hands back a
-     * download URL directly, via a confirmed internal DMF API (see
-     * HSMobileOpsCountingService::exportOpenJournals' own doc comment). One project per journal
-     * — not shared — so two workers exporting different journals never race to overwrite each
-     * other's filter; see HSMobileOpsCountingExportSetup::ensureExportForJournal. No polling:
-     * this one call is the whole export. NOT tagged [IdempotentRead] — it rewrites server-side
-     * state (the export project's packed query) and kicks off a real export each time, so a 429
-     * must not be silently retried the way a read would be.
-     */
-    @POST("HSMobileOpsServiceGroup/HSMobileOpsCountingSvc/exportOpenJournals")
-    suspend fun exportOpenJournals(
-        @Body body: ScopeExportServiceRequest,
-    ): Response<ScopeExportServiceResponse>
-
-    /**
-     * Enqueues an import of [ImportCountsRequestBody.packageUrl] (already uploaded via the
-     * public `GetAzureWriteUrl` OData action) as a D365 batch job, against the shared
-     * `HSMobileOpsCountingImport` DMF project — `DMFPackageImporter`, not the public
-     * `ImportFromPackage` OData action, so concurrency safety comes from D365's own batch
-     * framework. Returns immediately with an execution id; poll it the same way a plain
-     * `ImportFromPackage` execution id would be polled, via the public
-     * `GetExecutionSummaryStatus`/`GetExecutionErrors` OData actions. See
-     * HSMobileOpsCountingService::importCounts' own doc comment. NOT tagged [IdempotentRead] —
-     * it enqueues a real import each time.
-     */
-    @POST("HSMobileOpsServiceGroup/HSMobileOpsCountingSvc/importCounts")
-    suspend fun importCounts(
-        @Body body: ImportCountsServiceRequest,
-    ): Response<ImportCountsServiceResponse>
-
     // -- Posting ------------------------------------------------------------------------------
     //
     // Deliberately NOT tagged IdempotentRead. These are writes, and RetryAfterInterceptor must
@@ -263,36 +210,6 @@ interface MobileOpsServiceApi {
     @POST("HSMobileOpsServiceGroup/HSMobileOpsLicenseSvc/registerDevice")
     suspend fun registerDevice(@Body body: RegisterDeviceServiceRequest): Response<RegisterDeviceServiceResponse>
 
-    // -- DMF (HSMobileOpsDmfSvc) ---------------------------------------------------------------
-    //
-    // X++ pass-throughs over DataManagementDefinitionGroupEntity's static actions, used instead
-    // of the /data/ OData actions. See DmfGateway. Status/URL/error reads are IdempotentRead;
-    // exportToPackage and getAzureWriteUrl start work or mint a blob, so they are not.
-
-    @POST("HSMobileOpsServiceGroup/HSMobileOpsDmfSvc/exportToPackage")
-    suspend fun dmfExportToPackage(@Body body: com.d365fo.mobileops.data.remote.dto.DmfServiceRequest): Response<com.d365fo.mobileops.data.remote.dto.DmfServiceResponse>
-
-    @POST("HSMobileOpsServiceGroup/HSMobileOpsDmfSvc/getExecutionSummaryStatus")
-    suspend fun dmfGetExecutionSummaryStatus(
-        @Body body: com.d365fo.mobileops.data.remote.dto.DmfServiceRequest,
-        @Tag tag: IdempotentRead = IdempotentRead,
-    ): Response<com.d365fo.mobileops.data.remote.dto.DmfServiceResponse>
-
-    @POST("HSMobileOpsServiceGroup/HSMobileOpsDmfSvc/getExportedPackageUrl")
-    suspend fun dmfGetExportedPackageUrl(
-        @Body body: com.d365fo.mobileops.data.remote.dto.DmfServiceRequest,
-        @Tag tag: IdempotentRead = IdempotentRead,
-    ): Response<com.d365fo.mobileops.data.remote.dto.DmfServiceResponse>
-
-    @POST("HSMobileOpsServiceGroup/HSMobileOpsDmfSvc/getExecutionErrors")
-    suspend fun dmfGetExecutionErrors(
-        @Body body: com.d365fo.mobileops.data.remote.dto.DmfServiceRequest,
-        @Tag tag: IdempotentRead = IdempotentRead,
-    ): Response<com.d365fo.mobileops.data.remote.dto.DmfServiceResponse>
-
-    @POST("HSMobileOpsServiceGroup/HSMobileOpsDmfSvc/getAzureWriteUrl")
-    suspend fun dmfGetAzureWriteUrl(@Body body: com.d365fo.mobileops.data.remote.dto.DmfServiceRequest): Response<com.d365fo.mobileops.data.remote.dto.DmfServiceResponse>
-
     // -- Purchase order lists (HSMobileOpsPurchListSvc) --------------------------------------
     //
     // PO of today, read in X++ instead of PurchaseOrderHeadersV2. A pure read.
@@ -316,14 +233,6 @@ interface MobileOpsServiceApi {
         @Body body: com.d365fo.mobileops.data.remote.dto.OrdersForDateServiceRequest,
         @Tag tag: IdempotentRead = IdempotentRead,
     ): Response<com.d365fo.mobileops.data.remote.dto.OrdersForDateServiceResponse>
-
-    // -- Home search (HSMobileOpsSearchSvc) - a pure read --------------------------------------
-
-    @POST("HSMobileOpsServiceGroup/HSMobileOpsSearchSvc/search")
-    suspend fun search(
-        @Body body: com.d365fo.mobileops.data.remote.dto.SearchServiceRequest,
-        @Tag tag: IdempotentRead = IdempotentRead,
-    ): Response<com.d365fo.mobileops.data.remote.dto.SearchServiceResponse>
 
     // -- Transfer order lists and serial history (HSMobileOpsTransferListSvc) - pure reads ------
 

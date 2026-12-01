@@ -1,11 +1,13 @@
 package com.d365fo.mobileops.data.sync
 
 import com.d365fo.mobileops.data.local.dao.FlowSessionDao
-import com.d365fo.mobileops.data.local.dao.JournalDao
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** A worker's unfinished work on one device: jobs not yet registered, counts not yet submitted. */
+/**
+ * A worker's unfinished work on one device: jobs not yet registered, counts not yet submitted.
+ * [counts] stays on the wire - a device on an older version still reports its journal counts.
+ */
 data class PendingWork(val jobs: Int, val counts: Int) {
     val isEmpty: Boolean get() = jobs <= 0 && counts <= 0
 
@@ -19,15 +21,15 @@ data class PendingWork(val jobs: Int, val counts: Int) {
 /**
  * Counts what this device still holds for a worker - for the session service, so another
  * device can warn before taking the session over, and for the "signed in on another device"
- * notice here. Counting journals belong to the device, not one worker, so all of them count.
+ * notice here. Journal counting is gone from the app (1 Dec 2026), so this device has no counts
+ * in progress.
  */
 @Singleton
 class PendingWorkCounter @Inject constructor(
     private val flowSessions: FlowSessionDao,
-    private val journals: JournalDao,
 ) {
     suspend fun forUser(userName: String): PendingWork = PendingWork(
         jobs = runCatching { flowSessions.countFor(userName) }.getOrDefault(0),
-        counts = runCatching { journals.countUnsubmittedCounts() }.getOrDefault(0),
+        counts = 0,
     )
 }

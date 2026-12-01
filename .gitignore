@@ -25,3 +25,6 @@ ios/*.xcresult
 licensing/clients/*/licenses/
 licensing/status/
 release/
+
+# Exports of D365FO tables before they were removed (customer data: never committed)
+backup/

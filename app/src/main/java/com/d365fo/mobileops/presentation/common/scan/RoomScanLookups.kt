@@ -1,12 +1,10 @@
 package com.d365fo.mobileops.presentation.common.scan
 
-import com.d365fo.mobileops.data.local.dao.CountingDao
 import com.d365fo.mobileops.data.local.dao.ItemDao
 import com.d365fo.mobileops.data.local.dao.LocationDao
 import com.d365fo.mobileops.data.local.dao.ScannedItem
 import com.d365fo.mobileops.data.local.dao.TransferOrderDao
 import com.d365fo.mobileops.data.repository.WorkerSessionRepository
-import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 
 /**
@@ -20,7 +18,6 @@ import javax.inject.Inject
 class RoomScanLookups @Inject constructor(
     private val itemDao: ItemDao,
     private val locationDao: LocationDao,
-    private val countingDao: CountingDao,
     private val transferOrderDao: TransferOrderDao,
     private val workerSession: WorkerSessionRepository,
 ) : ScanLookups {
@@ -37,14 +34,9 @@ class RoomScanLookups @Inject constructor(
         return locationDao.find(wh, code)?.takeIf { it.active }?.locationId
     }
 
-    // A store has a handful of bins - the existing list query, filtered here, rather than a new
-    // DAO method for one row.
-    override suspend fun bin(code: String): BinRef? {
-        val wh = warehouseId ?: return null
-        return countingDao.observeBins(wh).first()
-            .firstOrNull { it.binId.equals(code, ignoreCase = true) }
-            ?.let { BinRef(it.binId, it.locationId?.takeIf { loc -> loc.isNotBlank() }) }
-    }
+    // The virtual bins of journal counting are gone with it (1 Dec 2026): nothing on the device
+    // is a bin any more. Portal bin counts read their bins from the count itself.
+    override suspend fun bin(code: String): BinRef? = null
 
     override suspend fun transferDirection(transferId: String): TransferDirection? {
         val wh = warehouseId ?: return null

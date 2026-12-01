@@ -43,6 +43,16 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
 
     private string PublicBase(PortalCaller c) => (publicBaseSetting() is { Length: > 0 } s ? s : c.PublicBase).TrimEnd('/');
 
+    // ---------- the New count form: a store's locations (any portal user, their stores) ----------
+
+    public async Task<PortalAnswer> LocationsAsync(PortalCaller c, string store, CancellationToken ct)
+    {
+        store = store.Trim().ToUpperInvariant();
+        if (store.Length == 0) return Fail(400, "INVALID_REQUEST", "?store= is required.");
+        if (!MayUse(c, store)) return Fail(403, "NO_ACCESS", $"You can't see {store}.");
+        return Ok(await d365.LocationsAsync(c.Company, store, ct));
+    }
+
     // ---------- feedback: any portal user, their stores ----------
 
     private static bool MayUse(PortalCaller c, string store) =>

@@ -15,7 +15,10 @@ builder.Services
     .AddApplicationInsightsTelemetryWorkerService()
     .ConfigureFunctionsApplicationInsights();
 
-builder.Services.AddHttpClient("token-service", c => c.Timeout = TimeSpan.FromSeconds(60));
+// The middleware's own D365FO calls ask for gzip: item pages are JSON that shrinks about 10 times,
+// and the wire to D365FO, not D365FO, was most of a full item read (1 Dec 2026).
+builder.Services.AddHttpClient("token-service", c => c.Timeout = TimeSpan.FromSeconds(60))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AutomaticDecompression = System.Net.DecompressionMethods.All });
 // The gateway waits as long as Azure lets an HTTP call run (230 s): a posting can take minutes.
 builder.Services.AddHttpClient("gateway", c => c.Timeout = TimeSpan.FromSeconds(225));
 

@@ -22,7 +22,6 @@ public sealed class CleanupSetup
     // D365FO
     public int PostedPostingsDays { get; set; } = 30;
     public int FailedPostingsDays { get; set; } = 30;
-    public int CountStageDays { get; set; } = 30;
     // The middleware
     public int SignInLogDays { get; set; } = 90;
     public int FeedbackDays { get; set; } = 90;
@@ -37,7 +36,7 @@ public sealed class CleanupSetup
     public string LastRunResult { get; set; } = "";
 
     public string? Problem() =>
-        new[] { PostedPostingsDays, FailedPostingsDays, CountStageDays, SignInLogDays, FeedbackDays, FinishedCountDays, FinishedJournalDays, OrderHistoryDays, OldWorkDays }
+        new[] { PostedPostingsDays, FailedPostingsDays, SignInLogDays, FeedbackDays, FinishedCountDays, FinishedJournalDays, OrderHistoryDays, OldWorkDays }
             .Any(d => d is < 0 or > 3650) ? "Days must be 0 to 3650 (0 keeps the records)." : null;
 }
 
@@ -45,17 +44,17 @@ public sealed class CleanupSetup
 public interface ID365Cleanup
 {
     /// <summary>Answers D365FO's message ("Removed: ..."); throws UnavailableException when D365FO can't be reached.</summary>
-    Task<string> CleanUpAsync(string company, int postedDays, int failedDays, int countStageDays, CancellationToken ct);
+    Task<string> CleanUpAsync(string company, int postedDays, int failedDays, CancellationToken ct);
 }
 
 public sealed class D365Cleanup(Func<TokenService> tokens) : ID365Cleanup
 {
-    public async Task<string> CleanUpAsync(string company, int postedDays, int failedDays, int countStageDays, CancellationToken ct)
+    public async Task<string> CleanUpAsync(string company, int postedDays, int failedDays, CancellationToken ct)
     {
         var t = tokens();
         var a = await t.CallAsync(t.DefaultResource, D365Hub.MiddlewarePath, "cleanUp", new JsonObject
         {
-            ["DataAreaId"] = company, ["PostedDays"] = postedDays, ["FailedDays"] = failedDays, ["CountStageDays"] = countStageDays,
+            ["DataAreaId"] = company, ["PostedDays"] = postedDays, ["FailedDays"] = failedDays,
         }, ct);
         return a["Success"]?.GetValue<bool>() == true
             ? a["Message"]?.ToString() ?? ""
@@ -102,7 +101,7 @@ public sealed class CleanupService(ICountStore countStore, CountService counts, 
         else
         {
             string inD365;
-            try { inD365 = await d365.CleanUpAsync(company, s.PostedPostingsDays, s.FailedPostingsDays, s.CountStageDays, ct); }
+            try { inD365 = await d365.CleanUpAsync(company, s.PostedPostingsDays, s.FailedPostingsDays, ct); }
             catch (Exception e) when (e is UnavailableException or ThrottledException or HttpRequestException) { inD365 = "D365FO not reached - tried again tomorrow."; }
             var signIns = await SignInLogAsync(company, s.SignInLogDays, ct);
             var feedback = await FeedbackAsync(company, s.FeedbackDays, ct);

@@ -98,6 +98,45 @@ public class CountTests
     }
 
     [Fact]
+    public async Task Once_anything_was_scanned_only_the_portal_releases_the_bin()
+    {
+        var (svc, _, _) = New();
+        var id = await Released(svc, "F01");
+        var c = Claim(await svc.ClaimBinAsync(Co, id, "F01", Worker(), default));
+        Assert.True((await svc.SaveProgressAsync(Co, id, "F01", c, [L("40115", 4)], "TC52-0193", Worker(), default)).Success);
+        // The worker deleted the line again and left: still theirs until a supervisor decides.
+        Assert.True((await svc.SaveProgressAsync(Co, id, "F01", c, [], "TC52-0193", Worker(), default)).Success);
+        await svc.ReleaseClaimAsync(Co, id, "F01", c, Worker(), default);
+        Assert.Equal("Aisha", (await svc.ViewAsync(Co, id, default))!.Bins.Single().ClaimedBy);
+        // ...can't be marked empty, and reopening tells the handheld so.
+        Assert.Equal("BIN_SCANNED", (await svc.SubmitBinAsync(Co, id, "F01", "e1", true, [], "TC52-0193", Worker(), default, c)).ErrorCode);
+        var again = await svc.ClaimBinAsync(Co, id, "F01", Worker(), default);
+        Assert.True((bool)again.Payload!.GetType().GetProperty("Scanned")!.GetValue(again.Payload)!);
+        Assert.True((await svc.ReleaseBinAsync(Co, id, "F01", false, new Actor("SUP", "Portal"), default)).Success);
+        Assert.Equal("", (await svc.ViewAsync(Co, id, default))!.Bins.Single().ClaimedBy);
+    }
+
+    [Fact]
+    public async Task The_sweep_frees_a_bin_left_untouched_for_an_hour_but_not_one_with_scans()
+    {
+        var now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
+        var store = new MemoryCountStore();
+        var svc = new CountService(store, new FakeD365Counting(), NullLogger.Instance, () => now);
+        var id = await Released(svc, "F01", "F02");
+        Claim(await svc.ClaimBinAsync(Co, id, "F01", Worker(), default));
+        var c2 = Claim(await svc.ClaimBinAsync(Co, id, "F02", Worker(), default));
+        Assert.True((await svc.SaveProgressAsync(Co, id, "F02", c2, [L("40115", 4)], "TC52-0193", Worker(), default)).Success);
+        now = now.AddMinutes(59);
+        await svc.SweepAsync(Co, default);
+        Assert.Equal("Aisha", (await svc.ViewAsync(Co, id, default))!.Bins.Single(b => b.BinId == "F01").ClaimedBy);
+        now = now.AddMinutes(2);
+        await svc.SweepAsync(Co, default);
+        var bins = (await svc.ViewAsync(Co, id, default))!.Bins;
+        Assert.Equal(("", BinStates.NotStarted), (bins.Single(b => b.BinId == "F01").ClaimedBy, bins.Single(b => b.BinId == "F01").State));
+        Assert.Equal("Aisha", bins.Single(b => b.BinId == "F02").ClaimedBy);
+    }
+
+    [Fact]
     public async Task A_supervisor_releases_a_bin_keeping_the_workers_lines()
     {
         var (svc, _, store) = New();

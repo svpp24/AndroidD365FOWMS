@@ -1,11 +1,9 @@
 package com.d365fo.mobileops.data.demo
 
-import com.d365fo.mobileops.data.remote.dto.CountBinServiceResponse
 import com.d365fo.mobileops.data.remote.dto.DeviceWorkServiceResponse
 import com.d365fo.mobileops.data.remote.dto.ItemServiceResponse
 import com.d365fo.mobileops.data.remote.dto.BarcodeServiceResponse
 import com.d365fo.mobileops.data.remote.dto.ItemUnitsServiceResponse
-import com.d365fo.mobileops.data.remote.dto.JournalListServiceResponse
 import com.d365fo.mobileops.data.remote.dto.LocationServiceResponse
 import com.d365fo.mobileops.data.remote.dto.MenuServiceResponse
 import com.d365fo.mobileops.data.remote.dto.ODataCollection
@@ -18,7 +16,6 @@ import com.d365fo.mobileops.data.remote.dto.PostServiceResponse
 import com.d365fo.mobileops.data.remote.dto.ProductBarcodeDto
 import com.d365fo.mobileops.data.remote.dto.PurchOrderServiceResponse
 import com.d365fo.mobileops.data.remote.dto.ReleasedProductDto
-import com.d365fo.mobileops.data.remote.dto.SearchServiceResponse
 import com.d365fo.mobileops.data.remote.dto.SessionServiceResponse
 import com.d365fo.mobileops.data.remote.dto.SignInServiceResponse
 import com.d365fo.mobileops.data.remote.dto.SkuPageServiceResponse
@@ -123,7 +120,7 @@ class DemoBackendTest {
     }
 
     @Test
-    fun `on-hand, items, search, sku page and order creation decode`() {
+    fun `on-hand, items, sku page and order creation decode`() {
         val onHand = decode(OnHandServiceResponse.serializer(), svc("HSMobileOpsInquirySvc", "getOnHand", """{"DataAreaId":"demo","ItemId":"DM-1001"}"""))
         assertThat(onHand.rows.first { it.warehouseId == "MAIN" }.onHand).isEqualTo(360.0)
         assertThat(decode(LocationServiceResponse.serializer(), svc("HSMobileOpsInquirySvc", "validateLocation", """{"DataAreaId":"demo","WarehouseId":"MAIN","LocationId":"back"}""")).exists).isTrue()
@@ -136,7 +133,6 @@ class DemoBackendTest {
         assertThat(barcode).hasLength(13)
         assertThat(decode(BarcodeServiceResponse.serializer(), svc("HSMobileOpsItemSvc", "getBarcode", """{"DataAreaId":"demo","Barcode":"$barcode"}""")).itemId).isEqualTo("DM-1001")
         assertThat(decode(ItemUnitsServiceResponse.serializer(), svc("HSMobileOpsUnitSvc", "getItemUnits", """{"DataAreaId":"demo","ItemsJson":"[{\"ItemId\":\"DM-2001\"}]"}""")).items.single().inventoryUnit).isEqualTo("Pcs")
-        assertThat(decode(SearchServiceResponse.serializer(), svc("HSMobileOpsSearchSvc", "search", """{"DataAreaId":"demo","WarehouseId":"MAIN","Query":"DM-1001"}""")).hits).isNotEmpty()
 
         assertThat(decode(OrderServiceResponse.serializer(), svc("HSMobileOpsOrderCreateSvc", "listVendors")).vendors).isNotEmpty()
         assertThat(decode(OrderServiceResponse.serializer(), svc("HSMobileOpsOrderCreateSvc", "getOrderItem", """{"DataAreaId":"demo","ItemId":"DM-2002"}""")).item?.itemId).isEqualTo("DM-2002")
