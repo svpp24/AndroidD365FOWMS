@@ -273,7 +273,15 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
         if (menuId.Length > 0 && await stores.Menus.GetAsync(c.Company, menuId, ct) is null) return Fail(400, "NO_MENU", $"Menu {menuId} does not exist.");
         user ??= new HubUser { Company = c.Company, UserId = id, Active = true, Received = _clock() };
         if (b.ContainsKey("name")) user.Name = Str(b["name"]);
-        if (b.ContainsKey("personnelNumber")) user.PersonnelNumber = Str(b["personnelNumber"]);
+        if (b.ContainsKey("personnelNumber"))
+        {
+            // A worker has one user ID (user, 1 Dec 2026): not linked to a second one.
+            var pn = Str(b["personnelNumber"]);
+            if (pn.Length > 0 && (await users.ListAsync(c.Company, ct)).FirstOrDefault(o => !o.UserId.Equals(id, StringComparison.OrdinalIgnoreCase)
+                    && o.PersonnelNumber.Equals(pn, StringComparison.OrdinalIgnoreCase)) is { } other)
+                return Fail(409, "WORKER_TAKEN", $"Worker {pn} is already user {other.UserId}. A worker can have only one user ID.");
+            user.PersonnelNumber = pn;
+        }
         if (b.ContainsKey("active")) user.Active = Bool(b["active"]);
         if (b.ContainsKey("portalAccess")) user.PortalAccess = Bool(b["portalAccess"]);
         if (b.ContainsKey("portalAdmin")) user.PortalAdmin = Bool(b["portalAdmin"]);

@@ -556,6 +556,12 @@ public class HubTests
         var u = (await w.Users.GetAsync("BSP", "010", default))!;
         Assert.Equal((true, "S0117", "SITE1", true), (u.MustChangePassword, u.DefaultWarehouse, u.Sites["S0104"], UserDirectory.Verify("4321", u)));
         Assert.Equal("NO_MENU", (await w.Portal_("POST", "admin/users", new { userId = "010", menuId = "NOPE" })).Body!["errorCode"]!.ToString());
+        // A worker has one user ID: 010 takes worker W-7, so 011 can't, and 010 saving again with it is fine.
+        Assert.Equal(200, (await w.Portal_("POST", "admin/users", new { userId = "010", personnelNumber = "W-7" })).Status);
+        var taken = await w.Portal_("POST", "admin/users", new { userId = "011", name = "Other", pin = "4321", personnelNumber = "w-7" });
+        Assert.Equal(("WORKER_TAKEN", 409), (taken.Body!["errorCode"]!.ToString(), taken.Status));
+        Assert.Null(await w.Users.GetAsync("BSP", "011", default));
+        Assert.Equal(200, (await w.Portal_("POST", "admin/users", new { userId = "010", personnelNumber = "W-7", name = "New" })).Status);
         await w.Portal_("POST", "admin/users", new { userId = "010", name = "Renamed" });
         Assert.Equal(("Renamed", true), ((await w.Users.GetAsync("BSP", "010", default))!.Name, (await w.Users.GetAsync("BSP", "010", default))!.IsSupervisor));
         Assert.Equal("POLICY", (await w.Portal_("POST", "admin/users/010/pin", new { pin = "ab" })).Body!["errorCode"]!.ToString());

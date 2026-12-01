@@ -73,7 +73,7 @@ export function HubUsersPage({ company, run, store }) {
           </div>
           <div ref={panel}>
             {current
-              ? <UserPanel key={sel} company={company} run={run} user={current} isNew={sel === ''} menus={menus} stores={stores} onSaved={(id) => { setSel(id); q.reload() }} onClose={() => setSel(null)} reload={q.reload} />
+              ? <UserPanel key={sel} company={company} run={run} user={current} isNew={sel === ''} menus={menus} stores={stores} allUsers={q.data?.users || []} onSaved={(id) => { setSel(id); q.reload() }} onClose={() => setSel(null)} reload={q.reload} />
               : <div className="card pad"><p className="note">Pick a user.</p></div>}
           </div>
         </div>
@@ -82,7 +82,7 @@ export function HubUsersPage({ company, run, store }) {
   </>)
 }
 
-function UserPanel({ company, run, user, isNew, menus, stores, onSaved, onClose, reload }) {
+function UserPanel({ company, run, user, isNew, menus, stores, allUsers = [], onSaved, onClose, reload }) {
   const [u, setU] = useState(() => ({ ...BLANK, ...user, warehouses: whs(user) }))
   const [pin, setPin] = useState({ pin: '', again: '' })
   // D365FO's workers and the company's stores (warehouses, named by their store when one uses them).
@@ -96,6 +96,10 @@ function UserPanel({ company, run, user, isNew, menus, stores, onSaved, onClose,
   const locked = !isNew && isLocked(user)
   const known = new Set(u.warehouses.map((w) => w.id))
   const workerList = workers.data || []
+  // A worker has one user ID (user, 1 Dec 2026): the workers other users already have.
+  const takenBy = Object.fromEntries(allUsers.filter((x) => x.personnelNumber && (isNew || x.userId !== user?.userId))
+    .map((x) => [x.personnelNumber.toUpperCase(), x.userId]))
+  const takenNow = takenBy[(u.personnelNumber || '').trim().toUpperCase()]
   const worker = workerList.find((w) => w.personnelNumber.toUpperCase() === (u.personnelNumber || '').trim().toUpperCase())
   // A personnel number picked: the name is the worker's; with "same as personnel number", so is the user ID.
   const pickPersonnel = (value) => setU((x) => {
@@ -114,7 +118,7 @@ function UserPanel({ company, run, user, isNew, menus, stores, onSaved, onClose,
   const makeDefault = (id) => set('warehouses', u.warehouses.map((w) => ({ ...w, default: w.id === id })))
 
   const pinOk = !isNew || (pin.pin && pin.pin === pin.again)
-  const ok = u.userId.trim() && u.name.trim() && pinOk
+  const ok = u.userId.trim() && u.name.trim() && pinOk && !takenNow
   const save = async () => {
     setBusy(true)
     const { locked: _l, lockedUntil: _lu, lastSignIn: _ls, ...rest } = u
@@ -134,25 +138,26 @@ function UserPanel({ company, run, user, isNew, menus, stores, onSaved, onClose,
         <button className="btn sm icononly hdrend" onClick={onClose} aria-label="Close"><Icon name="x" size={18} /></button>
       </header>
       <div className="pad">
+        {/* User ID, same-as box, personnel number, name, PIN, PIN again, menu (user, 1 Dec 2026). */}
         <div className="form two">
-          <label>Personnel number<input list="workerlist" value={u.personnelNumber || ''} onChange={(e) => pickPersonnel(e.target.value)} maxLength={25}
-            placeholder={workers.loading ? 'Loading workers…' : 'Search by number or name'} />
-            <datalist id="workerlist">{workerList.map((w) => <option key={w.personnelNumber} value={w.personnelNumber}>{w.name}</option>)}</datalist>
+          <label>User ID<input value={u.userId} onChange={(e) => set('userId', e.target.value)} disabled={!isNew || sameId} maxLength={20} /></label>
+          {isNew ? <label className="cb"><input type="checkbox" checked={sameId} onChange={(e) => toggleSame(e.target.checked)} /><span>Same as personnel number</span></label> : <span />}
+          <div className="field">
+            <span className="flabel">Personnel number</span>
+            <WorkerPicker workers={workerList} loading={workers.loading} value={u.personnelNumber || ''} onChange={pickPersonnel} takenBy={takenBy} />
             {u.personnelNumber && !worker && !workers.loading && <span className="note">Not a worker in D365FO.</span>}
-          </label>
+            {takenNow && <span className="err">Worker {u.personnelNumber.trim()} is already user {takenNow}. A worker can have only one user ID.</span>}
+          </div>
           <label>Name<input value={u.name} onChange={(e) => set('name', e.target.value)} maxLength={60} disabled={!!worker} title={worker ? 'From the worker in D365FO' : undefined} /></label>
-          <label>User ID<input value={u.userId} onChange={(e) => set('userId', e.target.value)} disabled={!isNew || sameId} maxLength={20} />
-            {isNew && <span className="check"><input type="checkbox" checked={sameId} onChange={(e) => toggleSame(e.target.checked)} /> Same as personnel number</span>}
-          </label>
+          {isNew && <>
+            <label>PIN<input type="password" autoComplete="new-password" value={pin.pin} onChange={(e) => setPin({ ...pin, pin: e.target.value })} /></label>
+            <label>PIN again<input type="password" autoComplete="new-password" value={pin.again} onChange={(e) => setPin({ ...pin, again: e.target.value })} /></label>
+          </>}
           <label>Menu<select value={u.menuId || ''} onChange={(e) => set('menuId', e.target.value)}>
             <option value="">The default menu</option>
             {menus.map((m) => <option key={m.menuId} value={m.menuId}>{m.name || m.menuId}{m.isDefault ? ' (default)' : ''}</option>)}
             {u.menuId && !menus.some((m) => m.menuId === u.menuId) && <option value={u.menuId}>{u.menuId}</option>}
           </select></label>
-          {isNew && <>
-            <label>PIN<input type="password" autoComplete="new-password" value={pin.pin} onChange={(e) => setPin({ ...pin, pin: e.target.value })} /></label>
-            <label>PIN again<input type="password" autoComplete="new-password" value={pin.again} onChange={(e) => setPin({ ...pin, again: e.target.value })} /></label>
-          </>}
         </div>
         {isNew && pin.again && pin.pin !== pin.again && <div className="err">The two PINs are not the same.</div>}
 
@@ -247,5 +252,46 @@ function ModulesDialog({ company, run, user, onClose }) {
         </div>
       </>)}
     </Modal>
+  )
+}
+
+/**
+ * D365FO's workers to pick from: matches the personnel number or the name anywhere, up to 8 at a
+ * time, with the arrow keys and Enter. Replaces the browser's own suggestion list, which matched the
+ * start of the number only and not at all in some browsers (1 Dec 2026).
+ */
+function WorkerPicker({ workers, loading, value, onChange, takenBy = {} }) {
+  const [open, setOpen] = useState(false)
+  const [at, setAt] = useState(0)
+  const q = value.trim().toLowerCase()
+  const exact = workers.some((w) => w.personnelNumber.toLowerCase() === q)
+  const hits = q && !exact ? workers.filter((w) => w.personnelNumber.toLowerCase().includes(q) || (w.name || '').toLowerCase().includes(q)).slice(0, 8) : []
+  const shown = open && hits.length > 0
+  const taken = (w) => takenBy[w.personnelNumber.toUpperCase()]
+  const pick = (w) => { if (taken(w)) return; onChange(w.personnelNumber); setOpen(false) }
+  const key = (e) => {
+    if (!shown) return
+    if (e.key === 'ArrowDown') { e.preventDefault(); setAt((i) => Math.min(i + 1, hits.length - 1)) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setAt((i) => Math.max(i - 1, 0)) }
+    else if (e.key === 'Enter') { e.preventDefault(); pick(hits[Math.min(at, hits.length - 1)]) }
+    else if (e.key === 'Escape') setOpen(false)
+  }
+  return (
+    <div className="combo">
+      <input value={value} maxLength={25} role="combobox" aria-expanded={shown} aria-autocomplete="list" aria-label="Personnel number"
+        placeholder={loading ? 'Loading workers…' : 'Search by number or name'}
+        onChange={(e) => { onChange(e.target.value); setOpen(true); setAt(0) }} onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)} onKeyDown={key} />
+      {shown && (
+        <ul className="combo-list" role="listbox">
+          {hits.map((w, i) => (
+            <li key={w.personnelNumber} role="option" aria-selected={i === at} aria-disabled={!!taken(w)} className={(i === at ? 'on ' : '') + (taken(w) ? 'taken' : '')}
+              onMouseDown={(e) => { e.preventDefault(); pick(w) }} onMouseEnter={() => setAt(i)}>
+              <b>{w.personnelNumber}</b><span>{w.name}</span>{taken(w) && <em>already user {taken(w)}</em>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
