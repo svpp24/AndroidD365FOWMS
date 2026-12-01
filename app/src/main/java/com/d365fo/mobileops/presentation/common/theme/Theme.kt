@@ -271,21 +271,16 @@ private fun industrialColors(palette: ColorPalette) = lightColorScheme(
  * Letter-spacing is left unscaled: it's already small and isn't what "text size" means here.
  */
 /**
- * Nunito Sans (20 Oct restyle: the mock's rounded sans), bundled as one variable font -
- * res/font/nunito_sans.ttf, SIL Open Font License (assets/licenses/NunitoSans-OFL.txt). Each
- * weight is an instance of the weight axis.
+ * IBM Plex Sans (Carbon, user 1 Dec 2026): Regular, Medium and SemiBold from IBM's own release
+ * (github.com/IBM/plex), res/font/ibm_plex_sans_*.ttf, SIL Open Font License
+ * (assets/licenses/IBMPlex-OFL.txt). Bold and heavier fall back to SemiBold - Carbon goes no heavier.
  */
-@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 private val AppFont: FontFamily = FontFamily(
-    listOf(400, 500, 600, 700, 800).map { w ->
-        androidx.compose.ui.text.font.Font(
-            resId = com.d365fo.mobileops.R.font.nunito_sans,
-            weight = FontWeight(w),
-            variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(
-                androidx.compose.ui.text.font.FontVariation.weight(w),
-            ),
-        )
-    },
+    androidx.compose.ui.text.font.Font(com.d365fo.mobileops.R.font.ibm_plex_sans_regular, FontWeight.Normal),
+    androidx.compose.ui.text.font.Font(com.d365fo.mobileops.R.font.ibm_plex_sans_medium, FontWeight.Medium),
+    androidx.compose.ui.text.font.Font(com.d365fo.mobileops.R.font.ibm_plex_sans_semibold, FontWeight.SemiBold),
+    androidx.compose.ui.text.font.Font(com.d365fo.mobileops.R.font.ibm_plex_sans_semibold, FontWeight.Bold),
+    androidx.compose.ui.text.font.Font(com.d365fo.mobileops.R.font.ibm_plex_sans_semibold, FontWeight.ExtraBold),
 )
 
 /** Every style in [AppFont] - the roles [warehouseTypography] leaves at Material's defaults too. */
@@ -493,13 +488,14 @@ object FocusColors {
 }
 
 /**
- * Barlow Condensed (SemiBold, Bold) for item codes, document numbers, bin codes, counts and
- * quantities - narrow, so a long code still fits large. SIL Open Font License,
- * assets/licenses/BarlowCondensed-OFL.txt. Everything else stays Nunito Sans.
+ * IBM Plex Mono (Carbon, user 1 Dec 2026) for item codes, document numbers, bin codes, counts and
+ * quantities - res/font/ibm_plex_mono_*.ttf, SIL Open Font License (assets/licenses/IBMPlex-OFL.txt).
+ * Everything else is IBM Plex Sans.
  */
 val CodeFont: FontFamily = FontFamily(
-    androidx.compose.ui.text.font.Font(com.d365fo.mobileops.R.font.barlow_condensed_semibold, FontWeight.SemiBold),
-    androidx.compose.ui.text.font.Font(com.d365fo.mobileops.R.font.barlow_condensed_bold, FontWeight.Bold),
+    androidx.compose.ui.text.font.Font(com.d365fo.mobileops.R.font.ibm_plex_mono_regular, FontWeight.Normal),
+    androidx.compose.ui.text.font.Font(com.d365fo.mobileops.R.font.ibm_plex_mono_semibold, FontWeight.SemiBold),
+    androidx.compose.ui.text.font.Font(com.d365fo.mobileops.R.font.ibm_plex_mono_semibold, FontWeight.Bold),
 )
 
 /**
@@ -533,27 +529,27 @@ object FocusType {
     val bandTitle get() = nunito(19f, FontWeight.SemiBold, line = 1.2f)
     /** The task box's words - the biggest text on a flow screen (FocusTask). */
     val taskTitle get() = nunito(24f, FontWeight.SemiBold, line = 1.2f)
-    val bandDetail get() = nunito(14f, FontWeight.SemiBold, line = 1.3f)
-    val caption get() = nunito(14f, FontWeight.SemiBold, spacing = 1.4f)
-    val code get() = code(50f)
-    val description get() = nunito(19f, FontWeight.SemiBold)
-    val bigQuantity get() = code(96f)
+    val bandDetail get() = nunito(14f, FontWeight.Normal, line = 1.3f)
+    val caption get() = nunito(14f, FontWeight.Normal, spacing = 1.4f)
+    val code get() = code(36f)
+    val description get() = nunito(19f, FontWeight.Normal)
+    val bigQuantity get() = code(72f)
     val unitLine get() = nunito(15f, FontWeight.SemiBold)
     val rowTitle get() = nunito(19f, FontWeight.SemiBold)
-    val rowCode get() = code(26f)
-    val rowCount get() = code(30f)
-    val rowDetail get() = nunito(14f, FontWeight.SemiBold)
+    val rowCode get() = code(20f)
+    val rowCount get() = code(24f)
+    val rowDetail get() = nunito(14f, FontWeight.Normal)
     /** A row's right-hand value when it is a word ("Ship", "Picked") rather than a number. */
-    val rowWord get() = nunito(16f, FontWeight.SemiBold)
+    val rowWord get() = nunito(16f, FontWeight.Normal)
     val button get() = nunito(18f, FontWeight.Medium)
-    val pill get() = nunito(17f, FontWeight.SemiBold)
+    val pill get() = nunito(17f, FontWeight.Normal)
     val remaining get() = nunito(17f, FontWeight.SemiBold)
     val homeRow get() = nunito(20f, FontWeight.SemiBold)
     val panelTitle get() = nunito(24f, FontWeight.SemiBold)
-    val panelSubtitle get() = nunito(15f, FontWeight.SemiBold)
+    val panelSubtitle get() = nunito(15f, FontWeight.Normal)
     val menuItem get() = nunito(19f, FontWeight.SemiBold)
-    val holdHint get() = nunito(13f, FontWeight.SemiBold)
-    val padNumber get() = code(72f)
+    val holdHint get() = nunito(13f, FontWeight.Normal)
+    val padNumber get() = code(60f)
     val padKey get() = nunito(22f, FontWeight.SemiBold)
     val fieldValue get() = nunito(20f, FontWeight.SemiBold)
 }

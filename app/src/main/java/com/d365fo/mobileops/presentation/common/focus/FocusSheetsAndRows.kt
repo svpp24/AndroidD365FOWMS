@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
@@ -226,7 +227,15 @@ fun FocusListRow(
             }
             count?.takeIf { it.isNotBlank() }?.let {
                 val numeric = it.matches(Regex("^[0-9/ .]+$"))
-                Text(it, style = if (numeric) FocusType.rowCount else FocusType.rowWord, color = countColor)
+                // Words on the right wrap within a third of the row, so the code keeps its line
+                // (Plex Mono is wider than the old condensed font).
+                Text(
+                    it,
+                    style = if (numeric) FocusType.rowCount else FocusType.rowWord,
+                    color = countColor,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                    modifier = if (numeric) Modifier else Modifier.widthIn(max = 104.dp),
+                )
             }
             if (chevron) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = FocusColors.iconMuted, modifier = Modifier.size(22.dp))
