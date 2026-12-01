@@ -378,7 +378,10 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             var fromCounts = (await counts.ListAsync(c.Company, null, ct)).Select(v => v.Header.Store);
             ids = ids.Concat(fromUsers).Concat(fromCounts);
         }
-        return ids.Select(s => s.ToUpperInvariant()).Distinct().Order(StringComparer.Ordinal).Select(s => (object)new { id = s }).ToList();
+        // With each store's name, for every portal user (the header's store filter; user, 1 Dec 2026).
+        var names = hub is null ? new Dictionary<string, string>() : await hub.StoreNamesAsync(c.Company, ct);
+        return ids.Select(s => s.ToUpperInvariant()).Distinct().Order(StringComparer.Ordinal)
+            .Select(s => (object)new { id = s, name = names.GetValueOrDefault(s) ?? "" }).ToList();
     }
 
     private static List<string> Strings(JsonNode? n) =>

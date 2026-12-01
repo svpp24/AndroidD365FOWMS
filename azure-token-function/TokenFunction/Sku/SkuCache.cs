@@ -23,6 +23,8 @@ namespace HsMobileOps.TokenFunction.Sku;
 public interface ISkuD365
 {
     Task<JsonObject> CallAsync(string resource, string operation, JsonObject request, CancellationToken ct);
+    /// <summary>Another HSMobileOps service (the lookups' small copies: OrderCreateSvc's vendors and return reasons).</summary>
+    Task<JsonObject> CallServiceAsync(string resource, string service, string operation, JsonObject request, CancellationToken ct);
 }
 
 public sealed class D365Sku(TokenService tokens) : ISkuD365
@@ -31,6 +33,9 @@ public sealed class D365Sku(TokenService tokens) : ISkuD365
 
     public Task<JsonObject> CallAsync(string resource, string operation, JsonObject request, CancellationToken ct) =>
         tokens.CallAsync(resource, ServicePath, operation, request, ct);
+
+    public Task<JsonObject> CallServiceAsync(string resource, string service, string operation, JsonObject request, CancellationToken ct) =>
+        tokens.CallAsync(resource, $"/api/services/HSMobileOpsServiceGroup/{service}/", operation, request, ct);
 }
 
 /// <summary>Where the item sync keeps its files.</summary>

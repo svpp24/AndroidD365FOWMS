@@ -94,7 +94,8 @@ public sealed class SkuRead
     public bool Started { get; set; }
 }
 
-public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Func<DateTimeOffset>? clock = null, SkuBuildOptions? options = null)
+public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Func<DateTimeOffset>? clock = null, SkuBuildOptions? options = null,
+    SkuLookups? lookups = null)
 {
     private readonly SkuBuildOptions _o = options ?? new SkuBuildOptions();
     private readonly Func<DateTimeOffset> _clock = clock ?? (() => DateTimeOffset.UtcNow);
@@ -116,6 +117,13 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         {
             var root = SkuStore.Root(resource, company);
             await ScheduleAsync(root, ct);
+            // The small copies the lookups answer from (warehouses, vendors, return reasons, approved vendors): hourly.
+            if (lookups is not null)
+            {
+                try { await lookups.RefreshMastersAsync(resource, company, false, ct); }
+                catch (Exception e) when (e is ThrottledException or UnavailableException or HttpRequestException or InvalidOperationException)
+                { logger.LogWarning("lookups {Company}: masters not read ({Error}) - kept as they were", company, e.Message); }
+            }
             while (watch.Elapsed < budget && !ct.IsCancellationRequested)
             {
                 if (!await StepAsync(resource, root, company, ct)) break;
@@ -215,6 +223,7 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
             case "read": return await ReadStepAsync(resource, root, company, job, ct);
             case "merge": return await MergeStepAsync(root, job, ct);
             case "commit": return await CommitStepAsync(root, job, ct);
+            case "index": return await IndexStepAsync(root, job, ct);
             case "cut": return await CutStepAsync(root, job, ct);
             default:
                 await FinishAsync(root, job, "", ct);
@@ -381,6 +390,10 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         job.Reads.Add(new SkuRead { Feed = "UNITS", Since = since });
         job.Reads.Add(new SkuRead { Feed = "ITEMKEYS", Keys = true });
         job.Reads.Add(new SkuRead { Feed = "BARCODEKEYS", Keys = true });
+        // The lookups' item details: changes - or all of them, the first time (a copy from before phase 2).
+        var hasInfo = b.Parts.ContainsKey("ITEMINFO");
+        job.Reads.Add(new SkuRead { Feed = "ITEMINFO", Since = hasInfo ? since : "" });
+        if (!hasInfo) job.Reads.Add(new SkuRead { Feed = "BLOCKEDBARCODES" });
     }
 
     // ---------- read: a page a step, kept in work/ ----------
@@ -414,8 +427,10 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
             job.Reads.Add(new SkuRead { Feed = "ITEMS", After = Edge(itemCuts, i, true), UpTo = Edge(itemCuts, i, false) });
             if (i <= barcodeCuts.Count) job.Reads.Add(new SkuRead { Feed = "BARCODES", After = Edge(barcodeCuts, i, true), UpTo = Edge(barcodeCuts, i, false) });
             job.Reads.Add(new SkuRead { Feed = "UNITS", After = Edge(itemCuts, i, true), UpTo = Edge(itemCuts, i, false) });
+            job.Reads.Add(new SkuRead { Feed = "ITEMINFO", After = Edge(itemCuts, i, true), UpTo = Edge(itemCuts, i, false) });
         }
         job.Reads.Add(new SkuRead { Feed = "VARIANTS" });
+        job.Reads.Add(new SkuRead { Feed = "BLOCKEDBARCODES" });
         logger.LogInformation("item read: full read planned - {Items} items in {Parts} ranges, {Reads} reads, {Lanes} at a time", items.Count, parts, job.Reads.Count, _o.ReadLanes);
         job.Step = "read";
         return true;
@@ -495,7 +510,7 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
     private static bool Flag(JsonElement row, int i) => Col(row, i) is "1" or "true";
 
     /// <summary>The item column: BARCODES rows are [barcode, item, ...], the others [item, ...].</summary>
-    private static int ItemColumn(string area) => area == "BARCODES" ? 1 : 0;
+    private static int ItemColumn(string area) => area is "BARCODES" or "BLOCKED" ? 1 : 0;
 
     /// <summary>The row's key in the copy: item (ITEMS, UNITS), barcode (as the handheld keys it), the whole row (VARIANTS).</summary>
     private static ulong RowKey(string area, JsonElement row) => area == "VARIANTS" ? SkuStore.Key(row.GetRawText()) : SkuStore.Key(Col(row, 0));
@@ -504,18 +519,28 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
 
     private async Task<bool> MergeStepAsync(string root, SkuJob job, CancellationToken ct)
     {
-        if (job.Index >= SkuStore.Areas.Length)
+        if (job.Index >= SkuStore.CopyAreas.Length)
         {
             job.Step = "commit";
             return true;
         }
-        var area = SkuStore.Areas[job.Index];
+        var area = SkuStore.CopyAreas[job.Index];
         var b = await store.ReadAsync<SkuBase>(BasePath(root), ct);
         using var writer = new PartWriter(Files, root, area, () => NextId(job), _o.PartBytes);
         var watch = Stopwatch.StartNew();
-        if (job.Kind == "full" && job.Store.Length == 0)
+        var lookupArea = area is "ITEMINFO" or "BLOCKED";
+        var readFeed = area == "BLOCKED" ? "BLOCKEDBARCODES" : area;
+        if (lookupArea && job.Kind == "full" && job.Store.Length > 0)
         {
-            await ForEachReadRowAsync(root, job, area, row => writer.Add(row.GetRawText()), ct);
+            // One store's full read does not read the lookups' areas: the copy keeps them as they are.
+            job.NewBase[area] = b?.Parts.GetValueOrDefault(area) ?? [];
+            job.Index++;
+            return true;
+        }
+        if ((job.Kind == "full" && job.Store.Length == 0) || (lookupArea && b?.Parts.ContainsKey(area) != true))
+        {
+            // A full read, or the lookups' first read of an area: what was read is the area.
+            await ForEachReadRowAsync(root, job, readFeed, row => writer.Add(row.GetRawText()), ct);
             await writer.DrainAsync(ct);
         }
         else if (job.Kind == "full")
@@ -548,9 +573,10 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
     private async Task MergeChangesAsync(string root, SkuJob job, string area, SkuBase b, PartWriter writer, CancellationToken ct)
     {
         var changes = new Dictionary<ulong, string?>();
-        await ForEachReadRowAsync(root, job, area, row =>
+        // BLOCKED follows the barcode changes: a barcode blocked now is in it, one unblocked leaves it.
+        await ForEachReadRowAsync(root, job, area == "BLOCKED" ? "BARCODES" : area, row =>
         {
-            var drop = area switch { "ITEMS" => !Flag(row, 8), "BARCODES" => Flag(row, 8), _ => false };
+            var drop = area switch { "ITEMS" => !Flag(row, 8), "BARCODES" => Flag(row, 8), "BLOCKED" => !Flag(row, 8), _ => false };
             changes[RowKey(area, row)] = drop ? null : row.GetRawText();
         }, ct);
         var categories = new Dictionary<ulong, string>();
@@ -588,7 +614,8 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
             {
                 var key = RowKey(area, row);
                 var item = SkuStore.Key(Col(row, col));
-                if (removed.Contains(item)) return;
+                // Item details stay for every item D365FO answers about (a service item is not in ITEMKEYS).
+                if (area != "ITEMINFO" && removed.Contains(item)) return;
                 if (area == "ITEMS" && keys is not null && !keys.Contains(key)) { removedNow.Add(key); return; }
                 if (area == "BARCODES" && keys is not null && !keys.Contains(key)) return;
                 if (changes.TryGetValue(key, out var changed))
@@ -620,7 +647,7 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
     {
         var b = await store.ReadAsync<SkuBase>(BasePath(root), ct) ?? new SkuBase();
         var companyRead = job.Store.Length == 0 || job.Kind == "incremental";
-        b.Parts = SkuStore.Areas.ToDictionary(a => a, a => job.NewBase.GetValueOrDefault(a) ?? []);
+        b.Parts = SkuStore.CopyAreas.ToDictionary(a => a, a => job.NewBase.GetValueOrDefault(a) ?? []);
         if (companyRead) b.BuiltAtUtc = job.StartUtc;
         if (job.Kind == "full" && job.Store.Length == 0) b.LastFullUtc = Now.ToString("o");
         if (job.Kind == "incremental") b.LastIncrementalUtc = Now.ToString("o");
@@ -628,6 +655,19 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         await WriteManifestAsync(root, "", b.BuiltAtUtc, SkuStore.Areas.SelectMany(a => b.Parts[a]), ct);
         await store.WriteAsync(BasePath(root), b, ct);
         job.NewBase.Clear();
+        job.Step = "index";
+        return true;
+    }
+
+    /// <summary>The lookups' index (phase 2) from the new copy, then the store snapshots.</summary>
+    private async Task<bool> IndexStepAsync(string root, SkuJob job, CancellationToken ct)
+    {
+        if (lookups is not null && await store.ReadAsync<SkuBase>(BasePath(root), ct) is { } b)
+        {
+            var watch = Stopwatch.StartNew();
+            await lookups.BuildIndexAsync(root, b, ct);
+            logger.LogInformation("item read {Root}: lookup index built in {Seconds:0} s", root, watch.Elapsed.TotalSeconds);
+        }
         job.Step = "cut";
         await PrepareCutAsync(root, job, ct);
         return true;

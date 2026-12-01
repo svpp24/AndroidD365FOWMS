@@ -53,6 +53,12 @@ public sealed class SkuStores
 public sealed class SkuStore(ISkuFiles files)
 {
     public static readonly string[] Areas = ["ITEMS", "BARCODES", "VARIANTS", "UNITS"];
+    /// <summary>
+    /// The copy's areas: the handhelds' four, plus what only the middleware's lookups use (phase 2,
+    /// 1 Dec 2026) - every item's details (ITEMINFO, inactive and service items too) and the blocked
+    /// barcodes (BLOCKED). Never in a snapshot handhelds download.
+    /// </summary>
+    public static readonly string[] CopyAreas = [.. Areas, "ITEMINFO", "BLOCKED"];
     public ISkuFiles Files => files;
     private readonly ConcurrentDictionary<string, (DateTimeOffset At, HashSet<ulong> Items)> _lists = new();
 

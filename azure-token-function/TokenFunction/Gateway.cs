@@ -26,7 +26,7 @@ public sealed record GatewayRequest(
 public sealed record GatewayAnswer(int Status, IReadOnlyDictionary<string, string> Headers, byte[] Body);
 
 public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpClient http, ILogger logger, Func<DateTimeOffset>? clock = null,
-    Counting.CountBinApi? countBins = null, Hub.AppApi? app = null, Sku.SkuCache? sku = null)
+    Counting.CountBinApi? countBins = null, Hub.AppApi? app = null, Sku.SkuCache? sku = null, Sku.SkuLookups? lookups = null)
 {
     public const string ServicesPrefix = "HSMobileOpsServiceGroup/";
 
@@ -131,6 +131,19 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
             // Users, sessions, menus, licence, device work, sign-in log, feedback: the hub is their master.
             if (app is not null && req.Kind == "services" && Hub.AppApi.Handles(req.Path))
                 return await ServerTiming.Time("hub", async () => await app.HandleAsync(session, req.Path, await Read(req.Body, ct), ct));
+            // Item, barcode, unit, order-item, warehouse, vendor and return-reason lookups: from the middleware's
+            // copies (phase 2, 1 Dec 2026). Null = the copies are not ready yet: passed on as before.
+            if (lookups is not null && req.Kind == "services" && req.Path.StartsWith(ServicesPrefix, StringComparison.Ordinal)
+                && Sku.SkuLookups.Handles(req.Path[ServicesPrefix.Length..]))
+            {
+                var raw = await Read(req.Body, ct);
+                System.Text.Json.Nodes.JsonNode? parsed = null;
+                try { parsed = raw.Length == 0 ? null : System.Text.Json.Nodes.JsonNode.Parse(raw); } catch (System.Text.Json.JsonException) { }
+                if (parsed?["_request"] is System.Text.Json.Nodes.JsonObject lookupRequest
+                    && await ServerTiming.Time("lookup", () => lookups.HandleAsync(session.Resource, req.Path[ServicesPrefix.Length..], lookupRequest, ct)) is { } found)
+                    return new GatewayAnswer(200, new Dictionary<string, string> { ["Content-Type"] = "application/json" }, Encoding.UTF8.GetBytes(found.ToJsonString()));
+                req = req with { Body = new MemoryStream(raw) };
+            }
             // Who the call is for: the middleware says, never the device.
             if (req.Kind == "services")
             {

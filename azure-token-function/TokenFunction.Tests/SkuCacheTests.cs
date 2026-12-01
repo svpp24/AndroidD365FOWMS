@@ -82,11 +82,34 @@ internal sealed class FakeSkuD365 : ISkuD365
             "ASSORTMENTS" => Page(Assortments.Select(a => (a.Key, (JsonNode)new JsonArray(a.Key, a.Value.Count, a.Value.Sum(l => l.RecId)))), k => k, 1000),
             "ASSORTITEMS" => Page((Assortments.GetValueOrDefault(wh) ?? []).Where(l => l.RecId > AfterId())
                 .Select(l => (l.RecId, (JsonNode)new JsonArray(l.Item, l.From, l.To))), k => k.ToString(), size),
+            // Phase 2: [itemId, name, inventUnit, purchUnit, config, size, color, style, batch, serial, location,
+            //  negative, lowest, highest, multiple, standard, stopped, vendorCheck, active, service]
+            "ITEMINFO" => Page(Items.Where(i => string.Compare(i.Key, after, StringComparison.OrdinalIgnoreCase) > 0 && Changed(i.Value.Modified))
+                .Select(i => (i.Key, (JsonNode)new JsonArray(i.Key, i.Value.Name + " (full name)", "ea", "box", 0, 1, 0, 0, i.Key == "I02" ? 1 : 0, 0, 1,
+                    0, 1, 100, 6, 12, i.Key == "I04" ? 1 : 0, i.Key == "I03" ? 0 : 1, i.Value.Active ? 1 : 0, 0))), k => k, size),
+            "WAREHOUSES" => Page(new[] { ("AAC", (JsonNode)new JsonArray("AAC", "Store AAC", "S1", 1)), ("WH1", (JsonNode)new JsonArray("WH1", "Main", "S1", 0)) }, k => k, 100),
+            "APPROVEDVENDORS" => Page(new[] { (1L, (JsonNode)new JsonArray("V1", "I01", "2026-01-01", "1900-01-01")), (2L, (JsonNode)new JsonArray("V1", "I04", "2026-01-01", "1900-01-01")),
+                (3L, (JsonNode)new JsonArray("V1", "I05", "2027-01-01", "1900-01-01")), (4L, (JsonNode)new JsonArray("V2", "I02", "2026-01-01", "2026-06-30")) }.Where(x => x.Item1 > AfterId()), k => k.ToString(), size),
+            "BLOCKEDBARCODES" => Page(Barcodes.Where(b => b.Key > AfterId() && b.Value.Blocked)
+                .Select(b => (b.Key, (JsonNode)new JsonArray(b.Value.Barcode, b.Value.Item, "1", "ea", "", "", "", "", 1))), k => k.ToString(), size),
             "BARCODERANGE" => Page(new[] { (0L, (JsonNode)new JsonArray(Barcodes.Keys.Min(), Barcodes.Keys.Max())) }, k => "", 1),
             "SCOPEREFRESH" => Page(Array.Empty<(string, JsonNode)>(), k => k, 1),
             _ => new JsonObject { ["Success"] = false, ["ErrorCode"] = "INVALID_REQUEST" },
         };
         return Task.FromResult(answer);
+    }
+
+    public Task<JsonObject> CallServiceAsync(string resource, string service, string operation, JsonObject request, CancellationToken ct)
+    {
+        lock (Calls) Calls.Add((service + "/" + operation, (JsonObject)request.DeepClone()));
+        var skip = (int)(request["Skip"]?.GetValue<int>() ?? 0);
+        return Task.FromResult(operation switch
+        {
+            "listVendors" => new JsonObject { ["Success"] = true, ["ErrorCode"] = "", ["Vendors"] = new JsonArray(Enumerable.Range(1, 3).Skip(skip).Take(1000)
+                .Select(i => (JsonNode)new JsonObject { ["AccountNum"] = $"V{i}", ["Name"] = $"Vendor {i}", ["CurrencyCode"] = "AED", ["PaymentTerms"] = "", ["DeliveryTerms"] = "", ["DeliveryMode"] = "" }).ToArray()) },
+            "listReturnReasons" => new JsonObject { ["Success"] = true, ["ErrorCode"] = "", ["Reasons"] = new JsonArray(new JsonObject { ["Code"] = "DMG", ["Description"] = "Damaged" }), ["Actions"] = new JsonArray() },
+            _ => new JsonObject { ["Success"] = false },
+        });
     }
 
     public HashSet<string> StoreItems(string warehouse) =>
@@ -101,7 +124,7 @@ public class SkuCacheTests
     private const string Root = "contoso/bsp";
     private DateTimeOffset _now = DateTimeOffset.Parse("2026-12-01T10:00:00Z");
 
-    private sealed record World(SkuCache Cache, SkuBuilder Builder, FakeSkuD365 Fake, MemorySkuFiles Files, SkuStore Store);
+    private sealed record World(SkuCache Cache, SkuBuilder Builder, FakeSkuD365 Fake, MemorySkuFiles Files, SkuStore Store, SkuLookups Lookups);
 
     private World New(int items = 12)
     {
@@ -124,7 +147,8 @@ public class SkuCacheTests
         var files = new MemorySkuFiles(() => _now);
         var store = new SkuStore(files);
         var options = new SkuBuildOptions { PageSize = 5, KeyPageSize = 4, PartBytes = 200, GroupsPerPass = 2 };
-        return new World(new SkuCache(fake, store, NullLogger.Instance, () => _now), new SkuBuilder(fake, store, NullLogger.Instance, () => _now, options), fake, files, store);
+        var lookups = new SkuLookups(fake, store, NullLogger.Instance, () => _now);
+        return new World(new SkuCache(fake, store, NullLogger.Instance, () => _now), new SkuBuilder(fake, store, NullLogger.Instance, () => _now, options, lookups), fake, files, store, lookups);
     }
 
     private static JsonObject Req(string warehouse, params (string, string)[] p)
@@ -192,6 +216,62 @@ public class SkuCacheTests
         Assert.Contains("\"builtAtUtc\":\"2026-12-01T10:00:00\"", manifest["RowsJson"]!.ToString());
         // D365FO was only ever asked one page at a time, for getSkuPage.
         Assert.DoesNotContain(w.Fake.Calls, c => c.Feed is "SCOPEREFRESH");
+    }
+
+    private async Task<JsonObject> Look(World w, string path, object body)
+    {
+        await w.Lookups.RefreshMastersAsync(D365, "BSP", true, default);
+        return (await w.Lookups.HandleAsync(D365, path, JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(body))!.AsObject(), default))!;
+    }
+
+    [Fact]
+    public async Task Lookups_answer_from_the_copies_in_D365FOs_own_shapes()
+    {
+        var w = New();
+        // Not ready yet: passed on to D365FO.
+        Assert.Null(await w.Lookups.HandleAsync(D365, "HSMobileOpsItemSvc/getItem", new JsonObject { ["DataAreaId"] = "bsp", ["ItemId"] = "I01" }, default));
+        w.Fake.Items["I09"] = ("Item 9", false, "Food", "2026-12-01T08:00:00"); // inactive: not in the handhelds' copy, still answered
+        w.Fake.Barcodes[109] = ("B09", "I09", true, "2026-12-01T08:00:00");      // blocked: still found, as getBarcode finds it
+        await w.Builder.AskAsync(D365, "BSP", "full", "", "test", default);
+        await RunAll(w);
+
+        var item = await Look(w, "HSMobileOpsItemSvc/getItem", new { DataAreaId = "bsp", ItemId = "i02" });
+        Assert.Equal(("I02", "Item 2 (full name)", "ea", "box", true, false, true), (item["ItemId"]!.ToString(), item["ItemName"]!.ToString(), item["InventUnit"]!.ToString(),
+            item["PurchUnit"]!.ToString(), item["BatchActive"]!.GetValue<bool>(), item["SerialActive"]!.GetValue<bool>(), item["LocationActive"]!.GetValue<bool>()));
+        Assert.Equal("Item 9 (full name)", (await Look(w, "HSMobileOpsItemSvc/getItem", new { DataAreaId = "bsp", ItemId = "I09" }))["ItemName"]!.ToString());
+        var unknown = await Look(w, "HSMobileOpsItemSvc/getItem", new { DataAreaId = "bsp", ItemId = "NOPE" });
+        Assert.Equal((true, ""), (unknown["Success"]!.GetValue<bool>(), unknown["ItemId"]!.ToString()));
+        Assert.Equal("I09", (await Look(w, "HSMobileOpsItemSvc/getBarcode", new { DataAreaId = "bsp", Barcode = "b09" }))["ItemId"]!.ToString());
+        Assert.Equal(1.0, (await Look(w, "HSMobileOpsItemSvc/getBarcode", new { DataAreaId = "bsp", Barcode = "B03" }))["Quantity"]!.GetValue<double>());
+
+        var units = await Look(w, "HSMobileOpsUnitSvc/getItemUnits", new { DataAreaId = "bsp", ItemsJson = "[{\"ItemId\":\"I01\",\"SizeId\":\"M\"},{\"ItemId\":\"NOPE\"}]" });
+        var one = Assert.Single(units["Items"]!.AsArray())!;
+        Assert.Equal(("I01", "M", "ea", 2), (one["ItemId"]!.ToString(), one["SizeId"]!.ToString(), one["InventoryUnit"]!.ToString(), one["Units"]!.AsArray().Count));
+        Assert.Equal(12.0, one["Units"]!.AsArray().Single(u => u!["UnitId"]!.ToString() == "box")!["Factor"]!.GetValue<double>());
+
+        var order = await Look(w, "HSMobileOpsOrderCreateSvc/getOrderItem", new { DataAreaId = "bsp", ItemId = "I05", FromWarehouseId = "AAC" });
+        var oi = order["Item"]!;
+        Assert.Equal((true, true, false, 1.0, 100.0, 6.0, 12.0), (order["Success"]!.GetValue<bool>(), oi["SizeActive"]!.GetValue<bool>(), oi["ConfigActive"]!.GetValue<bool>(),
+            oi["MinQty"]!.GetValue<double>(), oi["MaxQty"]!.GetValue<double>(), oi["MultipleQty"]!.GetValue<double>(), oi["StandardQty"]!.GetValue<double>()));
+        Assert.True(oi["NegativePhysical"]!.GetValue<bool>()); // the warehouse allows it
+        Assert.False((await Look(w, "HSMobileOpsOrderCreateSvc/getOrderItem", new { DataAreaId = "bsp", ItemId = "I05", FromWarehouseId = "WH1" }))["Item"]!["NegativePhysical"]!.GetValue<bool>());
+        Assert.Equal("M", oi["Variants"]!.AsArray().Single()!["SizeId"]!.ToString());
+        Assert.Equal(17, order.Count); // every member of D365FO's answer
+        var missing = await Look(w, "HSMobileOpsOrderCreateSvc/getOrderItem", new { DataAreaId = "bsp", ItemId = "NOPE" });
+        Assert.Equal(("ITEM_NOT_FOUND", "No item NOPE"), (missing["ErrorCode"]!.ToString(), missing["Message"]!.ToString()));
+
+        var wh = await Look(w, "HSMobileOpsItemSvc/getWarehouses", new { DataAreaId = "bsp" });
+        Assert.Equal(["AAC", "WH1"], wh["Warehouses"]!.AsArray().Select(x => x!["WarehouseId"]!.ToString()));
+        var vendors = await Look(w, "HSMobileOpsOrderCreateSvc/listVendors", new { DataAreaId = "bsp", Skip = 1, Take = 1 });
+        Assert.Equal(("V2", true), (vendors["Vendors"]!.AsArray().Single()!["AccountNum"]!.ToString(), vendors["HasMore"]!.GetValue<bool>()));
+        // Approved vendor V1: I01 (I04 is stopped for purchase, I05 only from 2027).
+        var vi = await Look(w, "HSMobileOpsOrderCreateSvc/listVendorItems", new { DataAreaId = "bsp", VendorAccount = "V1" });
+        Assert.Equal(["I01"], vi["Lines"]!.AsArray().Select(x => x!["ItemId"]!.ToString()));
+        Assert.Equal(("Item 1 (full name)", "box"), (vi["Lines"]![0]!["ItemName"]!.ToString(), vi["Lines"]![0]!["UnitId"]!.ToString()));
+        // Vendor check: only I03 is unchecked - the smaller list.
+        var rules = await Look(w, "HSMobileOpsOrderCreateSvc/listApprovedVendorRules", new { DataAreaId = "bsp" });
+        Assert.Equal(("UNCHECKED", "I03"), (rules["Message"]!.ToString(), rules["Lines"]!.AsArray().Single()!["ItemId"]!.ToString()));
+        Assert.Equal("DMG", (await Look(w, "HSMobileOpsOrderCreateSvc/listReturnReasons", new { DataAreaId = "bsp" }))["Reasons"]![0]!["Code"]!.ToString());
     }
 
     [Fact]

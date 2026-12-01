@@ -43,6 +43,13 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
 
     private string PublicBase(PortalCaller c) => (publicBaseSetting() is { Length: > 0 } s ? s : c.PublicBase).TrimEnd('/');
 
+    /// <summary>Store names (the store's own where a store uses the warehouse, else the warehouse's), D365FO's list kept a day.</summary>
+    public async Task<IReadOnlyDictionary<string, string>> StoreNamesAsync(string company, CancellationToken ct)
+    {
+        try { return (await d365.StoreChoicesAsync(company, ct)).ToDictionary(s => s.Id.ToUpperInvariant(), s => s.Name); }
+        catch (Exception e) when (e is UnavailableException or ThrottledException) { return new Dictionary<string, string>(); }
+    }
+
     // ---------- the New count form: a store's locations (any portal user, their stores) ----------
 
     public async Task<PortalAnswer> LocationsAsync(PortalCaller c, string store, CancellationToken ct)

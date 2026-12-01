@@ -121,9 +121,8 @@ export default function App() {
   // The store filter (user, 1 Dec 2026): one choice in the header, every page with store data follows it.
   const storeList = useLoad(async () => {
     if (!user || !company) return []
-    const ids = (await api.stores(company).catch(() => [])).map((s) => s.id)
-    const names = user.companies?.[company]?.admin ? await api.warehouses(company).catch(() => []) : []
-    return ids.map((id) => ({ id, name: names.find((w) => w.id.toUpperCase() === id.toUpperCase())?.name || '' }))
+    // Each store with its name, for every portal user (the middleware adds the names).
+    return (await api.stores(company).catch(() => [])).map((s) => ({ id: s.id, name: s.name || '' }))
   }, [user?.userId, company])
   const [storeSel, setStoreSel] = useState('')
   // The left menu can be folded to its icons, and starts folded each time the portal opens (user, 1 Dec 2026).

@@ -114,10 +114,15 @@ builder.Services.AddSingleton(sp => new HsMobileOps.TokenFunction.Counting.SkuIt
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Sku.SkuCache>(() => new HsMobileOps.TokenFunction.Sku.SkuCache(
     new HsMobileOps.TokenFunction.Sku.D365Sku(sp.GetRequiredService<Lazy<TokenService>>().Value),
     sp.GetRequiredService<HsMobileOps.TokenFunction.Sku.SkuStore>(), sp.GetRequiredService<ILoggerFactory>().CreateLogger("ItemSync"))));
+// Phase 2: the item, barcode, unit, order-item, warehouse, vendor and return-reason lookups from the copies (Sku/SkuLookups.cs).
+builder.Services.AddSingleton(sp => new HsMobileOps.TokenFunction.Sku.SkuLookups(
+    new HsMobileOps.TokenFunction.Sku.D365Sku(sp.GetRequiredService<Lazy<TokenService>>().Value),
+    sp.GetRequiredService<HsMobileOps.TokenFunction.Sku.SkuStore>(), sp.GetRequiredService<ILoggerFactory>().CreateLogger("Lookups")));
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Sku.SkuBuilder>(() => new HsMobileOps.TokenFunction.Sku.SkuBuilder(
     new HsMobileOps.TokenFunction.Sku.D365Sku(sp.GetRequiredService<Lazy<TokenService>>().Value),
     sp.GetRequiredService<HsMobileOps.TokenFunction.Sku.SkuStore>(), sp.GetRequiredService<ILoggerFactory>().CreateLogger("ItemRead"),
-    options: HsMobileOps.TokenFunction.Sku.SkuBuildOptions.FromSettings(Environment.GetEnvironmentVariable))));
+    options: HsMobileOps.TokenFunction.Sku.SkuBuildOptions.FromSettings(Environment.GetEnvironmentVariable),
+    lookups: sp.GetRequiredService<HsMobileOps.TokenFunction.Sku.SkuLookups>())));
 // The daily backup (Backup/Backup.cs): BACKUP_STORAGE (empty = this account), BACKUP_KEEP_DAYS (default 35).
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Backup.BackupService>(() => new HsMobileOps.TokenFunction.Backup.BackupService(
     new HsMobileOps.TokenFunction.Backup.AzureBackupTables(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)),
@@ -133,7 +138,8 @@ builder.Services.AddSingleton(sp => new Lazy<Gateway>(() => new Gateway(
     countBins: new HsMobileOps.TokenFunction.Counting.CountBinApi(sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountService>>().Value,
         sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Push.PushService>>().Value),
     app: AppApi(sp),
-    sku: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Sku.SkuCache>>().Value)));
+    sku: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Sku.SkuCache>>().Value,
+    lookups: sp.GetRequiredService<HsMobileOps.TokenFunction.Sku.SkuLookups>())));
 
 builder.Build().Run();
 
