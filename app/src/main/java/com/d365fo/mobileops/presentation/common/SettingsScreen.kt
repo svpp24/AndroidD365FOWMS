@@ -1,5 +1,6 @@
 package com.d365fo.mobileops.presentation.common
 
+import com.d365fo.mobileops.presentation.common.focus.topEdge
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Route
@@ -767,6 +768,10 @@ private fun ConnectionProfiles(
         androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = { open = null },
             containerColor = colors.surface,
+            // Carbon sheet (mock `.sheet`): square, white, a 3dp teal top edge, no drag handle.
+            shape = androidx.compose.ui.graphics.RectangleShape,
+            dragHandle = null,
+            modifier = Modifier.topEdge(com.d365fo.mobileops.presentation.common.theme.FocusColors.teal, 3.dp),
         ) {
             ProfileSheet(
                 profile = profile,

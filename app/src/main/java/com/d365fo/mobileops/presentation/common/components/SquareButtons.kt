@@ -134,7 +134,8 @@ fun SquareButton(
     modifier = if (enabled) {
         modifier.defaultMinSize(minHeight = WarehouseDimens.MinTouchTarget).background(
             brush = Brush.verticalGradient(
-                listOf(colors.containerColor, colors.containerColor.darken(0.16f)),
+                // Flat, as Carbon (user, 1 Dec 2026): the same colour top and bottom - no gradient.
+                listOf(colors.containerColor, colors.containerColor),
             ),
             shape = shape,
         )

@@ -38,7 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import com.d365fo.mobileops.presentation.common.components.SquareOutlinedButton as OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import com.d365fo.mobileops.presentation.common.components.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text

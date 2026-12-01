@@ -30,7 +30,7 @@ import androidx.compose.material.icons.filled.Schedule
 import com.d365fo.mobileops.presentation.common.components.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import com.d365fo.mobileops.presentation.common.components.OutlinedTextField
 import androidx.compose.material3.Text
 import com.d365fo.mobileops.presentation.common.components.SquareTextButton as TextButton
 import androidx.compose.runtime.Composable

@@ -123,11 +123,11 @@ fun WarehouseChip(viewModel: WarehouseSwitcherViewModel = hiltViewModel()) {
             text = (selected?.chipLabel() ?: if (canSwitch) "Choose warehouse" else "No warehouse assigned") +
                 if (canSwitch) "  \u25BE" else "",
             style = MaterialTheme.typography.labelMedium,
-            color = WarehouseStatusColors.accent,
+            color = com.d365fo.mobileops.presentation.common.theme.FocusColors.ink,
             modifier = Modifier
                 .widthIn(max = 190.dp)
                 .padding(end = 4.dp)
-                .border(1.dp, WarehouseStatusColors.accent, RoundedCornerShape(50))
+                .border(1.dp, androidx.compose.ui.graphics.Color(0xFF8D8D8D), androidx.compose.ui.graphics.RectangleShape) // Carbon chip (mock .chip)
                 .then(if (canSwitch) Modifier.clickable { open = true } else Modifier)
                 .padding(horizontal = 12.dp, vertical = 5.dp),
         )
@@ -191,10 +191,10 @@ fun WarehouseCode(viewModel: WarehouseSwitcherViewModel = hiltViewModel()) {
         text = code,
         style = MaterialTheme.typography.labelLarge,
         fontWeight = FontWeight.SemiBold,
-        color = WarehouseStatusColors.accent,
+        color = com.d365fo.mobileops.presentation.common.theme.FocusColors.ink,
         modifier = Modifier
             .padding(end = 4.dp)
-            .border(1.dp, WarehouseStatusColors.accent, RoundedCornerShape(50))
+            .border(1.dp, androidx.compose.ui.graphics.Color(0xFF8D8D8D), androidx.compose.ui.graphics.RectangleShape) // Carbon chip (mock .chip)
             .padding(horizontal = 14.dp, vertical = 5.dp),
     )
 }

@@ -18,7 +18,7 @@ import com.d365fo.mobileops.presentation.common.components.SquareButton as Butto
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import com.d365fo.mobileops.presentation.common.components.SquareOutlinedButton as OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import com.d365fo.mobileops.presentation.common.components.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
