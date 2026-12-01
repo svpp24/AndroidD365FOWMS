@@ -1,4 +1,4 @@
-// The hub (docs/middleware-v2.md): the device registry, the app's services answered by the
+﻿// The hub (docs/middleware-v2.md): the device registry, the app's services answered by the
 // middleware through the gateway, and the portal's hub pages. D365FO and Entra ID are fakes.
 using System.Text;
 using System.Text.Json.Nodes;
@@ -574,7 +574,7 @@ public class HubTests
         Assert.Equal(200, (await w.Portal_("POST", "admin/users/010/modules", "[{\"module\":\"PO_CREATE\",\"allowed\":false}]")).Status);
         Assert.Equal(400, (await w.Portal_("POST", "admin/users/010/modules", "[{\"module\":\"NOPE\",\"allowed\":false}]")).Status);
         var mods = (await w.Portal_("GET", "admin/users/010/modules")).Body!.AsArray();
-        Assert.Equal(16, mods.Count);
+        Assert.Equal(13, mods.Count);
         Assert.False(mods.Single(m => m!["module"]!.ToString() == "PO_CREATE")!["allowed"]!.GetValue<bool>());
 
         Assert.Equal(200, (await w.Portal_("POST", "admin/menus", new { menuId = "COUNT", name = "Counting", isDefault = false,

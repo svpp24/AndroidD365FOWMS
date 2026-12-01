@@ -129,8 +129,8 @@ export function csvToBins(csv) {
 // HSMobileOpsModule symbol -> label (the enum's labels in D365FO). Unknown modules show their symbol.
 export const MODULES = {
   PO_RECEIVING: 'PO receiving', TRANSFER_SHIP: 'Transfer - ship', TRANSFER_RECEIVE: 'Transfer - receive', INVENTORY_COUNT: 'Inventory count',
-  LOCATION_INQUIRY: 'Location inquiry', PO_OF_TODAY: 'Purchase orders', PO_LINES: 'PO lines', TRANSFER_ORDERS: 'Transfer orders',
-  TRANSFERS_BY_STORE: "TO's by store", PICKED_SERIALS: 'Picked serials', PO_CREATE: 'PO creation', TO_CREATE: 'TO creation',
+  LOCATION_INQUIRY: 'Location inquiry', PO_OF_TODAY: 'Purchase orders', TRANSFER_ORDERS: 'Transfer orders',
+  PO_CREATE: 'PO creation', TO_CREATE: 'TO creation',
   PO_CONFIRM: 'PO confirmation', PURCHASE_RETURN: 'Purchase return', ITEMS_BY_CATEGORY: 'Items by category', PRICE_CHECK: 'Price check',
 }
 export const moduleLabel = (m) => MODULES[m] || m || '—'

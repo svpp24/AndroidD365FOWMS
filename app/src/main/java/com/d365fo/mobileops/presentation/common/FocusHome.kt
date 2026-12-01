@@ -153,7 +153,10 @@ internal fun FocusHome(
             add(HomeEntry(HOME_ICONS[3], "Create", null) { openGroup(ModuleGroup.CREATE) })
         }
         add(HomeEntry(HOME_ICONS[4], "Activity", failedCount.takeIf { it > 0 }?.toString(), alert = true) { onOpen(Routes.FAILED_SYNC) })
-        add(HomeEntry(HOME_ICONS[5], "Enquiry", null, muted = true) { onOpen(Routes.SERVICES) })
+        // Only with an enquiry module left on the worker's menu (user, 1 Dec): an empty Enquiry is noise.
+        if (modulesIn(ModuleArea.ENQUIRY, modules).isNotEmpty()) {
+            add(HomeEntry(HOME_ICONS[5], "Enquiry", null, muted = true) { onOpen(Routes.SERVICES) })
+        }
     }
     val user = session?.displayName?.trim()?.takeIf { it.isNotBlank() } ?: session?.userName.orEmpty()
     val code = session?.selected?.warehouseId ?: warehouseId.orEmpty()

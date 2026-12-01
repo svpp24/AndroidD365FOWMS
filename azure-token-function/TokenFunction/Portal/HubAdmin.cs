@@ -15,11 +15,14 @@ public sealed record PortalCaller(string UserId, string Company, bool Admin, IRe
 public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegistry registry, ID365Hub d365,
     Func<string> d365Url, Func<string?> publicBaseSetting, Func<DateTimeOffset>? clock = null)
 {
-    /// <summary>HSMobileOpsModule, in the enum's order.</summary>
+    /// <summary>
+    /// The handheld's modules, in HSMobileOpsModule's order. PO_LINES, TRANSFERS_BY_STORE and
+    /// PICKED_SERIALS are left out: the app has no screen for them (1 Dec 2026), so they are not
+    /// switched, put on menus or given as rights.
+    /// </summary>
     public static readonly string[] Modules =
     [
-        "PO_RECEIVING", "TRANSFER_SHIP", "TRANSFER_RECEIVE", "INVENTORY_COUNT", "LOCATION_INQUIRY", "PO_OF_TODAY", "PO_LINES", "TRANSFER_ORDERS",
-        "TRANSFERS_BY_STORE", "PICKED_SERIALS", "PO_CREATE", "TO_CREATE", "PO_CONFIRM", "PURCHASE_RETURN", "ITEMS_BY_CATEGORY", "PRICE_CHECK",
+        "PO_RECEIVING", "TRANSFER_SHIP", "TRANSFER_RECEIVE", "INVENTORY_COUNT", "LOCATION_INQUIRY", "PO_OF_TODAY", "TRANSFER_ORDERS", "PO_CREATE", "TO_CREATE", "PO_CONFIRM", "PURCHASE_RETURN", "ITEMS_BY_CATEGORY", "PRICE_CHECK",
     ];
 
     public static readonly string[] FeedbackStatuses = ["New", "InProgress", "Done", "WontDo"];
@@ -443,7 +446,8 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
     private async Task<List<object>> SwitchesAsync(CancellationToken ct)
     {
         var saved = (await stores.Switches.ListAsync(HubStores.SwitchPk, ct)).ToDictionary(r => r.Rk, r => r.Value);
-        return Modules.Concat(saved.Keys.Except(Modules)).Select(mod => saved.GetValueOrDefault(mod) ?? new ModuleSwitch { Module = mod })
+        // Only today's modules: a saved row for a dropped one goes with the next save.
+        return Modules.Select(mod => saved.GetValueOrDefault(mod) ?? new ModuleSwitch { Module = mod })
             .Select(s => (object)new { module = s.Module, disabled = s.Disabled, appVersions = s.AppVersions, message = s.Message }).ToList();
     }
 
