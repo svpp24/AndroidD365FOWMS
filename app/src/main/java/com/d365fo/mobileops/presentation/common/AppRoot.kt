@@ -33,8 +33,6 @@ import com.d365fo.mobileops.presentation.auth.LicenseActivationScreen
 import com.d365fo.mobileops.presentation.auth.LicenseInvalidScreen
 import com.d365fo.mobileops.presentation.auth.LicenseViewModel
 import com.d365fo.mobileops.presentation.auth.NotConfiguredScreen
-import com.d365fo.mobileops.presentation.auth.OnboardingScreen
-import com.d365fo.mobileops.presentation.auth.OnboardingViewModel
 import com.d365fo.mobileops.presentation.auth.SessionState
 import com.d365fo.mobileops.presentation.auth.SessionViewModel
 import com.d365fo.mobileops.presentation.auth.WorkerLoginScreen
@@ -66,7 +64,6 @@ fun AppRoot(
     sessionViewModel: SessionViewModel = hiltViewModel(),
     workerSessionViewModel: WorkerSessionViewModel = hiltViewModel(),
     settingsViewModel: SettingsViewModel = hiltViewModel(),
-    onboardingViewModel: OnboardingViewModel = hiltViewModel(),
     licenseViewModel: LicenseViewModel = hiltViewModel(),
     integrityViewModel: IntegrityViewModel = hiltViewModel(),
     demoViewModel: com.d365fo.mobileops.presentation.auth.DemoViewModel = hiltViewModel(),
@@ -162,13 +159,7 @@ fun AppRoot(
                 CircularProgressIndicator()
             }
 
-        // The very first thing anyone sees on a fresh install - ahead of sign-in, since one of
-        // its own pages explains what signing in is for. Gated on the device reaching Ready
-        // (not shown while still resolving a token/tenant) so it never flashes ahead of a real
-        // NotConfiguredScreen a first-run device might actually need first.
-        session is SessionState.Ready && worker == null && !onboardingViewModel.hasSeenOnboarding ->
-            OnboardingScreen(onDone = onboardingViewModel::markSeen)
-
+        // No start-up tour (user, 1 Dec 2026): the screens explain themselves.
         // The device is through, but nobody has said who they are yet.
         session is SessionState.Ready && worker == null -> WorkerLoginScreen(
             onOpenSettings = { settingsWhileSignedOut = true },

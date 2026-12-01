@@ -3,11 +3,8 @@ package com.d365fo.mobileops.presentation.common
 import androidx.compose.foundation.layout.heightIn
 import com.d365fo.mobileops.presentation.common.components.LineIcons
 import androidx.compose.runtime.CompositionLocalProvider
-import com.d365fo.mobileops.presentation.common.tour.AppTourOverlay
 import com.d365fo.mobileops.presentation.common.tour.LocalTourTargets
-import com.d365fo.mobileops.presentation.common.tour.NavigationTour
 import com.d365fo.mobileops.presentation.common.tour.TourTargets
-import com.d365fo.mobileops.presentation.common.tour.TourViewModel
 import com.d365fo.mobileops.presentation.common.tour.tourTarget
 import com.d365fo.mobileops.presentation.common.components.ConnectionDialog
 import com.d365fo.mobileops.util.Formatters
@@ -219,9 +216,8 @@ fun AppNavGraph(
     // The navigation tour - once per worker, on Home, over the whole app including the
     // bottom bar. Elements mark themselves as stops with Modifier.tourTarget.
     val tourTargets = remember { TourTargets() }
-    val tour: TourViewModel = hiltViewModel()
-    val showTour by tour.show.collectAsStateWithLifecycle()
-    val tourOnScreen = showTour && currentRoute?.route == Routes.HOME
+    // No app tour (user, 1 Dec 2026): the screens explain themselves.
+    val tourOnScreen = false
 
     // Edge-triggered: the connection dialog shows once each time the connection drops (or when
     // the app opens already offline), not on every screen. After that the top bar's connection
@@ -630,9 +626,6 @@ fun AppNavGraph(
             }
         }
 
-        if (tourOnScreen) {
-            AppTourOverlay(NavigationTour, tourTargets, onFinish = tour::markSeen)
-        }
     }
     }
 }

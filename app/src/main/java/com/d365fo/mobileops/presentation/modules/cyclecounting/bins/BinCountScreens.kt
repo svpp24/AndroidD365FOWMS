@@ -463,27 +463,25 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String) -
                 items(state.toCountHere, key = { "open-" + it.binId }) { b ->
                     val lines = state.drafts[b.binId.uppercase()] ?: 0
                     val lockedBy = state.lockedBy(b)
+                    // Carbon bin list (mock, user 1 Dec 2026): the bin code, a line under it, and the
+                    // state as a tag on the right - no icon.
                     FocusListRow(
                         title = b.binId,
                         titleIsCode = true,
-                        icon = if (b.isRecount) Icons.Default.Replay else Icons.Default.Inventory2,
-                        state = when {
-                            lockedBy != null -> RowState.Plain
-                            b.isRecount -> RowState.Warn
-                            else -> RowState.Open
+                        icon = null,
+                        state = RowState.Plain,
+                        tag = when {
+                            lockedBy != null -> "Locked" to com.d365fo.mobileops.presentation.common.focus.TagKind.Warn
+                            b.isRecount -> "Recount" to com.d365fo.mobileops.presentation.common.focus.TagKind.Violet
+                            else -> null
                         },
                         subtitle = listOfNotNull(
                             b.location.takeIf { it.isNotBlank() && !inLocation },
                             b.description.takeIf { it.isNotBlank() },
                             b.recountAskedBy.takeIf { b.isRecount && it.isNotBlank() }?.let { "Recount asked by $it" },
                             lockedBy?.let { "Counting: $it" },
+                            lines.takeIf { it > 0 }?.let { if (it == 1) "1 line here" else "$it lines here" },
                         ).joinToString(" · ").ifEmpty { null },
-                        count = when {
-                            lockedBy != null -> "Locked"
-                            lines > 0 -> if (lines == 1) "1 line here" else "$lines lines here"
-                            b.isRecount -> "Recount"
-                            else -> null
-                        },
                         chevron = lockedBy == null,
                         onClick = { if (lockedBy != null) viewModel.showLocked(b) else onBin(state.countId, b.binId) },
                     )
@@ -496,13 +494,13 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String) -
                     FocusListRow(
                         title = b.binId,
                         titleIsCode = true,
-                        state = RowState.Done,
+                        state = RowState.Plain,
                         subtitle = b.location.takeIf { it.isNotBlank() && !inLocation },
-                        count = when {
-                            state.localDone(b) -> "Waiting to send"
-                            b.state == CountBin.EMPTY -> "Empty"
-                            b.state == CountBin.ACCEPTED -> "Accepted"
-                            else -> "Counted"
+                        tag = when {
+                            state.localDone(b) -> "Waiting to send" to com.d365fo.mobileops.presentation.common.focus.TagKind.Info
+                            b.state == CountBin.EMPTY -> "Empty" to com.d365fo.mobileops.presentation.common.focus.TagKind.Teal
+                            b.state == CountBin.ACCEPTED -> "Accepted" to com.d365fo.mobileops.presentation.common.focus.TagKind.Ok
+                            else -> "Counted" to com.d365fo.mobileops.presentation.common.focus.TagKind.Ok
                         },
                     )
                 }

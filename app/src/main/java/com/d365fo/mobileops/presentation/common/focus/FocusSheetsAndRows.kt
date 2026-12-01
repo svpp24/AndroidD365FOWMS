@@ -196,6 +196,8 @@ fun FocusListRow(
     onClick: (() -> Unit)? = null,
     /** After the count - e.g. a line's remove button. */
     trailing: (@Composable () -> Unit)? = null,
+    /** A Carbon tag on the right ("Locked", "Recount", "Counted") - shown instead of [count]. */
+    tag: Pair<String, TagKind>? = null,
 ) {
     val (shownIcon, tint) = when (state) {
         RowState.Done -> (icon ?: Icons.Filled.CheckCircle) to FocusColors.okIcon
@@ -225,7 +227,8 @@ fun FocusListRow(
                     Text(it, style = FocusType.rowDetail, color = FocusColors.muted)
                 }
             }
-            count?.takeIf { it.isNotBlank() }?.let {
+            tag?.let { (text, kind) -> FocusTag(text, kind) }
+            if (tag == null) count?.takeIf { it.isNotBlank() }?.let {
                 val numeric = it.matches(Regex("^[0-9/ .]+$"))
                 // Words on the right wrap within a third of the row, so the code keeps its line
                 // (Plex Mono is wider than the old condensed font).

@@ -325,14 +325,6 @@ fun SettingsScreen(
                         title = signedInAs.ifBlank { "Signed in" },
                         icon = androidx.compose.material.icons.Icons.Filled.Person,
                     )
-                    // The navigation tour shows once per worker; this brings it back on Home.
-                    val tour: com.d365fo.mobileops.presentation.common.tour.TourViewModel = hiltViewModel()
-                    com.d365fo.mobileops.presentation.common.focus.FocusListRow(
-                        title = "Show the app tour again",
-                        icon = androidx.compose.material.icons.Icons.Filled.Route,
-                        chevron = true,
-                        onClick = { tour.replay(); onBack() },
-                    )
                     // Offline use (item data, open orders and counts) is on Sync only (user, 19 Nov 2026).
                 }
 

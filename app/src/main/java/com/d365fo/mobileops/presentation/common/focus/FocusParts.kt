@@ -362,7 +362,19 @@ fun FocusTaskBox(task: FocusTask, modifier: Modifier = Modifier) {
 /** [FocusTaskBox] above a list, with the screen's side margins. */
 @Composable
 fun ListTaskBox(title: String, icon: ImageVector, done: Boolean = false, warn: Boolean = false) {
-    FocusTaskBox(FocusTask(title, icon = icon, done = done, warn = warn), Modifier.padding(horizontal = FocusDimens.side, vertical = 8.dp))
+    // Carbon list heading (mock `.ltask`, user 1 Dec 2026): the orange icon and a navy title in one
+    // line above the list - the big task box stays for scan steps.
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .padding(start = FocusDimens.side, end = FocusDimens.side, top = 14.dp, bottom = 8.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = when { warn -> FocusColors.warnIcon; done -> FocusColors.okIcon; else -> FocusColors.action }, modifier = Modifier.size(24.dp))
+        Text(title, style = FocusType.rowTitle, color = FocusColors.navy, modifier = Modifier.weight(1f))
+    }
 }
 
 /** An upper-case, letter-spaced caption ("LAST SCANNED", "WHERE", "QUANTITY"). */
