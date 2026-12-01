@@ -209,12 +209,19 @@ public sealed class TokenService(
             Content = new StringContent(new JsonObject { ["_request"] = request }.ToJsonString(), Encoding.UTF8, "application/json"),
         };
         message.Headers.Authorization = new("Bearer", token);
-        using var response = await http.SendAsync(message, ct);
+        HttpResponseMessage sent;
+        try { sent = await http.SendAsync(message, ct); }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            logger.LogError("{Event} D365FO {Operation} not reached: {Error}", AlertEvents.D365Unreachable, operation, e.Message);
+            throw new UnavailableException("D365FO could not be reached: " + e.Message);
+        }
+        using var response = sent;
         var raw = await response.Content.ReadAsStringAsync(ct);
         if (response.StatusCode == HttpStatusCode.TooManyRequests) throw new ThrottledException(RetryAfter(response));
         if (response.StatusCode != HttpStatusCode.OK)
         {
-            logger.LogError("D365FO {Operation} answered {Status}: {Body}", operation, (int)response.StatusCode, Clip(raw));
+            logger.LogError("{Event} D365FO {Operation} answered {Status}: {Body}", AlertEvents.D365Unreachable, operation, (int)response.StatusCode, Clip(raw));
             throw new UnavailableException($"D365FO answered {(int)response.StatusCode}");
         }
         return JsonNode.Parse(raw)!.AsObject();

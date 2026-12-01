@@ -114,6 +114,13 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Sku.SkuBu
     new HsMobileOps.TokenFunction.Sku.D365Sku(sp.GetRequiredService<Lazy<TokenService>>().Value),
     sp.GetRequiredService<HsMobileOps.TokenFunction.Sku.SkuStore>(), sp.GetRequiredService<ILoggerFactory>().CreateLogger("ItemRead"),
     options: HsMobileOps.TokenFunction.Sku.SkuBuildOptions.FromSettings(Environment.GetEnvironmentVariable))));
+// The daily backup (Backup/Backup.cs): BACKUP_STORAGE (empty = this account), BACKUP_KEEP_DAYS (default 35).
+builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Backup.BackupService>(() => new HsMobileOps.TokenFunction.Backup.BackupService(
+    new HsMobileOps.TokenFunction.Backup.AzureBackupTables(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)),
+    HsMobileOps.TokenFunction.Backup.AzureBackupFiles.Own(Environment.GetEnvironmentVariable, HsMobileOps.TokenFunction.Hub.AzureBlobs.ContainerName),
+    HsMobileOps.TokenFunction.Backup.AzureBackupFiles.BackupFromSettings(Environment.GetEnvironmentVariable),
+    sp.GetRequiredService<ILoggerFactory>().CreateLogger("Backup"),
+    int.TryParse(Environment.GetEnvironmentVariable("BACKUP_KEEP_DAYS"), out var keep) ? keep : 35)));
 builder.Services.AddSingleton(sp => new Lazy<Gateway>(() => new Gateway(
     sp.GetRequiredService<Lazy<TokenService>>().Value,
     sp.GetRequiredService<Lazy<SessionTokens>>().Value,

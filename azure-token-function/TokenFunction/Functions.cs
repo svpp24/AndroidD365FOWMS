@@ -10,7 +10,9 @@
 //   The hub's own services (users, sessions, menus, licence, device work, sign-in log, feedback)
 //   are answered through the gateway (Hub/AppApi.cs); its portal pages are Portal/HubAdmin.cs.
 //   *    /api/services/*, /api/data/*  - the gateway: the app's D365FO calls, passed on (Gateway.cs)
+//   *    /api/backup-admin/*  - backups and restore, function key only (Backup/BackupAdmin.cs, restore.ps1)
 //   timer nonceCleanup  - hourly, drops replay-check rows older than an hour
+//   timer backupDaily   - 02:10 UTC, every Hsmo* table and hsmo-hub to the backup container (Backup/Backup.cs)
 //
 // Anonymous on purpose: devices have no secret to send. register needs a valid one-off setup
 // code; session needs a request signed with the key the middleware holds for an active device.
@@ -25,7 +27,7 @@ namespace HsMobileOps.TokenFunction;
 
 public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonces, Lazy<SessionTokens> sessions, Lazy<Gateway> gateway,
     Lazy<Counting.CountService> counts, Lazy<Portal.PortalApi> portal, ILogger<Functions> logger, Lazy<Sku.SkuBuilder> skuBuilder,
-    Lazy<Cleanup.CleanupService> cleanup, Lazy<Users.UserDirectory> users, Lazy<Counting.HazardApi> hazard)
+    Lazy<Cleanup.CleanupService> cleanup, Lazy<Users.UserDirectory> users, Lazy<Counting.HazardApi> hazard, Lazy<HsMobileOps.TokenFunction.Backup.BackupService> backup)
 {
     [Function("register")]
     public Task<HttpResponseData> Register(
@@ -193,6 +195,35 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
             try { await cleanup.Value.RunAsync(company, ct); }
             catch (Exception e) when (e is not OperationCanceledException) { logger.LogWarning("clean-up {Company} failed: {Error}", company, e.Message); }
         }
+    }
+
+    /// <summary>Daily at 02:10 UTC: the middleware's tables and hub files to the backup container, then the retention.</summary>
+    [Function("backupDaily")]
+    public async Task BackupDaily([TimerTrigger("0 10 2 * * *")] TimerInfo timer, CancellationToken ct)
+    {
+        try { await backup.Value.RunAsync(ct); }
+        catch (Exception e)
+        {
+            // The alert "backup failed" matches this event; the run also shows as failed.
+            logger.LogError(e, "{Event} {Error}", AlertEvents.BackupFailed, e.Message);
+            throw;
+        }
+    }
+
+    /// <summary>Backups and restore for the Azure admin (restore.ps1): function key only.</summary>
+    [Function("backupAdmin")]
+    public async Task<HttpResponseData> BackupAdmin(
+        [HttpTrigger(AuthorizationLevel.Function, "get", "post", Route = "backup-admin/{*action}")] HttpRequestData req, string? action, CancellationToken ct)
+    {
+        HsMobileOps.TokenFunction.Backup.BackupService svc;
+        try { svc = backup.Value; }
+        catch (Exception e)
+        {
+            logger.LogError(e, "backup is not configured");
+            return await WriteAsync(req, new Result(503, new JsonObject { ["success"] = false, ["errorCode"] = "NOT_CONFIGURED", ["message"] = "The backup is not configured." }));
+        }
+        var (status, body) = await HsMobileOps.TokenFunction.Backup.BackupAdmin.HandleAsync(svc, req.Method, action ?? "", await req.ReadAsStringAsync() ?? "", ct);
+        return await WriteAsync(req, new Result(status, body.AsObject()));
     }
 
     [Function("nonceCleanup")]

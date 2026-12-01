@@ -38,10 +38,26 @@
   -HazardAudience (the token audience those apps ask for, e.g. this middleware's app ID URI).
 
   Storage: the item sync cache (hsmo-sku) and the hub's files (hsmo-hub) are blob containers the
-  code makes itself in the Function App's storage account; tables likewise.
+  code makes itself in the Function App's storage account; tables likewise. Blob soft delete (14 days),
+  container soft delete and versioning are turned on; old versions go after 14 days (item sync files
+  after 1 day) so versions don't pile up.
+
+  Backups (docs/middleware-spec.md, "If the middleware breaks"): the middleware copies its tables and
+  hub files every night at 02:10 UTC to the hsmo-backup container, kept -BackupKeepDays (default 35).
+  -BackupStorage Separate (default) puts that container in its own storage account in its own resource
+  group (<ResourceGroup>-backup, with a delete lock), so deleting or breaking the app's resource group
+  leaves the backups; SeparateGrs makes that account geo-redundant (a copy in the paired region, about
+  twice the storage price - still cents for this data); Same keeps it in the app's account.
+  Restore with restore.ps1.
+
+  Monitoring: a Log Analytics workspace (<name>-logs, 30 days, -LogsDailyCapGb a day) and a
+  workspace-based Application Insights (<name>) connected to the Function App. With -AlertEmail, Azure
+  Monitor alerts mail that address: HTTP 5xx above 5 %, the middleware not answering (availability test
+  on /api/portal/ every 5 minutes from 3 regions), D365FO unreachable, postings failing, the backup
+  failing or missing for 26 hours. Nothing secret is printed.
 
 .EXAMPLE
-  ./setup.ps1 -Name func-contoso-mobileops-token-prod-weu -ResourceGroup rg-contoso-mobileops-prod-weu -Location westeurope -D365Urls https://contoso.operations.dynamics.com -AppCount 3
+  ./setup.ps1 -Name func-contoso-mobileops-token-prod-weu -ResourceGroup rg-contoso-mobileops-prod-weu -Location westeurope -D365Urls https://contoso.operations.dynamics.com -AppCount 3 -AlertEmail it-alerts@contoso.com -BackupStorage SeparateGrs
 #>
 param(
     [Parameter(Mandatory)] [ValidatePattern('^[a-z0-9-]{3,40}$')] [string] $Name,
@@ -56,11 +72,20 @@ param(
     [string] $FirebaseAndroidApps,
     [string] $FirebaseApiKey,
     [string[]] $HazardClients,
-    [string] $HazardAudience
+    [string] $HazardAudience,
+    [ValidateSet('Separate', 'SeparateGrs', 'Same')] [string] $BackupStorage = 'Separate',
+    [ValidateRange(1, 3650)] [int] $BackupKeepDays = 35,
+    [string] $AlertEmail,
+    [ValidateRange(0.1, 100)] [double] $LogsDailyCapGb = 1
 )
 $ErrorActionPreference = 'Stop'
 function Az { $out = & az @args; if ($LASTEXITCODE -ne 0) { throw "az $($args -join ' ') failed" }; $out }
 function Exists { & az @args -o none 2>$null; return ($LASTEXITCODE -eq 0) }
+# App settings: the values never reach the screen, not even in an error.
+function SetSettings { & az functionapp config appsettings set -n $Name -g $ResourceGroup -o none --settings @args 2>$null; if ($LASTEXITCODE -ne 0) { throw "Setting $(($args | ForEach-Object { ($_ -split '=')[0] }) -join ', ') failed (values not shown)." } }
+# Monitoring pieces: a failure is reported and the rest carries on (they can be made in the Azure portal).
+function TryAz { & az @args -o none; if ($LASTEXITCODE -ne 0) { Write-Warning "Not made: az $($args[0..3] -join ' ') $($args[[array]::IndexOf($args, '-n') + 1]) - see the error above." } }
+if ($AlertEmail -and $AlertEmail -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') { throw "-AlertEmail is not an email address." }
 
 $tenant = Az account show --query tenantId -o tsv
 $subscription = Az account show --query id -o tsv
@@ -75,6 +100,20 @@ Az group create -n $ResourceGroup -l $Location -o none
 if (-not (Exists storage account show -n $storage -g $ResourceGroup)) {
     Az storage account create -n $storage -g $ResourceGroup -l $Location --sku Standard_LRS --min-tls-version TLS1_2 --allow-blob-public-access false -o none
 }
+# A deleted or overwritten blob (hub files, item sync) can be brought back for 14 days. Tables have no
+# soft delete in Azure: the nightly backup covers them.
+Az storage account blob-service-properties update -n $storage -g $ResourceGroup --enable-delete-retention true --delete-retention-days 14 `
+    --enable-container-delete-retention true --container-delete-retention-days 14 --enable-versioning true -o none
+$lifecycle = @{ rules = @(
+    @{ enabled = $true; name = 'old-versions'; type = 'Lifecycle'; definition = @{
+        actions = @{ version = @{ delete = @{ daysAfterCreationGreaterThan = 14 } } }; filters = @{ blobTypes = @('blockBlob') } } },
+    @{ enabled = $true; name = 'item-sync-versions'; type = 'Lifecycle'; definition = @{
+        actions = @{ version = @{ delete = @{ daysAfterCreationGreaterThan = 1 } } }; filters = @{ blobTypes = @('blockBlob'); prefixMatch = @('hsmo-sku/') } } }
+) } | ConvertTo-Json -Depth 10 -Compress
+$lifecycleFile = Join-Path ([IO.Path]::GetTempPath()) "$Name-lifecycle.json"
+Set-Content -Path $lifecycleFile -Value $lifecycle -Encoding ascii
+Az storage account management-policy create --account-name $storage -g $ResourceGroup --policy "@$lifecycleFile" -o none
+Remove-Item $lifecycleFile -ErrorAction SilentlyContinue
 if (-not (Exists functionapp show -n $Name -g $ResourceGroup)) {
     Az functionapp create -n $Name -g $ResourceGroup --storage-account $storage --flexconsumption-location $Location `
         --runtime dotnet-isolated --runtime-version 10.0 --instance-memory 512 --maximum-instance-count $MaxInstances `
@@ -126,7 +165,7 @@ $hasKey = Az functionapp config appsettings list -n $Name -g $ResourceGroup --qu
 if ($hasKey -ne '1') {
     $bytes = New-Object byte[] 32
     [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
-    Az functionapp config appsettings set -n $Name -g $ResourceGroup -o none --settings "SESSION_KEY=$([Convert]::ToBase64String($bytes))"
+    SetSettings "SESSION_KEY=$([Convert]::ToBase64String($bytes))"
 }
 
 # Push notifications (optional): FCM with the Function App's identity - no Google key anywhere.
@@ -161,12 +200,98 @@ if ($HazardClients) {
     Az functionapp config appsettings set -n $Name -g $ResourceGroup -o none --settings "HAZARD_API_CLIENTS=$($HazardClients -join ',')" "HAZARD_API_AUDIENCE=$HazardAudience"
 }
 
+# Backups: the hsmo-backup container in a second account (own resource group, delete lock), reached
+# with the Function App's identity only (no account keys), or in the app's own account (-BackupStorage Same).
+if ($BackupStorage -eq 'Same') {
+    & az functionapp config appsettings delete -n $Name -g $ResourceGroup --setting-names BACKUP_STORAGE -o none 2>$null
+    SetSettings "BACKUP_KEEP_DAYS=$BackupKeepDays"
+    Write-Host "Backups: in $storage (the app's own account) - deleting that account loses them; -BackupStorage Separate is safer." -ForegroundColor Yellow
+} else {
+    $backupGroup = "$ResourceGroup-backup"
+    $backupAccount = ('stbk' + $plain).Substring(0, [Math]::Min(24, $plain.Length + 4))
+    $backupSku = if ($BackupStorage -eq 'SeparateGrs') { 'Standard_GRS' } else { 'Standard_LRS' }
+    Az group create -n $backupGroup -l $Location -o none
+    if (-not (Exists storage account show -n $backupAccount -g $backupGroup)) {
+        Az storage account create -n $backupAccount -g $backupGroup -l $Location --sku $backupSku --min-tls-version TLS1_2 `
+            --allow-blob-public-access false --allow-shared-key-access false -o none
+    } else {
+        Az storage account update -n $backupAccount -g $backupGroup --sku $backupSku -o none
+    }
+    Az storage account blob-service-properties update -n $backupAccount -g $backupGroup --enable-delete-retention true --delete-retention-days 14 `
+        --enable-container-delete-retention true --container-delete-retention-days 14 -o none
+    $backupId = Az storage account show -n $backupAccount -g $backupGroup --query id -o tsv
+    $granted = Az role assignment list --assignee $principal --scope $backupId --role 'Storage Blob Data Contributor' --query 'length(@)' -o tsv
+    if ($granted -eq '0') {
+        Az role assignment create --assignee-object-id $principal --assignee-principal-type ServicePrincipal --role 'Storage Blob Data Contributor' --scope $backupId -o none
+    }
+    if (-not (Exists lock show -n hsmo-backup-keep -g $backupGroup --resource $backupAccount --resource-type Microsoft.Storage/storageAccounts)) {
+        Az lock create -n hsmo-backup-keep -t CanNotDelete -g $backupGroup --resource $backupAccount --resource-type Microsoft.Storage/storageAccounts `
+            --notes 'Inventory hub middleware backups. Remove this lock only to retire the middleware.' -o none
+    }
+    SetSettings "BACKUP_STORAGE=$backupAccount" "BACKUP_KEEP_DAYS=$BackupKeepDays"
+    if ($BackupStorage -eq 'Separate') { Write-Host "Backups: $backupAccount ($backupSku). -BackupStorage SeparateGrs keeps a copy in the paired region too." }
+}
+
+# Monitoring: a workspace-based Application Insights for the Function App (an existing one is kept;
+# a classic one is moved onto the workspace).
+Az extension add --name application-insights --upgrade --yes --only-show-errors
+$workspace = "$Name-logs"
+if (-not (Exists monitor log-analytics workspace show -g $ResourceGroup -n $workspace)) {
+    Az monitor log-analytics workspace create -g $ResourceGroup -n $workspace -l $Location --retention-time 30 --quota $LogsDailyCapGb.ToString([Globalization.CultureInfo]::InvariantCulture) -o none
+}
+$workspaceId = Az monitor log-analytics workspace show -g $ResourceGroup -n $workspace --query id -o tsv
+if (Exists monitor app-insights component show --app $Name -g $ResourceGroup) {
+    $linked = Az monitor app-insights component show --app $Name -g $ResourceGroup --query workspaceResourceId -o tsv
+    if (-not $linked) { Az monitor app-insights component update --app $Name -g $ResourceGroup --workspace $workspaceId -o none }
+} else {
+    Az monitor app-insights component create --app $Name -g $ResourceGroup -l $Location --kind web --application-type web --workspace $workspaceId -o none
+}
+$insightsId = Az monitor app-insights component show --app $Name -g $ResourceGroup --query id -o tsv
+SetSettings "APPLICATIONINSIGHTS_CONNECTION_STRING=$(Az monitor app-insights component show --app $Name -g $ResourceGroup --query connectionString -o tsv)"
+
+# Alerts (Azure Monitor), mailed to -AlertEmail. The log alerts match the events in TokenFunction/AlertEvents.cs.
+$hostName = Az functionapp show -n $Name -g $ResourceGroup --query defaultHostName -o tsv
+if ($AlertEmail) {
+    Az extension add --name scheduled-query --upgrade --yes --only-show-errors
+    Az monitor action-group create -g $ResourceGroup -n "$Name-alerts" --short-name hsmoalerts --action email admin $AlertEmail -o none
+    $actionGroup = Az monitor action-group show -g $ResourceGroup -n "$Name-alerts" --query id -o tsv
+    # The middleware answering: /api/portal/ (a static page - no storage, no D365FO) from 3 regions every 5 minutes.
+    $ping = "$Name-ping"
+    TryAz monitor app-insights web-test create -g $ResourceGroup -n $ping -l $Location --web-test-kind standard --defined-web-test-name $ping `
+        --synthetic-monitor-id $ping --enabled true --frequency 300 --timeout 30 --retry-enabled true --http-verb GET `
+        --request-url "https://$hostName/api/portal/" --expected-status-code 200 `
+        --locations Id=emea-nl-ams-azr --locations Id=emea-fr-pra-edge --locations Id=apac-sg-sin-azr --tags "hidden-link:$insightsId=Resource"
+    # One log alert per rule: the query returns a row when the rule is broken. (No double quotes or percent
+    # signs in the queries: az is a .cmd file on Windows.)
+    $rules = @(
+        @{ n = 'http-5xx'; sev = 2; every = '5m'; window = '15m'; what = 'More than 5 in 100 middleware requests answered 5xx (at least 20 requests).'
+           q = 'requests | where toint(resultCode) >= 100 | summarize total = count(), failed = countif(toint(resultCode) >= 500) | where total >= 20 and failed * 100.0 / total > 5' },
+        @{ n = 'not-answering'; sev = 1; every = '5m'; window = '15m'; what = "The middleware did not answer the availability test ($ping) 3 times in 15 minutes."
+           q = "availabilityResults | where name == '$ping' | summarize failed = countif(tostring(success) in ('0', 'False', 'false')) | where failed >= 3" },
+        @{ n = 'd365-unreachable'; sev = 2; every = '5m'; window = '15m'; what = 'D365FO could not be reached (or answered errors) 3 or more times in 15 minutes.'
+           q = "traces | where message startswith 'HSMO_D365_UNREACHABLE' | summarize n = count() | where n >= 3" },
+        @{ n = 'postings-failing'; sev = 2; every = '15m'; window = '1h'; what = 'A posting to D365FO failed (journal not written or not posted).'
+           q = "traces | where message startswith 'HSMO_POSTING_FAILED'" },
+        @{ n = 'backup-failed'; sev = 2; every = '1h'; window = '1h'; what = 'The nightly middleware backup failed.'
+           q = "union (traces | where message startswith 'HSMO_BACKUP_FAILED'), (requests | where name == 'backupDaily' and tostring(success) in ('0', 'False', 'false'))" },
+        @{ n = 'backup-missing'; sev = 2; every = '6h'; window = '2d'; what = 'No finished middleware backup in the last 26 hours.'
+           q = "traces | where timestamp > ago(26h) | where message startswith 'HSMO_BACKUP_OK' | summarize n = count() | where n == 0" }
+    )
+    foreach ($r in $rules) {
+        TryAz monitor scheduled-query create -g $ResourceGroup -n "$Name-$($r.n)" --scopes $insightsId --condition "count 'Q' > 0" `
+            --condition-query "Q=$($r.q)" --evaluation-frequency $r.every --window-size $r.window --severity $r.sev `
+            --action-groups $actionGroup --description $r.what
+    }
+} else {
+    Write-Host 'No -AlertEmail: no alerts made. Re-run with -AlertEmail <admin address> to get them.' -ForegroundColor Yellow
+}
+
 # Deploy the built code (token-function.zip, or publish it now).
 $zip = Join-Path $PSScriptRoot 'token-function.zip'
 if (-not (Test-Path $zip)) { & (Join-Path $PSScriptRoot 'publish.ps1') }
 Az functionapp deployment source config-zip -n $Name -g $ResourceGroup --src $zip -o none
 
-$url = "https://" + (Az functionapp show -n $Name -g $ResourceGroup --query defaultHostName -o tsv)
+$url = "https://$hostName"
 Write-Host ""
 Write-Host "Middleware: $url" -ForegroundColor Green
 Write-Host "  - make device setup codes in the portal: $url/api/portal"
@@ -174,4 +299,6 @@ Write-Host "App registrations to add in D365FO > System administration > Microso
 $apps | ForEach-Object { Write-Host "  $_" }
 Write-Host "Check: POST $url/api/session with {} should answer 400 INVALID_REQUEST."
 if ($FirebaseProjectId) { Write-Host "Push: the portal's GET $url/api/portal-api/admin/push-status (signed in as an admin) shows googleSignIn ok when Google is set up." }
+Write-Host "Backups: nightly 02:10 UTC, $BackupKeepDays days. List or restore with ./restore.ps1 -Name $Name -ResourceGroup $ResourceGroup -List"
+if ($AlertEmail) { Write-Host "Alerts: mailed to $AlertEmail (action group $Name-alerts). Azure mails that address once to say it was added. Until the first nightly backup, take one: ./restore.ps1 -Name $Name -ResourceGroup $ResourceGroup -Run" }
 if ($HazardClients) { Write-Host "Hazard counts: POST $url/api/counts/hazard with a token for $HazardAudience from one of: $($HazardClients -join ', ')." }

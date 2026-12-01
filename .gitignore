@@ -27,4 +27,4 @@ licensing/status/
 release/
 
 # Exports of D365FO tables before they were removed (customer data: never committed)
-backup/
+/backup/

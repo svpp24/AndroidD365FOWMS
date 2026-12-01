@@ -19,9 +19,10 @@ for (`CallerJson`).
 | `POST /api/backup` | a deactivated handheld | Its signed, last copy of unsent work, kept in the hub's device work. |
 | `/api/services/*`, `/api/data/*` | a handheld with a session | The gateway (`Gateway.cs`): the hub answers its own services; the allowed D365FO services and OData entities are passed on with the app registration's token. |
 | `/api/portal/*`, `/api/portal-api/*` | the portal | The admin and count portal and its API. |
-| timers | | `nonceCleanup` (hourly), `countSweep` (5 min), `countAutoPost` (hourly). |
+| `/api/backup-admin/*` | the Azure admin (`restore.ps1`, function key) | Lists the nightly backups, takes one, restores one table or the hub files (`Backup/BackupAdmin.cs`). |
+| timers | | `nonceCleanup` (hourly), `countSweep` (5 min), `countAutoPost` (hourly), `backupDaily` (02:10 UTC). |
 
-**Anonymous.** Devices have nothing secret to send:
+**Anonymous** (except `backup-admin`, which needs the function key). Devices have nothing secret to send:
 
 - register needs a valid one-off setup code;
 - session needs a request signed with the key the middleware holds for an active device;

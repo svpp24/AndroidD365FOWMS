@@ -146,6 +146,7 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
         }
         catch (UnavailableException e)
         {
+            logger.LogWarning("{Event} gateway {Path}: no D365FO token: {Error}", AlertEvents.D365Unreachable, req.Path, e.Message);
             return Error(503, "D365_UNAVAILABLE", $"D365FO could not be reached: {e.Message}");
         }
 
@@ -173,7 +174,7 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
-            logger.LogWarning("gateway {Path}: D365FO unreachable: {Error}", req.Path, e.Message);
+            logger.LogWarning("{Event} gateway {Path}: D365FO unreachable: {Error}", AlertEvents.D365Unreachable, req.Path, e.Message);
             return Error(503, "D365_UNAVAILABLE", "D365FO could not be reached.");
         }
         using (response)
@@ -187,7 +188,9 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
                 if (response.Headers.TryGetValues(name, out var v) || response.Content.Headers.TryGetValues(name, out v))
                     headers[name] = string.Join(",", v);
             }
-            if ((int)response.StatusCode >= 500 || response.StatusCode == HttpStatusCode.TooManyRequests)
+            if ((int)response.StatusCode >= 500)
+                logger.LogWarning("{Event} gateway {Path} device={Device}: D365FO answered {Status}", AlertEvents.D365Unreachable, req.Path, session.DeviceId, (int)response.StatusCode);
+            else if (response.StatusCode == HttpStatusCode.TooManyRequests)
                 logger.LogWarning("gateway {Path} device={Device}: D365FO answered {Status}", req.Path, session.DeviceId, (int)response.StatusCode);
             return new GatewayAnswer((int)response.StatusCode, headers, body);
         }

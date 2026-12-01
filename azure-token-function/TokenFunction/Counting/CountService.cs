@@ -565,6 +565,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         }
         h.JournalError = error;
         if (journalId.Length > 0) h.JournalId = journalId;
+        else logger.LogWarning("{Event} count {Company}/{CountId}: journal not written: {Error}", AlertEvents.PostingFailed, company, countId, error);
         await store.SaveCountAsync(h, ct);
         await Log(company, countId, who, journalId.Length > 0 ? $"Journal {journalId} written to D365FO ({lines.Count} lines)" : $"Journal not written: {error}", ct);
         return journalId.Length > 0
@@ -590,6 +591,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         }
         if (error.Length > 0)
         {
+            logger.LogWarning("{Event} count {Company}/{CountId}: journal {JournalId} not posted: {Error}", AlertEvents.PostingFailed, company, countId, h.JournalId, error);
             await Log(company, countId, who, $"Posting {h.JournalId} failed: {error}", ct);
             return CountResult.No("POST_FAILED", error);
         }
