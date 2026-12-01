@@ -49,11 +49,14 @@ builder.Services.AddSingleton(sp => new Lazy<SessionTokens>(() => new SessionTok
 // Hub users: the middleware is their master (v2); the portal and the handhelds sign in with them.
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Users.UserDirectory>(() => new HsMobileOps.TokenFunction.Users.UserDirectory(
     new HsMobileOps.TokenFunction.Users.TableUserStore(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)))));
-// Push to the handhelds (Push/Push.cs): off until FCM_SERVICE_ACCOUNT, FCM_ANDROID_APPS and FCM_API_KEY are set.
+// Push to the handhelds (Push/Push.cs): off until FCM_PROJECT_ID + FCM_WIF_PROVIDER + FCM_SERVICE_ACCOUNT_EMAIL
+// (keyless) or FCM_SERVICE_ACCOUNT (a key), and FCM_ANDROID_APPS and FCM_API_KEY are set.
 builder.Services.AddHttpClient("fcm", c => c.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Push.PushService>(() => new HsMobileOps.TokenFunction.Push.PushService(
     new HsMobileOps.TokenFunction.Push.FcmSender(Environment.GetEnvironmentVariable("FCM_SERVICE_ACCOUNT"),
-        sp.GetRequiredService<IHttpClientFactory>().CreateClient("fcm"), sp.GetRequiredService<ILoggerFactory>().CreateLogger("Push")),
+        sp.GetRequiredService<IHttpClientFactory>().CreateClient("fcm"), sp.GetRequiredService<ILoggerFactory>().CreateLogger("Push"),
+        Environment.GetEnvironmentVariable("FCM_PROJECT_ID"), Environment.GetEnvironmentVariable("FCM_WIF_PROVIDER"),
+        Environment.GetEnvironmentVariable("FCM_SERVICE_ACCOUNT_EMAIL")),
     new HsMobileOps.TokenFunction.Push.TablePushTokens(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)),
     sp.GetRequiredService<ILoggerFactory>().CreateLogger("Push"),
     Environment.GetEnvironmentVariable("FCM_ANDROID_APPS") ?? "", Environment.GetEnvironmentVariable("FCM_API_KEY") ?? "")));
@@ -83,7 +86,8 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Portal.Po
         new SessionTokens(portalKey),
         () => sp.GetRequiredService<Lazy<TokenService>>().Value.DefaultResource,
         hub: Hub(sp), sku: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Sku.SkuCache>>().Value,
-        cleanup: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Cleanup.CleanupService>>().Value);
+        cleanup: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Cleanup.CleanupService>>().Value,
+        push: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Push.PushService>>().Value);
 }));
 // The item sync cache (phase 4a): snapshot files and change pages kept in the hsmo-sku container.
 builder.Services.AddHttpClient("sku", c => c.Timeout = TimeSpan.FromSeconds(200));

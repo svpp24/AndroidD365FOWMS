@@ -20,7 +20,8 @@ public sealed record PortalRequest(string Method, string Path, IReadOnlyDictiona
 public sealed record PortalAnswer(int Status, IReadOnlyDictionary<string, string> Headers, byte[] Body);
 
 public sealed class PortalApi(UserDirectory users, CountService counts, ICountStore store, SessionTokens sessions, Func<string> defaultResource,
-    Func<DateTimeOffset>? clock = null, HubAdmin? hub = null, Sku.SkuCache? sku = null, Cleanup.CleanupService? cleanup = null)
+    Func<DateTimeOffset>? clock = null, HubAdmin? hub = null, Sku.SkuCache? sku = null, Cleanup.CleanupService? cleanup = null,
+    Push.PushService? push = null)
 {
     public const string CookieName = "hsmo_portal";
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(8);
@@ -256,6 +257,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 return Ok((object?)await sku.RefreshAsync(defaultResource(), c.Company, scope.Trim().ToUpperInvariant(), ct) ?? new { });
             }
             // Clean-up (moved from D365FO, 1 Dec 2026): what is kept, for how long, and Run now.
+            case "push-status" when m == "GET" && push is not null:
+                return Ok(await push.StatusAsync(c.Company, ct));
             case "cleanup" when m == "GET" && cleanup is not null:
                 return Ok(await cleanup.SetupAsync(c.Company, ct));
             case "cleanup" when m == "POST" && At(2) == "run" && cleanup is not null:

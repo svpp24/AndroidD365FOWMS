@@ -4,9 +4,13 @@
 // middleware sends to the store's handhelds. Push is a convenience: the handheld also reads the
 // counts whenever Counts or Recount opens, so a missed message loses nothing.
 //
-// Settings (Function App):
-//   FCM_SERVICE_ACCOUNT  the Firebase project's service-account key (JSON) - a secret, pasted by
-//                        the customer's admin; never shown back
+// Settings (Function App) - none of them secret:
+//   FCM_PROJECT_ID        the Firebase project, e.g. inventory-hub-6321d
+//   FCM_WIF_PROVIDER      Google workload identity provider the Function App's own Azure identity
+//                         signs in with (no key anywhere): //iam.googleapis.com/projects/<number>/
+//                         locations/global/workloadIdentityPools/<pool>/providers/<provider>
+//   FCM_SERVICE_ACCOUNT_EMAIL  the Google service account allowed to send (Firebase Cloud Messaging API Admin)
+//   (FCM_SERVICE_ACCOUNT, a downloaded key, still works where a customer prefers it)
 //   FCM_ANDROID_APPS     the app's Firebase ids: "package=appId;package=appId" (not secret), e.g.
 //                        com.d365fo.mobileops=1:123:android:abc;com.d365fo.mobileops.debug=1:123:android:def
 //   FCM_API_KEY          the Firebase project's Android API key (not secret; restricted to the app)
@@ -30,6 +34,8 @@ public interface IFcmSender
 {
     bool Configured { get; }
     string ProjectId { get; }
+    /// <summary>For the portal's push status: how the sender signs in, and the last problem.</summary>
+    string Describe() => Configured ? "configured" : "not set up";
     Task<SendResult> SendAsync(string token, IReadOnlyDictionary<string, string> data, CancellationToken ct);
 }
 
@@ -103,6 +109,49 @@ public sealed class TablePushTokens(TableServiceClient service) : IPushTokens
 }
 
 /// <summary>FCM HTTP v1 with the service account: a signed JWT exchanged for an access token (kept ~50 minutes).</summary>
+/// <summary>
+/// A Google access token for FCM without any key: the Function App's managed identity token is
+/// exchanged at Google's STS (workload identity federation), then used to act as the service account.
+/// </summary>
+public sealed class GoogleFederatedToken(string provider, string serviceAccountEmail, HttpClient http)
+{
+    private static readonly Azure.Core.TokenRequestContext AzureRequest = new([Protocol.TokenExchangeAudience + "/.default"]);
+    private readonly Azure.Identity.ManagedIdentityCredential _azure = new(Azure.Identity.ManagedIdentityId.SystemAssigned);
+
+    public async Task<(string Token, DateTimeOffset Until)> GetAsync(CancellationToken ct)
+    {
+        var azure = (await _azure.GetTokenAsync(AzureRequest, ct)).Token;
+        using var sts = await http.PostAsync("https://sts.googleapis.com/v1/token", new StringContent(new JsonObject
+        {
+            ["grantType"] = "urn:ietf:params:oauth:grant-type:token-exchange", ["audience"] = provider,
+            ["scope"] = "https://www.googleapis.com/auth/cloud-platform", ["requestedTokenType"] = "urn:ietf:params:oauth:token-type:access_token",
+            ["subjectToken"] = azure, ["subjectTokenType"] = "urn:ietf:params:oauth:token-type:jwt",
+        }.ToJsonString(), Encoding.UTF8, "application/json"), ct);
+        var federated = JsonNode.Parse(await sts.Content.ReadAsStringAsync(ct))?.AsObject();
+        var fed = federated?["access_token"]?.ToString() ?? throw new InvalidOperationException($"Google STS refused ({(int)sts.StatusCode}): {federated?["error_description"] ?? federated?["error"]}");
+        using var req = new HttpRequestMessage(HttpMethod.Post,
+            $"https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/{Uri.EscapeDataString(serviceAccountEmail)}:generateAccessToken")
+        {
+            Content = new StringContent(new JsonObject { ["scope"] = new JsonArray("https://www.googleapis.com/auth/firebase.messaging") }.ToJsonString(), Encoding.UTF8, "application/json"),
+        };
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", fed);
+        using var res = await http.SendAsync(req, ct);
+        var body = JsonNode.Parse(await res.Content.ReadAsStringAsync(ct))?.AsObject();
+        var token = body?["accessToken"]?.ToString() ?? throw new InvalidOperationException($"Google refused to act as {serviceAccountEmail} ({(int)res.StatusCode}): {body?["error"]?["message"]}");
+        var until = DateTimeOffset.TryParse(body?["expireTime"]?.ToString(), out var e) ? e.AddMinutes(-10) : DateTimeOffset.UtcNow.AddMinutes(50);
+        return (token, until);
+    }
+
+    /// <summary>The managed identity token's issuer, audience and subject - what the Google provider must trust. No token is returned.</summary>
+    public async Task<object> AzureClaimsAsync(CancellationToken ct)
+    {
+        var parts = (await _azure.GetTokenAsync(AzureRequest, ct)).Token.Split('.');
+        var json = Encoding.UTF8.GetString(Convert.FromBase64String(parts[1].Replace('-', '+').Replace('_', '/').PadRight(parts[1].Length + (4 - parts[1].Length % 4) % 4, '=')));
+        var c = JsonNode.Parse(json)!.AsObject();
+        return new { iss = c["iss"]?.ToString(), aud = c["aud"]?.ToString(), sub = c["sub"]?.ToString() };
+    }
+}
+
 public sealed class FcmSender : IFcmSender
 {
     private readonly HttpClient _http;
@@ -112,13 +161,25 @@ public sealed class FcmSender : IFcmSender
     private (string Token, DateTimeOffset Until)? _access;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public bool Configured => _key is not null && ProjectId.Length > 0;
-    public string ProjectId { get; } = "";
+    private readonly GoogleFederatedToken? _federated;
+    public string LastError { get; private set; } = "";
 
-    public FcmSender(string? serviceAccountJson, HttpClient http, ILogger logger)
+    public bool Configured => (_key is not null || _federated is not null) && ProjectId.Length > 0;
+    public string ProjectId { get; } = "";
+    public GoogleFederatedToken? Federated => _federated;
+    public string Describe() => !Configured ? "not set up" : (_federated is not null ? "keyless (Azure identity)" : "service-account key") + (LastError.Length > 0 ? $"; last problem: {LastError}" : "");
+
+    public FcmSender(string? serviceAccountJson, HttpClient http, ILogger logger, string? projectId = null, string? wifProvider = null, string? serviceAccountEmail = null)
     {
         _http = http;
         _logger = logger;
+        // Keyless first (user, 1 Dec 2026: no keys to download or paste).
+        if (!string.IsNullOrWhiteSpace(projectId) && !string.IsNullOrWhiteSpace(wifProvider) && !string.IsNullOrWhiteSpace(serviceAccountEmail))
+        {
+            ProjectId = projectId.Trim();
+            _federated = new GoogleFederatedToken(wifProvider.Trim(), serviceAccountEmail.Trim(), http);
+            return;
+        }
         if (string.IsNullOrWhiteSpace(serviceAccountJson)) return;
         try
         {
@@ -146,6 +207,11 @@ public sealed class FcmSender : IFcmSender
         try
         {
             if (_access is { } b && b.Until > DateTimeOffset.UtcNow) return b.Token;
+            if (_federated is not null)
+            {
+                _access = await _federated.GetAsync(ct);
+                return _access.Value.Token;
+            }
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             var head = B64(Encoding.UTF8.GetBytes("{\"alg\":\"RS256\",\"typ\":\"JWT\"}"));
             var claims = B64(Encoding.UTF8.GetBytes(new JsonObject
@@ -166,6 +232,14 @@ public sealed class FcmSender : IFcmSender
         {
             _gate.Release();
         }
+    }
+
+    /// <summary>Signs in to Google (no message sent): "ok", or why not - for the portal's push status.</summary>
+    public async Task<string> CheckSignInAsync(CancellationToken ct)
+    {
+        if (!Configured) return "not set up";
+        try { await AccessTokenAsync(ct); return "ok"; }
+        catch (Exception e) when (e is HttpRequestException or InvalidOperationException or Azure.Identity.AuthenticationFailedException) { return e.Message; }
     }
 
     public async Task<SendResult> SendAsync(string token, IReadOnlyDictionary<string, string> data, CancellationToken ct)
@@ -194,11 +268,13 @@ public sealed class FcmSender : IFcmSender
             var text = await res.Content.ReadAsStringAsync(ct);
             // The app was uninstalled or its token replaced: forget the token.
             if (res.StatusCode == HttpStatusCode.NotFound || text.Contains("UNREGISTERED", StringComparison.Ordinal)) return SendResult.Unregistered;
+            LastError = $"FCM {(int)res.StatusCode}: {(text.Length > 300 ? text[..300] : text)}";
             _logger.LogWarning("FCM send failed {Status}: {Body}", (int)res.StatusCode, text.Length > 300 ? text[..300] : text);
             return SendResult.Failed;
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or InvalidOperationException or Azure.Identity.AuthenticationFailedException)
         {
+            LastError = e.Message.Length > 300 ? e.Message[..300] : e.Message;
             _logger.LogWarning("FCM send failed: {Error}", e.Message);
             return SendResult.Failed;
         }
@@ -230,6 +306,18 @@ public sealed class PushService(IFcmSender fcm, IPushTokens tokens, ILogger logg
             Enabled = enabled, ProjectId = enabled ? fcm.ProjectId : "", ApplicationId = enabled ? appId : "", ApiKey = enabled ? apiKey : "",
             SenderId = enabled && parts.Length > 2 ? parts[1] : "",
         };
+    }
+
+    /// <summary>The portal's push status (admin): set up or not, how, devices registered, and a test send.</summary>
+    public async Task<object> StatusAsync(string company, CancellationToken ct)
+    {
+        object? azure = null;
+        if (fcm is FcmSender { Federated: { } f })
+        {
+            try { azure = await f.AzureClaimsAsync(ct); } catch (Exception e) { azure = new { error = e.Message }; }
+        }
+        var googleSignIn = fcm is FcmSender sender ? await sender.CheckSignInAsync(ct) : "n/a";
+        return new { configured = fcm.Configured, how = fcm.Describe(), googleSignIn, projectId = fcm.ProjectId, androidApps = androidApps, apiKeySet = apiKey.Length > 0, azureIdentity = azure };
     }
 
     public async Task<CountResult> RegisterAsync(string company, string store, string deviceId, string user, string token, string package, CancellationToken ct)
