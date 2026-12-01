@@ -24,7 +24,8 @@ using Microsoft.Extensions.Logging;
 namespace HsMobileOps.TokenFunction;
 
 public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonces, Lazy<SessionTokens> sessions, Lazy<Gateway> gateway,
-    Lazy<Counting.CountService> counts, Lazy<Portal.PortalApi> portal, ILogger<Functions> logger, Lazy<Sku.SkuCache> sku)
+    Lazy<Counting.CountService> counts, Lazy<Portal.PortalApi> portal, ILogger<Functions> logger, Lazy<Sku.SkuCache> sku,
+    Lazy<Cleanup.CleanupService> cleanup, Lazy<Users.UserDirectory> users)
 {
     [Function("register")]
     public Task<HttpResponseData> Register(
@@ -161,6 +162,19 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
     {
         var copied = await sku.Value.UpkeepAsync(service.Value.DefaultResource, ct);
         if (copied > 0) logger.LogInformation("item sync: {Copied} snapshot file(s) copied from D365FO", copied);
+    }
+
+    /// <summary>Daily at 21:40 UTC (00:40 at UTC+3): each company's clean-up, D365FO's records and the middleware's.</summary>
+    [Function("cleanUp")]
+    public async Task CleanUp([TimerTrigger("0 40 21 * * *")] TimerInfo timer, CancellationToken ct)
+    {
+        var companies = (await counts.Value.CompaniesAsync(ct)).Concat(await users.Value.CompaniesAsync(ct))
+            .Select(c => c.ToUpperInvariant()).Distinct();
+        foreach (var company in companies)
+        {
+            try { await cleanup.Value.RunAsync(company, ct); }
+            catch (Exception e) when (e is not OperationCanceledException) { logger.LogWarning("clean-up {Company} failed: {Error}", company, e.Message); }
+        }
     }
 
     [Function("nonceCleanup")]

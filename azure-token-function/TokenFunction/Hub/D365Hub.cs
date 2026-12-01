@@ -18,6 +18,12 @@ public sealed record QueuedPosting(string Id, string Kind, string Reference, str
 
 public sealed record Warehouse(string Id, string Name, string SiteId);
 
+/// <summary>A D365FO worker (HcmWorker): the personnel number a Hub user is linked to.</summary>
+public sealed record Worker(string PersonnelNumber, string Name);
+
+/// <summary>A warehouse as the portal lists it: its store's name when a store uses it, else the warehouse name.</summary>
+public sealed record StoreChoice(string Id, string Name, bool IsStore);
+
 public interface ID365Hub
 {
     /// <summary>The licence, at most 5 minutes old. Throws UnavailableException when D365FO can't say and nothing recent is known.</summary>
@@ -29,6 +35,10 @@ public interface ID365Hub
     Task<IReadOnlyDictionary<string, Warehouse>> WarehousesAsync(string company, CancellationToken ct);
     /// <summary>HSMobileOpsLicenseSvc/getLicense's answer, at most 5 minutes old.</summary>
     Task<JsonObject> GetLicenseAsync(string company, CancellationToken ct);
+    /// <summary>D365FO's workers (personnel number and name), at most an hour old; empty when D365FO can't say.</summary>
+    Task<IReadOnlyList<Worker>> WorkersAsync(CancellationToken ct);
+    /// <summary>The company's warehouses with their store's name where a store uses them, at most a day old.</summary>
+    Task<IReadOnlyList<StoreChoice>> StoreChoicesAsync(string company, CancellationToken ct);
 }
 
 public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clock = null) : ID365Hub
@@ -133,6 +143,75 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
         {
             // Names are a nicety: the switcher shows the IDs until D365FO answers.
             return c.Value ?? new Dictionary<string, Warehouse>();
+        }
+    }
+
+    private (IReadOnlyList<Worker> Value, DateTimeOffset At)? _workers;
+    private readonly ConcurrentDictionary<string, (IReadOnlyList<StoreChoice> Value, DateTimeOffset At)> _stores = new();
+
+    /// <summary>Every page of an OData query (at most 50).</summary>
+    private async Task<List<JsonObject>> AllAsync(string url, CancellationToken ct)
+    {
+        var rows = new List<JsonObject>();
+        for (var page = 0; url.Length > 0 && page < 50; page++)
+        {
+            var a = await T.GetDataAsync(url, ct);
+            rows.AddRange((a["value"] as JsonArray ?? []).OfType<JsonObject>());
+            url = S(a, "@odata.nextLink");
+        }
+        return rows;
+    }
+
+    public async Task<IReadOnlyList<Worker>> WorkersAsync(CancellationToken ct)
+    {
+        var now = _clock();
+        if (_workers is { } c && now - c.At < TimeSpan.FromHours(1)) return c.Value;
+        try
+        {
+            var list = (await AllAsync($"{T.DefaultResource}/data/Workers?$select=PersonnelNumber,Name", ct))
+                .Select(r => new Worker(S(r, "PersonnelNumber"), S(r, "Name"))).Where(w => w.PersonnelNumber.Length > 0)
+                .OrderBy(w => w.PersonnelNumber, StringComparer.OrdinalIgnoreCase).ToList();
+            _workers = (list, now);
+            return list;
+        }
+        catch (Exception x) when (x is UnavailableException or ThrottledException or HttpRequestException or System.Text.Json.JsonException)
+        {
+            return _workers?.Value ?? [];
+        }
+    }
+
+    public async Task<IReadOnlyList<StoreChoice>> StoreChoicesAsync(string company, CancellationToken ct)
+    {
+        var now = _clock();
+        if (_stores.TryGetValue(company, out var c) && now - c.At < TimeSpan.FromDays(1)) return c.Value;
+        var warehouses = await WarehousesAsync(company, ct);
+        try
+        {
+            var co = company.ToLowerInvariant().Replace("'", "''");
+            // A store's warehouse may be in its legal entity: the store's own warehouse company decides.
+            var stores = await AllAsync($"{T.DefaultResource}/data/RetailStores?cross-company=true&$filter=WarehouseLegalEntity eq '{co}'" +
+                "&$select=WarehouseId,OperatingUnitPartyNumber,StoreNumber", ct);
+            var parties = stores.Select(r => S(r, "OperatingUnitPartyNumber")).Where(p => p.Length > 0).Distinct().ToList();
+            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var chunk in parties.Chunk(40))
+            {
+                var filter = string.Join(" or ", chunk.Select(p => $"PartyNumber eq '{p.Replace("'", "''")}'"));
+                foreach (var r in await AllAsync($"{T.DefaultResource}/data/OperatingUnits?$filter={Uri.EscapeDataString(filter)}&$select=PartyNumber,Name", ct))
+                    names[S(r, "PartyNumber")] = S(r, "Name");
+            }
+            var storeName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in stores)
+                if (S(r, "WarehouseId").Length > 0 && names.TryGetValue(S(r, "OperatingUnitPartyNumber"), out var n) && n.Length > 0)
+                    storeName.TryAdd(S(r, "WarehouseId"), n);
+            var list = warehouses.Values
+                .Select(w => storeName.TryGetValue(w.Id, out var n) ? new StoreChoice(w.Id, n, true) : new StoreChoice(w.Id, w.Name, false))
+                .OrderBy(s => s.Id, StringComparer.OrdinalIgnoreCase).ToList();
+            _stores[company] = (list, now);
+            return list;
+        }
+        catch (Exception x) when (x is UnavailableException or ThrottledException or HttpRequestException or System.Text.Json.JsonException)
+        {
+            return c.Value ?? warehouses.Values.Select(w => new StoreChoice(w.Id, w.Name, false)).OrderBy(s => s.Id, StringComparer.OrdinalIgnoreCase).ToList();
         }
     }
 

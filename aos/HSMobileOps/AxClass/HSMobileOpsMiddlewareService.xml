@@ -230,6 +230,39 @@ class HSMobileOpsMiddlewareService
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>cleanUp</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The middleware's daily clean-up of the company's Mobile ops records in D365FO, with the
+    /// days set in the portal. RowsJson: {"Posted", "Failed", "CountLines"} - what was removed.
+    /// </summary>
+    [Wrappable(false), Hookable(false)]
+    public HSMobileOpsMiddlewareResponse cleanUp(HSMobileOpsMiddlewareRequest _request)
+    {
+        HSMobileOpsMiddlewareResponse response = HSMobileOpsMiddlewareService::checkCompany(_request);
+        int                           posted;
+        int                           failed;
+        int                           countLines;
+
+        if (response.parmErrorCode())
+        {
+            return response;
+        }
+        changecompany (_request.parmDataAreaId())
+        {
+            posted     = HSMobileOpsCleanup::purgePostQueue(HSMobileOpsPostQueue::statusRegistered(), _request.parmPostedDays());
+            failed     = HSMobileOpsCleanup::purgePostQueue(HSMobileOpsPostQueue::statusFailed(), _request.parmFailedDays());
+            countLines = HSMobileOpsCleanup::purgeCountStage(_request.parmCountStageDays());
+        }
+        response.parmRowsJson(strFmt('{"Posted":%1,"Failed":%2,"CountLines":%3}', posted, failed, countLines));
+        response.parmMessage(strFmt('Removed: %1 posted and %2 failed postings, %3 counted lines.', posted, failed, countLines));
+        response.parmSuccess(true);
+        return response;
+    }
+]]></Source>
+			</Method>
+			<Method>
 				<Name>postRow</Name>
 				<Source><![CDATA[
 

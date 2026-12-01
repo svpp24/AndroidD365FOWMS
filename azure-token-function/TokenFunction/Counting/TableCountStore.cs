@@ -187,6 +187,31 @@ public sealed class TableCountStore : ICountStore
         return list;
     }
 
+    // ---------- named settings (HsmoCountNumbers, RowKey ~NAME) and deleting a count ----------
+
+    public async Task<string?> GetSettingAsync(string company, string name, CancellationToken ct)
+    {
+        var r = await _numbers.GetEntityIfExistsAsync<TableEntity>(Key(company), "~" + Key(name), cancellationToken: ct);
+        return r.HasValue ? r.Value!.GetString("Json") : null;
+    }
+
+    public async Task SaveSettingAsync(string company, string name, string json, CancellationToken ct) =>
+        await _numbers.UpsertEntityAsync(new TableEntity(Key(company), "~" + Key(name)) { ["Json"] = json }, TableUpdateMode.Replace, ct);
+
+    public async Task DeleteCountAsync(string company, string countId, CancellationToken ct)
+    {
+        foreach (var bin in await GetBinsAsync(company, countId, ct))
+        {
+            for (var v = 0; v <= bin.Versions.Count; v++) await DeleteLinesAsync(company, countId, bin.BinId, v, ct);
+            await _bins.DeleteEntityAsync(Key(company, countId), Key(bin.BinId), ETag.All, ct);
+        }
+        var log = new List<TableTransactionAction>();
+        await foreach (var e in _log.QueryAsync<TableEntity>(TableClient.CreateQueryFilter($"PartitionKey eq {Key(company, countId)}"), select: ["RowKey"], cancellationToken: ct))
+            log.Add(new TableTransactionAction(TableTransactionActionType.Delete, new TableEntity(e.PartitionKey, e.RowKey), ETag.All));
+        foreach (var batch in log.Chunk(100)) await _log.SubmitTransactionAsync(batch, ct);
+        await _counts.DeleteEntityAsync(Key(company), Key(countId), ETag.All, ct);
+    }
+
     private static async Task SaveAndTag(TableClient table, TableEntity entity, string etag, Action<string> setTag, CancellationToken ct)
     {
         try

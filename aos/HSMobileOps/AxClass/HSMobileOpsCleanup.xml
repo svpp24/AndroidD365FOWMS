@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsCleanup</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Clean-up of the Mobile ops records in D365FO, in the current company: registered and failed
+/// (and cancelled) postings in the posting queue, and the counted lines of transferred or
+/// cancelled stock counts. The middleware decides the days and calls it once a day
+/// (HSMobileOpsMiddlewareSvc/cleanUp; user, 1 Dec 2026: clean-up moved to the middleware -
+/// there is no clean-up setup or batch job in D365FO any more). 0 days skips a kind.
+/// </summary>
+internal final class HSMobileOpsCleanup
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>cutoff</Name>
+				<Source><![CDATA[
+
+    private static utcdatetime cutoff(int _days)
+    {
+        return DateTimeUtil::addDays(DateTimeUtil::utcNow(), -_days);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>purgePostQueue</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Queue rows of the current company with status _status received more than _days ago;
+    /// cancelled postings go with the failed ones.
+    /// </summary>
+    public static int purgePostQueue(str _status, int _days)
+    {
+        HSMobileOpsPostQueue postQueue;
+        utcdatetime          before;
+        int                  removed;
+        boolean              withCancelled = _status == HSMobileOpsPostQueue::statusFailed();
+
+        if (_days <= 0)
+        {
+            return 0;
+        }
+        before = HSMobileOpsCleanup::cutoff(_days);
+        select count(RecId) from postQueue
+            where (postQueue.Status     == _status || (withCancelled && postQueue.Status == HSMobileOpsPostQueue::statusCancelled()))
+               && postQueue.ReceivedUtc <  before;
+        removed = any2Int(postQueue.RecId);
+        if (removed)
+        {
+            postQueue = null;
+            postQueue.skipDataMethods(true);
+            postQueue.skipDeleteActions(true);
+            postQueue.skipEvents(true);
+            ttsbegin;
+            delete_from postQueue
+                where (postQueue.Status     == _status || (withCancelled && postQueue.Status == HSMobileOpsPostQueue::statusCancelled()))
+                   && postQueue.ReceivedUtc <  before;
+            ttscommit;
+        }
+        return removed;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>purgeCountStage</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The counters and counted lines of the current company's stock counts transferred (or
+    /// cancelled) more than _days ago. The count itself (HSMobileOpsCountMaster) stays as the record.
+    /// </summary>
+    public static int purgeCountStage(int _days)
+    {
+        HSMobileOpsCountMaster    master;
+        HSMobileOpsCountStage     stage;
+        HSMobileOpsCountStageLine line;
+        utcdatetime               before;
+        int                       removed;
+
+        if (_days <= 0)
+        {
+            return 0;
+        }
+        before = HSMobileOpsCleanup::cutoff(_days);
+        ttsbegin;
+        while select RecId, StoreJournalRecId from master
+            where (master.Status == HSMobileOpsCountMasterStatus::Transferred && master.TransferredUtc < before)
+               || (master.Status == HSMobileOpsCountMasterStatus::Cancelled   && master.StartedUtc     < before)
+        {
+            // A store journal's lines stay until it has posted: they are its counted twice
+            // and decision record.
+            if (master.StoreJournalRecId && !HSMobileOpsCountStoreJournal::find(master.StoreJournalRecId).Posted)
+            {
+                continue;
+            }
+            select count(RecId) from line where line.MasterRecId == master.RecId;
+            removed += any2Int(line.RecId);
+            if (line.RecId)
+            {
+                delete_from line where line.MasterRecId == master.RecId;
+            }
+            delete_from stage where stage.MasterRecId == master.RecId;
+        }
+        ttscommit;
+        return removed;
+    }
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

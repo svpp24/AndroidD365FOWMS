@@ -36,6 +36,11 @@ internal sealed class FakeD365Hub : ID365Hub
     public Task<IReadOnlyDictionary<string, Warehouse>> WarehousesAsync(string company, CancellationToken ct) =>
         Task.FromResult<IReadOnlyDictionary<string, Warehouse>>(Warehouses);
 
+    public List<Worker> Workers { get; } = [];
+    public Task<IReadOnlyList<Worker>> WorkersAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<Worker>>(Workers);
+    public Task<IReadOnlyList<StoreChoice>> StoreChoicesAsync(string company, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<StoreChoice>>(Warehouses.Values.Select(w => new StoreChoice(w.Id, w.Name, false)).ToList());
+
     public Task<JsonObject> GetLicenseAsync(string company, CancellationToken ct) =>
         Task.FromResult(new JsonObject
         {

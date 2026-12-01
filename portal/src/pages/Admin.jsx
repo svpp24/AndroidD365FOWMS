@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api.js'
-import { Chip, Loaded, Tiles } from '../components.jsx'
+import { Chip, Loaded, Switch, Tiles } from '../components.jsx'
 import { useLoad } from '../hooks.js'
-import { COUNT_TYPE } from '../labels.js'
+import { COUNT_TYPE, when } from '../labels.js'
 
 const pad = (n) => String(n).padStart(2, '0')
 const localHour = (utcHour) => { const d = new Date(); d.setUTCHours(utcHour, 0, 0, 0); return `${pad(d.getHours())}:${pad(d.getMinutes())}` }
@@ -70,4 +70,47 @@ export function StatusPage({ company, go }) {
         </tbody></table></div></div>
       </>)
     }}</Loaded></>)
+}
+
+/** Clean-up (moved from D365FO, 1 Dec 2026): how long each kind of record is kept. 0 keeps it. */
+const CLEANUP_ROWS = [
+  ['D365FO', [['postedPostingsDays', 'Posted postings'], ['failedPostingsDays', 'Failed and cancelled postings'], ['countStageDays', 'Counted lines of transferred stock counts']]],
+  ['Middleware', [['signInLogDays', 'Sign-in log'], ['feedbackDays', 'Feedback, with its pictures and logs'], ['finishedCountDays', 'Posted and cancelled counts']]],
+  ['Handhelds', [['finishedJournalDays', 'Finished counting journals'], ['orderHistoryDays', 'Order history'], ['oldWorkDays', 'Old unsent work']]],
+]
+
+export function CleanupPage({ company, run }) {
+  const q = useLoad(() => api.cleanup(company), [company])
+  return (<><h1>Clean-up · {company}</h1>
+    <Loaded q={q}>{(s) => <CleanupForm company={company} initial={s} run={run} reload={q.reload} />}</Loaded></>)
+}
+
+function CleanupForm({ company, initial, run, reload }) {
+  const [s, setS] = useState(initial)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => setS(initial), [initial])
+  const num = (k) => (Number.isInteger(s[k]) ? s[k] : 0)
+  const save = async () => { setBusy(true); await run(() => api.saveCleanup(company, s), `Saved for ${company}.`); setBusy(false); reload() }
+  const runNow = async () => {
+    setBusy(true)
+    const r = await run(() => api.runCleanup(company), (x) => x.result)
+    setBusy(false)
+    if (r) reload()
+  }
+  return (<>
+    <div className="card pad">
+      <Switch on={!!s.enabled} label="Clean up every night" note="Records older than their days are removed. 0 days keeps them." onChange={(v) => setS({ ...s, enabled: v })} />
+      <p className="note mt">{s.lastRunUtc ? `Last run ${when(s.lastRunUtc)}: ${s.lastRunResult}` : 'Not run yet.'}</p>
+    </div>
+    {CLEANUP_ROWS.map(([title, rows]) => (
+      <div key={title} className="card"><header><h2>{title}</h2></header>
+        <div className="scroll"><table><thead><tr><th>Keep</th><th className="num">Days</th></tr></thead><tbody>
+          {rows.map(([k, l]) => <tr key={k}><td>{l}</td><td className="num">
+            <input type="number" min="0" max="3650" value={num(k)} onChange={(e) => setS({ ...s, [k]: Math.max(0, Math.min(3650, parseInt(e.target.value || '0', 10))) })} aria-label={`${l} days`} style={{ width: 96, textAlign: 'right' }} />
+          </td></tr>)}
+          {title === 'Handhelds' && <tr><td colSpan="2"><Switch on={!!s.deviceCleanup} label="Handhelds clean up their own data" onChange={(v) => setS({ ...s, deviceCleanup: v })} /></td></tr>}
+        </tbody></table></div></div>
+    ))}
+    <div className="acts"><button className="btn p" disabled={busy} onClick={save}>Save</button><button className="btn" disabled={busy} onClick={runNow}>{busy ? 'Working…' : 'Run now'}</button></div>
+  </>)
 }

@@ -30,6 +30,7 @@ export const ICONS = {
   key: 'M21 2l-2 2m-7.61 7.61a5.5 5.5 0 11-7.78 7.78 5.5 5.5 0 017.78-7.78zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4',
   power: 'M18.36 6.64a9 9 0 11-12.73 0M12 2v10', print: 'M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6z',
   x: 'M18 6L6 18M6 6l12 12', download: 'M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3',
+  trash: 'M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15M10 11v6M14 11v6',
   lock: 'M5 11h14v10H5zM8 11V7a4 4 0 018 0v4', copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
 }
 export function Icon({ name, size = 22 }) {

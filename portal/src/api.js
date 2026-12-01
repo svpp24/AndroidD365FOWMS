@@ -48,6 +48,8 @@ export const api = {
 
   // counts
   stores: (company) => call('GET', '/stores', { company }),
+  workers: (company) => call('GET', '/admin/workers', { company }),
+  warehouses: (company) => call('GET', '/admin/warehouses', { company }),
   counts: (company, store) => call('GET', '/counts', { company, query: { store } }),
   createCount: (company, body) => call('POST', '/counts', { company, body }),
   count: (company, id) => call('GET', cp(id), { company }),
@@ -110,6 +112,9 @@ export const api = {
   status: (company) => call('GET', '/admin/status', { company }),
   setup: (company) => call('GET', '/admin/setup', { company }),
   saveSetup: (company, body) => call('POST', '/admin/setup', { company, body }),
+  cleanup: (company) => call('GET', '/admin/cleanup', { company }),
+  saveCleanup: (company, body) => call('POST', '/admin/cleanup', { company, body }),
+  runCleanup: (company) => call('POST', '/admin/cleanup/run', { company }),
 }
 
 export const templateUrl = `${BASE}/bins-template`

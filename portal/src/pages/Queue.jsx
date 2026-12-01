@@ -8,17 +8,15 @@ const OPEN = (c) => !['Posted', 'Cancelled'].includes(c.state)
 // The company's counts come from App, which refreshes them every 20 seconds while the page is visible.
 export default function Queue({ counts, go, route }) {
   const [tab, setTab] = useState(TABS.some(([k]) => k === route.tab) ? route.tab : 'ToReview')
-  const [store, setStore] = useState('all')
   const inTab = (c, k) => (k === 'all' ? OPEN(c) : c.state === k)
   return (<>
     <h1>To review</h1>
     {counts.error && counts.data !== undefined && <LoadError error={counts.error} />}
     <Loaded q={counts}>{(all) => {
-      const list = all.filter((c) => inTab(c, tab) && (store === 'all' || c.store === store))
+      const list = all.filter((c) => inTab(c, tab))
       return (<>
         <div className="acts mb">
-          <select value={store} onChange={(e) => setStore(e.target.value)} aria-label="Store"><option value="all">All stores</option>{[...new Set(all.map((c) => c.store))].sort().map((s) => <option key={s}>{s}</option>)}</select>
-          <div className="seg">{TABS.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l} ({all.filter((c) => inTab(c, k) && (store === 'all' || c.store === store)).length})</button>)}</div>
+          <div className="seg">{TABS.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l} ({all.filter((c) => inTab(c, k)).length})</button>)}</div>
         </div>
         <div className="card scroll"><table><thead><tr><th>Count</th><th>Store</th><th>Type</th><th>Bins</th><th className="num">Lines with variance</th><th>Recounts</th><th>Due</th><th>State</th><th /></tr></thead><tbody>
           {list.map((c) => {

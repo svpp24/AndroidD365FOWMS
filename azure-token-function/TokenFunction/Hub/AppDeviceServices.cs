@@ -7,7 +7,8 @@ using HsMobileOps.TokenFunction.Counting;
 
 namespace HsMobileOps.TokenFunction.Hub;
 
-public sealed class AppDeviceServices(HubStores stores, DeviceRegistry registry, ID365Hub d365, WorkBook work, Func<DateTimeOffset>? clock = null)
+public sealed class AppDeviceServices(HubStores stores, DeviceRegistry registry, ID365Hub d365, WorkBook work, Func<DateTimeOffset>? clock = null,
+    Cleanup.CleanupService? cleanup = null)
 {
     /// <summary>A worker session lasts this long without a check (HSMobileOpsSessionService::sessionTtlSeconds).</summary>
     public static readonly TimeSpan SessionLife = TimeSpan.FromHours(12);
@@ -135,13 +136,17 @@ public sealed class AppDeviceServices(HubStores stores, DeviceRegistry registry,
     // ---------- device work and app control ----------
 
     /// <summary>Every device work answer carries the clean-up settings, the switched-off modules and the re-sync ask.</summary>
-    private async Task<JsonObject> WorkResponseAsync(string appVersion, CancellationToken ct) => new()
+    private async Task<JsonObject> WorkResponseAsync(string appVersion, CancellationToken ct, string company = "")
     {
-        ["Success"] = false, ["ErrorCode"] = "", ["Message"] = "", ["Stored"] = 0, ["Held"] = null,
-        // HSMobileOpsCleanupSetup is not kept in the hub: the app's own defaults.
-        ["DeviceCleanup"] = true, ["FinishedJournalDays"] = 7, ["OrderHistoryDays"] = 30, ["OldWorkDays"] = 30,
-        ["Items"] = new JsonArray(), ["DisabledModules"] = await DisabledModulesAsync(appVersion, ct), ["FullResyncAfterUtc"] = "",
-    };
+        // The company's clean-up settings for the handhelds (portal, Admin > Clean-up).
+        var (on, journals, orders, work) = cleanup is null ? (true, 7, 30, 30) : await cleanup.DeviceSettingsAsync(company, ct);
+        return new()
+        {
+            ["Success"] = false, ["ErrorCode"] = "", ["Message"] = "", ["Stored"] = 0, ["Held"] = null,
+            ["DeviceCleanup"] = on, ["FinishedJournalDays"] = journals, ["OrderHistoryDays"] = orders, ["OldWorkDays"] = work,
+            ["Items"] = new JsonArray(), ["DisabledModules"] = await DisabledModulesAsync(appVersion, ct), ["FullResyncAfterUtc"] = "",
+        };
+    }
 
     /// <summary>HSMobileOpsModuleSwitch::disabledFor: switched off for every version (AppVersions blank) or for this one.</summary>
     public async Task<JsonArray> DisabledModulesAsync(string appVersion, CancellationToken ct)
@@ -160,7 +165,7 @@ public sealed class AppDeviceServices(HubStores stores, DeviceRegistry registry,
 
     public async Task<JsonObject> SyncWorkAsync(Req r, string sessionDevice, CancellationToken ct)
     {
-        var response = await WorkResponseAsync(r.S("AppVersion"), ct);
+        var response = await WorkResponseAsync(r.S("AppVersion"), ct, r.Company);
         var deviceId = OwnDevice(r.S("DeviceId"), sessionDevice);
         if (!WorkRequestOk(r, deviceId))
         {
@@ -183,7 +188,7 @@ public sealed class AppDeviceServices(HubStores stores, DeviceRegistry registry,
 
     public async Task<JsonObject> ListWorkAsync(Req r, string sessionDevice, CancellationToken ct)
     {
-        var response = await WorkResponseAsync(r.S("AppVersion"), ct);
+        var response = await WorkResponseAsync(r.S("AppVersion"), ct, r.Company);
         var deviceId = OwnDevice(r.S("DeviceId"), sessionDevice);
         if (!WorkRequestOk(r, deviceId))
         {
@@ -202,7 +207,7 @@ public sealed class AppDeviceServices(HubStores stores, DeviceRegistry registry,
 
     public async Task<JsonObject> AppControlAsync(Req r, CancellationToken ct)
     {
-        var response = await WorkResponseAsync(r.S("AppVersion"), ct);
+        var response = await WorkResponseAsync(r.S("AppVersion"), ct, r.Company);
         response["Success"] = true;
         return response;
     }

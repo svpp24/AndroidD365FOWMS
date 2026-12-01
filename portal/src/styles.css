@@ -429,3 +429,13 @@ td .cid{font-size:14px;font-weight:600;color:var(--sec)}
   body.printing .qrbox{width:300px;border:0}
   body.printing .mono{font-size:11px}
 }
+
+/* Hub user form: the stores to pick (several), and the "same as personnel number" tick. */
+.picklist{max-height:280px;overflow-y:auto;border:1px solid var(--line);background:var(--field);margin-top:8px}
+.picklist .pick{display:grid;grid-template-columns:auto auto 1fr;gap:12px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);cursor:pointer;font-weight:400}
+.picklist .pick:hover{background:var(--hover)}
+.picklist .pick span{overflow-wrap:anywhere}
+.check{display:flex;gap:8px;align-items:center;margin-top:6px;font-weight:400}
+
+/* The header's store filter: next to the company, on the dark bar. */
+.hdr .storepick{height:32px;margin-left:8px;padding:0 28px 0 10px;background:var(--hdrHover);color:var(--hdrT);border:1px solid var(--hdrSep);font:inherit;font-size:14px;width:auto;max-width:none;flex-shrink:0}

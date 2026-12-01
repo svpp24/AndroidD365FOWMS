@@ -63,6 +63,13 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.
     new HsMobileOps.TokenFunction.Counting.D365Counting(sp.GetRequiredService<Lazy<TokenService>>().Value),
     sp.GetRequiredService<ILoggerFactory>().CreateLogger("Counts"),
     events: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Push.PushService>>().Value)));
+// Clean-up (moved from D365FO): daily, per company; settings in the portal.
+builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Cleanup.CleanupService>(() => new HsMobileOps.TokenFunction.Cleanup.CleanupService(
+    new HsMobileOps.TokenFunction.Counting.TableCountStore(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)),
+    sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountService>>().Value,
+    sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.HubStores>>().Value,
+    new HsMobileOps.TokenFunction.Cleanup.D365Cleanup(() => sp.GetRequiredService<Lazy<TokenService>>().Value),
+    sp.GetRequiredService<ILoggerFactory>().CreateLogger("Cleanup"))));
 // The portal (phase 3): its sessions are signed with a key derived from SESSION_KEY, so a device
 // session can't be used as a portal cookie, or the other way round.
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Portal.PortalApi>(() =>
@@ -75,7 +82,8 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Portal.Po
         new HsMobileOps.TokenFunction.Counting.TableCountStore(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)),
         new SessionTokens(portalKey),
         () => sp.GetRequiredService<Lazy<TokenService>>().Value.DefaultResource,
-        hub: Hub(sp), sku: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Sku.SkuCache>>().Value);
+        hub: Hub(sp), sku: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Sku.SkuCache>>().Value,
+        cleanup: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Cleanup.CleanupService>>().Value);
 }));
 // The item sync cache (phase 4a): snapshot files and change pages kept in the hsmo-sku container.
 builder.Services.AddHttpClient("sku", c => c.Timeout = TimeSpan.FromSeconds(200));
@@ -113,5 +121,6 @@ static HsMobileOps.TokenFunction.Hub.AppApi AppApi(IServiceProvider sp)
     var d365 = sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.ID365Hub>>().Value;
     return new HsMobileOps.TokenFunction.Hub.AppApi(
         new HsMobileOps.TokenFunction.Hub.AppUserServices(sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Users.UserDirectory>>().Value, registry, d365, stores),
-        new HsMobileOps.TokenFunction.Hub.AppDeviceServices(stores, registry, d365, sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.WorkBook>>().Value));
+        new HsMobileOps.TokenFunction.Hub.AppDeviceServices(stores, registry, d365, sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.WorkBook>>().Value,
+            cleanup: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Cleanup.CleanupService>>().Value));
 }

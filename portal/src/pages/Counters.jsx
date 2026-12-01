@@ -7,7 +7,7 @@ const OPEN = ['Draft', 'Counting', 'WaitingForRecounts', 'ToReview', 'Accepted']
 const MAX_COUNTS = 30
 
 // Who counted what in the open counts: the bins of each open count (one call per count).
-export default function Counters({ company }) {
+export default function Counters({ company, store }) {
   const q = useLoad(async () => {
     const all = (await api.counts(company)).filter((c) => OPEN.includes(c.state))
     const open = all.slice(0, MAX_COUNTS)
@@ -24,11 +24,11 @@ export default function Counters({ company }) {
   }, [company], { refreshMs: 20000 })
 
   return (<><h1>Counters</h1>
-    <Loaded q={q}>{({ rows, more }) => (<>
+    <Loaded q={q}>{({ rows: allRows, more }) => { const rows = allRows.filter((r) => !store || r.store === store); return (<>
       <div className="card scroll"><table><thead><tr><th>Counter</th><th>Count</th><th>Bin</th><th>Handheld</th><th>When</th><th>State</th></tr></thead><tbody>
         {rows.map((r) => <tr key={r.key}><td>{r.who}</td><td>{r.count}</td><td>{r.bin}{r.n > 1 ? ` (v${r.n})` : ''}</td><td>{r.device || '—'}</td><td>{r.now ? 'now' : when(r.at)}</td><td>{r.now ? <span className="st teal">Counting</span> : <span className="st green">Submitted</span>}</td></tr>)}
         {!rows.length && <tr><td colSpan="6" className="empty">Nobody yet.</td></tr>}
       </tbody></table></div>
       {more > 0 && <p className="note">Showing the newest {MAX_COUNTS} open counts; {more} more are not shown.</p>}
-    </>)}</Loaded></>)
+    </>) }}</Loaded></>)
 }

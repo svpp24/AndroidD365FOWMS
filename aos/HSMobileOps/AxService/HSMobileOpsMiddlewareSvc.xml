@@ -6,6 +6,10 @@
 	<Namespace>http://schemas.hs.com/mobileops</Namespace>
 	<ServiceOperations>
 		<AxServiceOperation>
+			<Name>cleanUp</Name>
+			<Method>cleanUp</Method>
+		</AxServiceOperation>
+		<AxServiceOperation>
 			<Name>licenceStatus</Name>
 			<Method>licenceStatus</Method>
 		</AxServiceOperation>

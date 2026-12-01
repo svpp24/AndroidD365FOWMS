@@ -138,7 +138,7 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
         if (portal.Count == 0)
         {
             await store.SaveStateAsync(id, state, ct);
-            return new(null, "NO_PORTAL_ACCESS", "This user does not have portal access. Ask your administrator to tick Portal access on your Hub user.");
+            return new(null, "NO_PORTAL_ACCESS", "This user does not have portal access. Ask your administrator to turn on Portal access for you in Users.");
         }
         if (portal.All(u => u.MustChangePassword))
         {
@@ -214,6 +214,10 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
         : "";
 
     public Task<IReadOnlyList<HubUser>> ListAsync(string company, CancellationToken ct) => store.ListAsync(company.ToUpperInvariant(), ct);
+
+    /// <summary>Every company that has users (the daily clean-up runs for each).</summary>
+    public async Task<IReadOnlyList<string>> CompaniesAsync(CancellationToken ct) =>
+        (await store.ListAsync("*", ct)).Select(u => u.Company.ToUpperInvariant()).Distinct().ToList();
     public Task<SignInState> StateAsync(string userId, CancellationToken ct) => store.GetStateAsync(userId.Trim(), ct);
 }
 
@@ -239,7 +243,7 @@ public sealed class MemoryUserStore : IUserStore
         Task.FromResult<IReadOnlyList<HubUser>>(_users.Where(k => k.Key.Item2 == userId.ToUpperInvariant()).Select(k => k.Value).ToList());
 
     public Task<IReadOnlyList<HubUser>> ListAsync(string company, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<HubUser>>(_users.Values.Where(u => u.Company == company).ToList());
+        Task.FromResult<IReadOnlyList<HubUser>>(_users.Values.Where(u => company == "*" || u.Company == company).ToList());
 
     public Task<SignInState> GetStateAsync(string userId, CancellationToken ct) => Task.FromResult(_state.GetValueOrDefault(userId) ?? new SignInState());
     public Task SaveStateAsync(string userId, SignInState state, CancellationToken ct) { _state[userId] = state; return Task.CompletedTask; }
@@ -291,7 +295,8 @@ public sealed class TableUserStore : IUserStore
     public async Task<IReadOnlyList<HubUser>> ListAsync(string company, CancellationToken ct)
     {
         var list = new List<HubUser>();
-        await foreach (var e in _users.QueryAsync<TableEntity>(TableClient.CreateQueryFilter($"PartitionKey eq {company}"), cancellationToken: ct))
+        // "*": every company.
+        await foreach (var e in _users.QueryAsync<TableEntity>(company == "*" ? null : TableClient.CreateQueryFilter($"PartitionKey eq {company}"), cancellationToken: ct))
             list.Add(JsonSerializer.Deserialize<HubUser>(e.GetString("Json"), Json)!);
         return list;
     }

@@ -13,7 +13,7 @@ import Overlap from './pages/Overlap.jsx'
 import Journal from './pages/Journal.jsx'
 import Counters from './pages/Counters.jsx'
 import LogPage from './pages/LogPage.jsx'
-import { Setup, StoresPage, StatusPage } from './pages/Admin.jsx'
+import { CleanupPage, Setup, StoresPage, StatusPage } from './pages/Admin.jsx'
 import { DevicesPage, DevicePage, SetupCodesPage, LicencePage } from './pages/Devices.jsx'
 import { HubUsersPage } from './pages/HubUsers.jsx'
 import { MenusPage } from './pages/Menus.jsx'
@@ -21,18 +21,18 @@ import { FeedbackPage, FailedPostingsPage, DeviceHealthPage, ItemSyncPage } from
 
 const PAGES = {
   overview: Overview, counts: CountsPage, new: NewCount, count: CountPage, queue: Queue, review: Review, bin: BinVersions,
-  overlap: Overlap, journal: Journal, counters: Counters, log: LogPage, setup: Setup, stores: StoresPage, users: HubUsersPage, status: StatusPage,
+  overlap: Overlap, journal: Journal, counters: Counters, log: LogPage, setup: Setup, cleanup: CleanupPage, stores: StoresPage, users: HubUsersPage, status: StatusPage,
   devices: DevicesPage, device: DevicePage, codes: SetupCodesPage, licence: LicencePage, menus: MenusPage,
   feedback: FeedbackPage, failed: FailedPostingsPage, health: DeviceHealthPage, itemsync: ItemSyncPage,
 }
-const ADMIN_PAGES = ['setup', 'stores', 'users', 'status', 'devices', 'device', 'codes', 'licence', 'menus', 'failed', 'health', 'itemsync']
+const ADMIN_PAGES = ['setup', 'cleanup', 'stores', 'users', 'status', 'devices', 'device', 'codes', 'licence', 'menus', 'failed', 'health', 'itemsync']
 // Home-row menu, grouped as in the portal mock: [caption, [[page, label, icon, badge key, admin only]]].
 const NAV = [
   ['Counting', [['overview', 'Overview', 'home'], ['counts', 'Counts', 'count', 'open'], ['queue', 'To review', 'review', 'toReview'], ['counters', 'Counters', 'users'], ['log', 'Count log', 'log']]],
   ['Operations', [['failed', 'Failed postings', 'alert', 'failed', true], ['feedback', 'Feedback', 'msg', 'feedback']]],
   ['Devices', [['devices', 'Devices', 'phone', 'devices', true], ['codes', 'Setup codes', 'qr', 'codes', true], ['health', 'Device health', 'pulse', null, true], ['itemsync', 'Item sync', 'sync', null, true]]],
-  ['People', [['users', 'Hub users', 'users', 'users', true], ['menus', 'Menus and switches', 'menu', null, true]]],
-  ['Admin', [['setup', 'Count setup', 'gear', null, true], ['stores', 'Stores', 'store', null, true], ['licence', 'Licence', 'key', null, true], ['status', 'System status', 'pulse', null, true]]],
+  ['People', [['users', 'Users', 'users', 'users', true], ['menus', 'Menus and switches', 'menu', null, true]]],
+  ['Admin', [['setup', 'Count setup', 'gear', null, true], ['cleanup', 'Clean-up', 'trash', null, true], ['stores', 'Stores', 'store', null, true], ['licence', 'Licence', 'key', null, true], ['status', 'System status', 'pulse', null, true]]],
 ]
 const count = (p, f) => p.then((r) => (Array.isArray(r) ? r.filter(f).length : undefined)).catch(() => undefined)
 const COMPANY_KEY = 'countControl.company'
@@ -117,6 +117,16 @@ export default function App() {
   }, [user?.userId, company, adminHere], { refreshMs: 120000 })
   // The company's counts: the nav badge, overview and queue. Refreshed every 20 s while visible.
   const counts = useLoad(() => (user && company ? api.counts(company) : Promise.resolve([])), [user?.userId, company], { refreshMs: 20000 })
+  // The store filter (user, 1 Dec 2026): one choice in the header, every page with store data follows it.
+  const storeList = useLoad(async () => {
+    if (!user || !company) return []
+    const ids = (await api.stores(company).catch(() => [])).map((s) => s.id)
+    const names = user.companies?.[company]?.admin ? await api.warehouses(company).catch(() => []) : []
+    return ids.map((id) => ({ id, name: names.find((w) => w.id.toUpperCase() === id.toUpperCase())?.name || '' }))
+  }, [user?.userId, company])
+  const [storeSel, setStoreSel] = useState('')
+  useEffect(() => { setStoreSel(company ? store.get(`hsmo-store-${company}`) || '' : '') }, [company])
+  const pickStore = (s) => { setStoreSel(s); if (company) store.set(`hsmo-store-${company}`, s) }
 
   // Tablet and phone: the nav is a scrolling tab strip; keep the current page's tab in view.
   useEffect(() => {
@@ -133,7 +143,11 @@ export default function App() {
   const allStores = access.stores?.includes('*')
   const page = ADMIN_PAGES.includes(route.page) && !isAdmin ? 'overview' : route.page
   const Page = PAGES[page] || PAGES.overview
-  const list = counts.data || []
+  // A remembered store no longer in the list: all stores.
+  const storeIds = (storeList.data || []).map((s) => s.id)
+  const storeOn = storeSel && storeIds.includes(storeSel) ? storeSel : ''
+  const shownCounts = storeOn && counts.data ? { ...counts, data: counts.data.filter((c) => c.store === storeOn) } : counts
+  const list = shownCounts.data || []
   const toReview = list.filter((c) => c.state === 'ToReview').length
 
   const signOut = async () => {
@@ -142,7 +156,7 @@ export default function App() {
     go('overview')
   }
 
-  const ctx = { user, company, isAdmin, access, counts, go, say, run, route }
+  const ctx = { user, company, isAdmin, access, counts: shownCounts, store: storeOn, go, say, run, route }
   const on = (p) => page === p || (p === 'counts' && ['count', 'new', 'journal'].includes(page)) || (p === 'queue' && ['review', 'bin', 'overlap'].includes(page)) || (p === 'devices' && page === 'device')
   // Left nav links (Carbon): icon, label, the count on the right in Plex Mono; an urgent count is a red pill.
   const HOT = ['toReview', 'failed']
@@ -161,6 +175,13 @@ export default function App() {
       <header className="hdr">
         <span className="prod">Inventory hub <span>Control center</span></span>
         <CompanyPicker user={user} company={company} onPick={setCompany} />
+        {storeIds.length > 1 && (
+          <select className="storepick" value={storeOn} onChange={(e) => pickStore(e.target.value)} aria-label="Store">
+            <option value="">All stores</option>
+            {/* The whole name, never cut: on a phone the ID alone (the list is the browser's own). */}
+            {(storeList.data || []).map((s) => <option key={s.id} value={s.id}>{s.name && window.innerWidth >= 700 ? `${s.id} · ${s.name}` : s.id}</option>)}
+          </select>
+        )}
         <div className="user">
           <div className="who"><b>{user.name} · {user.userId}</b><small>{isAdmin ? 'Admin · ' : ''}{allStores ? 'all stores' : (access.stores || []).join(', ') || 'no stores'}</small></div>
           <button className="signout" onClick={signOut} title="Sign out"><span className="lbl">Sign out</span><Icon name="out" size={16} /></button>

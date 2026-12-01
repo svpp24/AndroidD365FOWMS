@@ -27,7 +27,7 @@ function access(u) {
   return a.join(' · ') || 'Worker'
 }
 
-export function HubUsersPage({ company, run }) {
+export function HubUsersPage({ company, run, store }) {
   const q = useLoad(async () => {
     const [users, menus, stores] = await Promise.all([api.users(company), api.menus(company).catch(() => []), api.stores(company).catch(() => [])])
     return { users, menus, stores }
@@ -39,10 +39,11 @@ export function HubUsersPage({ company, run }) {
   const pick = (id) => { setSel(id); setTimeout(() => panel.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 30) }
 
   return (<>
-    <PageHead caption={`${company} · people`} title="Hub users">
-      <button className="btn o" onClick={() => pick('')}><Icon name="plus" size={18} /> New Hub user</button>
+    <PageHead caption={`${company} · people`} title="Users">
+      <button className="btn o" onClick={() => pick('')}><Icon name="plus" size={18} /> New user</button>
     </PageHead>
-    <Loaded q={q}>{({ users, menus, stores }) => {
+    <Loaded q={q}>{({ users: everyUser, menus, stores }) => {
+      const users = everyUser.filter((u) => !store || whs(u).some((w) => w.id === store))
       const n = { active: users.filter((u) => u.active !== false).length, locked: users.filter(isLocked).length, inactive: users.filter((u) => u.active === false).length, portal: users.filter((u) => u.portalAccess || u.portalAdmin).length }
       const s = search.trim().toLowerCase()
       const list = users
@@ -67,7 +68,7 @@ export function HubUsersPage({ company, run }) {
                     <div className="note">{u.lastSignIn ? `Signed in ${when(u.lastSignIn)}` : 'Never signed in'}</div></td>
                 </tr>
               ))}
-              {!list.length && <tr><td colSpan="4" className="empty">{users.length ? 'No users match.' : 'No Hub users yet.'}</td></tr>}
+              {!list.length && <tr><td colSpan="4" className="empty">{users.length ? 'No users match.' : 'No users yet.'}</td></tr>}
             </tbody></table></div>
           </div>
           <div ref={panel}>
@@ -84,24 +85,32 @@ export function HubUsersPage({ company, run }) {
 function UserPanel({ company, run, user, isNew, menus, stores, onSaved, onClose, reload }) {
   const [u, setU] = useState(() => ({ ...BLANK, ...user, warehouses: whs(user) }))
   const [pin, setPin] = useState({ pin: '', again: '' })
-  const [addWh, setAddWh] = useState('')
+  // D365FO's workers and the company's stores (warehouses, named by their store when one uses them).
+  const workers = useLoad(() => api.workers(company).catch(() => []), [company])
+  const choices = useLoad(() => api.warehouses(company).catch(() => []), [company])
+  const [sameId, setSameId] = useState(isNew)
+  const [whFilter, setWhFilter] = useState('')
   const [busy, setBusy] = useState(false)
   const [dialog, setDialog] = useState('')
   const set = (k, v) => setU((x) => ({ ...x, [k]: v }))
   const locked = !isNew && isLocked(user)
   const known = new Set(u.warehouses.map((w) => w.id))
+  const workerList = workers.data || []
+  const worker = workerList.find((w) => w.personnelNumber.toUpperCase() === (u.personnelNumber || '').trim().toUpperCase())
+  // A personnel number picked: the name is the worker's; with "same as personnel number", so is the user ID.
+  const pickPersonnel = (value) => setU((x) => {
+    const w = workerList.find((k) => k.personnelNumber.toUpperCase() === value.trim().toUpperCase())
+    return { ...x, personnelNumber: value, ...(w ? { name: w.name } : {}), ...(isNew && sameId ? { userId: value.trim().toUpperCase().slice(0, 20) } : {}) }
+  })
+  const toggleSame = (on) => { setSameId(on); if (on) set('userId', (u.personnelNumber || '').trim().toUpperCase().slice(0, 20)) }
 
-  const addWarehouse = () => {
-    const id = addWh.trim().toUpperCase()
-    if (!id || known.has(id)) { setAddWh(''); return }
-    set('warehouses', [...u.warehouses, { id, default: u.warehouses.length === 0 }])
-    setAddWh('')
-  }
-  const removeWarehouse = (id) => {
+  const toggleWarehouse = (id, on) => {
+    if (on) { if (!known.has(id)) set('warehouses', [...u.warehouses, { id, default: u.warehouses.length === 0 }]); return }
     const rest = u.warehouses.filter((w) => w.id !== id)
     if (rest.length && !rest.some((w) => w.default)) rest[0] = { ...rest[0], default: true }
     set('warehouses', rest)
   }
+  const storeName = (id) => (choices.data || []).find((s) => s.id.toUpperCase() === id.toUpperCase())?.name || ''
   const makeDefault = (id) => set('warehouses', u.warehouses.map((w) => ({ ...w, default: w.id === id })))
 
   const pinOk = !isNew || (pin.pin && pin.pin === pin.again)
@@ -120,15 +129,21 @@ function UserPanel({ company, run, user, isNew, menus, stores, onSaved, onClose,
   return (
     <div className="card">
       <header>
-        <h2>{isNew ? 'New Hub user' : `${user.userId} · ${user.name}`}</h2>
+        <h2>{isNew ? 'New user' : `${user.userId} · ${user.name}`}</h2>
         {!isNew && (user.active === false ? <span className="st grey">Inactive</span> : locked ? <span className="st red">Locked</span> : <span className="st green">Active</span>)}
         <button className="btn sm icononly hdrend" onClick={onClose} aria-label="Close"><Icon name="x" size={18} /></button>
       </header>
       <div className="pad">
         <div className="form two">
-          <label>User ID<input value={u.userId} onChange={(e) => set('userId', e.target.value)} disabled={!isNew} maxLength={20} /></label>
-          <label>Name<input value={u.name} onChange={(e) => set('name', e.target.value)} maxLength={60} /></label>
-          <label>Personnel number<input value={u.personnelNumber || ''} onChange={(e) => set('personnelNumber', e.target.value)} maxLength={25} /></label>
+          <label>Personnel number<input list="workerlist" value={u.personnelNumber || ''} onChange={(e) => pickPersonnel(e.target.value)} maxLength={25}
+            placeholder={workers.loading ? 'Loading workers…' : 'Search by number or name'} />
+            <datalist id="workerlist">{workerList.map((w) => <option key={w.personnelNumber} value={w.personnelNumber}>{w.name}</option>)}</datalist>
+            {u.personnelNumber && !worker && !workers.loading && <span className="note">Not a worker in D365FO.</span>}
+          </label>
+          <label>Name<input value={u.name} onChange={(e) => set('name', e.target.value)} maxLength={60} disabled={!!worker} title={worker ? 'From the worker in D365FO' : undefined} /></label>
+          <label>User ID<input value={u.userId} onChange={(e) => set('userId', e.target.value)} disabled={!isNew || sameId} maxLength={20} />
+            {isNew && <span className="check"><input type="checkbox" checked={sameId} onChange={(e) => toggleSame(e.target.checked)} /> Same as personnel number</span>}
+          </label>
           <label>Menu<select value={u.menuId || ''} onChange={(e) => set('menuId', e.target.value)}>
             <option value="">The default menu</option>
             {menus.map((m) => <option key={m.menuId} value={m.menuId}>{m.name || m.menuId}{m.isDefault ? ' (default)' : ''}</option>)}
@@ -144,21 +159,26 @@ function UserPanel({ company, run, user, isNew, menus, stores, onSaved, onClose,
         <div className="caption mt">Flags</div>
         <div className="flags">{FLAGS.map(([k, l, note]) => <Switch key={k} on={u[k]} label={l} note={note} onChange={(v) => set(k, v)} />)}</div>
 
-        <div className="caption mt">Stores</div>
-        <div className="whs">
+        <div className="caption mt">Stores{u.warehouses.length ? ` · ${u.warehouses.length} selected` : ''}</div>
+        {u.warehouses.length > 0 && <div className="whs">
           {u.warehouses.map((w) => (
             <div key={w.id} className={`wh ${w.default ? 'def' : ''}`}>
-              <Chip>{w.id}</Chip>
+              <Chip>{w.id}</Chip>{storeName(w.id) && <span>{storeName(w.id)}</span>}
               <label className="radio"><input type="radio" name="defwh" checked={!!w.default} onChange={() => makeDefault(w.id)} /> Default</label>
-              <button className="btn sm icononly" onClick={() => removeWarehouse(w.id)} aria-label={`Remove ${w.id}`}><Icon name="x" size={16} /></button>
             </div>
           ))}
-          {!u.warehouses.length && <p className="note">No stores yet.</p>}
-        </div>
-        <div className="acts mt">
-          <input list="whlist" placeholder="Store, e.g. AAC" value={addWh} onChange={(e) => setAddWh(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addWarehouse() }} aria-label="Store to add" />
-          <datalist id="whlist">{stores.filter((s) => !known.has(s.id)).map((s) => <option key={s.id} value={s.id} />)}</datalist>
-          <button className="btn" onClick={addWarehouse} disabled={!addWh.trim()}>Add store</button>
+        </div>}
+        <input className="mt" placeholder="Search stores" value={whFilter} onChange={(e) => setWhFilter(e.target.value)} aria-label="Search stores" />
+        <div className="picklist">
+          {(choices.data || []).filter((s) => !whFilter.trim() || `${s.id} ${s.name}`.toLowerCase().includes(whFilter.trim().toLowerCase())).map((s) => (
+            <label key={s.id} className="pick"><input type="checkbox" checked={known.has(s.id)} onChange={(e) => toggleWarehouse(s.id, e.target.checked)} />
+              <b>{s.id}</b><span>{s.name}</span></label>
+          ))}
+          {choices.loading && <p className="note pad">Loading stores…</p>}
+          {!choices.loading && !(choices.data || []).length && <p className="note pad">No warehouses from D365FO.</p>}
+          {u.warehouses.filter((w) => !(choices.data || []).some((s) => s.id === w.id)).map((w) => (
+            <label key={w.id} className="pick"><input type="checkbox" checked onChange={() => toggleWarehouse(w.id, false)} /><b>{w.id}</b><span className="note">not in D365FO</span></label>
+          ))}
         </div>
 
         <div className="acts mt2">

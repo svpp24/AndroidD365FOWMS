@@ -76,11 +76,6 @@
 							<Name>HSMobileOpsProcessSetup</Name>
 							<MenuItemName>HSMobileOpsProcessSetup</MenuItemName>
 						</AxMenuElement>
-						<AxMenuElement xmlns=""
-							i:type="AxMenuElementMenuItem">
-							<Name>HSMobileOpsCleanupSetup</Name>
-							<MenuItemName>HSMobileOpsCleanupSetup</MenuItemName>
-						</AxMenuElement>
 					</Elements>
 				</AxMenuElement>
 				<AxMenuElement xmlns=""

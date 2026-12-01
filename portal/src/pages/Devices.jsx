@@ -49,7 +49,7 @@ function LicenceMeter({ lic, devices }) {
 
 // ---------------- Devices ----------------
 
-export function DevicesPage({ company, go, run }) {
+export function DevicesPage({ company, go, run, store }) {
   const q = useLoad(async () => {
     const [devices, lic] = await Promise.all([api.devices(company), api.licence(company).catch(() => null)])
     return { devices, lic }
@@ -62,7 +62,8 @@ export function DevicesPage({ company, go, run }) {
     <PageHead caption={`${company} · admin`} title="Devices">
       <button className="btn o" onClick={() => setNewCode(true)}><Icon name="plus" size={18} /> New setup code</button>
     </PageHead>
-    <Loaded q={q}>{({ devices, lic }) => {
+    <Loaded q={q}>{({ devices: everyDevice, lic }) => {
+      const devices = everyDevice.filter((d) => !store || d.lastWarehouse === store)
       const newest = newestVersion(devices)
       const rows = devices.map((d) => ({ d, s: deviceState(d, newest) }))
       const n = (k) => rows.filter((r) => (k === 'active' ? r.d.active : r.s[0] === k)).length

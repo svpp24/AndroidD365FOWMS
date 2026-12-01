@@ -134,6 +134,10 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
                 ("failed-postings", "GET") => await FailedPostingsAsync(c, query.GetValueOrDefault("state"), ct),
                 ("failed-postings", "POST") when At(3) is "retry" or "cancel" => await PostingActionAsync(c, At(2), At(3) == "retry", ct),
                 ("device-health", "GET") => await HealthAsync(c, ct),
+                // The New Hub user form: personnel numbers to pick (D365FO workers) and the stores
+                // (warehouses, named by their store where one uses them).
+                ("workers", "GET") => Ok((await d365.WorkersAsync(ct)).Select(w => new { personnelNumber = w.PersonnelNumber, name = w.Name }).ToList()),
+                ("warehouses", "GET") => Ok((await d365.StoreChoicesAsync(c.Company, ct)).Select(s => new { id = s.Id, name = s.Name, isStore = s.IsStore }).ToList()),
                 _ => null,
             };
         }

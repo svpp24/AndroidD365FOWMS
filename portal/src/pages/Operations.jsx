@@ -6,7 +6,7 @@ import { FEEDBACK_STATUS, FEEDBACK_TYPE, ago, bytes, compareVersions, duration, 
 
 // ---------------- Feedback (any portal user) ----------------
 
-export function FeedbackPage({ company, run }) {
+export function FeedbackPage({ company, run, store }) {
   const q = useLoad(() => api.feedback(company), [company], { refreshMs: 60000 })
   const [filter, setFilter] = useState('open')
   const [type, setType] = useState('')
@@ -15,7 +15,8 @@ export function FeedbackPage({ company, run }) {
   const pick = (id) => { setSel(id); setTimeout(() => panel.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 30) }
   return (<>
     <PageHead caption={`${company} · operations`} title="Feedback" />
-    <Loaded q={q}>{(all) => {
+    <Loaded q={q}>{(everything) => {
+      const all = everything.filter((f) => !store || f.warehouse === store)
       const n = (k) => all.filter((f) => (k === 'open' ? ['New', 'InProgress'].includes(f.status) : f.status === k)).length
       const list = all
         .filter((f) => (filter === 'all' ? true : filter === 'open' ? ['New', 'InProgress'].includes(f.status) : f.status === filter))
@@ -83,7 +84,7 @@ function FeedbackDetail({ company, run, f, reload, onClose }) {
 
 // ---------------- Failed postings ----------------
 
-export function FailedPostingsPage({ company, run }) {
+export function FailedPostingsPage({ company, run, store }) {
   const q = useLoad(() => api.failedPostings(company), [company], { refreshMs: 60000 })
   const [ask, setAsk] = useState(null)
   const [busy, setBusy] = useState('')
@@ -97,7 +98,7 @@ export function FailedPostingsPage({ company, run }) {
   })
   return (<>
     <PageHead caption={`${company} · operations`} title="Failed postings"><button className="btn" onClick={q.reload}><Icon name="sync" size={18} /> Refresh</button></PageHead>
-    <Loaded q={q}>{(list) => (
+    <Loaded q={q}>{(everything) => ((list) => (
       <div className="card">
         <header><h2>Failed in D365FO's post queue</h2><span className="note">{list.length} posting{list.length === 1 ? '' : 's'}</span></header>
         <div className="scroll"><table><thead><tr><th>What</th><th>Store</th><th>From</th><th>When</th><th>D365FO said</th><th /></tr></thead><tbody>
@@ -117,18 +118,19 @@ export function FailedPostingsPage({ company, run }) {
           {!list.length && <tr><td colSpan="6" className="empty">No failed postings.</td></tr>}
         </tbody></table></div>
       </div>
-    )}</Loaded>
+    ))(everything.filter((p) => !store || p.warehouse === store))}</Loaded>
     <Confirm ask={ask} onClose={() => setAsk(null)} />
   </>)
 }
 
 // ---------------- Device health ----------------
 
-export function DeviceHealthPage({ company, go }) {
+export function DeviceHealthPage({ company, go, store }) {
   const q = useLoad(() => api.deviceHealth(company), [company], { refreshMs: 60000 })
   return (<>
     <PageHead caption={`${company} · devices`} title="Device health" />
-    <Loaded q={q}>{(list) => {
+    <Loaded q={q}>{(everything) => {
+      const list = everything.filter((d) => !store || d.warehouse === store)
       const age = (iso) => (iso ? (Date.now() - new Date(iso).getTime()) / 1000 : Infinity)
       const newest = list.reduce((m, d) => (d.appVersion && compareVersions(d.appVersion, m) > 0 ? d.appVersion : m), '')
       const old = (d) => newest && d.appVersion && compareVersions(d.appVersion, newest) < 0

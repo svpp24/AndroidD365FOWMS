@@ -95,6 +95,9 @@ public class PortalTests
         await w.Counts.CreateAsync("r", "BSP", "S0117", CountTypes.Blind, "", "", null, [new BinInput("X1")], true, new Actor("HO", "Portal"), default);
         Assert.Single((await w.Call("GET", "counts")).Body!.AsArray());
         Assert.Equal(404, (await w.Call("GET", "counts/S0117-C-0001")).Status);
+        // Not an admin (user, 1 Dec 2026): only their own store anywhere - the store list and the count log too.
+        Assert.Equal(["S0104"], (await w.Call("GET", "stores")).Body!.AsArray().Select(x => x!["id"]!.GetValue<string>()));
+        Assert.All((await w.Call("GET", "log")).Body!.AsArray(), e => Assert.StartsWith("S0104-", e!["countId"]!.GetValue<string>()));
         // Portal access taken away: the next call is refused.
         var u = (await w.Users.GetAsync("BSP", "SAHMED", default))!;
         u.PortalAccess = false;

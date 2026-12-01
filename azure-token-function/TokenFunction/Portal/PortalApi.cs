@@ -20,7 +20,7 @@ public sealed record PortalRequest(string Method, string Path, IReadOnlyDictiona
 public sealed record PortalAnswer(int Status, IReadOnlyDictionary<string, string> Headers, byte[] Body);
 
 public sealed class PortalApi(UserDirectory users, CountService counts, ICountStore store, SessionTokens sessions, Func<string> defaultResource,
-    Func<DateTimeOffset>? clock = null, HubAdmin? hub = null, Sku.SkuCache? sku = null)
+    Func<DateTimeOffset>? clock = null, HubAdmin? hub = null, Sku.SkuCache? sku = null, Cleanup.CleanupService? cleanup = null)
 {
     public const string CookieName = "hsmo_portal";
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(8);
@@ -254,6 +254,18 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             {
                 var scope = (JsonNode.Parse(req.Body.Length == 0 ? "{}" : req.Body) as JsonObject)?["scope"]?.ToString() ?? "";
                 return Ok((object?)await sku.RefreshAsync(defaultResource(), c.Company, scope.Trim().ToUpperInvariant(), ct) ?? new { });
+            }
+            // Clean-up (moved from D365FO, 1 Dec 2026): what is kept, for how long, and Run now.
+            case "cleanup" when m == "GET" && cleanup is not null:
+                return Ok(await cleanup.SetupAsync(c.Company, ct));
+            case "cleanup" when m == "POST" && At(2) == "run" && cleanup is not null:
+                return Ok(new { result = await cleanup.RunAsync(c.Company, ct) });
+            case "cleanup" when m == "POST" && p.Length == 2 && cleanup is not null:
+            {
+                var s = JsonSerializer.Deserialize<Cleanup.CleanupSetup>(req.Body, Json) ?? throw new JsonException();
+                if (s.Problem() is { } problem) return Fail(400, "INVALID_REQUEST", problem);
+                await cleanup.SaveAsync(c.Company, s, ct);
+                return Ok(new { });
             }
             case "setup" when m == "GET":
                 return Ok(await Setup(c.Company, ct));

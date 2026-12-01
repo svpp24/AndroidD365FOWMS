@@ -31,6 +31,12 @@ public interface ICountStore
 
     Task AddLogAsync(string company, string countId, LogEntry entry, CancellationToken ct);
     Task<IReadOnlyList<LogEntry>> GetLogAsync(string company, string countId, CancellationToken ct);
+
+    /// <summary>A company's named setting (JSON), e.g. CLEANUP; null when never saved.</summary>
+    Task<string?> GetSettingAsync(string company, string name, CancellationToken ct);
+    Task SaveSettingAsync(string company, string name, string json, CancellationToken ct);
+    /// <summary>The count and everything of it: bins, every version's lines, the log (the clean-up's job).</summary>
+    Task DeleteCountAsync(string company, string countId, CancellationToken ct);
 }
 
 public sealed class MemoryCountStore : ICountStore
@@ -41,7 +47,31 @@ public sealed class MemoryCountStore : ICountStore
     private readonly Dictionary<string, Dictionary<string, (string Json, string ETag)>> _bins = [];
     private readonly Dictionary<string, List<CountLine>> _lines = [];
     private readonly Dictionary<string, List<LogEntry>> _log = [];
+    private readonly Dictionary<string, string> _settings = [];
     private int _etag;
+
+    public Task<string?> GetSettingAsync(string company, string name, CancellationToken ct)
+    {
+        lock (_gate) return Task.FromResult(_settings.GetValueOrDefault($"{company}|{name}"));
+    }
+
+    public Task SaveSettingAsync(string company, string name, string json, CancellationToken ct)
+    {
+        lock (_gate) _settings[$"{company}|{name}"] = json;
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteCountAsync(string company, string countId, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            _counts.Remove($"{company}|{countId}");
+            _bins.Remove($"{company}|{countId}");
+            _log.Remove($"{company}|{countId}");
+            foreach (var k in _lines.Keys.Where(k => k.StartsWith($"{company}|{countId}|", StringComparison.Ordinal)).ToList()) _lines.Remove(k);
+        }
+        return Task.CompletedTask;
+    }
 
     private static T Copy<T>(T x) => System.Text.Json.JsonSerializer.Deserialize<T>(System.Text.Json.JsonSerializer.Serialize(x))!;
     private string NewETag() => (++_etag).ToString();
