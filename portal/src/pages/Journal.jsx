@@ -45,6 +45,11 @@ export default function Journal({ company, route, go, run }) {
             const notRead = ls.filter((l) => !l.notFound && (l.onHand === null || l.onHand === undefined)).length
             // A cycle count's chosen items nobody found: in the journal as 0 (D365FO spreads it over the item's stock).
             const notFound = ls.filter((l) => l.notFound)
+            // An item counted by batch also gets a 0 on the item alone: its other stock here. Only the rest were not found at all.
+            const countedItems = new Set(ls.filter((l) => !l.notFound).map((l) => l.itemId.toUpperCase()))
+            const missing = notFound.filter((l) => !countedItems.has(l.itemId.toUpperCase()))
+            const otherStock = notFound.filter((l) => countedItems.has(l.itemId.toUpperCase()))
+            const ids = (list) => <p className="code">{list.slice(0, 200).map((l, i) => <span key={keyOf(l)}>{i ? ', ' : ''}<span className="iid">{l.itemId}</span></span>)}{list.length > 200 ? ` … and ${list.length - 200} more` : ''}</p>
             const bins = (x) => (Array.isArray(x) ? x.join(', ') : x || '')
             return (<>
               <div className="scroll"><table><thead><tr><th>Item</th><th className="num">Counted</th><th className="num">On-hand</th><th className="num">Variance</th><th className="num">Unit cost</th><th className="num">Counted value</th><th className="num">On-hand value</th><th className="num">Variance value</th></tr></thead><tbody>
@@ -68,9 +73,12 @@ export default function Journal({ company, route, go, run }) {
                 })()}
               </tbody></table></div>
               <p className="note pad">{ls.length - notFound.length} line(s) · {variance.length} with variance{notRead ? ` · ${notRead} without on-hand` : ''}</p>
-              {notFound.length > 0 && <div className="pad"><h3>Not found: counted as 0 · {notFound.length}</h3>
-                <p className="note">Items of this cycle count nobody found. Each goes to the journal as 0, so D365FO's on-hand of it here becomes 0 (batches counted on their own keep their count).</p>
-                <p className="code">{notFound.slice(0, 200).map((l, i) => <span key={keyOf(l)}>{i ? ', ' : ''}<span className="iid">{l.itemId}</span></span>)}{notFound.length > 200 ? ` … and ${notFound.length - 200} more` : ''}</p></div>}
+              {missing.length > 0 && <div className="pad"><h3>Not found: counted as 0 · {missing.length}</h3>
+                <p className="note">Items of this cycle count nobody found. Each goes to the journal as 0, so D365FO's on-hand of it here becomes 0.</p>
+                {ids(missing)}</div>}
+              {otherStock.length > 0 && <div className="pad"><h3>Other stock counted as 0 · {otherStock.length}</h3>
+                <p className="note">Items counted by batch above. Their stock here in any batch not counted goes to the journal as 0; the batches counted keep their count.</p>
+                {ids(otherStock)}</div>}
             </>)
           }}</Loaded></div>
       </>)
