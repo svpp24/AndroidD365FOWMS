@@ -86,8 +86,6 @@ import com.d365fo.mobileops.presentation.modules.dataenquiry.PoOfTodayScreen
 import com.d365fo.mobileops.presentation.modules.cyclecounting.CountingCaptureScreen
 import com.d365fo.mobileops.presentation.modules.cyclecounting.CountingJournalListScreen
 import com.d365fo.mobileops.presentation.modules.cyclecounting.CountingScanScreen
-import com.d365fo.mobileops.presentation.modules.cyclecounting.supervisor.AccuracyReportScreen
-import com.d365fo.mobileops.presentation.modules.cyclecounting.supervisor.SupervisorVarianceScreen
 import com.d365fo.mobileops.presentation.modules.stepflow.OnHandEntryScreen
 import com.d365fo.mobileops.presentation.modules.stepflow.OnHandInquiryScreen
 import com.d365fo.mobileops.presentation.modules.transfer.TransferEntryScreen
@@ -169,8 +167,6 @@ object Routes {
     fun countingLines(journalId: String) = "counting/lines/$journalId"
 
     /** Supervisor only: variance review, approve / reject / recount, post. */
-    const val COUNTING_VARIANCE = "counting/supervisor/variance/{journalId}"
-    fun countingVariance(journalId: String) = "counting/supervisor/variance/$journalId"
 
 
 
@@ -194,29 +190,15 @@ object Routes {
     fun binCountBin(countId: String, binId: String) = "counting/bincount/${android.net.Uri.encode(countId)}/bin/${android.net.Uri.encode(binId)}"
     fun countingList(type: com.d365fo.mobileops.data.counting.CountType) = "counting/list/${type.route}"
 
-    /** A cycle count supervisor's new count (Blind, Hazard, Wall to wall). See CountCreateScreen. */
-    const val COUNTING_CREATE = "counting/create/{type}"
-    fun countingCreate(type: com.d365fo.mobileops.data.counting.CountType) = "counting/create/${type.route}"
 
-    /** A hazard count by first-level category, for a cycle count supervisor. See CountCategoriesScreen. */
-    const val COUNTING_CATEGORIES = "counting/categories/{masterId}"
-    fun countingCategories(masterId: String) = "counting/categories/$masterId"
 
     /** A finished count's counted, on-hand and variance. See CountResultsScreen. */
     const val COUNTING_RESULTS = "counting/results/{masterId}"
     fun countingResults(masterId: String) = "counting/results/$masterId"
 
     /** Supervisor only: count accuracy by location / item / class / counter. */
-    const val COUNTING_ACCURACY = "counting/supervisor/accuracy"
 
     /** Count control for the store supervisor (spec section 4, 24 Nov 2026). */
-    const val COUNT_CONTROL = "countcontrol"
-    const val COUNT_CONTROL_TWICE = "countcontrol/twice"
-    const val COUNT_CONTROL_BIN = "countcontrol/bin/{lineId}"
-    fun countControlBin(lineId: String) = "countcontrol/bin/$lineId"
-    const val COUNT_CONTROL_COUNTERS = "countcontrol/counters"
-    const val COUNT_CONTROL_BLIND = "countcontrol/blind"
-    const val COUNT_CONTROL_VARIANCE = "countcontrol/variance"
 
     /**
      * The read-only lookups - promoted to first-class Home tiles directly (see HomeScreen's own
@@ -532,7 +514,6 @@ fun AppNavGraph(
                         onBack = { navController.popBackStackSafely() },
                         onStoreCount = { navController.navigate(Routes.COUNTING_STORE) },
                         onJournals = { kind -> navController.navigate(Routes.countingJournals(kind)) },
-                        onAccuracy = { navController.navigate(Routes.COUNTING_ACCURACY) },
                         onCountType = { type -> navController.navigate(Routes.countingList(type)) },
                         onBinCounts = { recount -> navController.navigate(Routes.binCounts(recount)) },
                     )
@@ -580,26 +561,6 @@ fun AppNavGraph(
                         onCount = { masterId, type -> navController.navigate(Routes.countingStore(masterId, type)) },
                         onJoin = { masterId, type -> navController.navigate(Routes.countingStore(masterId, type, join = true)) },
                         onResults = { masterId -> navController.navigate(Routes.countingResults(masterId)) },
-                        onCategories = { masterId -> navController.navigate(Routes.countingCategories(masterId)) },
-                        onCreate = { type -> navController.navigate(Routes.countingCreate(type)) },
-                    )
-                }
-
-                composable(
-                    Routes.COUNTING_CREATE,
-                    arguments = listOf(navArgument("type") { type = NavType.StringType }),
-                ) {
-                    com.d365fo.mobileops.presentation.modules.cyclecounting.counts.CountCreateScreen(
-                        onBack = { navController.popBackStackSafely() },
-                    )
-                }
-
-                composable(
-                    Routes.COUNTING_CATEGORIES,
-                    arguments = listOf(navArgument("masterId") { type = NavType.StringType }),
-                ) {
-                    com.d365fo.mobileops.presentation.modules.cyclecounting.counts.CountCategoriesScreen(
-                        onBack = { navController.popBackStackSafely() },
                     )
                 }
 
@@ -622,11 +583,7 @@ fun AppNavGraph(
                         onViewLines = { journalId ->
                             navController.navigate(Routes.countingLines(journalId))
                         },
-                        onReviewVariance = { journalId ->
-                            navController.navigate(Routes.countingVariance(journalId))
-                        },
                         onStoreCount = { navController.navigate(Routes.COUNTING_STORE) },
-                        onAccuracy = { navController.navigate(Routes.COUNTING_ACCURACY) },
                         onStartCounting = { journalId ->
                             navController.navigate(Routes.countingCapture(journalId))
                         },
@@ -645,50 +602,6 @@ fun AppNavGraph(
                     arguments = listOf(navArgument("journalId") { type = NavType.StringType }),
                 ) {
                     CountingCaptureScreen(onBack = { navController.popBackStackSafely() })
-                }
-
-                composable(
-                    Routes.COUNTING_VARIANCE,
-                    arguments = listOf(navArgument("journalId") { type = NavType.StringType }),
-                ) {
-                    SupervisorVarianceScreen(onBack = { navController.popBackStackSafely() })
-                }
-
-                composable(Routes.COUNTING_ACCURACY) {
-                    AccuracyReportScreen(onBack = { navController.popBackStackSafely() })
-                }
-                composable(Routes.COUNT_CONTROL) {
-                    com.d365fo.mobileops.presentation.modules.countcontrol.CountControlScreen(
-                        onBack = { navController.popBackStackSafely() },
-                        onCountedTwice = { navController.navigate(Routes.COUNT_CONTROL_TWICE) },
-                        onCounters = { navController.navigate(Routes.COUNT_CONTROL_COUNTERS) },
-                        onBlindCounts = { navController.navigate(Routes.COUNT_CONTROL_BLIND) },
-                        onVarianceLines = { navController.navigate(Routes.COUNT_CONTROL_VARIANCE) },
-                    )
-                }
-                composable(Routes.COUNT_CONTROL_TWICE) {
-                    com.d365fo.mobileops.presentation.modules.countcontrol.CountedTwiceScreen(
-                        onBack = { navController.popBackStackSafely() },
-                        onBin = { lineId -> navController.navigate(Routes.countControlBin(lineId)) },
-                    )
-                }
-                composable(
-                    Routes.COUNT_CONTROL_BIN,
-                    arguments = listOf(androidx.navigation.navArgument("lineId") { type = androidx.navigation.NavType.StringType }),
-                ) {
-                    com.d365fo.mobileops.presentation.modules.countcontrol.DecideBinScreen(
-                        onBack = { navController.popBackStackSafely() },
-                        onDecided = { navController.popBackStackSafely() },
-                    )
-                }
-                composable(Routes.COUNT_CONTROL_COUNTERS) {
-                    com.d365fo.mobileops.presentation.modules.countcontrol.CountersScreen(onBack = { navController.popBackStackSafely() })
-                }
-                composable(Routes.COUNT_CONTROL_BLIND) {
-                    com.d365fo.mobileops.presentation.modules.countcontrol.BlindCountsScreen(onBack = { navController.popBackStackSafely() })
-                }
-                composable(Routes.COUNT_CONTROL_VARIANCE) {
-                    com.d365fo.mobileops.presentation.modules.countcontrol.VarianceLinesScreen(onBack = { navController.popBackStackSafely() })
                 }
 
                 composable(

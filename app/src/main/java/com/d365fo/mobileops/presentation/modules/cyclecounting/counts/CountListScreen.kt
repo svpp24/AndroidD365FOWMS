@@ -51,8 +51,6 @@ data class CountListState(
     val loading: Boolean = true,
     val counts: List<CountSummary> = emptyList(),
     val error: String? = null,
-    /** A cycle count supervisor does not count a hazard count - they see it by category (user, 10 Nov). */
-    val supervisor: Boolean = false,
     /** A blind count that waits for the supervisor - just asked for, or tapped. Shown in the band. */
     val waitingFor: String? = null,
 ) {
@@ -73,7 +71,6 @@ class CountListViewModel @Inject constructor(
         CountListState(
             type = CountType.fromRoute(savedStateHandle.get<String>("type")) ?: CountType.WALL_TO_WALL,
             warehouseId = warehouse,
-            supervisor = workerSession.session.value?.isCycleCountSupervisor == true,
         ),
     )
     val state = _state.asStateFlow()
@@ -135,16 +132,12 @@ fun CountListScreen(
     onBack: () -> Unit,
     onCount: (masterId: String?, type: CountType) -> Unit,
     onResults: (masterId: String) -> Unit,
-    onCategories: (masterId: String) -> Unit = {},
-    onCreate: (type: CountType) -> Unit = {},
     /** An open count tapped: straight into it (user, 17 Nov 2026). */
     onJoin: (masterId: String?, type: CountType) -> Unit = onCount,
     viewModel: CountListViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { viewModel.refresh() }
-    // A supervisor's wall to wall count is reviewed in D365FO; a tap says so (user, 16 Nov 2026).
-    var reviewHint by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     FocusScreen(
         title = state.type.label,
         onBack = onBack,
@@ -159,7 +152,6 @@ fun CountListScreen(
             )
             state.open.isEmpty() && state.type != CountType.WALL_TO_WALL ->
                 BandState(BandKind.Info, "Nothing to count", "No open ${state.type.label.lowercase()} in ${state.warehouseId.orEmpty()}")
-            reviewHint != null -> BandState(BandKind.Warn, "Review $reviewHint in D365FO", "Count control center")
             else -> null
         },
         topBarTrailing = {
@@ -173,27 +165,18 @@ fun CountListScreen(
                 CountType.BLIND -> Icons.Default.VisibilityOff
                 CountType.WALL_TO_WALL -> Icons.Default.GridView
             }
-            // A cycle count supervisor creates counts (user, 10 Nov) - a record in the control
-            // center every counter of the warehouse sees here - and does not count.
-            // Any worker may start a blind count (user, 16 Nov 2026); the others stay with the supervisor.
-            if (state.supervisor || state.type == CountType.BLIND) {
+            // Any worker may start a blind count (user, 16 Nov 2026). Supervisors create the other
+            // counts in the portal (user, 1 Dec 2026).
+            if (state.type == CountType.BLIND) {
                 FocusListRow(
-                    title = if (state.type == CountType.WALL_TO_WALL) "Open a wall to wall count" else "New ${state.type.label.lowercase()}",
-                    subtitle = if (state.type == CountType.WALL_TO_WALL) {
-                        "The whole of ${state.warehouseId.orEmpty()}, for every counter here."
-                    } else if (state.type == CountType.BLIND) {
-                        if (state.supervisor) "Add what to count in the count control center." else "Your supervisor adds what to count. You count it then."
-                    } else {
-                        "By category or item. Every counter of ${state.warehouseId.orEmpty()} sees it."
-                    },
+                    title = "New ${state.type.label.lowercase()}",
+                    subtitle = "Your supervisor adds what to count. You count it then.",
                     icon = androidx.compose.material.icons.Icons.Default.Add,
                     chevron = true,
-                    onClick = {
-                        if (state.type == CountType.BLIND) viewModel.startBlind() else onCreate(state.type)
-                    },
+                    onClick = { viewModel.startBlind() },
                 )
             }
-            if (state.type == CountType.WALL_TO_WALL && !state.supervisor) {
+            if (state.type == CountType.WALL_TO_WALL) {
                 FocusListRow(
                     title = "Count the whole warehouse",
                     subtitle = "Location by location. Joins the open wall to wall count of ${state.warehouseId.orEmpty()}, or starts one.",
@@ -204,7 +187,7 @@ fun CountListScreen(
             }
             if (state.open.isNotEmpty()) {
                 FocusCaption(
-                    if (state.supervisor && state.type == CountType.WALL_TO_WALL) "Open · review in D365FO" else "Open",
+                    "Open",
                     Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
                 )
                 state.open.forEach { c ->
@@ -215,19 +198,13 @@ fun CountListScreen(
                         state = if (c.myStatus == "Submitted") RowState.Done else RowState.Open,
                         subtitle = summaryLine(c),
                         count = when {
-                            state.supervisor && c.type == CountType.WALL_TO_WALL -> "Control center"
-                            state.supervisor -> null
                             c.waitingForItems -> "Waiting"
                             c.myStatus == "Counting" -> "Yours"
                             c.myStatus == "Submitted" -> "Ended"
                             else -> null
                         },
-                        countColor = if (state.supervisor && c.type == CountType.WALL_TO_WALL) FocusColors.navy else FocusColors.muted,
-                        chevron = !(state.supervisor && c.type == CountType.WALL_TO_WALL),
+                        chevron = true,
                         onClick = when {
-                            // Hazard and blind: the supervisor sees the items by category.
-                            state.supervisor && c.type != CountType.WALL_TO_WALL -> ({ onCategories(c.masterId) })
-                            state.supervisor -> ({ reviewHint = c.masterId })
                             // Nothing to count yet: D365FO would refuse the join, so say so here.
                             c.waitingForItems -> ({ viewModel.showWaiting(c.masterId) })
                             else -> ({ onJoin(if (c.type == CountType.WALL_TO_WALL) null else c.masterId, c.type) })

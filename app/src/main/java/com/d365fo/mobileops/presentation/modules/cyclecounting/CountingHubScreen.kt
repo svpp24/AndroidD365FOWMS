@@ -63,7 +63,6 @@ fun CountingHubScreen(
     onBack: () -> Unit,
     onStoreCount: () -> Unit,
     onJournals: (CountKind) -> Unit,
-    onAccuracy: () -> Unit,
     onCountType: (com.d365fo.mobileops.data.counting.CountType) -> Unit = {},
     /** Bin counts made in the portal: false = Counts, true = Recount (plan phase 4, 1 Dec 2026). */
     onBinCounts: (recount: Boolean) -> Unit = {},
@@ -108,30 +107,3 @@ fun CountingHubScreen(
     }
 }
 
-/**
- * The hub's one question - may this worker open Count accuracy - without the journal list's
- * load: the hub used to list every count journal from D365FO just to show badges, and then the
- * Cycle count screen listed them again (9 Nov, performance).
- */
-@dagger.hilt.android.lifecycle.HiltViewModel
-class CountingHubViewModel @javax.inject.Inject constructor(
-    private val flags: com.d365fo.mobileops.domain.FeatureFlags,
-    private val workerSession: com.d365fo.mobileops.data.repository.WorkerSessionRepository,
-    private val counterProfiles: com.d365fo.mobileops.data.counting.CounterProfiles,
-) : androidx.lifecycle.ViewModel() {
-    private val _canViewAccuracy = kotlinx.coroutines.flow.MutableStateFlow(accuracyFor(null))
-    val canViewAccuracy: kotlinx.coroutines.flow.StateFlow<Boolean> = _canViewAccuracy
-
-    init {
-        if (flags.countAccuracy && flags.countExternalCounters) {
-            viewModelScope.launch { _canViewAccuracy.value = accuracyFor(counterProfiles.refresh()) }
-        }
-    }
-
-    // The same gate as CountingJournalListViewModel.applyCapabilities.
-    private fun accuracyFor(profile: com.d365fo.mobileops.domain.counting.CounterProfile?): Boolean {
-        val supervisor = workerSession.session.value?.isCycleCountSupervisor == true
-        val caps = com.d365fo.mobileops.data.counting.countingCapabilities(flags, profile, supervisor)
-        return flags.countAccuracy && !caps.externalCounter && (profile?.isCycleCountSupervisor ?: supervisor)
-    }
-}

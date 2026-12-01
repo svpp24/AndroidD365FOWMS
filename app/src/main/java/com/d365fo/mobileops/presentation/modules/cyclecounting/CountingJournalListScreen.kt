@@ -85,10 +85,8 @@ fun CountingJournalListScreen(
     onBack: () -> Unit,
     onViewLines: (String) -> Unit,
     onStartCounting: (String) -> Unit,
-    onReviewVariance: (String) -> Unit = {},
     /** A free count of the whole store, reviewed by the supervisor (Stock count control center). */
     onStoreCount: () -> Unit = {},
-    onAccuracy: () -> Unit = {},
     /** The Inventory count sub-menu this list is for; null lists every kind (search). */
     kind: com.d365fo.mobileops.domain.model.CountKind? = null,
     viewModel: CountingJournalListViewModel = hiltViewModel(),
@@ -177,14 +175,6 @@ fun CountingJournalListScreen(
                         onClick = { listMenuOpen = false; onStoreCount() },
                         modifier = Modifier.heightIn(min = 56.dp),
                     )
-                    if (state.canViewAccuracy) {
-                        DropdownMenuItem(
-                            text = { Text("Count accuracy") },
-                            leadingIcon = { Icon(Icons.Default.Insights, contentDescription = null) },
-                            onClick = { listMenuOpen = false; onAccuracy() },
-                            modifier = Modifier.heightIn(min = 56.dp),
-                        )
-                    }
                 }
             }
         } },
@@ -290,9 +280,7 @@ fun CountingJournalListScreen(
                                 },
                                 onEndCount = { viewModel.endCount(journal.journalId) },
                                 onResendExceptions = { viewModel.resendExceptions(journal.journalId) },
-                                onReviewVariance = {
-                                    onReviewVariance(journal.journalId)
-                                }.takeIf { state.canReviewVariance && journal.doneNote == null },
+                                onReviewVariance = null,
                                 onReopen = { confirmReopenFor = journal.journalId },
                                 onExportCsv = {
                                     exportFor = journal.journalId

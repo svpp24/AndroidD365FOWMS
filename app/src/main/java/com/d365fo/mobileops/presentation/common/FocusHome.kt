@@ -149,11 +149,6 @@ internal fun FocusHome(
         if (has(WarehouseWorkflow.INVENTORY_COUNT)) {
             add(HomeEntry(HOME_ICONS[2], "Count", figures.countsInProgress?.toString()) { openGroup(ModuleGroup.COUNT) })
         }
-        // Count control (spec section 4, 24 Nov 2026): a cycle count supervisor, in the store that is
-        // their default warehouse. D365FO checks both again on every call.
-        if (showsCountControl(session)) {
-            add(HomeEntry(LineIcons.CountControl, "Count control", null) { onRecord("Count control"); onOpen(Routes.COUNT_CONTROL) })
-        }
         if (has(WarehouseWorkflow.PO_CREATE, WarehouseWorkflow.TO_CREATE, WarehouseWorkflow.PURCHASE_RETURN)) {
             add(HomeEntry(HOME_ICONS[3], "Create", null) { openGroup(ModuleGroup.CREATE) })
         }
@@ -490,13 +485,3 @@ internal val HOME_ICONS = listOf(
     LineIcons.Receive, LineIcons.Ship, LineIcons.Count, LineIcons.Create, LineIcons.ActivityThin, LineIcons.SearchThin,
 )
 
-/**
- * Count control is on Home for a cycle count supervisor whose selected store is their default one
- * - flagged default, or their only store (as D365FO's HSMobileOpsUserWarehouse::findDefault reads it).
- */
-internal fun showsCountControl(session: com.d365fo.mobileops.data.repository.WorkerSession?): Boolean {
-    val selected = session?.selected ?: return false
-    if (!session.isCycleCountSupervisor) return false
-    val default = session.warehouses.firstOrNull { it.isDefault } ?: session.warehouses.singleOrNull()
-    return default != null && default.warehouseId.equals(selected.warehouseId, ignoreCase = true)
-}

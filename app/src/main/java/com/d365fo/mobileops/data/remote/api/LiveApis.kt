@@ -510,34 +510,6 @@ class LiveCountTaskServiceApi @Inject constructor(
     ) = delegate.get().getLineAttributes(body, tag)
 }
 
-@Singleton
-class LiveCountSupervisorServiceApi @Inject constructor(
-    factory: D365RetrofitFactory,
-    settings: ConnectionSettings,
-    gateway: com.d365fo.mobileops.data.security.MiddlewareGateway,
-) : CountSupervisorServiceApi {
-
-    private val delegate = RebuildingApi(factory, CountSupervisorServiceApi::class.java) {
-        gateway.servicesRoot()
-    }
-
-    override suspend fun getVariance(
-        body: com.d365fo.mobileops.data.remote.dto.VarianceServiceRequest,
-        tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead,
-    ) = delegate.get().getVariance(body, tag)
-
-    override suspend fun reviewLines(body: com.d365fo.mobileops.data.remote.dto.ReviewServiceRequest) =
-        delegate.get().reviewLines(body)
-
-    override suspend fun postJournal(body: com.d365fo.mobileops.data.remote.dto.PostJournalServiceRequest) =
-        delegate.get().postJournal(body)
-
-    override suspend fun getAccuracyReport(
-        body: com.d365fo.mobileops.data.remote.dto.AccuracyServiceRequest,
-        tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead,
-    ) = delegate.get().getAccuracyReport(body, tag)
-}
-
 /** `HSMobileOpsMenuSvc` - the handheld menus (see HandheldMenuRepository). */
 @Singleton
 class LiveMenuServiceApi @Inject constructor(
@@ -669,43 +641,6 @@ class LiveCountRequestServiceApi @Inject constructor(
     override suspend fun createCount(
         body: com.d365fo.mobileops.data.remote.dto.CountRequestServiceRequest,
     ) = delegate.get().createCount(body)
-}
-
-/** `HSMobileOpsCountControlSvc` - Count control for the store supervisor (see CountControlRepository). */
-@Singleton
-class LiveCountControlServiceApi @Inject constructor(
-    factory: D365RetrofitFactory,
-    settings: ConnectionSettings,
-    gateway: com.d365fo.mobileops.data.security.MiddlewareGateway,
-) : CountControlServiceApi {
-
-    private val delegate = RebuildingApi(factory, CountControlServiceApi::class.java) {
-        gateway.servicesRoot()
-    }
-
-    override suspend fun getCountControl(body: com.d365fo.mobileops.data.remote.dto.CountControlServiceRequest, tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead) =
-        delegate.get().getCountControl(body, tag)
-
-    override suspend fun getCountedTwice(body: com.d365fo.mobileops.data.remote.dto.CountControlServiceRequest, tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead) =
-        delegate.get().getCountedTwice(body, tag)
-
-    override suspend fun getCounters(body: com.d365fo.mobileops.data.remote.dto.CountControlServiceRequest, tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead) =
-        delegate.get().getCounters(body, tag)
-
-    override suspend fun getBlindCounts(body: com.d365fo.mobileops.data.remote.dto.CountControlServiceRequest, tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead) =
-        delegate.get().getBlindCounts(body, tag)
-
-    override suspend fun getVarianceLines(body: com.d365fo.mobileops.data.remote.dto.CountControlServiceRequest, tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead) =
-        delegate.get().getVarianceLines(body, tag)
-
-    override suspend fun decideBin(body: com.d365fo.mobileops.data.remote.dto.CountControlServiceRequest) =
-        delegate.get().decideBin(body)
-
-    override suspend fun holdStoreJournal(body: com.d365fo.mobileops.data.remote.dto.CountControlServiceRequest) =
-        delegate.get().holdStoreJournal(body)
-
-    override suspend fun postStoreJournal(body: com.d365fo.mobileops.data.remote.dto.CountControlServiceRequest) =
-        delegate.get().postStoreJournal(body)
 }
 
 /** `HSMobileOpsCountBinSvc` - bin counts made in the portal, answered by the middleware (see BinCountRepository). */
