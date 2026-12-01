@@ -215,7 +215,7 @@ fun ReturnCreateScreen(onBack: () -> Unit, viewModel: ReturnCreateViewModel = hi
                     if (com.d365fo.mobileops.presentation.common.focus.tabletMode() == com.d365fo.mobileops.presentation.common.focus.TabletMode.Phone) FocusButton("Lines", onClick = { showLines = true }, icon = Icons.AutoMirrored.Filled.ListAlt, modifier = Modifier.weight(1f))
                 }
                 HoldToConfirmButton(
-                    "Hold to post return",
+                    "Post return",
                     onConfirm = viewModel::create,
                     enabled = !state.busy && draft.lines.isNotEmpty() && state.missing == null,
                     modifier = Modifier.weight(1f),

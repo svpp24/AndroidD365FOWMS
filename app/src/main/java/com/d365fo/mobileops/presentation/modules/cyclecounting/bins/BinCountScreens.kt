@@ -200,8 +200,9 @@ fun BinCountListScreen(
                     FocusListRow(
                         title = r.binId,
                         titleIsCode = true,
-                        icon = Icons.Default.Replay,
-                        state = RowState.Warn,
+                        icon = null,
+                        state = RowState.Plain,
+                        tag = "Recount" to com.d365fo.mobileops.presentation.common.focus.TagKind.Violet,
                         subtitle = listOfNotNull(
                             r.countId,
                             r.location.takeIf { it.isNotBlank() },
@@ -218,18 +219,18 @@ fun BinCountListScreen(
                     FocusListRow(
                         title = c.countId,
                         titleIsCode = true,
-                        icon = Icons.Default.Inventory2,
-                        state = if (c.toCount + c.toRecount == 0) RowState.Done else RowState.Open,
+                        icon = null,
+                        state = RowState.Plain,
                         subtitle = listOfNotNull(
                             c.typeLabel,
                             c.description.takeIf { it.isNotBlank() },
                             c.location.takeIf { it.isNotBlank() },
                             c.due.takeIf { it.isNotBlank() }?.let { "Due ${dueLabel(it)}" },
                         ).joinToString(" · "),
-                        count = when {
-                            c.toRecount > 0 -> "${c.toRecount} to recount"
-                            c.toCount > 0 -> "${c.toCount} of ${c.bins} to count"
-                            else -> "Counted"
+                        tag = when {
+                            c.toRecount > 0 -> "${c.toRecount} to recount" to com.d365fo.mobileops.presentation.common.focus.TagKind.Violet
+                            c.toCount > 0 -> "${c.toCount} of ${c.bins} to count" to com.d365fo.mobileops.presentation.common.focus.TagKind.Info
+                            else -> "Counted" to com.d365fo.mobileops.presentation.common.focus.TagKind.Ok
                         },
                         chevron = true,
                         onClick = { onCount(c.countId) },
@@ -363,7 +364,8 @@ class BinCountViewModel @Inject constructor(
     /** Back on the bins of a location: to the location step again. */
     fun leaveLocation() = setLocation("")
 
-    fun askToScanLocation() = _state.update { it.copy(error = "Scan the location label to count its bins.") }
+    /** A tap on a location: the same as scanning its label. */
+    fun chooseLocation(location: String) = setLocation(location)
 
     private companion object { const val KEY_LOCATION = "location" }
 
@@ -420,16 +422,7 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String) -
     ) {
         if (state.loading && detail != null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp))
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-            detail?.count?.let { c ->
-                item(key = "head") {
-                    Text(
-                        listOfNotNull(c.typeLabel, c.description.takeIf { it.isNotBlank() }, c.location.takeIf { it.isNotBlank() }).joinToString(" · "),
-                        style = FocusType.description,
-                        color = FocusColors.muted,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                    )
-                }
-            }
+            // No type/description line above the bins (user, 1 Dec 2026): the list says enough.
             if (state.needsLocation) {
                 // Location step: scan the location label; its bins show next.
                 item(key = "loc-task") { ListTaskBox("Scan a location", TaskIcons.Place) }
@@ -441,7 +434,8 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String) -
                         icon = TaskIcons.Place,
                         state = if (left == 0) RowState.Done else RowState.Open,
                         count = if (left == 0) "Counted" else binsText(left) + " to count",
-                        onClick = { if (left > 0) viewModel.askToScanLocation() },
+                        chevron = left > 0,
+                        onClick = { if (left > 0) viewModel.chooseLocation(loc) },
                     )
                 }
             }
@@ -849,7 +843,7 @@ fun BinCountBinScreen(onBack: () -> Unit, viewModel: BinCountBinViewModel = hilt
                 pending != null && (pending.needsBatch || pending.needsSerial) ->
                     FocusButton("Undo", onClick = viewModel::cancelPending, icon = Icons.AutoMirrored.Filled.Undo, modifier = Modifier.weight(1f))
                 state.lines.isEmpty() -> HoldToConfirmButton(
-                    "Hold: bin is empty",
+                    "Bin is empty",
                     onConfirm = { viewModel.finish(empty = true) },
                     // Not once anything was scanned here (user, 1 Dec 2026).
                     enabled = !state.busy && !state.scanned,
@@ -858,7 +852,7 @@ fun BinCountBinScreen(onBack: () -> Unit, viewModel: BinCountBinViewModel = hilt
                 else -> {
                     FocusButton("Lines", onClick = { showLines = true }, icon = Icons.AutoMirrored.Filled.ListAlt, enabled = !state.busy, modifier = Modifier.weight(1f))
                     HoldToConfirmButton(
-                        if (recount) "Hold to close recount" else "Hold to close bin",
+                        if (recount) "Close recount" else "Close bin",
                         onConfirm = { viewModel.finish(empty = false) },
                         enabled = !state.busy,
                         modifier = Modifier.weight(1f),

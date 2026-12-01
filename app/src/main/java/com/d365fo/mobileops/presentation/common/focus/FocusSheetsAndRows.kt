@@ -218,16 +218,21 @@ fun FocusListRow(
         ) {
             shownIcon?.let { Icon(it, contentDescription = state.label(), tint = tint, modifier = Modifier.size(26.dp)) }
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    title.breakAfterHyphens(),
-                    style = if (titleIsCode) FocusType.rowCode else FocusType.rowTitle,
-                    color = FocusColors.ink,
-                )
+                // The tag sits on the title's line, the detail line runs the full width under both
+                // (user, 1 Dec 2026: "arrange properly").
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        title.breakAfterHyphens(),
+                        style = if (titleIsCode) FocusType.rowCode else FocusType.rowTitle,
+                        color = FocusColors.ink,
+                        modifier = Modifier.weight(1f),
+                    )
+                    tag?.let { (text, kind) -> FocusTag(text, kind) }
+                }
                 subtitle?.takeIf { it.isNotBlank() }?.let {
                     Text(it, style = FocusType.rowDetail, color = FocusColors.muted)
                 }
             }
-            tag?.let { (text, kind) -> FocusTag(text, kind) }
             if (tag == null) count?.takeIf { it.isNotBlank() }?.let {
                 val numeric = it.matches(Regex("^[0-9/ .]+$"))
                 // Words on the right wrap within a third of the row, so the code keeps its line

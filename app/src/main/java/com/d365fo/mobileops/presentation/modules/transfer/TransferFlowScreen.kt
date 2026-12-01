@@ -566,8 +566,8 @@ private fun CapturedLines(
                 label = when {
                     busy && shipping -> "Shipping…"
                     busy -> "Posting…"
-                    shipping -> "Hold to ship"
-                    else -> "Hold to receive"
+                    shipping -> "Ship"
+                    else -> "Receive"
                 },
                 onConfirm = onPost,
                 enabled = !busy && captured.isNotEmpty(),
@@ -709,7 +709,7 @@ private fun transferActions(
                     enabled = !state.busy, compact = three, modifier = Modifier.weight(1f),
                 )
                 com.d365fo.mobileops.presentation.common.focus.HoldToConfirmButton(
-                    if (mode == TransferMode.SHIP) "Hold to ship" else "Hold to receive",
+                    if (mode == TransferMode.SHIP) "Ship" else "Receive",
                     onConfirm = onPost, enabled = !state.busy, compact = three, modifier = Modifier.weight(1f),
                 )
             }

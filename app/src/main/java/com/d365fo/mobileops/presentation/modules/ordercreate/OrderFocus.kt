@@ -351,7 +351,7 @@ internal fun OrderCreateFocusSample(kind: Int) {
             actions = {
                 com.d365fo.mobileops.presentation.common.focus.FocusButton("Lines", onClick = {}, modifier = Modifier.weight(1f))
                 com.d365fo.mobileops.presentation.common.focus.HoldToConfirmButton(
-                    if (kind == 3) "Hold to post return" else "Hold to create", onConfirm = {}, modifier = Modifier.weight(1f),
+                    if (kind == 3) "Post return" else "Create", onConfirm = {}, modifier = Modifier.weight(1f),
                 )
             },
         ) {

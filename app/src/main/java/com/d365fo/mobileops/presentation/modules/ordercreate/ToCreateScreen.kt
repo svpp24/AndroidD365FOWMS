@@ -224,7 +224,7 @@ fun ToCreateScreen(onBack: () -> Unit, onShip: () -> Unit, viewModel: ToCreateVi
         actions = if (draft.lines.isEmpty()) null else { {
             // A tablet shows the lines beside or under the scan, so no Lines button there.
             if (com.d365fo.mobileops.presentation.common.focus.tabletMode() == com.d365fo.mobileops.presentation.common.focus.TabletMode.Phone) FocusButton("Lines", onClick = { showLines = true }, icon = Icons.AutoMirrored.Filled.ListAlt, modifier = Modifier.weight(1f))
-            HoldToConfirmButton("Hold to create", onConfirm = viewModel::create, enabled = !state.busy, modifier = Modifier.weight(1f))
+            HoldToConfirmButton("Create", onConfirm = viewModel::create, enabled = !state.busy, modifier = Modifier.weight(1f))
         } },
     ) {
         BusyLine(state.busy)

@@ -664,7 +664,7 @@ private fun CapturedLines(
                 modifier = Modifier.weight(1f),
             )
             com.d365fo.mobileops.presentation.common.focus.HoldToConfirmButton(
-                label = if (busy) "Posting…" else "Hold to post",
+                label = if (busy) "Posting…" else "Post",
                 onConfirm = onPost,
                 enabled = !busy && captured.isNotEmpty(),
                 modifier = Modifier.weight(1f),
@@ -740,7 +740,7 @@ private fun receivingActions(
                     enabled = !state.busy, compact = three, modifier = Modifier.weight(1f),
                 )
                 com.d365fo.mobileops.presentation.common.focus.HoldToConfirmButton(
-                    "Hold to post", onConfirm = onPost, enabled = !state.busy, compact = three,
+                    "Post", onConfirm = onPost, enabled = !state.busy, compact = three,
                     modifier = Modifier.weight(1f),
                 )
             }

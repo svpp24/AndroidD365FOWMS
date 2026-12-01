@@ -237,7 +237,7 @@ fun PoCreateScreen(
                 if (com.d365fo.mobileops.presentation.common.focus.tabletMode() == com.d365fo.mobileops.presentation.common.focus.TabletMode.Phone) FocusButton("Lines", onClick = { showLines = true }, icon = Icons.AutoMirrored.Filled.ListAlt, compact = three, modifier = Modifier.weight(1f))
             }
             HoldToConfirmButton(
-                "Hold to create",
+                "Create",
                 onConfirm = viewModel::create,
                 enabled = !state.busy && draft.lines.isNotEmpty(),
                 compact = three,

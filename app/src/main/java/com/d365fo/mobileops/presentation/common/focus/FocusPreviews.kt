@@ -86,7 +86,7 @@ internal fun FocusChromeSamples() {
             FocusButton("Keep 1", onClick = {}, modifier = Modifier.weight(1f))
             FocusButton("Accept 2", onClick = {}, primary = true, modifier = Modifier.weight(1f))
         }
-        Box(Modifier.padding(horizontal = FocusDimens.side)) { HoldToConfirmButton("Hold to end count", onConfirm = {}) }
+        Box(Modifier.padding(horizontal = FocusDimens.side)) { HoldToConfirmButton("End count", onConfirm = {}) }
     }
 }
 
@@ -221,7 +221,7 @@ internal fun FocusEndCountSample() {
         title = "Store count",
         onBack = {},
         band = BandState(BandKind.Ok, "Ready to end", "2 bins · 7 lines sent"),
-        actions = { HoldToConfirmButton("Hold to end count", onConfirm = {}, modifier = Modifier.weight(1f)) },
+        actions = { HoldToConfirmButton("End count", onConfirm = {}, modifier = Modifier.weight(1f)) },
     ) {
         FocusCenter(caption = "Count", code = "AAC-20261108-3", description = "Supervisor reviews in D365FO")
     }
