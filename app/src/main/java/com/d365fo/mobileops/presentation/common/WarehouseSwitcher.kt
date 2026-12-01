@@ -265,7 +265,7 @@ fun ChangeWarehouseScreen(
     val selected = session?.selected
 
     confirmFor?.let { target ->
-        androidx.compose.material3.AlertDialog(
+        com.d365fo.mobileops.presentation.common.components.AlertDialog(
             onDismissRequest = { confirmFor = null },
             title = { Text("Switch to ${target.warehouseId}?") },
             text = {

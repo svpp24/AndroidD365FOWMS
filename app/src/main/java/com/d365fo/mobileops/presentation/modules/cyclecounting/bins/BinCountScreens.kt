@@ -934,7 +934,7 @@ private fun BinLines(
     var typing by remember { mutableStateOf<BinDraftLine?>(null) }
     var confirming by remember { mutableStateOf<BinDraftLine?>(null) }
     confirming?.let { line ->
-        androidx.compose.material3.AlertDialog(
+        com.d365fo.mobileops.presentation.common.components.AlertDialog(
             onDismissRequest = { confirming = null },
             title = { Text("Remove this line?") },
             text = { Text("${line.itemId} · ${qtyText(line.quantity)} ${line.unitId}".trim()) },

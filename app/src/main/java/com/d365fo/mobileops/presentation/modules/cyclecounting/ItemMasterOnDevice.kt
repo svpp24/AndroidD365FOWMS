@@ -74,7 +74,7 @@ private fun FullResyncAction(onFullSync: () -> Unit, enabled: Boolean) {
             .padding(vertical = 12.dp),
     )
     if (confirm) {
-        androidx.compose.material3.AlertDialog(
+        com.d365fo.mobileops.presentation.common.components.AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Full re-sync?") },
             text = { Text("The whole item list again. Use Wi-Fi.") },

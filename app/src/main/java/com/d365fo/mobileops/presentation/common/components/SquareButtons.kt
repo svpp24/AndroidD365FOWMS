@@ -220,7 +220,9 @@ fun CancelButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit,
-) = SquareButton(
+) = if (LocalInCarbonDialog.current) {
+    CarbonDialogButton(onClick, DialogAction.Danger, modifier, enabled, content)
+} else SquareButton(
     onClick = onClick,
     modifier = modifier,
     enabled = enabled,
@@ -237,7 +239,9 @@ fun CancelOutlinedButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit,
-) = SquareOutlinedButton(
+) = if (LocalInCarbonDialog.current) {
+    CarbonDialogButton(onClick, DialogAction.Secondary, modifier, enabled, content)
+} else SquareOutlinedButton(
     onClick = onClick,
     modifier = modifier,
     enabled = enabled,
@@ -256,7 +260,9 @@ fun ConfirmButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit,
-) = GradientButton(
+) = if (LocalInCarbonDialog.current) {
+    CarbonDialogButton(onClick, DialogAction.Primary, modifier, enabled, content)
+} else GradientButton(
     onClick = onClick,
     modifier = modifier,
     enabled = enabled,
@@ -274,6 +280,8 @@ fun DialogButtonRow(
     dismiss: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)?,
     confirm: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
 ) {
+    // In a Carbon dialog (CarbonDialog.kt): the mock's footer - Keep / Cancel left, the action right.
+    if (LocalInCarbonDialog.current) return CarbonDialogRow(dismiss, confirm)
     androidx.compose.foundation.layout.Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),

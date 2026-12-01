@@ -27,7 +27,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material3.AlertDialog
+import com.d365fo.mobileops.presentation.common.components.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -116,7 +116,7 @@ fun OrderLineCard(line: DraftLine, showPrice: Boolean, currency: String, onRemov
  */
 @Composable
 fun RemoveLineDialog(line: DraftLine, onRemove: () -> Unit, onKeep: () -> Unit) {
-    androidx.compose.material3.AlertDialog(
+    com.d365fo.mobileops.presentation.common.components.AlertDialog(
         onDismissRequest = onKeep,
         title = { androidx.compose.material3.Text("Remove this line?") },
         text = {

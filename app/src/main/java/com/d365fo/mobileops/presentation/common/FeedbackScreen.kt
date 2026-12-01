@@ -332,7 +332,7 @@ private fun PictureViewer(file: java.io.File, onClose: () -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EditFeedbackDialog(state: FeedbackState, viewModel: FeedbackViewModel) {
-    androidx.compose.material3.AlertDialog(
+    com.d365fo.mobileops.presentation.common.components.AlertDialog(
         onDismissRequest = viewModel::cancelEdit,
         title = { Text("Change feedback") },
         text = {

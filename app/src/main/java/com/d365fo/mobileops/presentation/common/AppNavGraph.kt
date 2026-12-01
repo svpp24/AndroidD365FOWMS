@@ -253,7 +253,7 @@ fun AppNavGraph(
         if (!navController.popBackStackSafely()) navigateToTabSafely(navController, Routes.HOME)
     }
     switchedOffNotice?.let { notice ->
-        androidx.compose.material3.AlertDialog(
+        com.d365fo.mobileops.presentation.common.components.AlertDialog(
             onDismissRequest = { switchedOffNotice = null },
             title = { androidx.compose.material3.Text("Switched off") },
             text = { androidx.compose.material3.Text(notice) },

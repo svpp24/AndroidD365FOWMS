@@ -254,7 +254,7 @@ fun FailedSyncScreen(
     var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     var switchedOffNotice by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     switchedOffNotice?.let { notice ->
-        androidx.compose.material3.AlertDialog(
+        com.d365fo.mobileops.presentation.common.components.AlertDialog(
             onDismissRequest = { switchedOffNotice = null },
             title = { Text("Switched off") },
             text = { Text(notice) },
@@ -596,7 +596,7 @@ private fun FailureCard(
     var confirmRemove by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     if (confirmRemove) {
         // The "Remove this line?" style: the destructive action red, left; Keep outlined, right.
-        androidx.compose.material3.AlertDialog(
+        com.d365fo.mobileops.presentation.common.components.AlertDialog(
             onDismissRequest = { confirmRemove = false },
             title = { Text("Remove this posting?") },
             text = {

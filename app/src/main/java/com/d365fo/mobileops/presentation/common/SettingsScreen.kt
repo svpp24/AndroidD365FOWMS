@@ -57,7 +57,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import com.d365fo.mobileops.presentation.common.components.SquareButton as Button
-import androidx.compose.material3.AlertDialog
+import com.d365fo.mobileops.presentation.common.components.AlertDialog
 import androidx.compose.runtime.LaunchedEffect
 import com.d365fo.mobileops.presentation.common.components.AppCard as Card
 import androidx.compose.material3.CardDefaults

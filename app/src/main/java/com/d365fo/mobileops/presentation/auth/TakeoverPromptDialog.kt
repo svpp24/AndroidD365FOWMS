@@ -1,7 +1,7 @@
 package com.d365fo.mobileops.presentation.auth
 
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.AlertDialog
+import com.d365fo.mobileops.presentation.common.components.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue

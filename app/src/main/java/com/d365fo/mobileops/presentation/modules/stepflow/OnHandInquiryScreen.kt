@@ -29,7 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PhotoCamera
 import com.d365fo.mobileops.presentation.common.components.SquareButton as Button
 import com.d365fo.mobileops.presentation.common.components.AppCard as Card
-import androidx.compose.material3.AlertDialog
+import com.d365fo.mobileops.presentation.common.components.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import com.d365fo.mobileops.presentation.common.components.SquareTextButton as TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api

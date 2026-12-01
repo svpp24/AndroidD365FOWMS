@@ -3,7 +3,7 @@ package com.d365fo.mobileops.presentation.common.components
 import com.d365fo.mobileops.presentation.common.theme.WarehouseDimens
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.AlertDialog
+import com.d365fo.mobileops.presentation.common.components.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 
