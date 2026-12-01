@@ -41,7 +41,7 @@ param(
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$hostName = & az functionapp show -n $Name -g $ResourceGroup --query defaultHostName -o tsv
+$hostName = & az functionapp show -n $Name -g $ResourceGroup --query "defaultHostName || properties.defaultHostName" -o tsv
 if ($LASTEXITCODE -ne 0 -or -not $hostName) { throw "Function App $Name not found in $ResourceGroup (az login to the right subscription?)." }
 $key = & az functionapp keys list -n $Name -g $ResourceGroup --query functionKeys.default -o tsv 2>$null
 if ($LASTEXITCODE -ne 0 -or -not $key) { throw "Could not read the Function App's default function key (needs Contributor on $Name)." }

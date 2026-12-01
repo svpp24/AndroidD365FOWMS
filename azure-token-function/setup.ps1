@@ -79,12 +79,34 @@ param(
     [ValidateRange(0.1, 100)] [double] $LogsDailyCapGb = 1
 )
 $ErrorActionPreference = 'Stop'
-function Az { $out = & az @args; if ($LASTEXITCODE -ne 0) { throw "az $($args -join ' ') failed" }; $out }
-function Exists { & az @args -o none 2>$null; return ($LASTEXITCODE -eq 0) }
+# The az CLI itself: a function named Az would otherwise call itself (PowerShell names ignore case).
+$azCli = (Get-Command az -CommandType Application | Select-Object -First 1).Source
+function Az { $ErrorActionPreference = 'Continue'; $out = & $azCli @args; if ($LASTEXITCODE -ne 0) { throw "az $($args[0..3] -join ' ') failed (arguments not shown)" }; $out }
+function Exists { $ErrorActionPreference = 'Continue'; & $azCli @args -o none 2>$null; return ($LASTEXITCODE -eq 0) }
+# Exists and SetSettings: Windows PowerShell turns a native command's redirected stderr into an error under 'Stop'.
 # App settings: the values never reach the screen, not even in an error.
-function SetSettings { & az functionapp config appsettings set -n $Name -g $ResourceGroup -o none --settings @args 2>$null; if ($LASTEXITCODE -ne 0) { throw "Setting $(($args | ForEach-Object { ($_ -split '=')[0] }) -join ', ') failed (values not shown)." } }
+function SetSettings {
+    # Through a JSON file: values with ; = or quotes survive az.cmd, and never appear on a command line or the screen.
+    $ErrorActionPreference = 'Continue'
+    $map = [ordered]@{}; foreach ($a in $args) { $i = $a.IndexOf('='); $map[$a.Substring(0, $i)] = $a.Substring($i + 1) }
+    $file = Join-Path ([IO.Path]::GetTempPath()) ("hsmo-settings-" + [guid]::NewGuid().ToString('N') + '.json')
+    [IO.File]::WriteAllText($file, ($map | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))
+    try { & $azCli functionapp config appsettings set -n $Name -g $ResourceGroup -o none --settings "@$file" 2>$null }
+    finally { Remove-Item $file -ErrorAction SilentlyContinue }
+    if ($LASTEXITCODE -ne 0) { throw "Setting $($map.Keys -join ', ') failed (values not shown)." }
+}
 # Monitoring pieces: a failure is reported and the rest carries on (they can be made in the Azure portal).
-function TryAz { & az @args -o none; if ($LASTEXITCODE -ne 0) { Write-Warning "Not made: az $($args[0..3] -join ' ') $($args[[array]::IndexOf($args, '-n') + 1]) - see the error above." } }
+function TryAz { & $azCli @args -o none; if ($LASTEXITCODE -ne 0) { Write-Warning "Not made: az $($args[0..3] -join ' ') $($args[[array]::IndexOf($args, '-n') + 1]) - see the error above." } }
+# True when the identity may write blobs in the account (already, or granted now).
+function Grant-BackupAccess([string] $principalId, [string] $scope) {
+    $ErrorActionPreference = 'Continue'
+    $has = & $azCli role assignment list --scope $scope --fill-principal-name false -o tsv `
+        --query "[?principalId=='$principalId' && roleDefinitionName=='Storage Blob Data Contributor'] | length(@)" 2>$null
+    if ($LASTEXITCODE -eq 0 -and $has -ne '0') { return $true }
+    & $azCli role assignment create --assignee-object-id $principalId --assignee-principal-type ServicePrincipal `
+        --role 'Storage Blob Data Contributor' --scope $scope -o none 2>$null
+    return ($LASTEXITCODE -eq 0)
+}
 if ($AlertEmail -and $AlertEmail -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') { throw "-AlertEmail is not an email address." }
 
 $tenant = Az account show --query tenantId -o tsv
@@ -155,7 +177,7 @@ for ($i = 1; $i -le $AppCount; $i++) {
 Remove-Item $ficFile -ErrorAction SilentlyContinue
 $json = ConvertTo-Json -InputObject @($apps) -Compress
 
-Az functionapp config appsettings set -n $Name -g $ResourceGroup -o none --settings `
+SetSettings `
     "TENANT_ID=$tenant" "D365_URLS=$($D365Urls -join ',')" `
     "APP_REGISTRATIONS=$json"
 
@@ -191,19 +213,19 @@ if ($FirebaseProjectId) {
     }
     $push = @("FCM_PROJECT_ID=$FirebaseProjectId", "FCM_WIF_PROVIDER=$provider", "FCM_SERVICE_ACCOUNT_EMAIL=$sa", "FCM_ANDROID_APPS=$FirebaseAndroidApps")
     if ($FirebaseApiKey) { $push += "FCM_API_KEY=$FirebaseApiKey" } else { Write-Host 'No -FirebaseApiKey: push stays off until FCM_API_KEY is set.' -ForegroundColor Yellow }
-    Az functionapp config appsettings set -n $Name -g $ResourceGroup -o none --settings @push
+    SetSettings @push
 }
 
 # Hazard counts from an outside system (optional).
 if ($HazardClients) {
     if (-not $HazardAudience) { throw '-HazardClients needs -HazardAudience too.' }
-    Az functionapp config appsettings set -n $Name -g $ResourceGroup -o none --settings "HAZARD_API_CLIENTS=$($HazardClients -join ',')" "HAZARD_API_AUDIENCE=$HazardAudience"
+    SetSettings "HAZARD_API_CLIENTS=$($HazardClients -join ',')" "HAZARD_API_AUDIENCE=$HazardAudience"
 }
 
 # Backups: the hsmo-backup container in a second account (own resource group, delete lock), reached
 # with the Function App's identity only (no account keys), or in the app's own account (-BackupStorage Same).
 if ($BackupStorage -eq 'Same') {
-    & az functionapp config appsettings delete -n $Name -g $ResourceGroup --setting-names BACKUP_STORAGE -o none 2>$null
+    [void](Exists functionapp config appsettings delete -n $Name -g $ResourceGroup --setting-names BACKUP_STORAGE)
     SetSettings "BACKUP_KEEP_DAYS=$BackupKeepDays"
     Write-Host "Backups: in $storage (the app's own account) - deleting that account loses them; -BackupStorage Separate is safer." -ForegroundColor Yellow
 } else {
@@ -220,15 +242,22 @@ if ($BackupStorage -eq 'Same') {
     Az storage account blob-service-properties update -n $backupAccount -g $backupGroup --enable-delete-retention true --delete-retention-days 14 `
         --enable-container-delete-retention true --container-delete-retention-days 14 -o none
     $backupId = Az storage account show -n $backupAccount -g $backupGroup --query id -o tsv
-    $granted = Az role assignment list --assignee $principal --scope $backupId --role 'Storage Blob Data Contributor' --query 'length(@)' -o tsv
-    if ($granted -eq '0') {
-        Az role assignment create --assignee-object-id $principal --assignee-principal-type ServicePrincipal --role 'Storage Blob Data Contributor' --scope $backupId -o none
+    # The role and the lock need Owner or User Access Administrator. Without them the backups stay in the
+    # app's own account, and the commands for an Owner are printed.
+    $granted = Grant-BackupAccess $principal $backupId
+    if ($granted -and -not (Exists lock show -n hsmo-backup-keep -g $backupGroup --resource $backupAccount --resource-type Microsoft.Storage/storageAccounts)) {
+        TryAz lock create -n hsmo-backup-keep -t CanNotDelete -g $backupGroup --resource $backupAccount --resource-type Microsoft.Storage/storageAccounts `
+            --notes 'Inventory hub middleware backups. Remove this lock only to retire the middleware.'
     }
-    if (-not (Exists lock show -n hsmo-backup-keep -g $backupGroup --resource $backupAccount --resource-type Microsoft.Storage/storageAccounts)) {
-        Az lock create -n hsmo-backup-keep -t CanNotDelete -g $backupGroup --resource $backupAccount --resource-type Microsoft.Storage/storageAccounts `
-            --notes 'Inventory hub middleware backups. Remove this lock only to retire the middleware.' -o none
+    if ($granted) {
+        SetSettings "BACKUP_STORAGE=$backupAccount" "BACKUP_KEEP_DAYS=$BackupKeepDays"
+    } else {
+        SetSettings "BACKUP_KEEP_DAYS=$BackupKeepDays"
+        Write-Warning "Could not let the Function App write to $backupAccount (needs Owner or User Access Administrator). Backups go to the app's own account until an Owner runs:"
+        Write-Host "  az role assignment create --assignee-object-id $principal --assignee-principal-type ServicePrincipal --role 'Storage Blob Data Contributor' --scope $backupId"
+        Write-Host "  az lock create -n hsmo-backup-keep -t CanNotDelete -g $backupGroup --resource $backupAccount --resource-type Microsoft.Storage/storageAccounts"
+        Write-Host "  az functionapp config appsettings set -n $Name -g $ResourceGroup --settings BACKUP_STORAGE=$backupAccount"
     }
-    SetSettings "BACKUP_STORAGE=$backupAccount" "BACKUP_KEEP_DAYS=$BackupKeepDays"
     if ($BackupStorage -eq 'Separate') { Write-Host "Backups: $backupAccount ($backupSku). -BackupStorage SeparateGrs keeps a copy in the paired region too." }
 }
 
@@ -250,7 +279,7 @@ $insightsId = Az monitor app-insights component show --app $Name -g $ResourceGro
 SetSettings "APPLICATIONINSIGHTS_CONNECTION_STRING=$(Az monitor app-insights component show --app $Name -g $ResourceGroup --query connectionString -o tsv)"
 
 # Alerts (Azure Monitor), mailed to -AlertEmail. The log alerts match the events in TokenFunction/AlertEvents.cs.
-$hostName = Az functionapp show -n $Name -g $ResourceGroup --query defaultHostName -o tsv
+$hostName = Az functionapp show -n $Name -g $ResourceGroup --query "defaultHostName || properties.defaultHostName" -o tsv
 if ($AlertEmail) {
     Az extension add --name scheduled-query --upgrade --yes --only-show-errors
     Az monitor action-group create -g $ResourceGroup -n "$Name-alerts" --short-name hsmoalerts --action email admin $AlertEmail -o none
