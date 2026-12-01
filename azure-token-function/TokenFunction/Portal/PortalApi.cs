@@ -1,4 +1,4 @@
-// The count control portal's API: /api/portal-api/* (contract: docs/portal-api.md).
+﻿// The count control portal's API: /api/portal-api/* (contract: docs/portal-api.md).
 //
 // Sign-in with the Hub user ID and PIN (UserDirectory); the session is a cookie signed like the
 // device sessions but with its own key, so neither can stand in for the other. Every call works
@@ -333,6 +333,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
     {
         binId = b.BinId, location = b.Location, description = b.Description, state = b.State, claimedBy = b.ClaimedBy, acceptedVersion = b.AcceptedVersion,
         recountAskedBy = b.RecountAskedBy, deletedBy = b.DeletedBy,
+        claimedAt = b.ClaimedAt, progressLines = b.ProgressLines, progressQuantity = b.ProgressQuantity, progressAt = b.ProgressAt,
         versions = b.Versions.Select(v => new
         {
             number = v.Number, countedBy = v.CountedBy, deviceId = v.DeviceId, submitted = v.Submitted, empty = v.Empty, lineCount = v.LineCount,
