@@ -106,6 +106,7 @@ export const api = {
   cancelPosting: (company, id) => call('POST', `/admin/failed-postings/${enc(id)}/cancel`, { company }),
   deviceHealth: (company) => call('GET', '/admin/device-health', { company }),
   itemSync: (company) => call('GET', '/admin/item-sync', { company }),
+  refreshItemSync: (company, scope) => call('POST', '/admin/item-sync/refresh', { company, body: { scope } }),
   status: (company) => call('GET', '/admin/status', { company }),
   setup: (company) => call('GET', '/admin/setup', { company }),
   saveSetup: (company, body) => call('POST', '/admin/setup', { company, body }),

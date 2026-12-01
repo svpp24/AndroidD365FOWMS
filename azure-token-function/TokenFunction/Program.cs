@@ -66,15 +66,22 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Portal.Po
         new HsMobileOps.TokenFunction.Counting.TableCountStore(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)),
         new SessionTokens(portalKey),
         () => sp.GetRequiredService<Lazy<TokenService>>().Value.DefaultResource,
-        hub: Hub(sp));
+        hub: Hub(sp), sku: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Sku.SkuCache>>().Value);
 }));
+// The item sync cache (phase 4a): snapshot files and change pages kept in the hsmo-sku container.
+builder.Services.AddHttpClient("sku", c => c.Timeout = TimeSpan.FromSeconds(200));
+builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Sku.SkuCache>(() => new HsMobileOps.TokenFunction.Sku.SkuCache(
+    new HsMobileOps.TokenFunction.Sku.D365Sku(sp.GetRequiredService<Lazy<TokenService>>().Value, sp.GetRequiredService<IHttpClientFactory>().CreateClient("sku")),
+    HsMobileOps.TokenFunction.Sku.AzureSkuFiles.FromSettings(Environment.GetEnvironmentVariable),
+    sp.GetRequiredService<ILoggerFactory>().CreateLogger("ItemSync"))));
 builder.Services.AddSingleton(sp => new Lazy<Gateway>(() => new Gateway(
     sp.GetRequiredService<Lazy<TokenService>>().Value,
     sp.GetRequiredService<Lazy<SessionTokens>>().Value,
     sp.GetRequiredService<IHttpClientFactory>().CreateClient("gateway"),
     sp.GetRequiredService<ILoggerFactory>().CreateLogger<Gateway>(),
     countBins: new HsMobileOps.TokenFunction.Counting.CountBinApi(sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountService>>().Value),
-    app: AppApi(sp))));
+    app: AppApi(sp),
+    sku: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Sku.SkuCache>>().Value)));
 
 builder.Build().Run();
 

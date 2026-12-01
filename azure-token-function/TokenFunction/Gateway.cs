@@ -26,7 +26,7 @@ public sealed record GatewayRequest(
 public sealed record GatewayAnswer(int Status, IReadOnlyDictionary<string, string> Headers, byte[] Body);
 
 public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpClient http, ILogger logger, Func<DateTimeOffset>? clock = null,
-    Counting.CountBinApi? countBins = null, Hub.AppApi? app = null)
+    Counting.CountBinApi? countBins = null, Hub.AppApi? app = null, Sku.SkuCache? sku = null)
 {
     public const string ServicesPrefix = "HSMobileOpsServiceGroup/";
 
@@ -118,6 +118,19 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
             // Bin counts live in the middleware: answered here, not passed on.
             if (countBins is not null && req.Kind == "services" && req.Path.StartsWith(Counting.CountBinApi.Prefix, StringComparison.Ordinal))
                 return await countBins.HandleAsync(session, req.Path[Counting.CountBinApi.Prefix.Length..], await Read(req.Body, ct), ct);
+            // The item sync (snapshot, its files, change pages): from the middleware's cache, so a
+            // hundred handhelds cost D365FO one copy (Sku/SkuCache.cs). Null = passed on as before.
+            if (sku is not null && req.Kind == "services" && req.Path.StartsWith(Sku.SkuCache.Prefix, StringComparison.Ordinal)
+                && Sku.SkuCache.Handles(req.Path[Sku.SkuCache.Prefix.Length..]))
+            {
+                var raw = await Read(req.Body, ct);
+                System.Text.Json.Nodes.JsonNode? parsed = null;
+                try { parsed = raw.Length == 0 ? null : System.Text.Json.Nodes.JsonNode.Parse(raw); } catch (System.Text.Json.JsonException) { }
+                if (parsed?["_request"] is System.Text.Json.Nodes.JsonObject skuRequest
+                    && await sku.HandleAsync(session.Resource, req.Path[Sku.SkuCache.Prefix.Length..], skuRequest, ct) is { } skuAnswer)
+                    return new GatewayAnswer(200, new Dictionary<string, string> { ["Content-Type"] = "application/json" }, Encoding.UTF8.GetBytes(skuAnswer.ToJsonString()));
+                req = req with { Body = new MemoryStream(raw) };
+            }
             // Users, sessions, menus, licence, device work, sign-in log, feedback: the hub is their master.
             if (app is not null && req.Kind == "services" && Hub.AppApi.Handles(req.Path))
                 return await app.HandleAsync(session, req.Path, await Read(req.Body, ct), ct);

@@ -20,7 +20,7 @@ public sealed record PortalRequest(string Method, string Path, IReadOnlyDictiona
 public sealed record PortalAnswer(int Status, IReadOnlyDictionary<string, string> Headers, byte[] Body);
 
 public sealed class PortalApi(UserDirectory users, CountService counts, ICountStore store, SessionTokens sessions, Func<string> defaultResource,
-    Func<DateTimeOffset>? clock = null, HubAdmin? hub = null)
+    Func<DateTimeOffset>? clock = null, HubAdmin? hub = null, Sku.SkuCache? sku = null)
 {
     public const string CookieName = "hsmo_portal";
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(8);
@@ -240,6 +240,13 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                     journalsFailed = all.Where(v => v.Header.JournalError.Length > 0).Select(v => new { countId = v.Header.CountId, error = v.Header.JournalError }).ToList(),
                     postedLast7Days = all.Count(v => v.Header.Posted > _clock().AddDays(-7)),
                 });
+            }
+            case "item-sync" when m == "GET" && sku is not null:
+                return Ok(await sku.SnapshotsAsync(defaultResource(), c.Company, ct));
+            case "item-sync" when m == "POST" && At(2) == "refresh" && sku is not null:
+            {
+                var scope = (JsonNode.Parse(req.Body.Length == 0 ? "{}" : req.Body) as JsonObject)?["scope"]?.ToString() ?? "";
+                return Ok((object?)await sku.RefreshAsync(defaultResource(), c.Company, scope.Trim().ToUpperInvariant(), ct) ?? new { });
             }
             case "setup" when m == "GET":
                 return Ok(await Setup(c.Company, ct));

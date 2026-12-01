@@ -168,23 +168,31 @@ export function DeviceHealthPage({ company, go }) {
 
 // ---------------- Item sync (shell; the cache is Phase 4a) ----------------
 
-export function ItemSyncPage({ company }) {
+export function ItemSyncPage({ company, run }) {
   const q = useLoad(() => api.itemSync(company).catch((e) => (e.status === 404 ? null : Promise.reject(e))), [company])
+  const [busy, setBusy] = useState('')
+  const refresh = async (scope) => { setBusy(scope); await run(() => api.refreshItemSync(company, scope), 'Checked with D365FO.'); setBusy(''); q.reload() }
   return (<>
     <PageHead caption={`${company} · devices`} title="Item sync" />
-    <Loaded q={q}>{(s) => {
-      if (!s) return <div className="card pad"><p className="mtext"><b>Not available yet.</b></p></div>
-      const snaps = s.snapshots || []
+    <Loaded q={q}>{(snaps) => {
+      if (!snaps) return <div className="card pad"><p className="mtext"><b>Not available yet.</b></p></div>
+      const copied = snaps.reduce((n, x) => n + x.filesCopied, 0)
+      const files = snaps.reduce((n, x) => n + x.files, 0)
       return (<>
         <Tiles items={[
-          ['Store scopes cached', snaps.length, 'teal', null, 'store'],
-          ['Changes last asked', s.changesLastUtc ? ago(s.changesLastUtc) : 'never', 'navy', null, 'sync'],
-          ['Devices up to date', s.devicesUpToDate ?? 0, 'green', null, 'check'],
-          ['Devices more than a day behind', s.devicesBehind ?? 0, s.devicesBehind ? 'amber' : 'teal', null, 'alert'],
+          ['Item scopes kept', snaps.length, 'teal', null, 'store'],
+          ['Snapshot files copied', `${copied} of ${files}`, copied === files ? 'green' : 'amber', null, 'sync'],
         ]} />
-        <div className="card"><header><h2>Snapshots the devices download</h2></header><div className="scroll"><table><thead><tr><th>Scope</th><th>Built in D365FO</th><th>Taken by middleware</th><th>Files</th><th>Items · barcodes</th><th>Served today</th></tr></thead><tbody>
-          {snaps.map((x, i) => <tr key={i}><td><b>{x.scope}</b><div className="note">{x.company}</div></td><td>{when(x.builtUtc) || '—'}</td><td>{when(x.takenUtc) || '—'}</td><td>{x.parts ?? '—'} parts · {bytes(x.bytes)}</td><td>{x.items ?? '—'} · {x.barcodes ?? '—'}</td><td>{x.servedToday ?? 0}</td></tr>)}
-          {!snaps.length && <tr><td colSpan="6" className="empty">No snapshots taken yet.</td></tr>}
+        <div className="card"><header><h2>Snapshots the handhelds download</h2></header><div className="scroll"><table><thead><tr><th>Scope</th><th>Built in D365FO</th><th>Last checked</th><th>Files copied</th><th className="num">Items</th><th></th></tr></thead><tbody>
+          {snaps.map((x) => <tr key={x.scope}>
+            <td><b>{x.scope || 'All items'}</b>{x.scope && <div className="note">store assortment</div>}</td>
+            <td>{x.error ? <span className="warn">{x.error}</span> : when(x.builtAtUtc) || '—'}</td>
+            <td>{when(x.checked) || '—'}</td>
+            <td>{x.filesCopied} of {x.files} · {bytes(x.bytes)}</td>
+            <td className="num">{x.rows || '—'}</td>
+            <td><button className="btn sm" disabled={!!busy} onClick={() => refresh(x.scope)}>{busy === x.scope ? 'Checking…' : 'Check D365FO now'}</button></td>
+          </tr>)}
+          {!snaps.length && <tr><td colSpan="6" className="empty">No snapshot asked for yet. One is kept when the first handheld syncs its items.</td></tr>}
         </tbody></table></div></div>
       </>)
     }}</Loaded>

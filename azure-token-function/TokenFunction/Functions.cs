@@ -24,7 +24,7 @@ using Microsoft.Extensions.Logging;
 namespace HsMobileOps.TokenFunction;
 
 public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonces, Lazy<SessionTokens> sessions, Lazy<Gateway> gateway,
-    Lazy<Counting.CountService> counts, Lazy<Portal.PortalApi> portal, ILogger<Functions> logger)
+    Lazy<Counting.CountService> counts, Lazy<Portal.PortalApi> portal, ILogger<Functions> logger, Lazy<Sku.SkuCache> sku)
 {
     [Function("register")]
     public Task<HttpResponseData> Register(
@@ -153,6 +153,14 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
             var posted = await counts.Value.AutoPostAsync(company, type => setup.AutoPost.GetValueOrDefault(type), ct);
             logger.LogInformation("auto-post {Company}: {Posted} journal(s)", company, posted);
         }
+    }
+
+    /// <summary>Hourly: the item snapshots kept are checked with D365FO; a new build is copied before the handhelds ask.</summary>
+    [Function("skuUpkeep")]
+    public async Task SkuUpkeep([TimerTrigger("0 23 * * * *")] TimerInfo timer, CancellationToken ct)
+    {
+        var copied = await sku.Value.UpkeepAsync(service.Value.DefaultResource, ct);
+        if (copied > 0) logger.LogInformation("item sync: {Copied} snapshot file(s) copied from D365FO", copied);
     }
 
     [Function("nonceCleanup")]
