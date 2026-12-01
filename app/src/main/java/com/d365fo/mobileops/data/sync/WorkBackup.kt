@@ -361,7 +361,7 @@ class WorkBackup @Inject constructor(
         secureStore.putString(KEY_GENERATION, generation.toString())
         secureStore.remove(KEY_HASH)
         secureStore.remove(KEY_SENT_ITEMS)
-        Timber.w("work backup: local wipe - D365FO copy kept (saved now: %s), backing up as %s", saved, backupDeviceId())
+        Timber.w("work backup: local wipe - middleware copy kept (saved now: %s), backing up as %s", saved, backupDeviceId())
     }
 
     /**

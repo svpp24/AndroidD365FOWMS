@@ -200,7 +200,7 @@ class ActiveSessionGuard @Inject constructor(
      */
     private suspend fun wipeIfDeactivated(code: String?): Boolean {
         if (code != "DEVICE_INACTIVE") return false
-        Timber.w("session check: device deactivated in D365FO")
+        Timber.w("session check: device deactivated in the portal")
         deactivation.get().wipe()
         return true
     }

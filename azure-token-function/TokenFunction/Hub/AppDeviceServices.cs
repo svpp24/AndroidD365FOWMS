@@ -65,7 +65,7 @@ public sealed class AppDeviceServices(HubStores stores, DeviceRegistry registry,
             if (device is { Active: false, KeyRegistered: not null })
             {
                 response["ErrorCode"] = "DEVICE_INACTIVE";
-                response["Message"] = "This device has been deactivated in Hub devices.";
+                response["Message"] = "This device has been deactivated in the portal.";
                 return response;
             }
         }

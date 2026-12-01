@@ -73,7 +73,7 @@ public sealed class DeviceRegistry(HubStores stores, ID365Hub d365, Func<DateTim
             var existing = await stores.Devices.GetAsync(D, deviceId, ct);
             if ((existing is null || !existing.Value.Active) && await ActiveCountAsync(ct) >= licence.MaxDevices)
                 return Refused("DEVICE_LIMIT_REACHED",
-                    $"This app is licensed for {licence.MaxDevices} device(s), and that many are already active. Deactivate one in Hub devices first.");
+                    $"This app is licensed for {licence.MaxDevices} device(s), and that many are already active. Deactivate one in the portal first.");
 
             // The code's use first (ETag): two devices racing for its last use can't both have it.
             sc.Uses++;
@@ -140,7 +140,7 @@ public sealed class DeviceRegistry(HubStores stores, ID365Hub d365, Func<DateTim
             var licence = await d365.LicenceAsync(device.LastCompany, ct);
             state = !licence.Valid ? new(device, licence, licence.ErrorCode.Length > 0 ? licence.ErrorCode : "LICENSE_INVALID",
                     licence.Message.Length > 0 ? licence.Message : "The app's license is not valid.")
-                : !device.Active ? new(device, licence, "DEVICE_INACTIVE", "This device has been deactivated in Hub devices.")
+                : !device.Active ? new(device, licence, "DEVICE_INACTIVE", "This device has been deactivated in the portal.")
                 : new(device, licence, "", "");
         }
         _checked[deviceId] = (state, now);

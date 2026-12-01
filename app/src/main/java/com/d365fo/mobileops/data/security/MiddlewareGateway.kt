@@ -21,7 +21,7 @@ import javax.inject.Singleton
  * session from it, a call fails - as offline when the middleware can't be reached, else as
  * authentication - and nothing goes anywhere else.
  *
- * A device deactivated in D365FO gets DEVICE_INACTIVE (from /api/session here, or as a gateway
+ * A device deactivated in the portal gets DEVICE_INACTIVE (from /api/session here, or as a gateway
  * 403 - see [onDeviceInactive]): its local data, key and connection are removed
  * ([DeviceDeactivation]) - the point of deactivating a lost handheld.
  */

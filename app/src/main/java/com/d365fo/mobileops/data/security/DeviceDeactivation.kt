@@ -53,7 +53,7 @@ class DeviceDeactivation @Inject constructor(
     private val wiping = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private suspend fun wipeOnce(saveFirst: Boolean) = withContext(Dispatchers.IO) {
-        Timber.w("device deactivated in D365FO: removing local data")
+        Timber.w("device deactivated in the portal: removing local data")
         // The device's data goes; its D365FO copy stays for a supervisor (WorkBackup.keepBeforeWipe).
         // No session (the middleware refused it): the last set goes through its backup endpoint.
         runCatching { workBackup.get().keepBeforeWipe(saveFirst, viaTokenService = !saveFirst) }

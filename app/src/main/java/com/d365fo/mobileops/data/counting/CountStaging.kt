@@ -238,7 +238,7 @@ class CountStagingRepository @Inject constructor(
     }
 
     private fun messageFor(code: String?): String = when (code) {
-        "NOT_ALLOWED" -> "You are not an active mobile user in D365FO."
+        "NOT_ALLOWED" -> "You are not an active Inventory hub user."
         "JOURNAL_POSTED" -> "This journal has already been posted in D365FO."
         "JOURNAL_NOT_FOUND" -> "Journal closed."
         "RETRY" -> "Started elsewhere at the same time - try again."
