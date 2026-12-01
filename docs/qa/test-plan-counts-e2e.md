@@ -1,0 +1,75 @@
+# Inventory hub — end-to-end test plan: bin counts (portal + handheld)
+
+Scope: one count of each kind made in the portal and counted on a handheld, through review,
+recount and journal creation in D365FO: **Blind**, **Wall to wall** and **Cycle** counts.
+(Hazard counts are made by the outside system's API, not in the portal; covered in docs/qa elsewhere.)
+
+Environment: dev middleware `func-hsmobileops-token-dev-uaen` (portal `/api/portal`), dev D365FO,
+company `BSP`, store **AAC** (BSP - American Academy of Cosmetic Surgery Hospital), Android
+emulator `emulator-5554` with the debug build `com.d365fo.mobileops.debug`.
+
+| Role | Who | Where |
+|---|---|---|
+| Supervisor | `001` (portal admin) | portal in the browser |
+| Counter | `002` | handheld (emulator), store AAC |
+
+PINs are set by the user and typed only by the user; the tester never enters them.
+
+Test data:
+
+| Data | Value |
+|---|---|
+| Batch item with stock | `BSR-28255-0` JELONET 10X10CM #7409 100S, barcode `5000223074098`, batches `PAR74518` (on-hand 474) and `SIMB2` (453) at AAC |
+| Batch item, no stock at AAC | `BSR-71300-0` (cycle count: listed, not found) |
+| Item outside the cycle count | `BSR-71306-0` AQUAVIA mineral water, barcode `5948935006108` |
+| Bins | 3 per count: `B1` counted, `B2` counted then recounted, `B3` empty |
+
+Journals: created in D365FO, then put **on hold** in the portal so the nightly auto-post (20:00
+UTC; on for Blind and Cycle by default) does not post them and change dev stock. Posting is a
+separate decision.
+
+---
+
+## Scenario A — Blind count
+
+| Test ID | Step | Who | Action | Expected |
+|---|---|---|---|---|
+| E2E-A-01 | Create | 001 | Portal → New count: type Blind, store AAC, all locations, description "E2E A blind", bins B1, B2, B3 (Type), Release to store | Count AAC-C-nnnn created and Released; state Counting; 3 bins Not started |
+| E2E-A-02 | See it | 002 | Handheld → Count → Counts (Refresh) | The count is listed as "Blind count · E2E A blind", 3 of 3 to count; no quantities or on-hand shown anywhere |
+| E2E-A-03 | Count B1 | 002 | Open B1, scan `5000223074098`, batch `PAR74518`, quantity 5, Set; hold to close bin | Bin B1 Counted; portal shows B1 To review, version 1, 1 line |
+| E2E-A-04 | Count B2 | 002 | Open B2, scan the item, batch `SIMB2`, quantity 3, close bin | B2 Counted |
+| E2E-A-05 | Empty bin | 002 | Open B3, hold "bin is empty" without scanning | B3 Empty (version 1, Empty); count state To review |
+| E2E-A-06 | Bin lock | 001 | While 002 holds a bin (before closing), portal shows "Counting now" with 002's name | Bin claimed by 002; another user would be refused BIN_LOCKED |
+| E2E-A-07 | Review | 001 | Portal → To review → open the count | On-hand and cost read once; variance per line shown (B1 5 vs 474, B2 3 vs 453) |
+| E2E-A-08 | Ask recount | 001 | Select B2 → Recount | B2 Recount out; handheld Count → Recount lists B2 with "asked by 001" |
+| E2E-A-09 | Recount | 002 | Recount → B2: scan the item, batch `SIMB2`, quantity 4, close | B2 version 2 (recount) Counted |
+| E2E-A-10 | Accept | 001 | Accept version 2 for B2; accept all | Every bin Accepted; state Accepted |
+| E2E-A-11 | Journal | 001 | Create journal | Journal BSP-JN-… created in D365FO; journal page lines: PAR74518 5, SIMB2 4; state Journal created |
+| E2E-A-12 | Hold | 001 | Journal page → Hold | On hold; not auto-posted tonight |
+
+## Scenario B — Wall to wall count
+
+Same steps as A with type **Wall to wall**, description "E2E B wall to wall", IDs E2E-B-01 … 12.
+Expected differences: listed as "Wall to wall count"; auto-post is off by default for this type.
+
+## Scenario C — Cycle count
+
+| Test ID | Step | Who | Action | Expected |
+|---|---|---|---|---|
+| E2E-C-01 | Create | 001 | New count: type Cycle count, store AAC → Items: add `BSR-28255-0` and `BSR-71300-0` (paste) → bins B1, B2, B3 → Release | Release step shows 2 items to count; count page "Items to count · 2" |
+| E2E-C-02 | See it | 002 | Counts (Refresh) | Listed as "Cycle count · E2E C cycle" |
+| E2E-C-03 | Refused item | 002 | Open B1, scan `5948935006108` | "Not in this count: BSR-71306-0 … Don't count it." No line added |
+| E2E-C-04 | Count B1 | 002 | Scan `5000223074098`, batch `PAR74518`, quantity 5, close | B1 Counted with 1 line |
+| E2E-C-05 | Count B2 | 002 | Scan the item, batch `SIMB2`, quantity 3, close | B2 Counted |
+| E2E-C-06 | Empty bin | 002 | B3 hold "bin is empty" | B3 Empty |
+| E2E-C-07 | Recount | 001 / 002 | 001 asks recount of B2; 002 recounts SIMB2 as 4 | B2 version 2 |
+| E2E-C-08 | Accept | 001 | Accept all | Accepted |
+| E2E-C-09 | Journal preview | 001 | Journal page before creating | Lines PAR74518 5, SIMB2 4; "Not found: counted as 0 · 1" listing BSR-71300-0 |
+| E2E-C-10 | Journal | 001 | Create journal | Journal created; D365FO lines: PAR74518 5, SIMB2 4, BSR-71300-0 0 (on its stock records, if any) |
+| E2E-C-11 | Hold | 001 | Hold | On hold |
+
+## Results
+
+| Test ID | Result | Notes |
+|---|---|---|
+| | | |
