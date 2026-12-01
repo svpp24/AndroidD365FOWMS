@@ -124,6 +124,19 @@ class HSMobileOpsSkuPageService
                 case 'ITEMKEYS':
                     HSMobileOpsSkuPageService::itemKeysPage(response, _request.parmAfterKey(), bigPage);
                     break;
+                // Phase 2: what the item, warehouse and vendor lookups answer, copied by the middleware.
+                case 'ITEMINFO':
+                    HSMobileOpsSkuPageService::itemInfoPage(response, afterKey, since, pageSize);
+                    break;
+                case 'WAREHOUSES':
+                    HSMobileOpsSkuPageService::warehousesPage(response);
+                    break;
+                case 'APPROVEDVENDORS':
+                    HSMobileOpsSkuPageService::approvedVendorsPage(response, str2Int64(afterKey), bigPage);
+                    break;
+                case 'BLOCKEDBARCODES':
+                    HSMobileOpsSkuPageService::blockedBarcodesPage(response, str2Int64(afterKey), pageSize);
+                    break;
                 case 'BARCODERANGE':
                     HSMobileOpsSkuPageService::barcodeRange(response);
                     break;
@@ -411,6 +424,257 @@ class HSMobileOpsSkuPageService
         _response.parmRowsJson(strFmt('[[%1,%2]]', int642Str(low.RecId), int642Str(high.RecId)));
         _response.parmRowCount(1);
         _response.parmHasMore(false);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>itemInfoPage</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// ITEMINFO (phase 2 of the middleware-only plan, 1 Dec 2026): what the item lookups answer
+    /// (ItemSvc/getItem, OrderCreateSvc/getOrderItem), for every item - inactive and service items
+    /// too, as those calls find them - key ItemId, changes by InventTable.ModifiedDateTime:
+    /// [itemId, itemName, inventUnit, purchUnit, configActive, sizeActive, colorActive, styleActive,
+    ///  batchActive, serialActive, locationActive, modelGroupNegativePhysical, lowestQty, highestQty,
+    ///  multipleQty, standardQty, purchaseStopped, vendorCheck, active, service]
+    /// The name is the item's product translation in the company language (inventTable.itemName()
+    /// only when there is none); dimension flags are worked out once per dimension group set and
+    /// model groups once each, not per item.
+    /// </summary>
+    internal static void itemInfoPage(HSMobileOpsSkuPageResponse _response, ItemId _after, utcdatetime _since, int _pageSize)
+    {
+        InventTable                         inventTable;
+        InventTableModule                   inventModule;
+        InventTableModule                   purchModule;
+        EcoResProductTranslation            translation;
+        InventItemPurchSetup                purchSetup;
+        InventModelGroupItem                modelItem;
+        EcoResTrackingDimensionGroupItem    trackingItem;
+        EcoResStorageDimensionGroupItem     storageItem;
+        EcoResProductDimensionGroupProduct  productGroup;
+        Map                                 flagCache = new Map(Types::String, Types::Container);
+        Map                                 modelCache = new Map(Types::String, Types::Integer);
+        LanguageId                          language = CompanyInfo::languageId();
+        InventDimId                         blankDim = InventDim::inventDimIdBlank();
+        System.Text.StringBuilder           json = new System.Text.StringBuilder();
+        container                           flags;
+        str                                 groups;
+        str                                 name;
+        int                                 negative;
+        int                                 rows;
+        ItemId                              last;
+        boolean                             more;
+
+        json.Append('[');
+        while select ItemId, Product, ItemType, ProductLifecycleStateId, PdsVendorCheckItem from inventTable
+            order by inventTable.ItemId
+            where inventTable.ItemId           >  _after
+               && inventTable.ModifiedDateTime >= _since
+            outer join UnitId from inventModule
+                where inventModule.ItemId     == inventTable.ItemId
+                   && inventModule.ModuleType == ModuleInventPurchSales::Invent
+            outer join UnitId from purchModule
+                where purchModule.ItemId     == inventTable.ItemId
+                   && purchModule.ModuleType == ModuleInventPurchSales::Purch
+            outer join Name from translation
+                where translation.Product    == inventTable.Product
+                   && translation.LanguageId == language
+            outer join LowestQty, HighestQty, MultipleQty, StandardQty, Stopped from purchSetup
+                where purchSetup.ItemId      == inventTable.ItemId
+                   && purchSetup.InventDimId == blankDim
+            outer join ModelGroupId from modelItem
+                where modelItem.ItemId         == inventTable.ItemId
+                   && modelItem.ItemDataAreaId == inventTable.DataAreaId
+            outer join TrackingDimensionGroup from trackingItem
+                where trackingItem.ItemId         == inventTable.ItemId
+                   && trackingItem.ItemDataAreaId == inventTable.DataAreaId
+            outer join StorageDimensionGroup from storageItem
+                where storageItem.ItemId         == inventTable.ItemId
+                   && storageItem.ItemDataAreaId == inventTable.DataAreaId
+            outer join ProductDimensionGroup from productGroup
+                where productGroup.Product == inventTable.Product
+        {
+            if (rows >= _pageSize)
+            {
+                more = true;
+                break;
+            }
+            // The same dimension groups give the same flags: InventDimGroupSetup once per set.
+            groups = strFmt('%1|%2|%3', productGroup.ProductDimensionGroup, trackingItem.TrackingDimensionGroup, storageItem.StorageDimensionGroup);
+            if (flagCache.exists(groups))
+            {
+                flags = flagCache.lookup(groups);
+            }
+            else
+            {
+                InventDimGroupSetup setup = InventDimGroupSetup::newItemId(inventTable.ItemId);
+                flags = [setup.isDimensionActive(fieldNum(InventDim, ConfigId)), setup.isDimensionActive(fieldNum(InventDim, InventSizeId)),
+                    setup.isDimensionActive(fieldNum(InventDim, InventColorId)), setup.isDimensionActive(fieldNum(InventDim, InventStyleId)),
+                    setup.isDimensionActive(fieldNum(InventDim, InventBatchId)), setup.isDimensionActive(fieldNum(InventDim, InventSerialId)),
+                    setup.isDimensionActive(fieldNum(InventDim, wMSLocationId))];
+                flagCache.insert(groups, flags);
+            }
+            if (!modelCache.exists(modelItem.ModelGroupId))
+            {
+                modelCache.insert(modelItem.ModelGroupId, InventModelGroup::find(modelItem.ModelGroupId).NegativePhysical == NoYes::Yes ? 1 : 0);
+            }
+            negative = modelCache.lookup(modelItem.ModelGroupId);
+            name = translation.Name ? translation.Name : inventTable.itemName();
+            if (rows)
+            {
+                json.Append(',');
+            }
+            json.Append('[');
+            json.Append(HSMobileOpsSkuPageService::jsonStr(inventTable.ItemId)); json.Append(',');
+            json.Append(HSMobileOpsSkuPageService::jsonStr(name)); json.Append(',');
+            json.Append(HSMobileOpsSkuPageService::jsonStr(inventModule.UnitId)); json.Append(',');
+            json.Append(HSMobileOpsSkuPageService::jsonStr(purchModule.UnitId)); json.Append(',');
+            for (int f = 1; f <= 7; f++)
+            {
+                json.Append(conPeek(flags, f) ? '1' : '0'); json.Append(',');
+            }
+            json.Append(int2Str(negative)); json.Append(',');
+            json.Append(num2Str(purchSetup.LowestQty, 0, 6, 1, 0)); json.Append(',');
+            json.Append(num2Str(purchSetup.HighestQty, 0, 6, 1, 0)); json.Append(',');
+            json.Append(num2Str(purchSetup.MultipleQty, 0, 6, 1, 0)); json.Append(',');
+            json.Append(num2Str(purchSetup.StandardQty, 0, 6, 1, 0)); json.Append(',');
+            json.Append(purchSetup.Stopped ? '1' : '0'); json.Append(',');
+            json.Append(int2Str(enum2int(inventTable.PdsVendorCheckItem))); json.Append(',');
+            json.Append(!inventTable.ProductLifecycleStateId || inventTable.ProductLifecycleStateId == 'Active' ? '1' : '0'); json.Append(',');
+            json.Append(inventTable.ItemType == ItemType::Service ? '1' : '0');
+            json.Append(']');
+            last = inventTable.ItemId;
+            rows++;
+        }
+        json.Append(']');
+        _response.parmRowsJson(json.ToString());
+        _response.parmRowCount(rows);
+        _response.parmNextKey(last ? last : _after);
+        _response.parmHasMore(more);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>warehousesPage</Name>
+				<Source><![CDATA[
+
+    /// <summary>WAREHOUSES: [warehouseId, name, siteId, retailNegativePhysical] - every InventLocation, as ItemSvc/getWarehouses lists them.</summary>
+    internal static void warehousesPage(HSMobileOpsSkuPageResponse _response)
+    {
+        InventLocation              location;
+        FieldId                     negPhysical = fieldName2Id(tableNum(InventLocation), 'RetailInventNegPhysical');
+        System.Text.StringBuilder   json = new System.Text.StringBuilder();
+        int                         rows;
+
+        json.Append('[');
+        while select location
+            order by location.InventLocationId
+        {
+            if (rows)
+            {
+                json.Append(',');
+            }
+            json.Append('[');
+            json.Append(HSMobileOpsSkuPageService::jsonStr(location.InventLocationId)); json.Append(',');
+            json.Append(HSMobileOpsSkuPageService::jsonStr(location.Name)); json.Append(',');
+            json.Append(HSMobileOpsSkuPageService::jsonStr(location.InventSiteId)); json.Append(',');
+            // Read by name, as allowsNegativePhysical does: the field is in the Retail package.
+            json.Append(negPhysical && location.(negPhysical) == NoYes::Yes ? '1' : '0');
+            json.Append(']');
+            rows++;
+        }
+        json.Append(']');
+        _response.parmRowsJson(json.ToString());
+        _response.parmRowCount(rows);
+        _response.parmHasMore(false);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>approvedVendorsPage</Name>
+				<Source><![CDATA[
+
+    /// <summary>APPROVEDVENDORS: [vendor, itemId, validFrom, validTo] (yyyy-mm-dd; no end is 1900-01-01) - every approved vendor line, key RecId.</summary>
+    internal static void approvedVendorsPage(HSMobileOpsSkuPageResponse _response, RecId _after, int _pageSize)
+    {
+        PdsApprovedVendorList       approved;
+        System.Text.StringBuilder   json = new System.Text.StringBuilder();
+        int                         rows;
+        RecId                       last;
+        boolean                     more;
+
+        json.Append('[');
+        while select PdsApprovedVendor, ItemId, ValidFrom, ValidTo, RecId from approved
+            order by approved.RecId
+            where approved.RecId > _after
+        {
+            if (rows >= _pageSize)
+            {
+                more = true;
+                break;
+            }
+            if (rows)
+            {
+                json.Append(',');
+            }
+            json.Append('[');
+            json.Append(HSMobileOpsSkuPageService::jsonStr(approved.PdsApprovedVendor)); json.Append(',');
+            json.Append(HSMobileOpsSkuPageService::jsonStr(approved.ItemId)); json.Append(',');
+            json.Append(HSMobileOpsSkuPageService::jsonStr(HSMobileOpsSkuPageService::isoDate(approved.ValidFrom))); json.Append(',');
+            json.Append(HSMobileOpsSkuPageService::jsonStr(HSMobileOpsSkuPageService::isoDate(approved.ValidTo)));
+            json.Append(']');
+            last = approved.RecId;
+            rows++;
+        }
+        json.Append(']');
+        _response.parmRowsJson(json.ToString());
+        _response.parmRowCount(rows);
+        _response.parmNextKey(int642Str(last ? last : _after));
+        _response.parmHasMore(more);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>blockedBarcodesPage</Name>
+				<Source><![CDATA[
+
+    /// <summary>BLOCKEDBARCODES: the blocked barcodes, in BARCODES' columns, key RecId - ItemSvc/getBarcode finds them too.</summary>
+    internal static void blockedBarcodesPage(HSMobileOpsSkuPageResponse _response, RecId _after, int _pageSize)
+    {
+        InventItemBarcode           barcode;
+        InventDim                   inventDim;
+        System.Text.StringBuilder   json = new System.Text.StringBuilder();
+        int                         rows;
+        RecId                       last;
+        boolean                     more;
+
+        json.Append('[');
+        while select itemBarCode, ItemId, Qty, UnitID, Blocked, RecId from barcode
+            order by barcode.RecId
+            where barcode.RecId   > _after
+               && barcode.Blocked == NoYes::Yes
+            outer join configId, InventSizeId, InventColorId, InventStyleId from inventDim
+                where inventDim.inventDimId == barcode.inventDimId
+        {
+            if (rows >= _pageSize)
+            {
+                more = true;
+                break;
+            }
+            if (rows)
+            {
+                json.Append(',');
+            }
+            json.Append(HSMobileOpsSkuPageService::barcodeRow(barcode, inventDim));
+            last = barcode.RecId;
+            rows++;
+        }
+        json.Append(']');
+        _response.parmRowsJson(json.ToString());
+        _response.parmRowCount(rows);
+        _response.parmNextKey(int642Str(last ? last : _after));
+        _response.parmHasMore(more);
     }
 ]]></Source>
 			</Method>
