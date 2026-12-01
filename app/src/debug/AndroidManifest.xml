@@ -36,5 +36,10 @@
             android:name="com.d365fo.mobileops.debugtools.SetupCodeReceiver"
             android:exported="true"
             android:permission="android.permission.DUMP" />
+        <!-- Debug builds only: run the check for new counts and recounts now (debugtools/CountWatchReceiver). -->
+        <receiver
+            android:name="com.d365fo.mobileops.debugtools.CountWatchReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
     </application>
 </manifest>

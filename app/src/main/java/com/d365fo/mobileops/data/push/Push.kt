@@ -43,6 +43,8 @@ class PushRegistrar @Inject constructor(
     private val scope: CoroutineScope,
 ) {
     private val lock = Mutex()
+    /** What this process registered last: token|user|store. */
+    @Volatile private var registered: String? = null
 
     /** Registers this handheld for its store's notifications; quiet when push is off or not reachable. */
     fun registerSoon(token: String? = null) {
@@ -69,12 +71,12 @@ class PushRegistrar @Inject constructor(
             )
         }
         val token = knownToken ?: fetchToken() ?: return@withLock
-        // Once per token, user and store - and again weekly, so the middleware keeps it fresh.
-        val key = listOf(token, session.userName, warehouse).joinToString("|").hashCode().toString()
-        val last = secureStore.getString(KEY_REGISTERED)?.split('@')
-        if (last?.getOrNull(0) == key && System.currentTimeMillis() - (last.getOrNull(1)?.toLongOrNull() ?: 0L) < WEEK_MS) return@withLock
+        // Once per app start for each token, user and store (registering is idempotent and small):
+        // a token the middleware lost or dropped is back the next time the app opens, not a week later.
+        val key = listOf(token, session.userName, warehouse).joinToString("|")
+        if (registered == key) return@withLock
         if (bins.registerPush(warehouse, token, context.packageName) is NetworkResult.Success) {
-            secureStore.putString(KEY_REGISTERED, "$key@${System.currentTimeMillis()}")
+            registered = key
             Timber.i("push: registered for %s", warehouse)
         }
     }
@@ -88,10 +90,6 @@ class PushRegistrar @Inject constructor(
         }
     }
 
-    private companion object {
-        const val KEY_REGISTERED = "push_registered"
-        const val WEEK_MS = 7L * 24 * 60 * 60 * 1000
-    }
 }
 
 /** What a notification tap opens - read by the navigation once the worker is signed in. */
@@ -104,16 +102,97 @@ object PendingOpen {
     fun consume(): String? = _target.value.also { _target.value = null }
 }
 
+/**
+ * The stand-by for push (plan phase 4: "the handheld also polls"): every 15 minutes, and when
+ * nothing came by push, new counts and bins sent back for a recount are announced the same way.
+ * What a push already announced is not announced again; the first look at a store only notes
+ * what is there, so a worker signing in is not flooded.
+ */
+@Singleton
+class BinCountWatch @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+    private val bins: BinCountRepository,
+    private val sessions: WorkerSessionRepository,
+    private val secureStore: SecureStore,
+    private val notifier: SyncNotifier,
+) {
+    private fun key(warehouse: String) = "bincount_seen::${bins.company()}::${warehouse.uppercase()}"
+    private fun load(warehouse: String): MutableSet<String>? =
+        secureStore.getString(key(warehouse))?.split(',')?.filter { it.isNotBlank() }?.toMutableSet()
+    private fun save(warehouse: String, seen: Set<String>) = secureStore.putString(key(warehouse), seen.joinToString(","))
+
+    /** A push arrived: the poll will not announce it again. */
+    fun markSeen(warehouse: String, kind: String, countId: String, binsCsv: String) {
+        if (warehouse.isBlank() || countId.isBlank()) return
+        val seen = load(warehouse) ?: mutableSetOf()
+        when (kind) {
+            "count" -> seen += "C|${countId.uppercase()}"
+            "recount" -> binsCsv.split(',').filter { it.isNotBlank() }.forEach { seen += "R|${countId.uppercase()}|${it.uppercase()}" }
+        }
+        save(warehouse, seen)
+    }
+
+    fun schedule() {
+        androidx.work.WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            "bin-count-watch",
+            androidx.work.ExistingPeriodicWorkPolicy.KEEP,
+            androidx.work.PeriodicWorkRequestBuilder<BinCountWatchWorker>(15, java.util.concurrent.TimeUnit.MINUTES)
+                .setConstraints(androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
+                .build(),
+        )
+    }
+
+    /** One look at the signed-in worker's store. Answers how many were announced. */
+    suspend fun check(): Int {
+        val warehouse = sessions.session.value?.selected?.warehouseId?.takeIf { it.isNotBlank() } ?: return 0
+        val counts = (bins.counts(warehouse) as? NetworkResult.Success)?.data ?: return 0
+        val recounts = (bins.recounts(warehouse) as? NetworkResult.Success)?.data ?: return 0
+        val now = counts.filter { it.toCount > 0 }.map { "C|${it.countId.uppercase()}" }.toSet() +
+            recounts.map { "R|${it.countId.uppercase()}|${it.binId.uppercase()}" }
+        val seen = load(warehouse)
+        // Only what is still there is remembered: a bin sent back again later is new again.
+        save(warehouse, now)
+        if (seen == null) return 0 // the first look at this store: nothing announced
+        var told = 0
+        counts.filter { it.toCount > 0 && "C|${it.countId.uppercase()}" !in seen }.forEach { c ->
+            notifier.notifyCountPush(("count" + c.countId).hashCode(), "New count ${c.countId}",
+                (if (c.bins == 1) "1 bin" else "${c.bins} bins") + " to count" + (if (c.description.isNotBlank()) " · ${c.description}" else ""), "count:${c.countId}")
+            told++
+        }
+        recounts.filter { "R|${it.countId.uppercase()}|${it.binId.uppercase()}" !in seen }.groupBy { it.countId }.forEach { (countId, rows) ->
+            val list = rows.map { it.binId }
+            notifier.notifyCountPush(("recount" + countId + list.joinToString(",")).hashCode(), "Recount in $countId",
+                "Count " + (if (list.size == 1) "bin ${list[0]}" else if (list.size <= 4) "bins ${list.joinToString(", ")}" else "${list.size} bins") + " again", "recount")
+            told++
+        }
+        return told
+    }
+}
+
+@androidx.hilt.work.HiltWorker
+class BinCountWatchWorker @dagger.assisted.AssistedInject constructor(
+    @dagger.assisted.Assisted context: Context,
+    @dagger.assisted.Assisted params: androidx.work.WorkerParameters,
+    private val watch: BinCountWatch,
+) : androidx.work.CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        runCatching { watch.check() }.onFailure { Timber.w(it, "count watch failed") }
+        return Result.success()
+    }
+}
+
 @AndroidEntryPoint
 class HubMessagingService : FirebaseMessagingService() {
     @Inject lateinit var registrar: PushRegistrar
     @Inject lateinit var notifier: SyncNotifier
+    @Inject lateinit var watch: BinCountWatch
 
     override fun onNewToken(token: String) = registrar.registerSoon(token)
 
     override fun onMessageReceived(message: RemoteMessage) {
         val d = message.data
         val countId = d["countId"].orEmpty()
+        watch.markSeen(d["store"].orEmpty(), d["kind"].orEmpty(), countId, d["bins"].orEmpty())
         val open = when (d["kind"]) {
             "recount" -> "recount"
             "count" -> if (countId.isNotBlank()) "count:$countId" else "counts"

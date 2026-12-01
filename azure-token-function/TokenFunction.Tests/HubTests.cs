@@ -99,6 +99,25 @@ public class HubTests
     // ---------- the device registry ----------
 
     [Fact]
+    public async Task Heartbeat_and_sync_reports_stay_in_the_middleware_for_device_health()
+    {
+        var w = new World();
+        var s = await w.Device("dev-hb");
+        var (status, body) = await w.Call(s, "HSMobileOpsSkuPageSvc/heartbeat",
+            new { DataAreaId = "bsp", DeviceId = "dev-hb", Warehouse = "aac", QueuePending = 3, QueueFailed = 1, OldestQueuedSeconds = 90, AppVersion = "1.6.2" });
+        Assert.Equal(200, status);
+        Assert.True(body["Success"]!.GetValue<bool>());
+        await w.Call(s, "HSMobileOpsSkuPageSvc/reportSync",
+            new { DataAreaId = "bsp", DeviceId = "dev-hb", Warehouse = "AAC", Scope = "AAC", Succeeded = true, Full = true, Items = 18442, Barcodes = 16461, Seconds = 28 });
+        var c = (await w.Hub.Stores.CheckIns.GetAsync(HubStores.CheckInPk, "dev-hb", default))!.Value;
+        Assert.Equal(("BSP", "AAC", 3, 1, "1.6.2"), (c.Company, c.Warehouse, c.QueuePending, c.QueueFailed, c.AppVersion));
+        Assert.Equal((true, true, 18442L, 16461L), (c.LastSyncOk!.Value, c.LastSyncFull, c.Items, c.Barcodes));
+        Assert.NotNull(c.LastSync);
+        // Nothing of it went to D365FO.
+        Assert.DoesNotContain(w.Cloud.GatewayCalls.Concat(w.Cloud.D365Calls), x => x.Contains("heartbeat", StringComparison.Ordinal) || x.Contains("reportSync", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Setup_codes_are_checked_and_the_licence_limits_active_devices()
     {
         var w = new World();

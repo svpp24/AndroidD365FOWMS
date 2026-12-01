@@ -25,7 +25,7 @@ namespace HsMobileOps.TokenFunction;
 
 public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonces, Lazy<SessionTokens> sessions, Lazy<Gateway> gateway,
     Lazy<Counting.CountService> counts, Lazy<Portal.PortalApi> portal, ILogger<Functions> logger, Lazy<Sku.SkuCache> sku,
-    Lazy<Cleanup.CleanupService> cleanup, Lazy<Users.UserDirectory> users)
+    Lazy<Cleanup.CleanupService> cleanup, Lazy<Users.UserDirectory> users, Lazy<Counting.HazardApi> hazard)
 {
     [Function("register")]
     public Task<HttpResponseData> Register(
@@ -43,6 +43,21 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
     public Task<HttpResponseData> Session(
         [HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "session")] HttpRequestData req, CancellationToken ct) =>
         HandleAsync(req, "session", ct);
+
+    /// <summary>Hazard counts from an outside system (Counting/HazardApi.cs), signed in with its own Entra app.</summary>
+    [Function("hazardCount")]
+    public async Task<HttpResponseData> HazardCount(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "get", "post", Route = "counts/hazard/{reference?}")] HttpRequestData req, string? reference, CancellationToken ct)
+    {
+        var query = System.Web.HttpUtility.ParseQueryString(req.Url.Query);
+        var q = query.AllKeys.Where(k => k is not null).ToDictionary(k => k!, k => query[k] ?? "", StringComparer.OrdinalIgnoreCase);
+        var answer = await hazard.Value.HandleAsync(req.Method.ToUpperInvariant(), reference ?? "", q,
+            req.Headers.TryGetValues("Authorization", out var a) ? a.FirstOrDefault() : null, await new StreamReader(req.Body).ReadToEndAsync(ct), ct);
+        var response = req.CreateResponse((HttpStatusCode)answer.Status);
+        response.Headers.Add("Content-Type", "application/json");
+        await response.WriteStringAsync(JsonSerializer.Serialize(answer.Body, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }), ct);
+        return response;
+    }
 
     [Function("gatewayServices")]
     public Task<HttpResponseData> GatewayServices(

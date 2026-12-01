@@ -45,6 +45,7 @@ class D365MobileApp : Application(), Configuration.Provider {
     @Inject lateinit var selfIntegrityCheck: dagger.Lazy<com.d365fo.mobileops.data.security.SelfIntegrityCheck>
     @Inject lateinit var playIntegrity: dagger.Lazy<com.d365fo.mobileops.data.security.PlayIntegrityTokenProvider>
     @Inject lateinit var pushRegistrar: dagger.Lazy<com.d365fo.mobileops.data.push.PushRegistrar>
+    @Inject lateinit var binCountWatch: dagger.Lazy<com.d365fo.mobileops.data.push.BinCountWatch>
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
@@ -159,7 +160,13 @@ class D365MobileApp : Application(), Configuration.Provider {
                 sessions.get().session
                     .map { it?.let { s -> s.userName + "|" + s.selected?.warehouseId.orEmpty() }.orEmpty() }
                     .distinctUntilChanged()
-                    .collect { who -> if (who.isNotBlank()) pushRegistrar.get().registerSoon() }
+                    .collect { who ->
+                        if (who.isNotBlank()) {
+                            pushRegistrar.get().registerSoon()
+                            // The stand-by for push: new counts and recounts every 15 minutes.
+                            binCountWatch.get().schedule()
+                        }
+                    }
             }
             // Nobody signed in: a sign-in is next, so Play Integrity is prepared now, not when
             // Sign in is tapped (performance plan, phase 4).

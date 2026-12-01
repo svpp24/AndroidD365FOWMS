@@ -453,6 +453,7 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
                 deviceId = h.DeviceId, name = devices.GetValueOrDefault(h.DeviceId)?.Name ?? h.DeviceId, warehouse = h.Warehouse.Length > 0 ? h.Warehouse
                     : devices.GetValueOrDefault(h.DeviceId)?.LastWarehouse ?? "", user = h.UserName, lastCheckIn = h.LastCheckIn, queuePending = h.QueuePending,
                 queueFailed = h.QueueFailed, oldestQueuedSeconds = h.OldestQueuedSeconds, lastSync = h.LastSync, appVersion = h.AppVersion,
+                lastSyncOk = h.LastSyncOk, lastSyncFull = h.LastSyncFull, items = h.Items, barcodes = h.Barcodes, syncMessage = h.SyncMessage,
                 active = devices.GetValueOrDefault(h.DeviceId)?.Active ?? false,
             }).ToList());
     }

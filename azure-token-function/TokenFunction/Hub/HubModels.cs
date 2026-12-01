@@ -172,6 +172,14 @@ public sealed class DeviceCheckIn
     public int OldestQueuedSeconds { get; set; }
     public DateTimeOffset? LastSync { get; set; }
     public string AppVersion { get; set; } = "";
+    /// <summary>The last item sync the device reported (reportSync): succeeded, full or changes, how many, why not.</summary>
+    public bool? LastSyncOk { get; set; }
+    public bool LastSyncFull { get; set; }
+    public long Items { get; set; }
+    public long Barcodes { get; set; }
+    public int SyncSeconds { get; set; }
+    public string SyncMessage { get; set; } = "";
+    public string Scope { get; set; } = "";
 }
 
 /// <summary>

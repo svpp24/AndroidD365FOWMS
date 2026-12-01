@@ -113,6 +113,64 @@ public sealed class AppDeviceServices(HubStores stores, DeviceRegistry registry,
         return response;
     }
 
+    private static JsonObject SkuAnswer() => new()
+    {
+        ["Success"] = true, ["ErrorCode"] = "", ["Message"] = "", ["RowsJson"] = "[]", ["RowCount"] = 0, ["NextKey"] = "", ["HasMore"] = false,
+        ["ServerUtc"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss", System.Globalization.CultureInfo.InvariantCulture), ["Scope"] = "",
+    };
+
+    /// <summary>HSMobileOpsSkuPageSvc/heartbeat, answered here: the device's queue and version for Device health.</summary>
+    public async Task<JsonObject> HeartbeatAsync(Req r, string deviceId, CancellationToken ct)
+    {
+        await UpdateCheckInAsync(deviceId, r.Company, c =>
+        {
+            if (r.S("Warehouse").Length > 0) c.Warehouse = r.S("Warehouse").ToUpperInvariant();
+            if (r.S("AppVersion").Length > 0) c.AppVersion = r.S("AppVersion");
+            c.QueuePending = (int)r.L("QueuePending");
+            c.QueueFailed = (int)r.L("QueueFailed");
+            c.OldestQueuedSeconds = (int)r.L("OldestQueuedSeconds");
+        }, ct);
+        return SkuAnswer();
+    }
+
+    /// <summary>HSMobileOpsSkuPageSvc/reportSync, answered here: the end of an item sync, for Device health and Item sync.</summary>
+    public async Task<JsonObject> ReportSyncAsync(Req r, string deviceId, CancellationToken ct)
+    {
+        await UpdateCheckInAsync(deviceId, r.Company, c =>
+        {
+            if (r.S("Warehouse").Length > 0) c.Warehouse = r.S("Warehouse").ToUpperInvariant();
+            if (r.S("AppVersion").Length > 0) c.AppVersion = r.S("AppVersion");
+            c.LastSyncOk = r.B("Succeeded");
+            c.LastSyncFull = r.B("Full");
+            c.SyncSeconds = (int)r.L("Seconds");
+            c.SyncMessage = r.S("Message");
+            c.Scope = r.S("Scope");
+            if (c.LastSyncOk == true)
+            {
+                c.LastSync = _clock();
+                c.Items = r.L("Items");
+                c.Barcodes = r.L("Barcodes");
+            }
+        }, ct);
+        return SkuAnswer();
+    }
+
+    private async Task UpdateCheckInAsync(string deviceId, string company, Action<DeviceCheckIn> change, CancellationToken ct)
+    {
+        try
+        {
+            var old = (await stores.CheckIns.GetAsync(HubStores.CheckInPk, deviceId, ct))?.Value;
+            var c = old ?? new DeviceCheckIn { DeviceId = deviceId };
+            if (company.Length > 0) c.Company = company;
+            change(c);
+            c.LastCheckIn = _clock();
+            await stores.CheckIns.SaveAsync(HubStores.CheckInPk, deviceId, c, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+        }
+    }
+
     /// <summary>The device's last report for Device health. Never fails the call it rides on.</summary>
     public async Task CheckInAsync(string deviceId, string company, string user, string warehouse, int queuePending, string appVersion, CancellationToken ct)
     {

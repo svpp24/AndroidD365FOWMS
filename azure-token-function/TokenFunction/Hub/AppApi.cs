@@ -44,6 +44,8 @@ public sealed class AppApi(AppUserServices users, AppDeviceServices devices)
         "HSMobileOpsSignInLogSvc/logSession",
         "HSMobileOpsFeedbackSvc/submitFeedback", "HSMobileOpsFeedbackSvc/updateFeedback", "HSMobileOpsFeedbackSvc/listMyFeedback",
         "HSMobileOpsOrderCreateSvc/getModulePermissions",
+        // The device's check-in and its item sync report: kept in the middleware (Device health), not D365FO.
+        "HSMobileOpsSkuPageSvc/heartbeat", "HSMobileOpsSkuPageSvc/reportSync",
     };
 
     public static bool Handles(string path) =>
@@ -78,6 +80,8 @@ public sealed class AppApi(AppUserServices users, AppDeviceServices devices)
             "HSMobileOpsSessionSvc/checkSession" => await devices.SessionAsync("check", r, d, ct),
             "HSMobileOpsSessionSvc/endSession" => await devices.SessionAsync("end", r, d, ct),
             "HSMobileOpsDeviceWorkSvc/syncWork" => await devices.SyncWorkAsync(r, d, ct),
+            "HSMobileOpsSkuPageSvc/heartbeat" => await devices.HeartbeatAsync(r, d, ct),
+            "HSMobileOpsSkuPageSvc/reportSync" => await devices.ReportSyncAsync(r, d, ct),
             "HSMobileOpsDeviceWorkSvc/listWork" => await devices.ListWorkAsync(r, d, ct),
             "HSMobileOpsDeviceWorkSvc/getAppControl" => await devices.AppControlAsync(r, ct),
             "HSMobileOpsSignInLogSvc/logSession" => await devices.LogSessionAsync(r, d, ct),

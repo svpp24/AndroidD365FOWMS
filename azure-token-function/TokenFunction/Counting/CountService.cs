@@ -70,7 +70,8 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
     // ---------- supervisor: set up ----------
 
     public async Task<CountResult> CreateAsync(string resource, string company, string storeId, string type, string location, string description,
-        DateTimeOffset? due, IReadOnlyList<BinInput> bins, bool release, Actor who, CancellationToken ct, string externalRef = "")
+        DateTimeOffset? due, IReadOnlyList<BinInput> bins, bool release, Actor who, CancellationToken ct, string externalRef = "",
+        IReadOnlyList<RequestedItem>? requested = null)
     {
         if (!CountTypes.All.Contains(type)) return CountResult.No("BAD_TYPE", "Count type must be Blind, Hazard or Wall to wall.");
         if (string.IsNullOrWhiteSpace(storeId)) return CountResult.No("NO_STORE", "Choose a store.");
@@ -81,6 +82,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         {
             Resource = resource, Company = company, Store = storeId, CountId = $"{storeId}-C-{n:0000}", Type = type, Location = location,
             Description = description, Due = due, CreatedBy = who.User, Created = Now, Released = release, ExternalRef = externalRef,
+            Requested = requested?.ToList() ?? [],
         };
         await store.SaveCountAsync(h, ct);
         foreach (var b in add.Added)

@@ -42,6 +42,8 @@ public sealed class CountHeader
     public bool Released { get; set; }
     public bool Cancelled { get; set; }
     public string ExternalRef { get; set; } = "";
+    /// <summary>A hazard count's items, as the outside system asked for them (HazardApi); empty: anything in the bins.</summary>
+    public List<RequestedItem> Requested { get; set; } = [];
     /// <summary>Create journal was asked for: the totals are sent to D365FO (now, or by the timer).</summary>
     public bool JournalRequested { get; set; }
     public string JournalId { get; set; } = "";

@@ -66,6 +66,19 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.
     new HsMobileOps.TokenFunction.Counting.D365Counting(sp.GetRequiredService<Lazy<TokenService>>().Value),
     sp.GetRequiredService<ILoggerFactory>().CreateLogger("Counts"),
     events: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Push.PushService>>().Value)));
+// Hazard counts from outside systems: on when HAZARD_API_CLIENTS and HAZARD_API_AUDIENCE are set.
+builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.HazardApi>(() =>
+{
+    var clients = (Environment.GetEnvironmentVariable("HAZARD_API_CLIENTS") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    var audience = Environment.GetEnvironmentVariable("HAZARD_API_AUDIENCE") ?? "";
+    var tenant = Environment.GetEnvironmentVariable("TENANT_ID") ?? "";
+    var check = clients.Count > 0 && audience.Length > 0 && tenant.Length > 0
+        ? new HsMobileOps.TokenFunction.Counting.EntraTokenCheck(tenant, audience, clients, sp.GetRequiredService<IHttpClientFactory>().CreateClient("entra"))
+        : null;
+    return new HsMobileOps.TokenFunction.Counting.HazardApi(sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountService>>().Value, check,
+        () => sp.GetRequiredService<Lazy<TokenService>>().Value.DefaultResource);
+}));
 // Clean-up (moved from D365FO): daily, per company; settings in the portal.
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Cleanup.CleanupService>(() => new HsMobileOps.TokenFunction.Cleanup.CleanupService(
     new HsMobileOps.TokenFunction.Counting.TableCountStore(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)),

@@ -347,7 +347,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         {
             countId = v.Header.CountId, company = v.Header.Company, store = v.Header.Store, type = v.Header.Type, description = v.Header.Description,
             location = v.Header.Location, due = v.Header.Due, created = v.Header.Created, createdBy = v.Header.CreatedBy, state = v.State,
-            released = v.Header.Released, hold = v.Header.Hold, journalId = v.Header.JournalId, journalError = v.Header.JournalError, posted = v.Header.Posted,
+            released = v.Header.Released, hold = v.Header.Hold, externalRef = v.Header.ExternalRef, requested = v.Header.Requested, journalId = v.Header.JournalId, journalError = v.Header.JournalError, posted = v.Header.Posted,
             binCounts = new
             {
                 total = live.Count, notStarted = N(BinStates.NotStarted), counting = N(BinStates.Counting), counted = N(BinStates.Counted), empty = N(BinStates.Empty),
