@@ -109,12 +109,12 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
         byte[]? serviceBody = null;
         try
         {
-            var device = await tokens.DeviceStateAsync(session.DeviceId, ct);
+            var device = await ServerTiming.Time("device", () => tokens.DeviceStateAsync(session.DeviceId, ct));
             if (!device.Ok)
                 return Error(403, device.ErrorCode == "DEVICE_UNKNOWN" ? "DEVICE_INACTIVE" : device.ErrorCode, device.Message);
             // Bin counts live in the middleware: answered here, not passed on.
             if (countBins is not null && req.Kind == "services" && req.Path.StartsWith(Counting.CountBinApi.Prefix, StringComparison.Ordinal))
-                return await countBins.HandleAsync(session, req.Path[Counting.CountBinApi.Prefix.Length..], await Read(req.Body, ct), ct);
+                return await ServerTiming.Time("counts", async () => await countBins.HandleAsync(session, req.Path[Counting.CountBinApi.Prefix.Length..], await Read(req.Body, ct), ct));
             // The item sync (snapshot, its files, change pages): from the middleware's cache, so a
             // hundred handhelds cost D365FO one copy (Sku/SkuCache.cs). Null = passed on as before.
             if (sku is not null && req.Kind == "services" && req.Path.StartsWith(Sku.SkuCache.Prefix, StringComparison.Ordinal)
@@ -130,15 +130,15 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
             }
             // Users, sessions, menus, licence, device work, sign-in log, feedback: the hub is their master.
             if (app is not null && req.Kind == "services" && Hub.AppApi.Handles(req.Path))
-                return await app.HandleAsync(session, req.Path, await Read(req.Body, ct), ct);
+                return await ServerTiming.Time("hub", async () => await app.HandleAsync(session, req.Path, await Read(req.Body, ct), ct));
             // Who the call is for: the middleware says, never the device.
             if (req.Kind == "services")
             {
-                serviceBody = await WithCallerAsync(await Read(req.Body, ct), session, ct);
+                serviceBody = await ServerTiming.Time("caller", async () => await WithCallerAsync(await Read(req.Body, ct), session, ct));
                 if (serviceBody is null)
                     return Error(400, "INVALID_REQUEST", "The body must be {\"_request\": {...}}.");
             }
-            token = await tokens.ForwardTokenAsync(session.DeviceId, session.Resource, ct);
+            token = await ServerTiming.Time("token", () => tokens.ForwardTokenAsync(session.DeviceId, session.Resource, ct));
         }
         catch (ThrottledException e)
         {
@@ -169,7 +169,7 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
         HttpResponseMessage response;
         try
         {
-            response = await http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct);
+            response = await ServerTiming.Time("d365", () => http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct));
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {

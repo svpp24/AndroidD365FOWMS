@@ -61,7 +61,8 @@ function pickCompany(user) {
 export default function App() {
   const [session, setSession] = useState({ checked: false, user: null })
   const [company, setCompanyState] = useState('')
-  const [route, setRoute] = useState(readHash)
+  // The portal always opens on Overview (user, 1 Dec 2026); moving around inside it uses the address as before.
+  const [route, setRoute] = useState(() => { if (window.location.hash) window.history.replaceState(null, '', window.location.pathname); return { page: 'overview' } })
   const [toast, setToast] = useState(null)
   const toastTimer = useRef(0)
 
@@ -125,9 +126,9 @@ export default function App() {
     return ids.map((id) => ({ id, name: names.find((w) => w.id.toUpperCase() === id.toUpperCase())?.name || '' }))
   }, [user?.userId, company])
   const [storeSel, setStoreSel] = useState('')
-  // The left menu can be folded to its icons (user, 1 Dec 2026); remembered on this browser.
-  const [navSmall, setNavSmall] = useState(() => store.get('hsmo.navSmall') === '1')
-  const toggleNav = () => setNavSmall((v) => { store.set('hsmo.navSmall', v ? '0' : '1'); return !v })
+  // The left menu can be folded to its icons, and starts folded each time the portal opens (user, 1 Dec 2026).
+  const [navSmall, setNavSmall] = useState(true)
+  const toggleNav = () => setNavSmall((v) => !v)
   useEffect(() => { setStoreSel(company ? store.get(`hsmo-store-${company}`) || '' : '') }, [company])
   const pickStore = (s) => { setStoreSel(s); if (company) store.set(`hsmo-store-${company}`, s) }
 

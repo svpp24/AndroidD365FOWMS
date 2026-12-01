@@ -40,6 +40,7 @@ class D365MobileApp : Application(), Configuration.Provider {
     @Inject lateinit var playIntegrity: dagger.Lazy<com.d365fo.mobileops.data.security.PlayIntegrityTokenProvider>
     @Inject lateinit var pushRegistrar: dagger.Lazy<com.d365fo.mobileops.data.push.PushRegistrar>
     @Inject lateinit var binCountWatch: dagger.Lazy<com.d365fo.mobileops.data.push.BinCountWatch>
+    @Inject lateinit var middlewareGateway: dagger.Lazy<com.d365fo.mobileops.data.security.MiddlewareGateway>
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
@@ -103,6 +104,10 @@ class D365MobileApp : Application(), Configuration.Provider {
             Timber.w("crash loop - starting in recovery mode, background work not started")
             return
         }
+        // The middleware session, fetched while the app is still starting (1 Dec 2026, app speed): the
+        // connection and the session are ready by the time the first screen asks - the first call
+        // used to wait ~1.5 s for both. Quiet when the device is not set up or offline.
+        applicationScope.launch { runCatching { middlewareGateway.get().session() } }
         applicationScope.launch {
             kotlinx.coroutines.delay(com.d365fo.mobileops.data.crash.CrashLoopGuard.STABLE_MS)
             com.d365fo.mobileops.data.crash.CrashLoopGuard.reset(this@D365MobileApp)

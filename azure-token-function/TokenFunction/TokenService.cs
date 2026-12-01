@@ -280,7 +280,7 @@ public sealed class TokenService(
         Hub.DeviceState device;
         try
         {
-            device = await Registry.CheckAsync(deviceId, ct);
+            device = await ServerTiming.Time("device", () => Registry.CheckAsync(deviceId, ct));
         }
         catch (ThrottledException e)
         {
@@ -298,7 +298,7 @@ public sealed class TokenService(
             return (Fail(401, "BAD_SIGNATURE", "The device key signature is not valid. Set the device up again."), deviceId, "");
         if (!device.Ok)
             return (Fail(403, device.ErrorCode, device.Message), deviceId, "");
-        if (!await nonces.UseAsync(deviceId, nonce, timestamp, ct))
+        if (!await ServerTiming.Time("nonce", () => nonces.UseAsync(deviceId, nonce, timestamp, ct)))
             return (Fail(401, "REPLAY", "This request was already used."), deviceId, "");
         return (null, deviceId, resource);
     }

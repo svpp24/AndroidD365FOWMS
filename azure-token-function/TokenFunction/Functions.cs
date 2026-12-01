@@ -84,10 +84,13 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
         var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var h in req.Headers) headers[h.Key] = string.Join(",", h.Value);
         var publicBase = req.Url.GetLeftPart(UriPartial.Authority);
+        ServerTiming.Begin();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         var answer = await gw.ForwardAsync(new GatewayRequest(req.Method.ToUpperInvariant(), kind, path ?? "", req.Url.Query,
             headers.GetValueOrDefault("Authorization"), headers, req.Body, publicBase), ct);
         var response = req.CreateResponse((HttpStatusCode)answer.Status);
         foreach (var (name, value) in answer.Headers) response.Headers.TryAddWithoutValidation(name, value);
+        response.Headers.TryAddWithoutValidation("Server-Timing", ServerTiming.Header(watch.Elapsed.TotalMilliseconds));
         await response.Body.WriteAsync(answer.Body, ct);
         return response;
     }
@@ -200,6 +203,15 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
     }
 
     private async Task<HttpResponseData> HandleAsync(HttpRequestData req, string endpoint, CancellationToken ct)
+    {
+        ServerTiming.Begin();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var answer = await HandleCoreAsync(req, endpoint, ct);
+        answer.Headers.TryAddWithoutValidation("Server-Timing", ServerTiming.Header(watch.Elapsed.TotalMilliseconds));
+        return answer;
+    }
+
+    private async Task<HttpResponseData> HandleCoreAsync(HttpRequestData req, string endpoint, CancellationToken ct)
     {
         JsonObject? body;
         try

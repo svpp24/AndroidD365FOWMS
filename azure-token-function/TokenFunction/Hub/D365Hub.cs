@@ -79,10 +79,28 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
         _ => [],
     };
 
+    private int _licenceRefreshing, _licenseFileRefreshing;
+
+    /// <summary>
+    /// The licence, at most 5 minutes old - but never waited for when a copy is here (1 Dec 2026, app
+    /// speed: the device's session and startup each waited ~2 s on D365FO): an older copy is answered
+    /// at once and read again in the background, so a change still applies within minutes.
+    /// </summary>
     public async Task<Licence> LicenceAsync(string company, CancellationToken ct)
     {
         var now = _clock();
-        if (_licence is { } l && now - l.At < LicenceFresh) return l.Value;
+        if (_licence is { } l)
+        {
+            if (now - l.At >= LicenceFresh && now - l.At < LicenceStale && Interlocked.Exchange(ref _licenceRefreshing, 1) == 0)
+                _ = Task.Run(async () => { try { await ReadLicenceAsync(company, CancellationToken.None); } catch { /* kept: tried again on the next call */ } finally { _licenceRefreshing = 0; } });
+            if (now - l.At < LicenceStale) return l.Value;
+        }
+        return await ReadLicenceAsync(company, ct);
+    }
+
+    private async Task<Licence> ReadLicenceAsync(string company, CancellationToken ct)
+    {
+        var now = _clock();
         try
         {
             var a = await Call("licenceStatus", new JsonObject { ["DataAreaId"] = company }, ct);
@@ -243,10 +261,20 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
     public async Task<JsonObject> GetLicenseAsync(string company, CancellationToken ct)
     {
         var now = _clock();
-        if (_licenseFile is not { } f || now - f.At >= LicenceFresh)
+        if (_licenseFile is not { } f || now - f.At >= LicenceStale)
         {
             var a = await Call("getLicense", new JsonObject { ["DataAreaId"] = company }, ct, LicensePath);
             _licenseFile = f = (a, now);
+        }
+        else if (now - f.At >= LicenceFresh && Interlocked.Exchange(ref _licenseFileRefreshing, 1) == 0)
+        {
+            // Answered from the copy; read again in the background (see LicenceAsync).
+            _ = Task.Run(async () =>
+            {
+                try { _licenseFile = (await Call("getLicense", new JsonObject { ["DataAreaId"] = company }, CancellationToken.None, LicensePath), _clock()); }
+                catch { /* kept: tried again on the next call */ }
+                finally { _licenseFileRefreshing = 0; }
+            });
         }
         var answer = f.Value.DeepClone().AsObject();
         // The clock-rollback check on the device anchors to this: always now, never the cached time.
