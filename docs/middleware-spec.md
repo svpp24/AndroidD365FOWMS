@@ -38,7 +38,7 @@ Azure admin --(function key)----> /api/backup-admin/*                 backups an
   caller with `HSMobileOpsCaller` and never trusts a caller sent by the device.
 - **D365FO.** The middleware signs in to D365FO with app registrations that trust its managed
   identity (federated credential) - no client secret anywhere.
-- **Portal.** Its own users (PortalAccess / PortalAdmin flags), an HttpOnly SameSite=Strict cookie,
+- **Portal.** Its own users (Count supervisor / Portal admin flags; Allow device login gates handhelds; a global admin `admin` whose password hash setup sets as PORTAL_ADMIN_HASH), an HttpOnly SameSite=Strict cookie,
   8 hours sliding. A non-admin sees only their own stores' data everywhere; admins get a store filter.
 - **Google (push).** The managed identity signs in to Google through workload identity federation
   and acts as the `fcm-sender` service account - no Google key anywhere.

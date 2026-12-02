@@ -85,6 +85,9 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         string At(int i) => i < p.Length ? p[i] : "";
         JsonObject Body() => string.IsNullOrWhiteSpace(req.Body) ? [] : JsonNode.Parse(req.Body) as JsonObject ?? throw new JsonException();
 
+        // The counting pages are for portal admins and count supervisors (user, 2 Dec 2026); others see Feedback only.
+        if (At(0) is "stores" or "locations" or "log" or "counts" or "item-categories" or "items" && !c.Access.Counting)
+            return Fail(403, "NO_ACCESS", "Counting is for count supervisors. Ask your administrator to make you one in Users.");
         switch (At(0))
         {
             case "stores" when m == "GET":
@@ -336,7 +339,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                     var s = await users.StateAsync(u.UserId, ct);
                     list.Add(new
                     {
-                        userId = u.UserId, name = u.Name, active = u.Active, portalAccess = u.PortalAccess, portalAdmin = u.PortalAdmin,
+                        userId = u.UserId, name = u.Name, active = u.Active, countSupervisor = u.CountSupervisor, portalAdmin = u.PortalAdmin,
                         warehouses = u.Warehouses, lockedUntil = s.LockedUntil > _clock() ? s.LockedUntil : null, lastSignIn = s.LastSignIn,
                     });
                 }
@@ -440,7 +443,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
     private static object UserJson(PortalUser u) => new
     {
         userId = u.UserId, name = u.Name, defaultCompany = u.DefaultCompany,
-        companies = u.Companies.ToDictionary(kv => kv.Key, kv => new { admin = kv.Value.Admin, stores = kv.Value.Stores, canPost = kv.Value.CanPost }),
+        companies = u.Companies.ToDictionary(kv => kv.Key, kv => new { admin = kv.Value.Admin, stores = kv.Value.Stores, canPost = kv.Value.CanPost, countSupervisor = kv.Value.Counting }),
     };
 
     // ---------- helpers ----------

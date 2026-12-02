@@ -49,7 +49,7 @@ public class PortalTests
         public Task Push(string company, string id, bool admin, params string[] stores) => Users.SaveAsync(new HubUser
         {
             Company = company, UserId = id, Name = id, PasswordHash = UserDirectory.Hash("1234", Salt, 1000), PasswordSalt = Salt, HashIterations = 1000,
-            Active = true, PortalAccess = true, PortalAdmin = admin, Warehouses = stores.ToList(),
+            Active = true, CountSupervisor = true, PortalAdmin = admin, Warehouses = stores.ToList(),
         }, default);
     }
 
@@ -100,7 +100,7 @@ public class PortalTests
         Assert.All((await w.Call("GET", "log")).Body!.AsArray(), e => Assert.StartsWith("S0104-", e!["countId"]!.GetValue<string>()));
         // Portal access taken away: the next call is refused.
         var u = (await w.Users.GetAsync("BSP", "SAHMED", default))!;
-        u.PortalAccess = false;
+        u.CountSupervisor = false;
         await w.Users.SaveAsync(u, default);
         Assert.Equal(401, (await w.Call("GET", "counts")).Status);
     }
@@ -172,5 +172,19 @@ public class PortalTests
         Assert.Equal(["Hazard", "WallToWall", "Cycle"], setup["countJournals"]!.AsArray().Select(r => r!["countType"]!.GetValue<string>()));
         Assert.Equal("CYC", setup["countJournals"]![2]!["journalNameId"]!.GetValue<string>());
         Assert.Equal(404, (await w.Call("POST", "admin/setup", new { }, company: "BSR")).Status);
+    }
+
+    [Fact]
+    public async Task Counting_pages_need_count_supervisor_or_portal_admin_in_that_company()
+    {
+        var w = new World();
+        await w.Push("BSP", "SAHMED", false, "S0104");
+        await w.Push("BSR", "SAHMED", false, "S0104");
+        var u = (await w.Users.GetAsync("BSR", "SAHMED", default))!;
+        u.CountSupervisor = false;
+        await w.Users.SaveAsync(u, default);
+        await w.Call("POST", "signin", new { userId = "SAHMED", pin = "1234" });
+        Assert.Equal(200, (await w.Call("GET", "counts")).Status);
+        Assert.False((await w.Call("GET", "me")).Body!["user"]!["companies"]!.AsObject().ContainsKey("BSR"));
     }
 }

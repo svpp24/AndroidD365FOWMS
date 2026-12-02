@@ -51,7 +51,9 @@ builder.Services.AddSingleton(sp => new Lazy<TokenService>(() => new TokenServic
 builder.Services.AddSingleton(sp => new Lazy<SessionTokens>(() => new SessionTokens(Environment.GetEnvironmentVariable("SESSION_KEY"))));
 // Hub users: the middleware is their master (v2); the portal and the handhelds sign in with them.
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Users.UserDirectory>(() => new HsMobileOps.TokenFunction.Users.UserDirectory(
-    new HsMobileOps.TokenFunction.Users.TableUserStore(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)))));
+    new HsMobileOps.TokenFunction.Users.TableUserStore(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)),
+    // PORTAL_ADMIN_HASH: the global admin's password hash ("iterations:salt:hash"), set by setup.ps1 / set-portal-admin.ps1.
+    globalAdminHash: Environment.GetEnvironmentVariable("PORTAL_ADMIN_HASH"))));
 // Push to the handhelds (Push/Push.cs): off until FCM_PROJECT_ID + FCM_WIF_PROVIDER + FCM_SERVICE_ACCOUNT_EMAIL
 // (keyless) or FCM_SERVICE_ACCOUNT (a key), and FCM_ANDROID_APPS and FCM_API_KEY are set.
 builder.Services.AddHttpClient("fcm", c => c.Timeout = TimeSpan.FromSeconds(30));

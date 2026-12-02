@@ -273,8 +273,8 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
     private object UserJson(HubUser u, SignInState s) => new
     {
         userId = u.UserId, name = u.Name, personnelNumber = u.PersonnelNumber, active = u.Active, locked = s.LockedUntil > _clock(),
-        lockedUntil = s.LockedUntil > _clock() ? s.LockedUntil : null, portalAccess = u.PortalAccess, portalAdmin = u.PortalAdmin, canPostJournals = u.CanPostJournals,
-        cycleCountSupervisor = u.CycleCountSupervisor, supervisor = u.IsSupervisor, externalCounter = u.ExternalCounter, menuId = u.MenuId,
+        lockedUntil = s.LockedUntil > _clock() ? s.LockedUntil : null, portalAdmin = u.PortalAdmin, countSupervisor = u.CountSupervisor,
+        canPostJournals = u.CanPostJournals, allowDeviceLogin = u.AllowDeviceLogin, supervisor = u.IsSupervisor, menuId = u.MenuId,
         mustChangePin = u.MustChangePassword, maxOverPercent = u.MaxOverPercent, maxOverQty = u.MaxOverQty, counterTeam = u.CounterTeam,
         warehouses = u.Warehouses.Order(StringComparer.Ordinal).Select(w => new { id = w, @default = w == u.DefaultWarehouse }).ToList(),
         lastSignIn = s.LastSignIn,
@@ -303,13 +303,11 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
             user.PersonnelNumber = pn;
         }
         if (b.ContainsKey("active")) user.Active = Bool(b["active"]);
-        if (b.ContainsKey("portalAccess")) user.PortalAccess = Bool(b["portalAccess"]);
         if (b.ContainsKey("portalAdmin")) user.PortalAdmin = Bool(b["portalAdmin"]);
-        if (user.PortalAdmin) user.PortalAccess = true;
+        if (b.ContainsKey("countSupervisor")) user.CountSupervisor = Bool(b["countSupervisor"]);
+        if (b.ContainsKey("allowDeviceLogin")) user.AllowDeviceLogin = Bool(b["allowDeviceLogin"]);
         if (b.ContainsKey("canPostJournals")) user.CanPostJournals = Bool(b["canPostJournals"]);
-        if (b.ContainsKey("cycleCountSupervisor")) user.CycleCountSupervisor = Bool(b["cycleCountSupervisor"]);
         if (b.ContainsKey("supervisor")) user.IsSupervisor = Bool(b["supervisor"]);
-        if (b.ContainsKey("externalCounter")) user.ExternalCounter = Bool(b["externalCounter"]);
         if (b.ContainsKey("counterTeam")) user.CounterTeam = Str(b["counterTeam"]);
         if (b.ContainsKey("maxOverPercent")) user.MaxOverPercent = decimal.TryParse(Str(b["maxOverPercent"]), NumberStyles.Any, CultureInfo.InvariantCulture, out var mp) ? mp : 0;
         if (b.ContainsKey("maxOverQty")) user.MaxOverQty = decimal.TryParse(Str(b["maxOverQty"]), NumberStyles.Any, CultureInfo.InvariantCulture, out var mq) ? mq : 0;

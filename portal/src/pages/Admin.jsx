@@ -34,7 +34,7 @@ export function StoresPage({ company }) {
     <Loaded q={q}>{({ stores, users }) => (
       <div className="card scroll"><table><thead><tr><th>Store</th><th>Portal users</th></tr></thead><tbody>
         {stores.map((s) => {
-          const who = users.filter((u) => u.active !== false && u.portalAccess && !u.portalAdmin && (u.warehouses || []).some((w) => (typeof w === 'string' ? w : w.id) === s.id)).map((u) => u.userId)
+          const who = users.filter((u) => u.active !== false && u.countSupervisor && !u.portalAdmin && (u.warehouses || []).some((w) => (typeof w === 'string' ? w : w.id) === s.id)).map((u) => u.userId)
           return <tr key={s.id}><td><Chip>{s.id}</Chip></td><td>{who.join(', ') || <span className="note">Admins only</span>}</td></tr>
         })}
         {!stores.length && <tr><td colSpan="2" className="empty">No stores yet.</td></tr>}

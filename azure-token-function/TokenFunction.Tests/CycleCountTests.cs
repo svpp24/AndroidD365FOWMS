@@ -145,7 +145,7 @@ public class CycleCountTests
         await users.SaveAsync(new HubUser
         {
             Company = "BSP", UserId = "SAHMED", Name = "Sara", PasswordHash = UserDirectory.Hash("1234", salt, 1000), PasswordSalt = salt, HashIterations = 1000,
-            Active = true, PortalAccess = true, PortalAdmin = false, Warehouses = ["S0104"],
+            Active = true, CountSupervisor = true, PortalAdmin = false, Warehouses = ["S0104"],
         }, default);
         var api = new PortalApi(users, svc, store, new SessionTokens(Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 7)).ToArray())), () => D365, catalog: catalog);
         string? cookie = null;

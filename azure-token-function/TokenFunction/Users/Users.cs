@@ -21,9 +21,21 @@ public sealed class HubUser
     public int HashIterations { get; set; }
     public bool Active { get; set; }
     public bool MustChangePassword { get; set; }
-    public bool CycleCountSupervisor { get; set; }
-    public bool PortalAccess { get; set; }
+    /// <summary>Portal: every store, the counting pages and the admin pages.</summary>
     public bool PortalAdmin { get; set; }
+    /// <summary>Portal: signs in and sees the counting pages for their stores (user, 2 Dec 2026 - replaces Portal access).</summary>
+    public bool CountSupervisor { get; set; }
+    /// <summary>May sign in on handhelds (user, 2 Dec 2026). Off until an admin ticks it, existing users too.</summary>
+    public bool AllowDeviceLogin { get; set; }
+    /// <summary>
+    /// Before 2 Dec 2026: Portal access. Now read from old rows only - true makes the user a count supervisor
+    /// (what portal access without admin gave) - and never written (false is left out).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PortalAccess { get => false; set { if (value) CountSupervisor = true; } }
+    /// <summary>May sign in to the portal: a count supervisor or a portal admin.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasPortal => PortalAdmin || CountSupervisor;
     /// <summary>May post count journals from the portal (user, 2 Dec 2026) - when D365FO's Inventory hub parameters allow it for the count type.</summary>
     public bool CanPostJournals { get; set; }
     public string DefaultWarehouse { get; set; } = "";
@@ -33,7 +45,6 @@ public sealed class HubUser
     // Since 30 Nov 2026 the hub is the master of users (docs/middleware-v2.md): the rest of HSMobileOpsUser.
     public string PersonnelNumber { get; set; } = "";
     public bool IsSupervisor { get; set; }
-    public bool ExternalCounter { get; set; }
     public string CounterTeam { get; set; } = "";
     /// <summary>The handheld menu (HubMenu); blank = the company's default menu.</summary>
     public string MenuId { get; set; } = "";
@@ -63,7 +74,11 @@ public sealed class SignInState
 public sealed record PortalUser(string UserId, string Name, string DefaultCompany, IReadOnlyDictionary<string, PortalCompany> Companies);
 
 /// <summary>A portal user's access in one company; CanPost: may post count journals (Users page, "Can post journals").</summary>
-public sealed record PortalCompany(bool Admin, IReadOnlyList<string> Stores, bool CanPost = false);
+public sealed record PortalCompany(bool Admin, IReadOnlyList<string> Stores, bool CanPost = false, bool CountSupervisor = false)
+{
+    /// <summary>The counting pages (counts, review, counters, log, cycle-count items): portal admins and count supervisors.</summary>
+    public bool Counting => Admin || CountSupervisor;
+}
 
 public interface IUserStore
 {
@@ -77,7 +92,7 @@ public interface IUserStore
     Task SaveStateAsync(string userId, SignInState state, CancellationToken ct);
 }
 
-public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock = null)
+public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock = null, string? globalAdminHash = null)
 {
     public const int MaxFailedAttempts = 5;
     public static readonly TimeSpan Lockout = TimeSpan.FromMinutes(15);
@@ -124,6 +139,25 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
         if (state.LockedUntil > now)
             return new(null, "LOCKED_OUT", $"Too many wrong PINs. Try again after {state.LockedUntil:HH:mm} UTC, or ask an admin to unlock you.");
 
+        // The global admin (user, 2 Dec 2026): user ID admin, its password set per customer at setup
+        // (PORTAL_ADMIN_HASH); no user record. Portal admin in every company that has users.
+        if (IsGlobalAdmin(id))
+        {
+            if (!VerifyGlobalAdmin(pin))
+            {
+                state.FailedAttempts++;
+                if (state.FailedAttempts >= MaxFailedAttempts) { state.LockedUntil = now + Lockout; state.FailedAttempts = 0; }
+                await store.SaveStateAsync(id, state, ct);
+                return new(null, state.LockedUntil > now ? "LOCKED_OUT" : "INVALID_CREDENTIALS",
+                    state.LockedUntil > now ? "Too many wrong PINs. Try again in 15 minutes." : "That user ID and PIN do not match.");
+            }
+            state.FailedAttempts = 0;
+            state.LockedUntil = null;
+            state.LastSignIn = now;
+            await store.SaveStateAsync(id, state, ct);
+            return await GlobalAdminAsync(ct) is { } admin ? new(admin, "", "") : new(null, "NO_PORTAL_ACCESS", "There is no company with users yet.");
+        }
+
         var all = await store.FindAsync(id, ct);
         var matched = all.Where(u => u.Active && Verify(pin, u)).ToList();
         if (matched.Count == 0)
@@ -137,11 +171,11 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
         }
         state.FailedAttempts = 0;
         state.LockedUntil = null;
-        var portal = matched.Where(u => u.PortalAccess).ToList();
+        var portal = matched.Where(u => u.HasPortal).ToList();
         if (portal.Count == 0)
         {
             await store.SaveStateAsync(id, state, ct);
-            return new(null, "NO_PORTAL_ACCESS", "This user does not have portal access. Ask your administrator to turn on Portal access for you in Users.");
+            return new(null, "NO_PORTAL_ACCESS", "This user can't use the portal. Ask your administrator to make you a count supervisor or portal admin in Users.");
         }
         if (portal.All(u => u.MustChangePassword))
         {
@@ -150,8 +184,7 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
         }
         state.LastSignIn = now;
         await store.SaveStateAsync(id, state, ct);
-        var companies = portal.Where(u => !u.MustChangePassword).ToDictionary(u => u.Company,
-            u => new PortalCompany(u.PortalAdmin, u.PortalAdmin ? ["*"] : u.Warehouses, u.CanPostJournals));
+        var companies = portal.Where(u => !u.MustChangePassword).ToDictionary(u => u.Company, Access);
         var first = portal.First(u => companies.ContainsKey(u.Company));
         return new(new PortalUser(first.UserId, first.Name, first.Company, companies), "", "");
     }
@@ -186,10 +219,46 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
     /// </summary>
     public async Task<PortalUser?> CurrentAsync(string userId, CancellationToken ct)
     {
-        var portal = (await store.FindAsync(userId.Trim(), ct)).Where(u => u.Active && u.PortalAccess && !u.MustChangePassword).ToList();
+        if (IsGlobalAdmin(userId.Trim())) return await GlobalAdminAsync(ct);
+        var portal = (await store.FindAsync(userId.Trim(), ct)).Where(u => u.Active && u.HasPortal && !u.MustChangePassword).ToList();
         if (portal.Count == 0) return null;
-        return new PortalUser(portal[0].UserId, portal[0].Name, portal[0].Company,
-            portal.ToDictionary(u => u.Company, u => new PortalCompany(u.PortalAdmin, u.PortalAdmin ? ["*"] : u.Warehouses, u.CanPostJournals)));
+        return new PortalUser(portal[0].UserId, portal[0].Name, portal[0].Company, portal.ToDictionary(u => u.Company, Access));
+    }
+
+    private static PortalCompany Access(HubUser u) =>
+        new(u.PortalAdmin, u.PortalAdmin ? ["*"] : u.Warehouses, u.CanPostJournals, u.CountSupervisor);
+
+    // ---------- the global admin ----------
+
+    public const string GlobalAdminId = "admin";
+
+    /// <summary>The global admin is on when PORTAL_ADMIN_HASH is set ("iterations:salt:hash", made by setup.ps1 / set-portal-admin.ps1).</summary>
+    public bool GlobalAdminConfigured => ParseGlobalAdmin() is not null;
+
+    private bool IsGlobalAdmin(string id) => id.Equals(GlobalAdminId, StringComparison.OrdinalIgnoreCase) && GlobalAdminConfigured;
+
+    private (int Iterations, string Salt, string Hash)? ParseGlobalAdmin()
+    {
+        var parts = (globalAdminHash ?? "").Trim().Split(':');
+        return parts.Length == 3 && int.TryParse(parts[0], out var n) && n >= 1000 && parts[1].Length > 0 && parts[2].Length > 0 ? (n, parts[1], parts[2]) : null;
+    }
+
+    private bool VerifyGlobalAdmin(string pin)
+    {
+        if (ParseGlobalAdmin() is not { } g) return false;
+        string candidate;
+        try { candidate = Hash(pin, g.Salt, g.Iterations); }
+        catch (FormatException) { return false; }
+        return CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(candidate), Encoding.ASCII.GetBytes(g.Hash));
+    }
+
+    /// <summary>The global admin: portal admin, count supervisor and may post, in every company that has users.</summary>
+    private async Task<PortalUser?> GlobalAdminAsync(CancellationToken ct)
+    {
+        var companies = (await CompaniesAsync(ct)).Order(StringComparer.Ordinal).ToList();
+        if (companies.Count == 0) return null;
+        return new PortalUser(GlobalAdminId, "Global admin", companies[0],
+            companies.ToDictionary(c => c, _ => new PortalCompany(true, ["*"], true, true)));
     }
 
     public async Task UnlockAsync(string userId, CancellationToken ct)

@@ -13,7 +13,7 @@ public class UserTests
     private static HubUser User(string id, string pin, bool portal = true, bool admin = false, bool active = true, string[]? wh = null, bool mustChange = false) => new()
     {
         UserId = id, Name = id + " name", PasswordHash = UserDirectory.Hash(pin, Salt, 1000), PasswordSalt = Salt,
-        HashIterations = 1000, Active = active, MustChangePassword = mustChange, PortalAccess = portal || admin, PortalAdmin = admin,
+        HashIterations = 1000, Active = active, MustChangePassword = mustChange, CountSupervisor = portal || admin, AllowDeviceLogin = true, PortalAdmin = admin,
         DefaultWarehouse = "S0104", Warehouses = (wh ?? ["S0104", "S0117"]).ToList(),
         Modules = [new ModuleRight { Module = "PO_RECEIVING", Allowed = true }],
     };
@@ -94,5 +94,39 @@ public class UserTests
         Assert.Equal("INVALID_CREDENTIALS", (await dir.SignInAsync("W3", "1234", default)).ErrorCode);
         Assert.Equal("", (await dir.SignInAsync("W3", "5678", default)).ErrorCode);
         Assert.False((await dir.GetAsync("BSP", "W3", default))!.MustChangePassword);
+    }
+
+    [Fact]
+    public async Task The_global_admin_signs_in_with_the_setup_password_and_no_user_record()
+    {
+        var store = new MemoryUserStore();
+        var hash = $"1000:{Salt}:{UserDirectory.Hash("S3cret!pw", Salt, 1000)}";
+        var dir = new UserDirectory(store, () => now, globalAdminHash: hash);
+        await Seed(dir, "BSP", User("SAHMED", "1234"));
+        await Seed(dir, "BSR", User("OTHER", "1234", portal: false));
+        var r = await dir.SignInAsync("Admin", "S3cret!pw", default);
+        Assert.Equal("", r.ErrorCode);
+        Assert.Equal(["BSP", "BSR"], r.User!.Companies.Keys.Order());
+        Assert.All(r.User.Companies.Values, c => Assert.True(c.Admin && c.Counting && c.CanPost));
+        Assert.NotNull(await dir.CurrentAsync("admin", default));
+        Assert.Equal("INVALID_CREDENTIALS", (await dir.SignInAsync("admin", "wrong", default)).ErrorCode);
+        // Not set up: "admin" is an ordinary user ID that doesn't exist.
+        var off = new UserDirectory(store, () => now);
+        Assert.Equal("INVALID_CREDENTIALS", (await off.SignInAsync("admin", "S3cret!pw", default)).ErrorCode);
+        Assert.Null(await off.CurrentAsync("admin", default));
+    }
+
+    [Fact]
+    public async Task Portal_sign_in_needs_count_supervisor_or_portal_admin_and_old_Portal_access_becomes_count_supervisor()
+    {
+        var dir = Dir(out _);
+        var none = User("NONE", "1234", portal: false);
+        await Seed(dir, "BSP", none, User("ADM", "1234", portal: false, admin: true));
+        Assert.Equal("NO_PORTAL_ACCESS", (await dir.SignInAsync("NONE", "1234", default)).ErrorCode);
+        var adm = await dir.SignInAsync("ADM", "1234", default);
+        Assert.True(adm.User!.Companies["BSP"].Counting);
+        var legacy = System.Text.Json.JsonSerializer.Deserialize<HubUser>("""{"UserId":"X","PortalAccess":true}""")!;
+        Assert.True(legacy.CountSupervisor);
+        Assert.DoesNotContain("PortalAccess", System.Text.Json.JsonSerializer.Serialize(legacy));
     }
 }

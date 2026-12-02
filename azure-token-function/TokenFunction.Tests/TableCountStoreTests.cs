@@ -58,7 +58,7 @@ public class TableCountStoreTests
         await dir.SaveAsync(new HsMobileOps.TokenFunction.Users.HubUser
         {
             Company = co, UserId = id, Name = "Test", PasswordHash = HsMobileOps.TokenFunction.Users.UserDirectory.Hash("1234", salt, 1000),
-            PasswordSalt = salt, HashIterations = 1000, Active = true, PortalAccess = true, Warehouses = ["S0104"],
+            PasswordSalt = salt, HashIterations = 1000, Active = true, CountSupervisor = true, Warehouses = ["S0104"],
         }, default);
         Assert.Equal("", (await dir.SignInAsync(id, "1234", default)).ErrorCode);
         for (var i = 0; i < 5; i++) await dir.SignInAsync(id, "0000", default);

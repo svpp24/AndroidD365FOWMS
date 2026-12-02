@@ -173,6 +173,10 @@ public sealed class AppUserServices(UserDirectory users, DeviceRegistry registry
             await users.RecordFailureAsync(user.UserId, ct);
             return Fail(response, "INVALID_CREDENTIALS", "That user name and password do not match");
         }
+        // Handhelds only for users given "Allow device login" (user, 2 Dec 2026) - checked after the PIN,
+        // so it doesn't tell anyone which IDs exist.
+        if (!user.AllowDeviceLogin)
+            return Fail(response, "NO_DEVICE_LOGIN", "You can't sign in on handhelds. Ask your administrator to turn on Allow device login for you in Users.");
         state.FailedAttempts = 0;
         state.LockedUntil = null;
         state.LastSignIn = now;
@@ -182,7 +186,7 @@ public sealed class AppUserServices(UserDirectory users, DeviceRegistry registry
         response["DisplayName"] = user.Name;
         response["PersonnelNumber"] = user.PersonnelNumber;
         response["IsSupervisor"] = user.IsSupervisor;
-        response["IsCycleCountSupervisor"] = user.CycleCountSupervisor;
+        response["IsCycleCountSupervisor"] = false; // the flag is gone (2 Dec 2026); old apps read false
         response["MaxOverPercent"] = user.MaxOverPercent;
         response["MaxOverQty"] = user.MaxOverQty;
         response["MustChangePassword"] = user.MustChangePassword;
@@ -383,13 +387,14 @@ public sealed class AppUserServices(UserDirectory users, DeviceRegistry registry
         var session = (await stores.Sessions.GetAsync(company, name.ToUpperInvariant(), ct))?.Value;
         if (session is null || session.DeviceId != deviceId || session.ExpiresUtc <= _clock()) return empty;
         var user = await users.GetAsync(company, name, ct);
-        if (user is null) return empty;
+        // No device login (any more): D365FO gets the empty caller and refuses as not signed in.
+        if (user is null || !user.AllowDeviceLogin) return empty;
         var ids = user.Warehouses.Order(StringComparer.Ordinal).ToList();
         var def = ids.Contains(user.DefaultWarehouse) ? user.DefaultWarehouse : ids.Count == 1 ? ids[0] : "";
         return new JsonObject
         {
             ["UserId"] = user.UserId, ["DisplayName"] = user.Name, ["Active"] = user.Active, ["IsSupervisor"] = user.IsSupervisor,
-            ["CycleCountSupervisor"] = user.CycleCountSupervisor, ["ExternalCounter"] = user.ExternalCounter, ["CounterTeam"] = user.CounterTeam,
+            ["CounterTeam"] = user.CounterTeam,
             ["DefaultWarehouse"] = def, ["Warehouses"] = new JsonArray(ids.Select(w => (JsonNode)JsonValue.Create(w)!).ToArray()),
             ["Modules"] = new JsonArray(user.Modules.Where(m => m.Module.Length > 0)
                 .Select(m => (JsonNode)new JsonObject { ["Module"] = m.Module, ["Allowed"] = m.Allowed }).ToArray()),

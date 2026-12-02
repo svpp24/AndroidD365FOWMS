@@ -57,6 +57,10 @@
   every 5 minutes, about $25 a month), D365FO unreachable, postings failing, the backup
   failing or missing for 26 hours. Nothing secret is printed.
 
+  Global admin: the portal's user ID admin, with no user record - portal admin in every company. On the
+  first run (or with -SetPortalAdminPassword) this asks for its password twice, hidden, and stores only
+  its hash (set-portal-admin.ps1, which can also be run on its own later).
+
 .EXAMPLE
   ./setup.ps1 -Name func-contoso-mobileops-token-prod-weu -ResourceGroup rg-contoso-mobileops-prod-weu -Location westeurope -D365Urls https://contoso.operations.dynamics.com -AppCount 3 -AlertEmail it-alerts@contoso.com -BackupStorage SeparateGrs
 #>
@@ -78,7 +82,8 @@ param(
     [ValidateRange(1, 3650)] [int] $BackupKeepDays = 35,
     [string] $AlertEmail,
     [ValidateRange(0.1, 100)] [double] $LogsDailyCapGb = 1,
-    [ValidateSet('Basic', 'Full')] [string] $AvailabilityTest = 'Basic'
+    [ValidateSet('Basic', 'Full')] [string] $AvailabilityTest = 'Basic',
+    [switch] $SetPortalAdminPassword
 )
 $ErrorActionPreference = 'Stop'
 # The az CLI itself: a function named Az would otherwise call itself (PowerShell names ignore case).
@@ -190,6 +195,12 @@ if ($hasKey -ne '1') {
     $bytes = New-Object byte[] 32
     [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
     SetSettings "SESSION_KEY=$([Convert]::ToBase64String($bytes))"
+}
+
+# The portal's global admin (user ID admin): its password typed by the admin running this, only the hash stored.
+$hasAdmin = Az functionapp config appsettings list -n $Name -g $ResourceGroup --query "[?name=='PORTAL_ADMIN_HASH'] | length(@)" -o tsv
+if ($SetPortalAdminPassword -or $hasAdmin -ne '1') {
+    & (Join-Path $PSScriptRoot 'set-portal-admin.ps1') -Name $Name -ResourceGroup $ResourceGroup
 }
 
 # Push notifications (optional): FCM with the Function App's identity - no Google key anywhere.

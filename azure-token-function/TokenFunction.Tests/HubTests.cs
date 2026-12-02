@@ -53,7 +53,7 @@ public class HubTests
         {
             var u = new HubUser
             {
-                Company = company, UserId = id, Name = id + " name", Active = active, IsSupervisor = supervisor, PortalAccess = admin, PortalAdmin = admin,
+                Company = company, UserId = id, Name = id + " name", Active = active, IsSupervisor = supervisor, CountSupervisor = admin, PortalAdmin = admin, AllowDeviceLogin = true,
                 Warehouses = (wh ?? ["S0104", "S0117"]).ToList(), DefaultWarehouse = "S0117", MenuId = menu,
                 Modules = [new ModuleRight { Module = "PO_CREATE", Allowed = false }],
             };
@@ -206,6 +206,10 @@ public class HubTests
         Assert.Equal("INACTIVE", Code((await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "003", Password = "1234" })).Body));
         await w.User("004", wh: []);
         Assert.Equal("NO_WAREHOUSE", Code((await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "004", Password = "1234" })).Body));
+        // Handhelds only for users given Allow device login (user, 2 Dec 2026).
+        await w.User("005");
+        await Tweak(w, "005", u => u.AllowDeviceLogin = false);
+        Assert.Equal("NO_DEVICE_LOGIN", Code((await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "005", Password = "1234" })).Body));
         w.Hub.D365.Licence = w.Hub.D365.Licence with { Valid = false, ErrorCode = "NO_LICENSE", Message = "none" };
         w.Hub.Now = w.Hub.Now.AddMinutes(1); // past the gateway's 30-second device cache
         var refused = await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "002", Password = "1234" });
@@ -405,7 +409,7 @@ public class HubTests
         var w = new World();
         var s = await w.Device("dev-1");
         await w.User("002", supervisor: true);
-        await Tweak(w, "002", u => { u.CycleCountSupervisor = true; u.MaxOverPercent = 5.5m; u.MaxOverQty = 2; u.Modules.Add(new ModuleRight { Module = "PO_RECEIVING", Allowed = true }); });
+        await Tweak(w, "002", u => { u.MaxOverPercent = 5.5m; u.MaxOverQty = 2; u.Modules.Add(new ModuleRight { Module = "PO_RECEIVING", Allowed = true }); });
         await w.Call(s, "HSMobileOpsSessionSvc/startSession", new { DataAreaId = "bsp", UserName = "002" });
         var forged = """{"UserId":"002","Active":true,"IsSupervisor":true,"DeviceId":"dev-1"}""";
         var (status, _) = await w.Call(s, "HSMobileOpsPostingSvc/postProductReceipt",
@@ -415,17 +419,17 @@ public class HubTests
         Assert.Equal(("J1", "002"), (sent["JournalId"]!.GetValue<string>(), sent["UserId"]!.GetValue<string>()));
         Assert.False(sent.ContainsKey("callerjson"));                          // any other spelling is dropped
         Assert.Equal(
-            """{"UserId":"002","DisplayName":"002 name","Active":true,"IsSupervisor":true,"CycleCountSupervisor":true,"ExternalCounter":false,"CounterTeam":"","DefaultWarehouse":"S0117","Warehouses":["S0104","S0117"],"Modules":[{"Module":"PO_CREATE","Allowed":false},{"Module":"PO_RECEIVING","Allowed":true}],"MaxOverPercent":5.5,"MaxOverQty":2,"DeviceId":"dev-1"}""",
+            """{"UserId":"002","DisplayName":"002 name","Active":true,"IsSupervisor":true,"CounterTeam":"","DefaultWarehouse":"S0117","Warehouses":["S0104","S0117"],"Modules":[{"Module":"PO_CREATE","Allowed":false},{"Module":"PO_RECEIVING","Allowed":true}],"MaxOverPercent":5.5,"MaxOverQty":2,"DeviceId":"dev-1"}""",
             sent["CallerJson"]!.GetValue<string>());
 
         // UserName, as most services send it; a worker who is not a supervisor.
         await w.User("003");
-        await Tweak(w, "003", u => { u.ExternalCounter = true; u.CounterTeam = "TEAM-A"; });
+        await Tweak(w, "003", u => { u.CounterTeam = "TEAM-A"; });
         await w.Call(s, "HSMobileOpsSessionSvc/startSession", new { DataAreaId = "bsp", UserName = "003" });
         await w.Call(s, "HSMobileOpsOrderCreateSvc/createPurchaseOrder", new { DataAreaId = "BSP", UserName = "003", CallerJson = forged });
         var c = Caller(w);
-        Assert.Equal(("003", false, true, "TEAM-A", 2), (c["UserId"]!.GetValue<string>(), c["IsSupervisor"]!.GetValue<bool>(),
-            c["ExternalCounter"]!.GetValue<bool>(), c["CounterTeam"]!.GetValue<string>(), c["Warehouses"]!.AsArray().Count));
+        Assert.Equal(("003", false, "TEAM-A", 2), (c["UserId"]!.GetValue<string>(), c["IsSupervisor"]!.GetValue<bool>(),
+            c["CounterTeam"]!.GetValue<string>(), c["Warehouses"]!.AsArray().Count));
         // A deactivated hub user still gets Active false, so D365FO refuses.
         await Tweak(w, "003", u => u.Active = false);
         await w.Call(s, "HSMobileOpsOrderCreateSvc/createPurchaseOrder", new { DataAreaId = "BSP", UserName = "003" });
@@ -604,7 +608,7 @@ public class HubTests
         await w.Call(s, "HSMobileOpsFeedbackSvc/submitFeedback", new { DataAreaId = "bsp", UserName = "002", FeedbackId = "F2", Message = "Two", WarehouseId = "S0999" });
         await w.User("SUP", wh: ["S0104"]);
         var sup = (await w.Users.GetAsync("BSP", "SUP", default))!;
-        sup.PortalAccess = true;
+        sup.CountSupervisor = true;
         await w.Users.SaveAsync(sup, default);
         await w.SignInPortal("SUP");
         var list = (await w.Portal_("GET", "feedback")).Body!.AsArray();

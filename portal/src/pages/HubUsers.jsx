@@ -5,14 +5,15 @@ import { useLoad } from '../hooks.js'
 import { moduleLabel, when } from '../labels.js'
 
 const isLocked = (u) => !!u.locked || (u.lockedUntil && new Date(u.lockedUntil).getTime() > Date.now())
-const BLANK = { userId: '', name: '', personnelNumber: '', active: true, portalAccess: false, portalAdmin: false, canPostJournals: false, cycleCountSupervisor: false, supervisor: false, externalCounter: false, menuId: '', warehouses: [] }
+const BLANK = { userId: '', name: '', personnelNumber: '', active: true, allowDeviceLogin: false, countSupervisor: false, portalAdmin: false, canPostJournals: false, supervisor: false, menuId: '', warehouses: [] }
+// Flags (user, 2 Dec 2026): the portal is for count supervisors and portal admins; handhelds for users
+// with Allow device login.
 const FLAGS = [
   ['active', 'Active', null],
-  ['cycleCountSupervisor', 'Cycle count supervisor', null],
-  ['supervisor', 'Supervisor', null],
-  ['externalCounter', 'External counter', null],
-  ['portalAccess', 'Portal access', null],
-  ['portalAdmin', 'Portal admin', null],
+  ['allowDeviceLogin', 'Allow device login', 'May sign in on handhelds.'],
+  ['supervisor', 'Supervisor', 'Supervisor rights on the handheld.'],
+  ['countSupervisor', 'Count supervisor', 'Signs in to the portal and runs counts in their stores.'],
+  ['portalAdmin', 'Portal admin', 'Signs in to the portal with every store and the admin pages.'],
   // May post count journals from the portal, when D365FO's Inventory hub parameters allow it (2 Dec 2026).
   ['canPostJournals', 'Can post journals', null],
 ]
@@ -22,11 +23,10 @@ const defaultWh = (u) => whs(u).find((w) => w.default)?.id || ''
 
 function access(u) {
   const a = []
-  if (u.portalAdmin) a.push('Portal admin'); else if (u.portalAccess) a.push('Portal')
-  if (u.cycleCountSupervisor) a.push('Cycle count supervisor')
+  if (u.portalAdmin) a.push('Portal admin'); else if (u.countSupervisor) a.push('Count supervisor')
   if (u.supervisor) a.push('Supervisor')
-  if (u.externalCounter) a.push('External counter')
   if (u.canPostJournals) a.push('Can post journals')
+  if (!u.allowDeviceLogin) a.push('No device login')
   return a.join(' · ') || 'Worker'
 }
 
@@ -47,10 +47,10 @@ export function HubUsersPage({ company, run, store }) {
     </PageHead>
     <Loaded q={q}>{({ users: everyUser, menus, stores }) => {
       const users = everyUser.filter((u) => !store || whs(u).some((w) => w.id === store))
-      const n = { active: users.filter((u) => u.active !== false).length, locked: users.filter(isLocked).length, inactive: users.filter((u) => u.active === false).length, portal: users.filter((u) => u.portalAccess || u.portalAdmin).length }
+      const n = { active: users.filter((u) => u.active !== false).length, locked: users.filter(isLocked).length, inactive: users.filter((u) => u.active === false).length, portal: users.filter((u) => u.countSupervisor || u.portalAdmin).length }
       const s = search.trim().toLowerCase()
       const list = users
-        .filter((u) => (filter === 'active' ? u.active !== false : filter === 'locked' ? isLocked(u) : filter === 'inactive' ? u.active === false : filter === 'portal' ? (u.portalAccess || u.portalAdmin) : true))
+        .filter((u) => (filter === 'active' ? u.active !== false : filter === 'locked' ? isLocked(u) : filter === 'inactive' ? u.active === false : filter === 'portal' ? (u.countSupervisor || u.portalAdmin) : true))
         .filter((u) => !s || [u.userId, u.name, u.personnelNumber, ...whs(u).map((w) => w.id)].some((v) => String(v || '').toLowerCase().includes(s)))
       const current = sel === null ? null : sel === '' ? BLANK : users.find((u) => u.userId === sel)
       return (

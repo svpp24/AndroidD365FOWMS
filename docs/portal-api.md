@@ -73,7 +73,7 @@ These need `admin` in the company; otherwise 403. The hub's admin pages (devices
 
 | Call | Body | Answer |
 |---|---|---|
-| `GET /admin/users?company=` | | `[{userId, name, active, portalAccess, portalAdmin, warehouses, lockedUntil, lastSignIn}]` |
+| `GET /admin/users?company=` | | `[{userId, name, active, countSupervisor, portalAdmin, allowDeviceLogin, canPostJournals, supervisor, warehouses, lockedUntil, lastSignIn}]` |
 | `POST /admin/users/{userId}/unlock?company=` | | `{}` |
 | `GET /admin/status?company=` | | `{countsOpen, journalsWaiting: [CountSummary], journalsFailed: [{countId, error}], postedLast7Days}`. |
 | `GET /admin/setup?company=` | | `{autoPost: {Blind: bool, Hazard: bool, WallToWall: bool}, autoPostHourUtc: int}` |
