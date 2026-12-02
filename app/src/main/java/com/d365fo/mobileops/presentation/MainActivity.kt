@@ -105,6 +105,10 @@ class MainActivity : ComponentActivity() {
         // work can be saved before anyone reinstalls (see CrashLoopGuard).
         val recovery = CrashLoopGuard.inRecovery(this)
         if (recovery) firstScreenReady = true
+        // With the status bar hidden, Android keeps the app out of the camera-hole strip on phones
+        // before edge-to-edge (2 Dec 2026: a pale band above the header). That strip shows the
+        // window background: the header's navy, so the bar runs to the top of the screen.
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF00203E.toInt()))
         setContent {
             val palette by themePreferences.palette.collectAsState()
             val scale by displayPreferences.scale.collectAsState()
