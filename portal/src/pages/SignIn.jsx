@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api.js'
 import { Icon } from '../components.jsx'
-import photo from '../assets/signin-warehouse.jpg'
+import logo from '../assets/app-logo.png'
 
 export default function SignIn({ onSignIn }) {
   const [id, setId] = useState('')
@@ -35,14 +35,12 @@ export default function SignIn({ onSignIn }) {
   }
 
   return (
+    // Sign-in (user, 2 Dec 2026): a navy dot grid with a teal glow, the white card in the middle and the
+    // app's logo on a rounded white tile over its top edge - the same look as the handheld sign-in.
     <div className="si">
-      <div className="si-photo" style={{ backgroundImage: `url(${photo})` }}>
-        <div className="si-pad">
-          <div className="si-logo"><b>IH</b>Inventory hub</div>
-          <div className="si-claim"><h2>Control center</h2><span>Counts, devices and people for your stores.</span></div>
-        </div>
-      </div>
-      <div className="si-form">
+      <div className="si-card">
+        <div className="si-logo"><img src={logo} alt="" /></div>
+        <div className="si-name">Inventory hub</div>
         <form onSubmit={submit}>
           <h1>{mustChange ? 'Change your PIN' : 'Sign in'}</h1>
           <label>User ID<input value={id} onChange={(e) => { setId(e.target.value); setMustChange(false) }} autoComplete="username" autoCapitalize="characters" autoFocus /></label>

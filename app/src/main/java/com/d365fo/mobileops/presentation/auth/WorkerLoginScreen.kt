@@ -22,6 +22,14 @@ import com.d365fo.mobileops.presentation.common.components.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -120,8 +128,14 @@ fun WorkerLoginScreen(
     val scroll = rememberScrollState()
     @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
     val keyboardUp = androidx.compose.foundation.layout.WindowInsets.isImeVisible
-    LaunchedEffect(keyboardUp, scroll.maxValue) {
-        if (keyboardUp) scroll.animateScrollTo(scroll.maxValue)
+    // ...but never past the top of the User field: with a long notice above (a sign-out reason)
+    // the room left over the keyboard can't hold all of User, PIN and Sign in, and scrolling to
+    // the very bottom slid User up under the notice out of reach (2 Dec 2026). User and PIN
+    // come first then; Sign in is also the keyboard's done key.
+    var fieldsTop by remember { mutableStateOf(Int.MAX_VALUE) }
+    val contentCoords = remember { object { var value: androidx.compose.ui.layout.LayoutCoordinates? = null } }
+    LaunchedEffect(keyboardUp, scroll.maxValue, fieldsTop) {
+        if (keyboardUp) scroll.animateScrollTo(minOf(scroll.maxValue, fieldsTop))
     }
     // hide() alone still lost the race on this device (keyboard up on every arrival, seen in
     // release builds), so the field is read-only until tapped, as the counting scan box is.
@@ -151,10 +165,13 @@ fun WorkerLoginScreen(
             showOffline = false
         }
     }
+    // Sign-in look (user, 2 Dec 2026), shared with the portal: a navy dot grid with a teal glow behind
+    // a white card, the app's logo on a rounded white tile over the card's top edge.
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(FocusColors.page)
+            .background(FocusColors.navy)
+            .drawBehind { drawDotGrid() }
             .imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -166,7 +183,7 @@ fun WorkerLoginScreen(
                 .fillMaxWidth()
                 .padding(top = 4.dp, end = 8.dp),
         ) {
-            HamburgerButton(open = menuOpen, onClick = { menuOpen = !menuOpen })
+            HamburgerButton(open = menuOpen, onClick = { menuOpen = !menuOpen }, onDark = true)
         }
         FocusMenu(
             open = menuOpen,
@@ -181,6 +198,7 @@ fun WorkerLoginScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(scroll)
+                .onGloballyPositioned { contentCoords.value = it }
                 .heightIn(min = maxHeight),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -192,111 +210,137 @@ fun WorkerLoginScreen(
             }
 
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-            // The launcher artwork laid out at full size (res/drawable-nodpi/ic_app_logo.png).
-            Image(
-                painter = painterResource(id = R.drawable.ic_app_logo),
-                contentDescription = null,
-                modifier = Modifier
-                    .padding(horizontal = 24.dp)
-                    .width(120.dp),
-            )
-            // No copyright line (user, 11 Nov).
-            Text(
-                text = "Inventory hub",
-                style = FocusType.panelTitle,
-                color = FocusColors.ink,
-                modifier = Modifier.padding(top = 12.dp),
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(top = 4.dp),
-            ) {
-                Text(com.d365fo.mobileops.util.AppVersion.short + " ·", style = FocusType.rowDetail, color = FocusColors.muted)
-                androidx.compose.foundation.layout.Box(
-                    Modifier
-                        .size(10.dp)
-                        .clip(androidx.compose.foundation.shape.CircleShape)
-                        .background(if (offline) FocusColors.caption else FocusColors.okIcon),
-                )
-                Text(
-                    if (offline) "Offline" else "Online",
-                    style = FocusType.rowDetail,
-                    color = if (offline) FocusColors.muted else FocusColors.okText,
-                )
-            }
-            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+            androidx.compose.foundation.layout.Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = FocusDimens.side)
-                    .padding(top = 24.dp, bottom = 20.dp),
+                    .padding(start = FocusDimens.side, end = FocusDimens.side, top = 60.dp, bottom = 20.dp),
             ) {
-                OutlinedTextField(
-                    value = state.userName,
-                    onValueChange = viewModel::onUserNameChange,
-                    label = { Text("User") },
-                    singleLine = true,
-                    enabled = !state.busy,
-                    readOnly = !typing,
-                    interactionSource = userNameInteraction,
-                    shape = FocusShapes.button,
-                    colors = focusFieldColors(),
-                    textStyle = FocusType.fieldValue,
-                    keyboardOptions = KeyboardOptions(
-                        autoCorrectEnabled = false,
-                        imeAction = ImeAction.Next,
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onNext = { runCatching { passwordFocus.requestFocus() } },
-                    ),
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 60.dp)
-                        .focusRequester(userNameFocus),
-                )
-                // A PIN is digits only (HSMobileOpsPassword::policyFailure), typed on the number pad.
-                // The ViewModel keeps it (and clears it after a failed sign-in), so the field's
-                // state follows it - see rememberSyncedTextFieldState.
-                com.d365fo.mobileops.presentation.common.components.PinField(
-                    state = com.d365fo.mobileops.presentation.common.components.rememberSyncedTextFieldState(
-                        state.password,
-                        viewModel::onPasswordChange,
-                    ),
-                    label = "PIN",
-                    enabled = !state.busy,
-                    onDone = viewModel::signIn,
-                    shape = FocusShapes.button,
-                    colors = focusFieldColors(),
-                    textStyle = FocusType.fieldValue,
+                        .shadow(16.dp, RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(FocusColors.surface)
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(FocusColors.teal, topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - 4.dp.toPx()), size = androidx.compose.ui.geometry.Size(size.width, 4.dp.toPx()))
+                        }
+                        .padding(start = 16.dp, end = 16.dp, top = 60.dp, bottom = 20.dp),
+                ) {
+                    // No copyright line (user, 11 Nov).
+                    Text(
+                        text = "Inventory hub",
+                        style = FocusType.panelTitle,
+                        color = FocusColors.navy,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(top = 4.dp),
+                    ) {
+                        Text(com.d365fo.mobileops.util.AppVersion.short + " ·", style = FocusType.rowDetail, color = FocusColors.muted)
+                        androidx.compose.foundation.layout.Box(
+                            Modifier
+                                .size(10.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(if (offline) FocusColors.caption else FocusColors.okIcon),
+                        )
+                        Text(
+                            if (offline) "Offline" else "Online",
+                            style = FocusType.rowDetail,
+                            color = if (offline) FocusColors.muted else FocusColors.okText,
+                        )
+                    }
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onGloballyPositioned { c -> contentCoords.value?.let { fieldsTop = it.localPositionOf(c, androidx.compose.ui.geometry.Offset.Zero).y.toInt() - 24 } }
+                            .padding(top = 20.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = state.userName,
+                            onValueChange = viewModel::onUserNameChange,
+                            label = { Text("User") },
+                            singleLine = true,
+                            enabled = !state.busy,
+                            readOnly = !typing,
+                            interactionSource = userNameInteraction,
+                            shape = FocusShapes.button,
+                            colors = focusFieldColors(),
+                            textStyle = FocusType.fieldValue,
+                            keyboardOptions = KeyboardOptions(
+                                autoCorrectEnabled = false,
+                                imeAction = ImeAction.Next,
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onNext = { runCatching { passwordFocus.requestFocus() } },
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 60.dp)
+                                .focusRequester(userNameFocus),
+                        )
+                        // A PIN is digits only (HSMobileOpsPassword::policyFailure), typed on the number pad.
+                        // The ViewModel keeps it (and clears it after a failed sign-in), so the field's
+                        // state follows it - see rememberSyncedTextFieldState.
+                        com.d365fo.mobileops.presentation.common.components.PinField(
+                            state = com.d365fo.mobileops.presentation.common.components.rememberSyncedTextFieldState(
+                                state.password,
+                                viewModel::onPasswordChange,
+                            ),
+                            label = "PIN",
+                            enabled = !state.busy,
+                            onDone = viewModel::signIn,
+                            shape = FocusShapes.button,
+                            colors = focusFieldColors(),
+                            textStyle = FocusType.fieldValue,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 60.dp)
+                                .focusRequester(passwordFocus),
+                        )
+                        FocusButton(
+                            text = if (state.busy) "Signing in" else "Sign in",
+                            onClick = viewModel::signIn,
+                            primary = true,
+                            enabled = !state.busy && state.userName.isNotBlank() && state.password.isNotBlank(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                        )
+                    }
+                }
+                // The launcher artwork on a rounded white tile, half over the card (res/drawable-nodpi/ic_app_logo.png).
+                androidx.compose.foundation.layout.Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 60.dp)
-                        .focusRequester(passwordFocus),
-                )
-                FocusButton(
-                    text = if (state.busy) "Signing in" else "Sign in",
-                    onClick = viewModel::signIn,
-                    primary = true,
-                    enabled = !state.busy && state.userName.isNotBlank() && state.password.isNotBlank(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                )
+                        .align(Alignment.TopCenter)
+                        .offset(y = (-48).dp)
+                        .size(width = 112.dp, height = 96.dp)
+                        .shadow(10.dp, RoundedCornerShape(22.dp))
+                        .background(FocusColors.surface, RoundedCornerShape(22.dp)),
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_app_logo),
+                        contentDescription = null,
+                        modifier = Modifier.width(84.dp),
+                    )
+                }
             }
         }
       }
     }
 }
 
-/** The Focus field: white, a divider-grey border, orange when typing in it. */
+/** The Focus field: light grey, a divider-grey border, orange when typing in it. */
 @Composable
 private fun focusFieldColors() = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-    focusedContainerColor = FocusColors.surface,
-    unfocusedContainerColor = FocusColors.surface,
-    disabledContainerColor = FocusColors.surface,
+    // Light grey on the white sign-in card, as the portal's fields.
+    focusedContainerColor = FocusColors.page,
+    unfocusedContainerColor = FocusColors.page,
+    disabledContainerColor = FocusColors.page,
     focusedBorderColor = FocusColors.action,
     unfocusedBorderColor = FocusColors.iconMuted,
     focusedLabelColor = FocusColors.action,
@@ -304,3 +348,26 @@ private fun focusFieldColors() = androidx.compose.material3.OutlinedTextFieldDef
     focusedTextColor = FocusColors.ink,
     unfocusedTextColor = FocusColors.ink,
 )
+
+/**
+ * The sign-in background shared with the portal: a fine dot grid that fades out towards the edges
+ * over a teal glow in the middle of the navy page.
+ */
+private fun DrawScope.drawDotGrid() {
+    val centre = androidx.compose.ui.geometry.Offset(size.width / 2, size.height / 2)
+    val reach = maxOf(size.width, size.height) * 0.6f
+    drawRect(Brush.radialGradient(listOf(Color(0x6B00A5A4), Color(0x0000A5A4)), centre, reach))
+    val step = 22.dp.toPx()
+    val dot = 1.2.dp.toPx()
+    var y = step / 2
+    while (y < size.height) {
+        var x = step / 2
+        while (x < size.width) {
+            val d = ((x - centre.x) * (x - centre.x) + (y - centre.y) * (y - centre.y)) / (reach * reach)
+            val alpha = (0.55f * (1f - d * 1.4f)).coerceIn(0f, 0.55f)
+            if (alpha > 0f) drawCircle(Color(0xFF7FA6C9).copy(alpha = alpha), dot, androidx.compose.ui.geometry.Offset(x, y))
+            x += step
+        }
+        y += step
+    }
+}

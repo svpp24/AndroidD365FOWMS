@@ -371,28 +371,22 @@ td .cid{font-size:14px;font-weight:600;color:var(--sec)}
 .fbpic{display:block;margin-top:16px}
 .fbpic img{max-width:100%;max-height:420px;border:1px solid var(--line)}
 
-/* ---------- Sign-in: photo on the left, white form on the right (L1 split) ---------- */
-.si{position:relative;min-height:100vh;display:grid;grid-template-columns:50% 50%;background:var(--page);color:var(--ink)}
-.si::after{content:"";position:absolute;left:0;right:0;bottom:0;height:4px;background:#00A5A4;z-index:4}
-.si-photo{position:relative;overflow:hidden;background-color:#0B1E2E;background-size:cover;background-position:50% 50%;min-width:0}
-.si-photo::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,20,40,.35),rgba(0,0,0,0) 30%,rgba(0,15,30,.8))}
-.si-pad{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;justify-content:space-between;padding:48px}
-.si-logo{display:flex;align-items:center;gap:14px;color:#fff;font-weight:600;font-size:15px}
-.si-logo b{font:600 15px var(--mono);padding-bottom:4px;border-bottom:3px solid #00A5A4}
-.si-claim h2{font-size:44px;line-height:1.1;font-weight:300;margin:0 0 10px;color:#fff}
-.si-claim span{color:#D9E2EA;font-size:15px}
-.si-form{display:flex;align-items:center;padding:48px 48px 52px;min-width:0}
-.si-form form{width:420px;max-width:100%}
-.si-form h1{font-size:32px;line-height:40px;font-weight:300;margin:0 0 8px}
-.si-form label{display:flex;flex-direction:column;gap:8px;margin-top:24px;font-size:12px;letter-spacing:.32px;color:var(--muted)}
-.si-form input{width:100%;min-height:48px;font:400 16px var(--mono)}
-.si-form .err{margin-top:16px}
-@media (max-width:900px){
-  .si{grid-template-columns:minmax(0,1fr);grid-template-rows:38vh auto;min-height:100vh}
-  .si-pad{padding:24px}
-  .si-claim h2{font-size:32px}
-  .si-form{align-items:flex-start;padding:24px 24px 48px}
-}
+/* ---------- Sign-in: navy dot grid, teal glow, white card with the logo tile (user, 2 Dec 2026) ---------- */
+.si{position:relative;min-height:100vh;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;padding:88px 16px 40px;background:#00203E;color:var(--ink);overflow:hidden}
+.si::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 55% 60% at 50% 50%,rgba(0,165,164,.42),rgba(0,165,164,0) 70%)}
+.si::after{content:"";position:absolute;inset:0;background-image:radial-gradient(circle,#7FA6C9 1.5px,transparent 1.8px);background-size:30px 30px;opacity:.55;
+  -webkit-mask-image:radial-gradient(ellipse 70% 70% at 50% 50%,#000 30%,transparent 100%);mask-image:radial-gradient(ellipse 70% 70% at 50% 50%,#000 30%,transparent 100%)}
+.si-card{position:relative;z-index:1;width:min(480px,100%);background:#fff;border-radius:8px;padding:72px 40px 32px;border-bottom:4px solid #00A5A4;box-shadow:0 30px 80px rgba(0,20,40,.35)}
+.si-logo{position:absolute;left:50%;top:0;transform:translate(-50%,-50%);width:124px;height:104px;background:#fff;border-radius:24px;display:grid;place-items:center;box-shadow:0 12px 30px rgba(0,20,40,.3)}
+.si-logo img{width:92px;height:auto;display:block}
+.si-name{text-align:center;color:#00203E;font-weight:600;font-size:15px;margin-bottom:18px}
+.si-card form{width:100%}
+.si-card h1{font-size:32px;line-height:40px;font-weight:300;margin:0 0 8px}
+.si-card label{display:flex;flex-direction:column;gap:8px;margin-top:24px;font-size:12px;letter-spacing:.32px;color:var(--muted)}
+.si-card input{width:100%;min-height:48px;font:400 16px var(--mono)}
+.si-card .err,.si-card .warn{margin-top:16px}
+.si-card .btn{margin-top:24px}
+@media (max-width:600px){.si-card{padding:64px 20px 24px}}
 /* Loading screen before the session check */
 .signin{min-height:100vh;display:grid;place-items:center;background:var(--page)}
 
