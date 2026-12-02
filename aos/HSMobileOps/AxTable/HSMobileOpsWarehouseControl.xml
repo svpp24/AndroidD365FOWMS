@@ -53,6 +53,29 @@ public class HSMobileOpsWarehouseControl extends common
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>isHubWarehouse</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Inventory hub (user, 2 Dec 2026): whether the portal and the handhelds use this warehouse.
+    /// Until any warehouse of the company is switched on, every warehouse is used - so a company
+    /// upgrading to this version keeps working before anyone sets the switch.
+    /// </summary>
+    public static boolean isHubWarehouse(InventLocationId _warehouse)
+    {
+        HSMobileOpsWarehouseControl row;
+
+        select firstOnly RecId from row
+            where row.InventoryHub == NoYes::Yes;
+        if (!row.RecId)
+        {
+            return true;
+        }
+        return HSMobileOpsWarehouseControl::find(_warehouse).InventoryHub == NoYes::Yes;
+    }
+]]></Source>
+			</Method>
+			<Method>
 				<Name>fillWarehouses</Name>
 				<Source><![CDATA[
 
@@ -187,6 +210,13 @@ public class HSMobileOpsWarehouseControl extends common
 			<Name>SyncByAssortment</Name>
 			<HelpText>On: handhelds in this warehouse keep only the items of the store's retail assortment. Off: every item of the company.</HelpText>
 			<Label>Sync by assortment</Label>
+			<EnumType>NoYes</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>InventoryHub</Name>
+			<HelpText>On: the Inventory hub portal and the handhelds use this warehouse. While no warehouse is switched on, every warehouse is used.</HelpText>
+			<Label>Inventory hub</Label>
 			<EnumType>NoYes</EnumType>
 		</AxTableField>
 		<AxTableField xmlns=""

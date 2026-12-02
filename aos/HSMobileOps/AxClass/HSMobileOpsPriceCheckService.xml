@@ -73,7 +73,8 @@ class HSMobileOpsPriceCheckService
             // chosen in the price simulator does.
             select firstonly RecId, StoreNumber from store
                 where store.inventLocation           == _request.parmWarehouseId()
-                   && store.inventLocationDataAreaId == curExt();
+                   && (store.inventLocationDataAreaId == strLwr(curExt())
+                    || store.inventLocationDataAreaId == strUpr(curExt()));
             if (!store.RecId)
             {
                 response.parmErrorCode('NO_STORE');

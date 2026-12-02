@@ -43,8 +43,11 @@ class HSMobileOpsCountAssortment
         lookupSource.joinMode(JoinMode::ExistsJoin);
         lookupSource.addLink(fieldNum(InventTable, Product), fieldNum(RetailAssortmentLookup, ProductId));
         lookupSource.addRange(fieldNum(RetailAssortmentLookup, LineType)).value(queryValue(1));
-        lookupSource.addRange(fieldNum(RetailAssortmentLookup, ValidFrom)).value(strFmt('..%1', date2StrXpp(today)));
-        lookupSource.addRange(fieldNum(RetailAssortmentLookup, ValidTo)).value(strFmt('%1..', date2StrXpp(today)));
+        // queryRange, not a date written as text: the text form was read with day and month swapped
+        // on some days (2 Dec 2026 as 12 Feb), which
+        // dropped every assortment starting after that (user, 2 Dec 2026).
+        lookupSource.addRange(fieldNum(RetailAssortmentLookup, ValidFrom)).value(queryRange(dateNull(), today));
+        lookupSource.addRange(fieldNum(RetailAssortmentLookup, ValidTo)).value(queryRange(today, dateMax()));
 
         groupSource = lookupSource.addDataSource(tableNum(RetailAssortmentLookupChannelGroup));
         groupSource.joinMode(JoinMode::ExistsJoin);
@@ -78,7 +81,9 @@ class HSMobileOpsCountAssortment
         Common               channel;
 
         source.addRange(fieldName2Id(channelTable, 'inventLocation')).value(queryValue(_warehouse));
-        source.addRange(fieldName2Id(channelTable, 'inventLocationDataAreaId')).value(queryValue(curExt()));
+        // Either case: stores made through the Retail stores data entity keep the company in capitals
+        // (BSP), the store form in small letters (bsp) - user, 2 Dec 2026.
+        source.addRange(fieldName2Id(channelTable, 'inventLocationDataAreaId')).value(strFmt('%1,%2', queryValue(strLwr(curExt())), queryValue(strUpr(curExt()))));
         queryRun = new QueryRun(query);
         if (queryRun.next())
         {

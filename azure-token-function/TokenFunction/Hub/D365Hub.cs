@@ -140,10 +140,30 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
         : DateTimeOffset.TryParseExact(text.Trim(), ["dd/MM/yyyy", "d/M/yyyy", "yyyyMMdd", "dd-MM-yyyy", "dd MMM yyyy", "d MMMM yyyy"],
             CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out e) ? e : null;
 
+    /// <summary>How long the warehouse and store lists are kept: the Inventory hub switch shows within this.</summary>
+    private static readonly TimeSpan WarehouseListAge = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// The warehouses switched on for the Inventory hub (D365FO Warehouse control, HUBWAREHOUSES
+    /// feed, user 2 Dec 2026). Null - use every warehouse - while none is switched on, or when
+    /// D365FO is older than the switch.
+    /// </summary>
+    private async Task<HashSet<string>?> HubWarehousesAsync(string company, CancellationToken ct)
+    {
+        var a = await T.CallAsync(T.DefaultResource, "/api/services/HSMobileOpsServiceGroup/HSMobileOpsSkuPageSvc/", "getSkuPage", new JsonObject
+        {
+            ["DataAreaId"] = company, ["Feed"] = "HUBWAREHOUSES", ["AfterKey"] = "", ["ChangedSinceUtc"] = "", ["PageSize"] = 5000, ["Warehouse"] = "",
+        }, ct);
+        if (!B(a, "Success")) return null;
+        var ids = (System.Text.Json.Nodes.JsonNode.Parse(a["RowsJson"]?.ToString() ?? "[]") as JsonArray ?? [])
+            .Select(x => x?.ToString() ?? "").Where(x => x.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return ids.Count == 0 ? null : ids;
+    }
+
     public async Task<IReadOnlyDictionary<string, Warehouse>> WarehousesAsync(string company, CancellationToken ct)
     {
         var now = _clock();
-        if (_warehouses.TryGetValue(company, out var c) && now - c.At < TimeSpan.FromDays(1)) return c.Value;
+        if (_warehouses.TryGetValue(company, out var c) && now - c.At < WarehouseListAge) return c.Value;
         try
         {
             var found = new Dictionary<string, Warehouse>(StringComparer.OrdinalIgnoreCase);
@@ -156,6 +176,10 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
                     found[S(r, "WarehouseId")] = new Warehouse(S(r, "WarehouseId"), S(r, "WarehouseName"), S(r, "OperationalSiteId"));
                 url = S(a, "@odata.nextLink");
             }
+            // Only the warehouses the Inventory hub uses: everything the portal and handhelds list
+            // comes through here.
+            if (await HubWarehousesAsync(company, ct) is { } hub)
+                foreach (var id in found.Keys.Where(k => !hub.Contains(k)).ToList()) found.Remove(id);
             _warehouses[company] = (found, now);
             return found;
         }
@@ -226,7 +250,7 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
     public async Task<IReadOnlyList<StoreChoice>> StoreChoicesAsync(string company, CancellationToken ct)
     {
         var now = _clock();
-        if (_stores.TryGetValue(company, out var c) && now - c.At < TimeSpan.FromDays(1)) return c.Value;
+        if (_stores.TryGetValue(company, out var c) && now - c.At < WarehouseListAge) return c.Value;
         var warehouses = await WarehousesAsync(company, ct);
         try
         {

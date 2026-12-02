@@ -108,6 +108,15 @@ public class HSMobileOpsWarehouseControl extends FormRun
 					</AxFormControl>
 					<AxFormControl xmlns=""
 						i:type="AxFormCheckBoxControl">
+						<Name>HSMobileOpsWarehouseControl_InventoryHub</Name>
+						<Type>CheckBox</Type>
+						<FormControlExtension
+							i:nil="true" />
+						<DataField>InventoryHub</DataField>
+						<DataSource>HSMobileOpsWarehouseControl</DataSource>
+					</AxFormControl>
+					<AxFormControl xmlns=""
+						i:type="AxFormCheckBoxControl">
 						<Name>HSMobileOpsWarehouseControl_SyncByAssortment</Name>
 						<Type>CheckBox</Type>
 						<FormControlExtension

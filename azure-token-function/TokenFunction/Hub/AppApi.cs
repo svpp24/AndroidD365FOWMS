@@ -216,7 +216,9 @@ public sealed class AppUserServices(UserDirectory users, DeviceRegistry registry
     public async Task<JsonArray> WarehousesAsync(HubUser user, CancellationToken ct)
     {
         var names = user.Warehouses.Count == 0 ? new Dictionary<string, Warehouse>() : await d365.WarehousesAsync(user.Company, ct);
-        var ids = user.Warehouses.Order(StringComparer.Ordinal).ToList();
+        // Only warehouses the Inventory hub uses (D365FO's list comes filtered); when D365FO could
+        // not be read, the user's own list stands.
+        var ids = user.Warehouses.Where(w => names.Count == 0 || names.ContainsKey(w)).Order(StringComparer.Ordinal).ToList();
         var def = ids.Contains(user.DefaultWarehouse) ? user.DefaultWarehouse : ids.Count == 1 ? ids[0] : "";
         return new JsonArray(ids.Select(id => (JsonNode)new JsonObject
         {

@@ -131,6 +131,10 @@ class HSMobileOpsSkuPageService
                 case 'WAREHOUSES':
                     HSMobileOpsSkuPageService::warehousesPage(response);
                     break;
+                // Inventory hub switch (user, 2 Dec 2026): the warehouses the portal and handhelds use.
+                case 'HUBWAREHOUSES':
+                    HSMobileOpsSkuPageService::hubWarehousesPage(response);
+                    break;
                 case 'APPROVEDVENDORS':
                     HSMobileOpsSkuPageService::approvedVendorsPage(response, str2Int64(afterKey), bigPage);
                     break;
@@ -185,6 +189,11 @@ class HSMobileOpsSkuPageService
             where control.SyncByAssortment == NoYes::Yes
                && control.Warehouse        >  _after
         {
+            // Only warehouses the Inventory hub uses (all of them until one is switched on).
+            if (!HSMobileOpsWarehouseControl::isHubWarehouse(control.Warehouse))
+            {
+                continue;
+            }
             if (rows >= _pageSize)
             {
                 more = true;
@@ -556,6 +565,39 @@ class HSMobileOpsSkuPageService
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>hubWarehousesPage</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// HUBWAREHOUSES: [warehouseId, ...] - the warehouses switched on for the Inventory hub
+    /// (Warehouse control). Empty while none is: the middleware then uses every warehouse.
+    /// </summary>
+    internal static void hubWarehousesPage(HSMobileOpsSkuPageResponse _response)
+    {
+        HSMobileOpsWarehouseControl control;
+        System.Text.StringBuilder   json = new System.Text.StringBuilder();
+        int                         rows;
+
+        json.Append('[');
+        while select Warehouse from control
+            order by control.Warehouse
+            where control.InventoryHub == NoYes::Yes
+        {
+            if (rows)
+            {
+                json.Append(',');
+            }
+            json.Append(HSMobileOpsSkuPageService::jsonStr(control.Warehouse));
+            rows++;
+        }
+        json.Append(']');
+        _response.parmRowsJson(json.ToString());
+        _response.parmRowCount(rows);
+        _response.parmHasMore(false);
+    }
+]]></Source>
+			</Method>
+			<Method>
 				<Name>warehousesPage</Name>
 				<Source><![CDATA[
 
@@ -571,6 +613,10 @@ class HSMobileOpsSkuPageService
         while select location
             order by location.InventLocationId
         {
+            if (!HSMobileOpsWarehouseControl::isHubWarehouse(location.InventLocationId))
+            {
+                continue;
+            }
             if (rows)
             {
                 json.Append(',');
