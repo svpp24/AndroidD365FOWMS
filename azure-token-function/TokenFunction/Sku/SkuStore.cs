@@ -185,6 +185,9 @@ public sealed class SkuStore(ISkuFiles files)
     }
 
     /// <summary>Today's items of a group (kept 10 minutes in memory), or null when not made yet.</summary>
+    /// <summary>A device's sync log (portal: Devices).</summary>
+    public static string DeviceSyncPath(string root, string deviceId) => $"{root}/devices/{Safe(deviceId)}.json";
+
     /// <summary>The store lists kept in memory for a company, forgotten (Clear sync data).</summary>
     public void Forget(string root)
     {

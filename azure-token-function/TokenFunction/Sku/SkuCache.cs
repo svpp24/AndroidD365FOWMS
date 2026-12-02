@@ -64,7 +64,7 @@ public sealed class SkuCache(ISkuD365 d365, SkuStore store, ILogger logger, Func
     public static bool Handles(string operation) => operation is "getSkuSnapshot" or "getSkuSnapshotPart" or "getSkuPage";
 
     /// <summary>The answer to a handheld's call, or null to pass it on to D365FO unchanged.</summary>
-    public async Task<JsonObject?> HandleAsync(string resource, string operation, JsonObject request, CancellationToken ct)
+    public async Task<JsonObject?> HandleAsync(string resource, string operation, JsonObject request, CancellationToken ct, string deviceId = "")
     {
         string S(string name) => request[name]?.ToString().Trim() ?? "";
         var company = S("DataAreaId").ToUpperInvariant();
@@ -72,13 +72,102 @@ public sealed class SkuCache(ISkuD365 d365, SkuStore store, ILogger logger, Func
         var warehouse = S("Warehouse").ToUpperInvariant();
         await store.RememberCompanyAsync(resource, company, ct);
         var root = SkuStore.Root(resource, company);
-        return operation switch
+        var answer = operation switch
         {
             "getSkuSnapshot" => await SnapshotAsync(resource, root, company, warehouse, ct),
             "getSkuSnapshotPart" => await PartAsync(root, S("AfterKey"), S("Feed").Equals("URL", StringComparison.OrdinalIgnoreCase), ct),
             "getSkuPage" => await PageAsync(resource, root, company, warehouse, request, ct),
             _ => null,
         };
+        if (answer is not null && deviceId.Length > 0)
+        {
+            try { await TrackAsync(root, deviceId, warehouse, operation, request, answer, ct); }
+            catch (Exception e) when (e is not OperationCanceledException) { logger.LogWarning("device sync log {Device}: not written ({Error})", deviceId, e.Message); }
+        }
+        return answer;
+    }
+
+    // ---------- each device's syncs (portal: Devices, 2 Dec 2026) ----------
+
+    /// <summary>
+    /// One line per sync in the device's log (newest first, 30 kept): a snapshot download (its files) or
+    /// change pages, from the first call to the last. A call within 5 minutes of the last carries the same sync on.
+    /// </summary>
+    private async Task TrackAsync(string root, string deviceId, string warehouse, string operation, JsonObject request, JsonObject answer, CancellationToken ct)
+    {
+        var path = SkuStore.DeviceSyncPath(root, deviceId);
+        var gate = _locks.GetOrAdd(path, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            var log = await store.ReadJsonAsync(path, ct) ?? new JsonObject();
+            var now = Now.ToString("o");
+            log["deviceId"] = deviceId;
+            log["warehouse"] = warehouse;
+            var history = log["history"] as JsonArray ?? [];
+            log["history"] = history;
+            var cur = history.Count > 0 ? history[0] as JsonObject : null;
+            var open = cur is not null && Now - SkuStore.ParseTime(cur["last"]?.ToString()) < TimeSpan.FromMinutes(5);
+            var ok = SkuStore.True(answer["Success"]);
+            long Num(JsonObject o, string k) => SkuStore.Long(o[k]) ?? 0;
+            JsonObject Start(string kind)
+            {
+                var e = new JsonObject
+                {
+                    ["kind"] = kind, ["warehouse"] = warehouse, ["scope"] = answer["Scope"]?.ToString() ?? "", ["started"] = now, ["last"] = now,
+                    ["finished"] = "", ["built"] = "", ["files"] = 0, ["filesDone"] = 0, ["pages"] = 0, ["rows"] = 0, ["error"] = "",
+                };
+                history.Insert(0, e);
+                while (history.Count > 30) history.RemoveAt(history.Count - 1);
+                return e;
+            }
+            switch (operation)
+            {
+                case "getSkuSnapshot":
+                {
+                    var e = Start(ok ? "snapshot" : "paging");
+                    if (ok)
+                    {
+                        var files = SkuStore.FilesOf(answer);
+                        e["files"] = files.Count;
+                        e["rowsTotal"] = files.Sum(f => f.Rows);
+                        e["built"] = (JsonNode.Parse(answer["RowsJson"]?.ToString() is { Length: > 1 } r ? r : "{}") as JsonObject)?["builtAtUtc"]?.ToString() ?? "";
+                        if (files.Count == 0) e["finished"] = now;
+                    }
+                    else if (answer["ErrorCode"]?.ToString() != "NO_SNAPSHOT") e["error"] = answer["ErrorCode"]?.ToString() ?? "";
+                    break;
+                }
+                case "getSkuSnapshotPart":
+                {
+                    var e = open ? cur! : Start("snapshot");
+                    e["last"] = now;
+                    if (!ok) { e["error"] = answer["ErrorCode"]?.ToString() ?? ""; break; }
+                    e["filesDone"] = Num(e, "filesDone") + 1;
+                    e["rows"] = Num(e, "rows") + Num(answer, "RowCount");
+                    if (Num(e, "filesDone") >= Num(e, "files")) e["finished"] = now;
+                    break;
+                }
+                case "getSkuPage":
+                {
+                    var e = open ? cur! : Start("changes");
+                    e["last"] = now;
+                    if (!ok) { e["error"] = answer["ErrorCode"]?.ToString() ?? ""; break; }
+                    e["pages"] = Num(e, "pages") + 1;
+                    e["rows"] = Num(e, "rows") + Num(answer, "RowCount");
+                    var feed = request["Feed"]?.ToString().Trim().ToUpperInvariant() ?? "";
+                    e["feed"] = feed;
+                    var snapshotDone = e["kind"]?.ToString() != "snapshot" || Num(e, "filesDone") >= Num(e, "files");
+                    e["finished"] = !SkuStore.True(answer["HasMore"]) && snapshotDone ? now : "";
+                    break;
+                }
+            }
+            log["last"] = now;
+            await store.WriteJsonAsync(path, log, ct);
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     private JsonObject Fail(string code, string message, string scope = "") => new()
@@ -179,8 +268,12 @@ public sealed class SkuCache(ISkuD365 d365, SkuStore store, ILogger logger, Func
             // A full paging of a store whose item list is not here yet: D365FO reads the store's items.
             if (items is null) asked["Warehouse"] = scope;
         }
+        // Inventory hub (2 Dec 2026): D365FO pages the hub's items only, not the company's - a store's
+        // list then keeps its own. Without this a handheld paged a million items to keep 80.
+        if (asked["Warehouse"]!.ToString().Length == 0 && (await store.ReadAsync<SkuBase>($"{root}/base.json", ct))?.Hub is { Count: 1 } hub)
+            asked["Warehouse"] = hub[0];
         // Every store shares the company's pages; a store whose list is not here yet has its own.
-        var who = asked["Warehouse"]!.ToString().Length == 0 ? "all" : "wh-" + SkuStore.Safe(scope);
+        var who = asked["Warehouse"]!.ToString().Length == 0 ? "all" : "wh-" + SkuStore.Safe(asked["Warehouse"]!.ToString());
         var key = string.Join("|", feed, asked["AfterKey"], asked["ChangedSinceUtc"], asked["PageSize"]?.ToString());
         var window = Now.ToUnixTimeSeconds() / (long)PagesFor.TotalSeconds;
         var path = $"{root}/pages/{window}/{who}/{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..32]}.json";

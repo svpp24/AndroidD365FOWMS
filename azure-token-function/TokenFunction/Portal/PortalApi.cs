@@ -369,6 +369,9 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 return a is null ? Fail(409, "NO_ITEM_COPY", "The middleware has no copy of the items yet. Read them on the Data sync page first.") : Ok(a);
             }
             // Item sync (1 Dec 2026): the middleware's copy of the items, its snapshots, and Full / Incremental read for a store or all.
+            // Each device's item syncs (portal: Devices, 2 Dec 2026).
+            case "item-sync" when m == "GET" && At(2) == "devices" && sku is not null:
+                return Ok(await sku.DeviceSyncsAsync(defaultResource(), c.Company, ct));
             case "item-sync" when m == "GET" && sku is not null:
                 return Ok(await sku.StatusAsync(defaultResource(), c.Company, ct));
             case "item-sync" when m == "POST" && At(2) == "read" && sku is not null:

@@ -124,7 +124,7 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
                 System.Text.Json.Nodes.JsonNode? parsed = null;
                 try { parsed = raw.Length == 0 ? null : System.Text.Json.Nodes.JsonNode.Parse(raw); } catch (System.Text.Json.JsonException) { }
                 if (parsed?["_request"] is System.Text.Json.Nodes.JsonObject skuRequest
-                    && await sku.HandleAsync(session.Resource, req.Path[Sku.SkuCache.Prefix.Length..], skuRequest, ct) is { } skuAnswer)
+                    && await sku.HandleAsync(session.Resource, req.Path[Sku.SkuCache.Prefix.Length..], skuRequest, ct, session.DeviceId) is { } skuAnswer)
                     return new GatewayAnswer(200, new Dictionary<string, string> { ["Content-Type"] = "application/json" }, Encoding.UTF8.GetBytes(skuAnswer.ToJsonString()));
                 req = req with { Body = new MemoryStream(raw) };
             }

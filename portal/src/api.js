@@ -125,6 +125,7 @@ export const api = {
   dataInquiry: (company, query) => call('GET', '/admin/data', { company, query }),
   readItems: (company, kind, store, force) => call('POST', '/admin/item-sync/read', { company, body: { kind, store, force: !!force } }),
   runItemSync: (company) => call('POST', '/admin/item-sync/run', { company }),
+  deviceSyncs: (company) => call('GET', '/admin/item-sync/devices', { company }),
   clearItemSync: (company) => call('POST', '/admin/item-sync/clear', { company }),
   status: (company) => call('GET', '/admin/status', { company }),
   setup: (company, fresh) => call('GET', '/admin/setup', { company, query: { fresh: fresh ? '1' : '' } }),

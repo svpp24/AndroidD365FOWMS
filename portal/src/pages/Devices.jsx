@@ -49,10 +49,28 @@ function LicenceMeter({ lic, devices }) {
 
 // ---------------- Devices ----------------
 
+// Item sync (2 Dec 2026): each device's last sync from the middleware's log.
+const SYNC_STATE = {
+  synced: ['Synced', 'green'], syncing: ['Syncing', 'teal'], behind: ['Behind', 'amber'], unfinished: ['Not finished', 'amber'],
+  failed: ['Failed', 'red'], never: ['Never synced', 'grey'],
+}
+const syncKind = { snapshot: 'Snapshot', changes: 'Changes', paging: 'Paging (no snapshot)' }
+const took = (a, b) => {
+  if (!a || !b) return '—'
+  const s = Math.max(0, Math.round((new Date(b) - new Date(a)) / 1000))
+  return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`
+}
+function SyncCell({ s }) {
+  if (!s) return <span className="st grey">Never synced</span>
+  const st = SYNC_STATE[s.state] || SYNC_STATE.never
+  const h = s.history?.[0]
+  return (<><span className={`st ${st[1]}`}>{st[0]}</span>{h && <div className="note">{when(h.finished || h.last)}</div>}</>)
+}
+
 export function DevicesPage({ company, go, run, store }) {
   const q = useLoad(async () => {
-    const [devices, lic] = await Promise.all([api.devices(company), api.licence(company).catch(() => null)])
-    return { devices, lic }
+    const [devices, lic, syncs] = await Promise.all([api.devices(company), api.licence(company).catch(() => null), api.deviceSyncs(company).catch(() => [])])
+    return { devices, lic, syncs }
   }, [company], { refreshMs: 60000 })
   const [filter, setFilter] = useState('active')
   const [search, setSearch] = useState('')
@@ -62,7 +80,8 @@ export function DevicesPage({ company, go, run, store }) {
     <PageHead caption={`${company} · admin`} title="Devices">
       <button className="btn o" onClick={() => setNewCode(true)}><Icon name="plus" size={18} /> New setup code</button>
     </PageHead>
-    <Loaded q={q}>{({ devices: everyDevice, lic }) => {
+    <Loaded q={q}>{({ devices: everyDevice, lic, syncs }) => {
+      const syncOf = (id) => (syncs || []).find((x) => x.deviceId === id)
       const devices = everyDevice.filter((d) => !store || d.lastWarehouse === store)
       const newest = newestVersion(devices)
       const rows = devices.map((d) => ({ d, s: deviceState(d, newest) }))
@@ -86,16 +105,17 @@ export function DevicesPage({ company, go, run, store }) {
             <Filters value={filter} onChange={setFilter} items={[['active', 'Active', n('active')], ['waiting', 'Waiting', n('waiting')], ['old', 'Old app', n('old')], ['deactivated', 'Deactivated', n('deactivated')], ['all', 'All', devices.length]]} />
             <input className="search" type="search" placeholder="Search name, user, store" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search devices" />
           </header>
-          <div className="scroll"><table><thead><tr><th>Device</th><th>App</th><th>Last user</th><th>Store</th><th>Last sign-in</th><th>State</th></tr></thead><tbody>
+          <div className="scroll"><table><thead><tr><th>Device</th><th>App</th><th>Last user</th><th>Store</th><th>Last sign-in</th><th>Item sync</th><th>State</th></tr></thead><tbody>
             {shown.map(({ d, s: st }) => (
               <tr key={d.deviceId} className="click" onClick={() => go('device', { id: d.deviceId })}>
                 <td><div className="dev"><span className="dic"><Icon name="phone" /></span><div><b>{devName(d)}</b><div className="note">{model(d) || d.deviceId}</div></div></div></td>
                 <td>{d.appVersion || '—'}</td><td>{d.lastUser || '—'}</td><td>{d.lastWarehouse ? <Chip>{d.lastWarehouse}</Chip> : '—'}</td>
                 <td>{d.lastSignIn ? when(d.lastSignIn) : '—'}</td>
+                <td><SyncCell s={syncOf(d.deviceId)} /></td>
                 <td><span className={`st ${st[2]}`}>{st[1]}</span>{d.waitingWork > 0 && <div className="note">{d.waitingWork} unsent</div>}</td>
               </tr>
             ))}
-            {!shown.length && <tr><td colSpan="6" className="empty">{devices.length ? 'No devices match.' : 'No devices yet.'}</td></tr>}
+            {!shown.length && <tr><td colSpan="7" className="empty">{devices.length ? 'No devices match.' : 'No devices yet.'}</td></tr>}
           </tbody></table></div>
         </div>
         {newest && <p className="note">Newest app version: {newest}</p>}
@@ -108,6 +128,7 @@ export function DevicesPage({ company, go, run, store }) {
 export function DevicePage({ company, route, go, run }) {
   const id = route.id
   const q = useLoad(() => api.device(company, id), [company, id])
+  const sq = useLoad(() => api.deviceSyncs(company).then((l) => l.find((x) => x.deviceId === id) || null).catch(() => null), [company, id], { refreshMs: 10000 })
   const [name, setName] = useState('')
   const [ask, setAsk] = useState(null)
   useEffect(() => { if (q.data?.device) setName(q.data.device.name || '') }, [q.data])
@@ -135,6 +156,19 @@ export function DevicePage({ company, route, go, run }) {
             <div className="scroll"><table><thead><tr><th>When</th><th>User</th><th>Store</th><th>App</th></tr></thead><tbody>
               {(signIns || []).map((s, i) => <tr key={i}><td>{when(s.at)}</td><td>{s.user || '—'}</td><td>{s.warehouse ? <Chip>{s.warehouse}</Chip> : '—'}</td><td>{s.appVersion || '—'}</td></tr>)}
               {!signIns?.length && <tr><td colSpan="4" className="empty">No sign-ins yet.</td></tr>}
+            </tbody></table></div>
+            <header><h2>Item sync history</h2><SyncCell s={sq.data} /></header>
+            <div className="scroll"><table><thead><tr><th>Started</th><th>Type</th><th>Store</th><th className="num">Files</th><th className="num">Pages</th><th className="num">Rows</th><th>Took</th><th>Result</th></tr></thead><tbody>
+              {(sq.data?.history || []).map((h, i) => {
+                const st = h.error && !h.finished ? ['Failed: ' + h.error, 'red'] : h.finished ? ['Done', 'green'] : i === 0 && sq.data.state === 'syncing' ? ['Syncing', 'teal'] : ['Not finished', 'amber']
+                return (<tr key={h.started + i}>
+                  <td>{when(h.started)}</td><td>{syncKind[h.kind] || h.kind}</td><td>{h.warehouse ? <Chip>{h.warehouse}</Chip> : '—'}</td>
+                  <td className="num">{h.kind === 'snapshot' ? `${h.filesDone} / ${h.files}` : '—'}</td><td className="num">{h.pages || '—'}</td>
+                  <td className="num">{Number(h.rows || 0).toLocaleString()}</td><td>{took(h.started, h.finished || h.last)}</td>
+                  <td><span className={`st ${st[1]}`}>{st[0]}</span></td>
+                </tr>)
+              })}
+              {!sq.data?.history?.length && <tr><td colSpan="8" className="empty">No item syncs yet.</td></tr>}
             </tbody></table></div>
           </div>
           <div className="card pad panel">

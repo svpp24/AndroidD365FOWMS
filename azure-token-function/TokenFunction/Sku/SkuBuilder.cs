@@ -982,6 +982,30 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
     }
 
     /// <summary>
+    /// Every device's sync log for the company (portal: Devices), with its state: Synced when its last sync
+    /// finished after the middleware's copy was made, Syncing while calls still come, else Not finished.
+    /// </summary>
+    public async Task<List<JsonObject>> DeviceSyncsAsync(string resource, string company, CancellationToken ct)
+    {
+        var root = SkuStore.Root(resource, company);
+        var built = await store.ReadAsync<SkuBase>(BasePath(root), ct) is { } b ? SkuStore.ParseTime(b.BuiltAtUtc) : DateTimeOffset.MinValue;
+        var list = new List<JsonObject>();
+        foreach (var (path, _, _) in await Files.ListAsync(root + "/devices/", ct))
+        {
+            if (await store.ReadJsonAsync(path, ct) is not { } log) continue;
+            var cur = (log["history"] as JsonArray)?.FirstOrDefault() as JsonObject;
+            var finished = cur?["finished"]?.ToString() ?? "";
+            var last = SkuStore.ParseTime(cur?["last"]?.ToString());
+            log["state"] = cur is null ? "never"
+                : (cur["error"]?.ToString() ?? "").Length > 0 && finished.Length == 0 ? "failed"
+                : finished.Length > 0 ? (SkuStore.ParseTime(finished) >= built ? "synced" : "behind")
+                : Now - last < TimeSpan.FromMinutes(5) ? "syncing" : "unfinished";
+            list.Add(log);
+        }
+        return list;
+    }
+
+    /// <summary>
     /// Clear sync data (portal, 2 Dec 2026): everything the middleware copied for the company - the items,
     /// snapshots, store lists, cached pages, lookups and reads asked for - is deleted; a read running is
     /// stopped. The reads' history stays. Until the next read, handhelds are answered by D365FO as before.
@@ -994,7 +1018,8 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         var removed = 0;
         foreach (var (path, _, _) in await Files.ListAsync(root + "/", ct))
         {
-            if (path.StartsWith(root + "/job/history/", StringComparison.Ordinal) || path == LastPath(root)) continue;
+            if (path.StartsWith(root + "/job/history/", StringComparison.Ordinal) || path.StartsWith(root + "/devices/", StringComparison.Ordinal)
+                || path == LastPath(root)) continue;
             await Files.DeleteAsync(path, ct);
             removed++;
         }
