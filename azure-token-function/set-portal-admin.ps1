@@ -36,8 +36,8 @@ function Read-Plain([string] $prompt) {
     finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
 }
 
-$first = Read-Plain 'Global admin password (at least 12 characters)'
-if ($first.Length -lt 12) { throw 'The password must be at least 12 characters.' }
+$first = Read-Plain 'Global admin password (at least 8 characters)'
+if ($first.Length -lt 8) { throw 'The password must be at least 8 characters.' }
 if ((Read-Plain 'Type it again') -cne $first) { throw 'The two passwords differ. Nothing was changed.' }
 
 $iterations = 100000
