@@ -300,8 +300,14 @@ function SyncProgress({ r }) {
     <p className="mtext"><b>{r.kind === 'full' ? 'Full' : 'Incremental'} read</b> for {r.store || ((r.hub || []).length ? `the Inventory hub stores (${r.hub.join(', ')})` : 'all items')} · {STEP_NAMES[r.step] || r.step} · {duration(elapsed)} so far · {r.d365Calls} D365FO requests · asked by {r.by}</p>
     <div className="syncbar" role="progressbar" aria-valuenow={pct} aria-valuemin="0" aria-valuemax="100"><i style={{ width: `${pct}%` }} /></div>
     <div className="syncsteps">{steps.map((x, i) => <span key={x} className={i < at ? 'done' : i === at ? 'on' : ''}>{STEP_NAMES[x] || x}</span>)}</div>
-    {reads.length > 0 && <div className="scroll mt"><table><thead><tr><th>Data</th><th>Store</th><th className="num">Pages</th><th>State</th></tr></thead><tbody>
-      {reads.map((x, i) => <tr key={i}><td>{kindName(x.feed)}</td><td>{x.warehouse || 'all'}</td><td className="num">{x.pages}</td><td>{x.done ? 'Done' : x.started ? 'Reading' : 'Waiting'}</td></tr>)}
+    {reads.length > 0 && <div className="scroll mt"><table><thead><tr><th>Data</th><th>Store</th><th>Part</th><th className="num">Pages</th><th>State</th></tr></thead><tbody>
+      {reads.map((x, i) => {
+        // A company read splits each kind of data into parts by key, read side by side.
+        const same = reads.filter((y) => y.feed === x.feed && y.warehouse === x.warehouse)
+        const part = same.length > 1 ? `${same.indexOf(x) + 1} of ${same.length}` : 'all'
+        const range = x.from || x.upTo ? `${x.from || 'start'} to ${x.upTo || 'end'}` : ''
+        return <tr key={i}><td>{kindName(x.feed)}</td><td>{x.warehouse || 'all'}</td><td>{part}{range && <div className="note code">{range}</div>}</td><td className="num">{x.pages}</td><td>{x.done ? 'Done' : x.started ? 'Reading' : 'Waiting'}</td></tr>
+      })}
     </tbody></table></div>}
     {Object.keys(r.rows || {}).length > 0 && <p className="note">Rows read: {Object.entries(r.rows).map(([k, v]) => `${kindName(k)} ${Number(v).toLocaleString()}`).join(' · ')}</p>}
   </div>)

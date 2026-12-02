@@ -938,7 +938,7 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
             running = job is null ? null : new { job.Kind, job.Store, job.Step, job.By, job.Started, job.D365Calls, job.D365Seconds, job.Rows,
                 reading = job.Step == "read" ? string.Join(", ", job.Reads.Where(r => !r.Done).Take(_o.ReadLanes).Select(r => r.Feed)) : "", groups = job.Groups.Count, groupBatch = job.Index,
                 // Live progress (Sync now): every read with its pages, and the step's place in the read.
-                reads = job.Reads.Select(r => new { feed = r.Feed, warehouse = r.Warehouse, pages = r.Page, done = r.Done, started = r.Started }).ToList(),
+                reads = job.Reads.Select(r => new { feed = r.Feed, warehouse = r.Warehouse, pages = r.Page, done = r.Done, started = r.Started, from = r.After, upTo = r.UpTo }).ToList(),
                 hub = job.Hub, steps = StepNames, stepAt = Array.IndexOf(StepNames, job.Step) },
             queued, history = history.Select(h => new { h.Kind, h.Store, h.By, h.Started, h.Finished, h.Error, h.D365Calls, h.D365Seconds, h.Rows }),
             snapshots = snapshots,
