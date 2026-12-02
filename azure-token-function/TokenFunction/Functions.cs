@@ -167,22 +167,8 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
         }
     }
 
-    /// <summary>
-    /// Hourly; in each company's auto-post hour (portal Setup, default 20 UTC = 23:00 at UTC+3) posts
-    /// every created journal not on hold, for the count types set to auto-post.
-    /// </summary>
-    [Function("countAutoPost")]
-    public async Task CountAutoPost([TimerTrigger("0 7 * * * *")] TimerInfo timer, CancellationToken ct)
-    {
-        foreach (var company in await counts.Value.CompaniesAsync(ct))
-        {
-            // Each company's Setup (portal): the hour, and which count types post themselves.
-            var setup = await portal.Value.Setup(company, ct);
-            if (DateTimeOffset.UtcNow.Hour != setup.AutoPostHourUtc) continue;
-            var posted = await counts.Value.AutoPostAsync(company, type => setup.AutoPost.GetValueOrDefault(HsMobileOps.TokenFunction.Counting.CountTypes.AutoPostType(type)), ct);
-            logger.LogInformation("auto-post {Company}: {Posted} journal(s)", company, posted);
-        }
-    }
+    // No nightly auto-post (user, 2 Dec 2026): posting control is D365FO's - a portal user who can post
+    // posts when D365FO's Inventory hub parameters allow it; otherwise the journal is posted in D365FO.
 
     /// <summary>Every 5 minutes: the item reads (full, incremental, store lists, cuts) for up to 4 minutes, a step at a time (Sku/SkuBuilder.cs).</summary>
     [Function("skuBuild")]

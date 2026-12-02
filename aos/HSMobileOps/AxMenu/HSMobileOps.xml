@@ -45,6 +45,11 @@
 					<Elements>
 						<AxMenuElement xmlns=""
 							i:type="AxMenuElementMenuItem">
+							<Name>HSMobileOpsCountParameters</Name>
+							<MenuItemName>HSMobileOpsCountParameters</MenuItemName>
+						</AxMenuElement>
+						<AxMenuElement xmlns=""
+							i:type="AxMenuElementMenuItem">
 							<Name>HSMobileOpsProcessSetup</Name>
 							<MenuItemName>HSMobileOpsProcessSetup</MenuItemName>
 						</AxMenuElement>

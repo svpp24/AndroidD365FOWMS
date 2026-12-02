@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxMenuItemDisplay xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsCountParameters</Name>
+	<Label>Inventory hub parameters</Label>
+	<HelpText>Per count type: the counting journal name the inventory hub's count journals are made on, and whether the portal may post them.</HelpText>
+	<Object>HSMobileOpsCountParameters</Object>
+	<ObjectType>Form</ObjectType>
+</AxMenuItemDisplay>

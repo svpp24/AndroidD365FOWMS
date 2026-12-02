@@ -581,7 +581,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         string journalId, error;
         try
         {
-            (journalId, error) = await d365.WriteJournalAsync(h.Resource, company, h.Store, h.JournalId, countId, lines, ct);
+            (journalId, error) = await d365.WriteJournalAsync(h.Resource, company, h.Store, h.JournalId, countId, lines, ct, CountTypes.AutoPostType(h.Type));
         }
         catch (Exception e) when (e is UnavailableException or ThrottledException)
         {
@@ -629,10 +629,12 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         if (h.JournalId.Length == 0) return CountResult.No("NO_JOURNAL", "There is no journal yet.");
         if (h.Posted is not null) return CountResult.Ok();
         if (h.Hold) return CountResult.No("ON_HOLD", "The journal is on hold. Release it first.");
+        // Posting control is D365FO's (user, 2 Dec 2026): Inventory hub parameters, Allow posting per count type.
+        if (await PostingAllowedAsync(h, ct) is { } refused) return refused;
         string error;
         try
         {
-            error = await d365.PostAsync(h.Resource, company, h.JournalId, ct);
+            error = await d365.PostAsync(h.Resource, company, h.JournalId, ct, CountTypes.AutoPostType(h.Type));
         }
         catch (Exception e) when (e is UnavailableException or ThrottledException)
         {
@@ -697,14 +699,45 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         return done;
     }
 
-    /// <summary>Nightly: post every created journal that isn't on hold.</summary>
-    public async Task<int> AutoPostAsync(string company, Func<string, bool> autoPostType, CancellationToken ct)
+    // ---------- D365FO's Inventory hub parameters (journal name, Allow posting per count type) ----------
+
+    private readonly Dictionary<string, (DateTimeOffset At, IReadOnlyList<CountParameter> Rows)> _parameters = [];
+
+    /// <summary>
+    /// The company's count parameters from D365FO, kept 5 minutes (fresh: asked again - the portal's
+    /// Count setup "Read again"). Null when D365FO can't be asked and nothing was read before.
+    /// </summary>
+    public async Task<IReadOnlyList<CountParameter>?> ParametersAsync(string resource, string company, CancellationToken ct, bool fresh = false)
     {
-        var posted = 0;
-        foreach (var v in (await ListAsync(company, null, ct)).Where(v => v.State == CountStates.JournalCreated && !v.Header.Hold && autoPostType(v.Header.Type)))
-            if ((await PostAsync(company, v.Header.CountId, new Actor("Auto-post", "Middleware"), ct)).Success) posted++;
-        return posted;
+        var key = (resource + "|" + company).ToUpperInvariant();
+        lock (_parameters)
+            if (!fresh && _parameters.TryGetValue(key, out var hit) && Now - hit.At < TimeSpan.FromMinutes(5)) return hit.Rows;
+        var rows = await d365.ParametersAsync(resource, company, ct);
+        lock (_parameters)
+        {
+            if (rows is not null) _parameters[key] = (Now, rows);
+            else if (_parameters.TryGetValue(key, out var old)) return old.Rows;
+        }
+        return rows;
     }
+
+    /// <summary>The count's type in D365FO's parameters (blind counts made before use the hazard row).</summary>
+    public async Task<CountParameter?> ParameterForAsync(CountHeader h, CancellationToken ct) =>
+        (await ParametersAsync(h.Resource, h.Company, ct))?.FirstOrDefault(p => p.CountType.Equals(CountTypes.AutoPostType(h.Type), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Null when D365FO allows posting this count's journals; otherwise the refusal.</summary>
+    private async Task<CountResult?> PostingAllowedAsync(CountHeader h, CancellationToken ct)
+    {
+        var p = await ParameterForAsync(h, ct);
+        if (p is null) return CountResult.No("D365_UNAVAILABLE", "D365FO's Inventory hub parameters could not be read. Try again.");
+        return p.AllowPosting ? null : CountResult.No("POSTING_NOT_ALLOWED",
+            $"Posting {TypeText(h.Type)} journals from the portal is off in D365FO (Inventory hub parameters). Post {h.JournalId} in D365FO.");
+    }
+
+    public static string TypeText(string type) => CountTypes.AutoPostType(type) switch
+    {
+        CountTypes.WallToWall => "wall to wall", CountTypes.Cycle => "cycle", _ => "hazard",
+    };
 
     // ---------- helpers ----------
 

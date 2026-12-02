@@ -7,27 +7,22 @@ import { NEW_COUNT_TYPE, when } from '../labels.js'
 const pad = (n) => String(n).padStart(2, '0')
 const localHour = (utcHour) => { const d = new Date(); d.setUTCHours(utcHour, 0, 0, 0); return `${pad(d.getHours())}:${pad(d.getMinutes())}` }
 
-export function Setup({ company, run }) {
-  const q = useLoad(() => api.setup(company), [company])
+export function Setup({ company }) {
+  // Count journals (user, 2 Dec 2026): D365FO's Inventory hub parameters, shown here read-only - they are set in D365FO.
+  const [fresh, setFresh] = useState(0)
+  const q = useLoad(() => api.setup(company, fresh > 0), [company, fresh])
+  const typeName = { Hazard: 'Hazard (and blind counts made before)', WallToWall: 'Wall to wall', Cycle: 'Cycle count' }
   return (<><h1>Count setup · {company}</h1>
-    <Loaded q={q}>{(s) => <SetupForm company={company} initial={s} run={run} reload={q.reload} />}</Loaded></>)
-}
-
-function SetupForm({ company, initial, run, reload }) {
-  const [s, setS] = useState(initial)
-  const [busy, setBusy] = useState(false)
-  useEffect(() => setS(initial), [initial])
-  const hour = Number.isInteger(s.autoPostHourUtc) ? s.autoPostHourUtc : 23
-  const save = async () => { setBusy(true); await run(() => api.saveSetup(company, { autoPost: s.autoPost || {}, autoPostHourUtc: hour }), `Saved for ${company}.`); setBusy(false); reload() }
-  return (<>
-    <div className="card scroll"><table><thead><tr><th>Count type</th><th>Auto-post at night</th></tr></thead><tbody>
-      {Object.entries(NEW_COUNT_TYPE).map(([k, l]) => <tr key={k}><td>{k === 'Hazard' ? 'Hazard (and blind counts made before)' : l}</td><td><input type="checkbox" aria-label={`Auto-post ${l}`} checked={!!s.autoPost?.[k]} onChange={(e) => setS({ ...s, autoPost: { ...(s.autoPost || {}), [k]: e.target.checked } })} /></td></tr>)}
-    </tbody></table></div>
-    <div className="card pad form">
-      <label>Auto-post time (UTC)<select value={hour} onChange={(e) => setS({ ...s, autoPostHourUtc: +e.target.value })}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{pad(h)}:00 UTC ({localHour(h)} your time)</option>)}</select></label>
-    </div>
-    <button className="btn p" disabled={busy} onClick={save}>Save</button>
-  </>)
+    <Loaded q={q}>{(s) => (<div className="card">
+      <header><h2>Count journals</h2><span className="grow" /><span className="note">from D365FO · read {when(s.readAt)}</span>
+        <button className="btn" onClick={() => setFresh(fresh + 1)}>Read again</button></header>
+      <div className="scroll"><table><thead><tr><th>Count type</th><th>Journal name</th><th>Posting from the portal</th></tr></thead><tbody>
+        {s.countJournals.map((r) => <tr key={r.countType}><td><b>{typeName[r.countType] || r.countType}</b></td>
+          <td>{r.journalNameId ? <>{r.journalNameId}{r.journalName && <div className="note">{r.journalName}</div>}</> : <span className="warn">Not set - journals can't be made for this type</span>}</td>
+          <td>{r.allowPosting ? <span className="st green">Allowed</span> : <><span className="st grey">Not allowed</span> <span className="note">posted in D365FO</span></>}</td></tr>)}
+      </tbody></table></div>
+      <div className="pad"><div className="info">Set in D365FO: <b>Inventory hub › Setup › General › Inventory hub parameters</b>. Who may post from the portal: <b>Can post journals</b> on the Users page.</div></div>
+    </div>)}</Loaded></>)
 }
 
 export function StoresPage({ company }) {

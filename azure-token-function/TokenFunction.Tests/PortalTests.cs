@@ -138,6 +138,16 @@ public class PortalTests
         var j = await w.Call("POST", $"counts/{id}/journal");
         Assert.Equal(200, j.Status);
         Assert.Equal(10m, w.D365.Written.Single().Lines.Single().Counted);
+        // Posting (2 Dec 2026): only a user with "Can post journals", and only when D365FO allows the count type.
+        var view = (await w.Call("GET", $"counts/{id}")).Body!["posting"]!;
+        Assert.Equal((false, true, "CNT-HAZ"), (view["canPost"]!.GetValue<bool>(), view["allowed"]!.GetValue<bool>(), view["journalNameId"]!.GetValue<string>()));
+        var noRight = await w.Call("POST", $"counts/{id}/post");
+        Assert.Equal((403, "NO_POST_RIGHT"), (noRight.Status, noRight.Body!["errorCode"]!.GetValue<string>()));
+        var admin = (await w.Users.GetAsync("BSP", "HOADMIN", default))!;
+        admin.CanPostJournals = true;   // the Users page's "Can post journals"
+        await w.Users.SaveAsync(admin, default);
+        await w.Call("POST", "signin", new { userId = "HOADMIN", pin = "1234" });
+        Assert.True((await w.Call("GET", "me")).Body!["user"]!["companies"]!["BSP"]!["canPost"]!.GetValue<bool>());
         Assert.Equal(200, (await w.Call("POST", $"counts/{id}/post")).Status);
         Assert.Contains((await w.Call("GET", "log")).Body!.AsArray(), r => r!["what"]!.GetValue<string>().Contains("posted"));
         Assert.Contains("Bin,Location", (await w.Call("GET", "bins-template")).Body!.GetValue<string>());
@@ -157,10 +167,10 @@ public class PortalTests
         Assert.NotNull(list.Single(u => u!["userId"]!.GetValue<string>() == "RMOHAN")!["lockedUntil"]);
         await w.Call("POST", "admin/users/RMOHAN/unlock", company: "BSR");
         Assert.Equal("", (await w.Users.SignInAsync("RMOHAN", "1234", default)).ErrorCode);
-        Assert.Equal(200, (await w.Call("POST", "admin/setup", new { autoPost = new { Blind = false, Hazard = true, WallToWall = true }, autoPostHourUtc = 21 })).Status);
-        var setup = (await w.Call("GET", "admin/setup")).Body!;
-        Assert.Equal(21, setup["autoPostHourUtc"]!.GetValue<int>());
-        Assert.False(setup["autoPost"]!["Blind"]!.GetValue<bool>());
-        Assert.Equal(400, (await w.Call("POST", "admin/setup", new { autoPost = new { }, autoPostHourUtc = 30 })).Status);
+        // Count setup shows D365FO's Inventory hub parameters, read-only (2 Dec 2026).
+        var setup = (await w.Call("GET", "admin/setup", company: "BSR")).Body!;
+        Assert.Equal(["Hazard", "WallToWall", "Cycle"], setup["countJournals"]!.AsArray().Select(r => r!["countType"]!.GetValue<string>()));
+        Assert.Equal("CYC", setup["countJournals"]![2]!["journalNameId"]!.GetValue<string>());
+        Assert.Equal(404, (await w.Call("POST", "admin/setup", new { }, company: "BSR")).Status);
     }
 }

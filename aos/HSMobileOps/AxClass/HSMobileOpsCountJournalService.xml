@@ -163,6 +163,8 @@ class HSMobileOpsCountJournalService
         container                       values;
         InventLocationId                store;
         InventJournalId                 journalId;
+        InventJournalNameId             journalNameId;
+        str                             countType;
         str                             reference;
         str                             hubDescription;
         str                             stockKey;
@@ -187,6 +189,7 @@ class HSMobileOpsCountJournalService
         store     = strLTrim(strRTrim(_request.parmInventLocationId()));
         journalId = strLTrim(strRTrim(_request.parmJournalId()));
         reference = strLTrim(strRTrim(_request.parmReference()));
+        countType = strLTrim(strRTrim(_request.parmCountType()));
         if (!store || !_request.parmLinesJson())
         {
             return HSMobileOpsCountJournalService::refuse(response, 'INVALID_REQUEST', 'InventLocationId and LinesJson are required.');
@@ -296,6 +299,17 @@ class HSMobileOpsCountJournalService
                 }
             }
 
+            // A new journal goes on the count type's journal name (Inventory hub parameters, 2 Dec 2026).
+            if (!journalId)
+            {
+                journalNameId = HSMobileOpsCountParameters::find().journalNameId(countType);
+                if (!journalNameId || InventJournalName::find(journalNameId).JournalType != InventJournalType::Count)
+                {
+                    return HSMobileOpsCountJournalService::refuse(response, 'NO_JOURNAL_NAME',
+                        strFmt('Set a counting journal name for %1 counts in Inventory hub parameters (Inventory hub > Setup) in %2.',
+                            HSMobileOpsCountJournalService::countTypeText(countType), _request.parmDataAreaId()));
+                }
+            }
             infologFrom = infologLine();
             try
             {
@@ -317,7 +331,7 @@ class HSMobileOpsCountJournalService
                 }
                 else
                 {
-                    journalTable = HSMobileOpsCountJournalService::newJournal(store, reference);
+                    journalTable = HSMobileOpsCountJournalService::newJournal(store, reference, journalNameId);
                 }
 
                 keyEnumerator = keyOrder.getEnumerator();
@@ -397,6 +411,13 @@ class HSMobileOpsCountJournalService
                 response.parmMessage(strFmt('Counting journal %1 is posted already.', journalId));
                 return response;
             }
+            // Posting control stays in D365FO (user, 2 Dec 2026): Allow posting per count type.
+            if (!HSMobileOpsCountParameters::find().allowPosting(strLTrim(strRTrim(_request.parmCountType()))))
+            {
+                return HSMobileOpsCountJournalService::refuse(response, 'POSTING_NOT_ALLOWED',
+                    strFmt('Posting %1 count journals from the inventory hub is off in Inventory hub parameters. Post %2 in D365FO.',
+                        HSMobileOpsCountJournalService::countTypeText(strLTrim(strRTrim(_request.parmCountType()))), journalId));
+            }
             infologFrom = infologLine();
             try
             {
@@ -420,6 +441,67 @@ class HSMobileOpsCountJournalService
         }
         response.parmSuccess(true);
         return response;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>getCountParameters</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Inventory hub parameters for the portal's Count setup and Post now (user, 2 Dec 2026): RowsJson
+    /// [{CountType, JournalNameId, JournalName (its description), AllowPosting}] for Hazard, WallToWall and Cycle.
+    /// </summary>
+    [Wrappable(false), Hookable(false)]
+    public HSMobileOpsCountJournalResponse getCountParameters(HSMobileOpsCountJournalRequest _request)
+    {
+        HSMobileOpsCountJournalResponse response = HSMobileOpsCountJournalService::start(_request);
+        Newtonsoft.Json.Linq.JArray     rows = new Newtonsoft.Json.Linq.JArray();
+        Newtonsoft.Json.Linq.JObject    row;
+        HSMobileOpsCountParameters      parameters;
+        container                       types = ['Hazard', 'WallToWall', 'Cycle'];
+        str                             countType;
+        InventJournalNameId             nameId;
+        int                             i;
+
+        if (response.parmErrorCode())
+        {
+            return response;
+        }
+        changecompany (_request.parmDataAreaId())
+        {
+            parameters = HSMobileOpsCountParameters::find();
+            for (i = 1; i <= conLen(types); i++)
+            {
+                countType = conPeek(types, i);
+                nameId = parameters.journalNameId(countType);
+                row = new Newtonsoft.Json.Linq.JObject();
+                HSMobileOpsCountJournalService::put(row, 'CountType', countType);
+                HSMobileOpsCountJournalService::put(row, 'JournalNameId', nameId);
+                HSMobileOpsCountJournalService::put(row, 'JournalName', nameId ? InventJournalName::find(nameId).Description : '');
+                HSMobileOpsCountJournalService::putToken(row, 'AllowPosting', parameters.allowPosting(countType) ? 'true' : 'false');
+                rows.Add(row);
+            }
+        }
+        response.parmRowsJson(rows.ToString());
+        response.parmSuccess(true);
+        return response;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>countTypeText</Name>
+				<Source><![CDATA[
+
+    /// <summary>A count type in a message: hazard, wall to wall, cycle.</summary>
+    private static str countTypeText(str _countType)
+    {
+        switch (_countType)
+        {
+            case 'WallToWall': return 'wall to wall';
+            case 'Cycle':      return 'cycle';
+            default:           return 'hazard';
+        }
     }
 ]]></Source>
 			</Method>
@@ -499,20 +581,22 @@ class HSMobileOpsCountJournalService
 				<Source><![CDATA[
 
     /// <summary>
-    /// A new counting journal for the store, on the first counting journal name, as
+    /// A new counting journal for the store, on the count type's journal name (Inventory hub parameters), as
     /// The journal is made here; it carries the store, as the wall to wall
     /// count's journal does. Called inside a transaction.
     /// </summary>
-    private static InventJournalTable newJournal(InventLocationId _store, str _reference)
+    private static InventJournalTable newJournal(InventLocationId _store, str _reference, InventJournalNameId _journalNameId)
     {
         InventJournalTable journalTable;
         InventJournalName  journalName;
         JournalTableData   journalTableData;
 
-        select firstonly journalName where journalName.JournalType == InventJournalType::Count;
+        select firstonly journalName
+            where journalName.JournalNameId == _journalNameId
+               && journalName.JournalType == InventJournalType::Count;
         if (!journalName.RecId)
         {
-            throw error('D365FO has no counting journal name set up.');
+            throw error(strFmt('%1 is not a counting journal name.', _journalNameId));
         }
         journalTable.clear();
         journalTable.initValue();

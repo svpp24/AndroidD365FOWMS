@@ -5,6 +5,9 @@ using System.Text.Json.Nodes;
 
 namespace HsMobileOps.TokenFunction.Counting;
 
+/// <summary>D365FO's Inventory hub parameters for one count type (HSMobileOpsCountParameters).</summary>
+public sealed record CountParameter(string CountType, string JournalNameId, string JournalName, bool AllowPosting);
+
 public sealed record JournalStatus(string JournalId, bool Exists, bool Posted, DateTimeOffset? PostedAt, int LineCount);
 
 public interface ID365Counting
@@ -13,8 +16,11 @@ public interface ID365Counting
     Task<IReadOnlyList<(decimal OnHand, decimal? UnitCost)>?> OnHandAsync(string resource, string company, string store, IReadOnlyList<CountLine> lines, CancellationToken ct);
     /// <summary>Creates (journalId blank) or replaces the lines of the counting journal. Answers the journal id.</summary>
     Task<(string JournalId, string Error)> WriteJournalAsync(string resource, string company, string store, string journalId, string reference,
-        IReadOnlyList<(CountLine Key, decimal Counted)> lines, CancellationToken ct);
-    Task<string> PostAsync(string resource, string company, string journalId, CancellationToken ct);
+        IReadOnlyList<(CountLine Key, decimal Counted)> lines, CancellationToken ct, string countType = "");
+    /// <summary>Posts the journal; D365FO refuses POSTING_NOT_ALLOWED when its parameters don't allow it for the count type.</summary>
+    Task<string> PostAsync(string resource, string company, string journalId, CancellationToken ct, string countType = "");
+    /// <summary>Inventory hub parameters per count type (Hazard, WallToWall, Cycle); null when D365FO can't be asked.</summary>
+    Task<IReadOnlyList<CountParameter>?> ParametersAsync(string resource, string company, CancellationToken ct);
     Task<IReadOnlyList<JournalStatus>> StatusAsync(string resource, string company, IReadOnlyList<string> journalIds, CancellationToken ct);
 }
 
@@ -58,19 +64,35 @@ public sealed class D365Counting(TokenService tokens) : ID365Counting
     }
 
     public async Task<(string JournalId, string Error)> WriteJournalAsync(string resource, string company, string store, string journalId, string reference,
-        IReadOnlyList<(CountLine Key, decimal Counted)> lines, CancellationToken ct)
+        IReadOnlyList<(CountLine Key, decimal Counted)> lines, CancellationToken ct, string countType = "")
     {
         var a = await Call(resource, "writeJournal", new JsonObject
         {
-            ["DataAreaId"] = company, ["InventLocationId"] = store, ["JournalId"] = journalId, ["Reference"] = reference,
+            ["DataAreaId"] = company, ["InventLocationId"] = store, ["JournalId"] = journalId, ["Reference"] = reference, ["CountType"] = countType,
             ["LinesJson"] = new JsonArray(lines.Select(l => { var o = Key(l.Key); o["Counted"] = l.Counted; return (JsonNode)o; }).ToArray()).ToJsonString(),
         }, ct);
         var err = Fail(a);
         return err.Length > 0 ? ("", err) : (a["JournalId"]?.ToString() ?? "", "");
     }
 
-    public async Task<string> PostAsync(string resource, string company, string journalId, CancellationToken ct) =>
-        Fail(await Call(resource, "postJournal", new JsonObject { ["DataAreaId"] = company, ["JournalId"] = journalId }, ct));
+    public async Task<string> PostAsync(string resource, string company, string journalId, CancellationToken ct, string countType = "") =>
+        Fail(await Call(resource, "postJournal", new JsonObject { ["DataAreaId"] = company, ["JournalId"] = journalId, ["CountType"] = countType }, ct));
+
+    public async Task<IReadOnlyList<CountParameter>?> ParametersAsync(string resource, string company, CancellationToken ct)
+    {
+        try
+        {
+            var a = await Call(resource, "getCountParameters", new JsonObject { ["DataAreaId"] = company }, ct);
+            if (Fail(a).Length > 0) return null;
+            return JsonNode.Parse(a["RowsJson"]?.ToString() ?? "[]")!.AsArray().Select(r => new CountParameter(
+                r!["CountType"]?.ToString() ?? "", r["JournalNameId"]?.ToString() ?? "", r["JournalName"]?.ToString() ?? "",
+                r["AllowPosting"]?.GetValue<bool>() == true)).ToList();
+        }
+        catch (Exception e) when (e is UnavailableException or ThrottledException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
 
     public async Task<IReadOnlyList<JournalStatus>> StatusAsync(string resource, string company, IReadOnlyList<string> journalIds, CancellationToken ct)
     {

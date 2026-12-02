@@ -24,6 +24,8 @@ public sealed class HubUser
     public bool CycleCountSupervisor { get; set; }
     public bool PortalAccess { get; set; }
     public bool PortalAdmin { get; set; }
+    /// <summary>May post count journals from the portal (user, 2 Dec 2026) - when D365FO's Inventory hub parameters allow it for the count type.</summary>
+    public bool CanPostJournals { get; set; }
     public string DefaultWarehouse { get; set; } = "";
     public List<string> Warehouses { get; set; } = [];
     public List<ModuleRight> Modules { get; set; } = [];
@@ -60,7 +62,8 @@ public sealed class SignInState
 /// <summary>A portal user after sign-in: the companies they may use, and in each their stores (or all).</summary>
 public sealed record PortalUser(string UserId, string Name, string DefaultCompany, IReadOnlyDictionary<string, PortalCompany> Companies);
 
-public sealed record PortalCompany(bool Admin, IReadOnlyList<string> Stores);
+/// <summary>A portal user's access in one company; CanPost: may post count journals (Users page, "Can post journals").</summary>
+public sealed record PortalCompany(bool Admin, IReadOnlyList<string> Stores, bool CanPost = false);
 
 public interface IUserStore
 {
@@ -148,7 +151,7 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
         state.LastSignIn = now;
         await store.SaveStateAsync(id, state, ct);
         var companies = portal.Where(u => !u.MustChangePassword).ToDictionary(u => u.Company,
-            u => new PortalCompany(u.PortalAdmin, u.PortalAdmin ? ["*"] : u.Warehouses));
+            u => new PortalCompany(u.PortalAdmin, u.PortalAdmin ? ["*"] : u.Warehouses, u.CanPostJournals));
         var first = portal.First(u => companies.ContainsKey(u.Company));
         return new(new PortalUser(first.UserId, first.Name, first.Company, companies), "", "");
     }
@@ -186,7 +189,7 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
         var portal = (await store.FindAsync(userId.Trim(), ct)).Where(u => u.Active && u.PortalAccess && !u.MustChangePassword).ToList();
         if (portal.Count == 0) return null;
         return new PortalUser(portal[0].UserId, portal[0].Name, portal[0].Company,
-            portal.ToDictionary(u => u.Company, u => new PortalCompany(u.PortalAdmin, u.PortalAdmin ? ["*"] : u.Warehouses)));
+            portal.ToDictionary(u => u.Company, u => new PortalCompany(u.PortalAdmin, u.PortalAdmin ? ["*"] : u.Warehouses, u.CanPostJournals)));
     }
 
     public async Task UnlockAsync(string userId, CancellationToken ct)

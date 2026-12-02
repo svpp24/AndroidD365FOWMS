@@ -21,9 +21,13 @@ export default function Journal({ company, route, go, run }) {
   return (<>
     <div className="crumb"><a onClick={() => go('count', { id: route.id })}>{route.id}</a> › Journal</div>
     <Confirm ask={ask} onClose={() => setAsk(null)} />
-    <Loaded q={q}>{({ count: c }) => {
+    <Loaded q={q}>{({ count: c, posting }) => {
       const posted = c.state === 'Posted' || !!c.posted
       const written = !!c.journalId
+      // Posting (user, 2 Dec 2026): Post now shows for users who can post, and is enabled when D365FO's
+      // Inventory hub parameters allow posting this count type; otherwise the journal is posted in D365FO.
+      const canPost = !!posting?.canPost
+      const allowed = posting?.allowed === true
       return (<>
         {q.error && <LoadError error={q.error} />}
         {c.state === 'JournalCreated' && <div className="ok mb">Journal {c.journalId} created in D365FO.</div>}
@@ -36,8 +40,11 @@ export default function Journal({ company, route, go, run }) {
           <span className="grow" />
           {!posted && written && <>
             <button className="btn" disabled={busy} onClick={() => act(() => api.hold(company, c.countId, !c.hold), c.hold ? 'Released for posting.' : 'On hold.')}>{c.hold ? 'Release' : 'Hold'}</button>
-            <button className="btn p" disabled={busy} onClick={() => setAsk({ title: `Post journal ${c.journalId}?`, text: 'D365FO posts it now and the on-hand changes by the variance. This cannot be undone.', yes: 'Post now', no: 'Not now', danger: false, run: () => act(() => api.post(company, c.countId), `${c.journalId} posted.`) })}>Post now</button>
+            {canPost && <button className="btn p" disabled={busy || !allowed || c.hold} onClick={() => setAsk({ title: `Post journal ${c.journalId}?`, text: 'D365FO posts it now and the on-hand changes by the variance. This cannot be undone.', yes: 'Post now', no: 'Not now', danger: false, run: () => act(() => api.post(company, c.countId), `${c.journalId} posted.`) })}>Post now</button>}
           </>}</header>
+          {!posted && written && canPost && posting?.allowed === false && <div className="warn mb">Posting {posting.typeText} journals from the portal is off in D365FO (Inventory hub parameters). Post {c.journalId} in D365FO.</div>}
+          {!posted && written && canPost && (posting?.allowed === null || posting?.allowed === undefined) && <div className="warn mb">D365FO's Inventory hub parameters could not be read, so posting is not offered. Reload to try again.</div>}
+          {!posted && written && !canPost && <div className="info mb">A user who can post journals, or D365FO, posts {c.journalId}.</div>}
           <Loaded q={lines}>{(ls) => {
             const known = (l) => l.onHand !== null && l.onHand !== undefined
             const variance = ls.filter((l) => known(l) && Number(l.counted) !== Number(l.onHand))

@@ -18,6 +18,10 @@
 			<Method>postJournal</Method>
 		</AxServiceOperation>
 		<AxServiceOperation>
+			<Name>getCountParameters</Name>
+			<Method>getCountParameters</Method>
+		</AxServiceOperation>
+		<AxServiceOperation>
 			<Name>journalStatus</Name>
 			<Method>journalStatus</Method>
 		</AxServiceOperation>

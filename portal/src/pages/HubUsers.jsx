@@ -5,7 +5,7 @@ import { useLoad } from '../hooks.js'
 import { moduleLabel, when } from '../labels.js'
 
 const isLocked = (u) => !!u.locked || (u.lockedUntil && new Date(u.lockedUntil).getTime() > Date.now())
-const BLANK = { userId: '', name: '', personnelNumber: '', active: true, portalAccess: false, portalAdmin: false, cycleCountSupervisor: false, supervisor: false, externalCounter: false, menuId: '', warehouses: [] }
+const BLANK = { userId: '', name: '', personnelNumber: '', active: true, portalAccess: false, portalAdmin: false, canPostJournals: false, cycleCountSupervisor: false, supervisor: false, externalCounter: false, menuId: '', warehouses: [] }
 const FLAGS = [
   ['active', 'Active', null],
   ['cycleCountSupervisor', 'Cycle count supervisor', null],
@@ -13,6 +13,8 @@ const FLAGS = [
   ['externalCounter', 'External counter', null],
   ['portalAccess', 'Portal access', null],
   ['portalAdmin', 'Portal admin', null],
+  // May post count journals from the portal, when D365FO's Inventory hub parameters allow it (2 Dec 2026).
+  ['canPostJournals', 'Can post journals', null],
 ]
 /** The warehouses list, whether the server sends [{id, default}] or plain ids. */
 const whs = (u) => (u.warehouses || []).map((w) => (typeof w === 'string' ? { id: w, default: false } : w))
@@ -24,6 +26,7 @@ function access(u) {
   if (u.cycleCountSupervisor) a.push('Cycle count supervisor')
   if (u.supervisor) a.push('Supervisor')
   if (u.externalCounter) a.push('External counter')
+  if (u.canPostJournals) a.push('Can post journals')
   return a.join(' · ') || 'Worker'
 }
 

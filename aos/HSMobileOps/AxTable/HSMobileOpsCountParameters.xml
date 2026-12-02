@@ -1,0 +1,277 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsCountParameters</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Inventory hub parameters, Count journals (user, 2 Dec 2026): per count type, the counting journal
+/// name a count's journal is made on and whether the inventory hub portal may post those journals.
+/// One record per company (Key 0), as the standard parameter tables. The middleware reads it through
+/// HSMobileOpsCountJournalSvc.getCountParameters and shows it in the portal's Count setup; writeJournal
+/// makes a new journal on the count type's journal name and postJournal refuses a count type whose
+/// Allow posting is off. Blind counts (no longer made) use the hazard settings.
+/// </summary>
+public class HSMobileOpsCountParameters extends common
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>delete</Name>
+				<Source><![CDATA[
+
+    public void delete()
+    {
+        throw error("@SYS23721");
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>find</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The company's record, made the first time it is asked for (standard parameter pattern).
+    /// </summary>
+    public static HSMobileOpsCountParameters find(boolean _forUpdate = false)
+    {
+        HSMobileOpsCountParameters parameters;
+
+        parameters.selectForUpdate(_forUpdate);
+        select firstonly parameters
+            index KeyIdx
+            where parameters.Key == 0;
+        if (!parameters && !parameters.isTmp())
+        {
+            Company::createParameter(parameters);
+        }
+        return parameters;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>journalNameId</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The counting journal name for a count type as the inventory hub names it: Hazard (and the old
+    /// Blind), WallToWall or Cycle. Blank when none is set.
+    /// </summary>
+    public InventJournalNameId journalNameId(str _countType)
+    {
+        switch (_countType)
+        {
+            case 'WallToWall': return this.WallToWallJournalNameId;
+            case 'Cycle':      return this.CycleJournalNameId;
+            default:           return this.HazardJournalNameId;
+        }
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>allowPosting</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Whether the inventory hub may post journals of a count type (see journalNameId for the names).
+    /// </summary>
+    public NoYes allowPosting(str _countType)
+    {
+        switch (_countType)
+        {
+            case 'WallToWall': return this.WallToWallAllowPosting;
+            case 'Cycle':      return this.CycleAllowPosting;
+            default:           return this.HazardAllowPosting;
+        }
+    }
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+	<Label>Inventory hub parameters</Label>
+	<TableGroup>Parameter</TableGroup>
+	<CacheLookup>EntireTable</CacheLookup>
+	<ClusteredIndex>KeyIdx</ClusteredIndex>
+	<PrimaryIndex>KeyIdx</PrimaryIndex>
+	<TableContents>DefaultData</TableContents>
+	<DeleteActions />
+	<FieldGroups>
+		<AxTableFieldGroup>
+			<Name>Hazard</Name>
+			<Label>Hazard count</Label>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>HazardJournalNameId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>HazardAllowPosting</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>WallToWall</Name>
+			<Label>Wall to wall count</Label>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>WallToWallJournalNameId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>WallToWallAllowPosting</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>Cycle</Name>
+			<Label>Cycle count</Label>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>CycleJournalNameId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>CycleAllowPosting</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+	</FieldGroups>
+	<Fields>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldInt">
+			<Name>Key</Name>
+			<AllowEdit>No</AllowEdit>
+			<AllowEditOnCreate>No</AllowEditOnCreate>
+			<ExtendedDataType>ParametersKey</ExtendedDataType>
+			<Visible>No</Visible>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>HazardJournalNameId</Name>
+			<HelpText>The counting journal name hazard counts' journals are made on.</HelpText>
+			<Label>Journal name</Label>
+			<ExtendedDataType>InventJournalNameId</ExtendedDataType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>HazardAllowPosting</Name>
+			<HelpText>Portal users who can post may post hazard count journals from the portal. Off: the journal is made by the portal and posted here in D365FO.</HelpText>
+			<Label>Allow posting</Label>
+			<EnumType>NoYes</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>WallToWallJournalNameId</Name>
+			<HelpText>The counting journal name wall to wall counts' journals are made on.</HelpText>
+			<Label>Journal name</Label>
+			<ExtendedDataType>InventJournalNameId</ExtendedDataType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>WallToWallAllowPosting</Name>
+			<HelpText>Portal users who can post may post wall to wall count journals from the portal. Off: the journal is made by the portal and posted here in D365FO.</HelpText>
+			<Label>Allow posting</Label>
+			<EnumType>NoYes</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>CycleJournalNameId</Name>
+			<HelpText>The counting journal name cycle counts' journals are made on.</HelpText>
+			<Label>Journal name</Label>
+			<ExtendedDataType>InventJournalNameId</ExtendedDataType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>CycleAllowPosting</Name>
+			<HelpText>Portal users who can post may post cycle count journals from the portal. Off: the journal is made by the portal and posted here in D365FO.</HelpText>
+			<Label>Allow posting</Label>
+			<EnumType>NoYes</EnumType>
+		</AxTableField>
+	</Fields>
+	<FullTextIndexes />
+	<Indexes>
+		<AxTableIndex>
+			<Name>KeyIdx</Name>
+			<AllowDuplicates>No</AllowDuplicates>
+			<AlternateKey>Yes</AlternateKey>
+			<Fields>
+				<AxTableIndexField>
+					<DataField>Key</DataField>
+				</AxTableIndexField>
+			</Fields>
+		</AxTableIndex>
+	</Indexes>
+	<Mappings />
+	<Relations>
+		<AxTableRelation xmlns=""
+			i:type="AxTableRelationForeignKey">
+			<Name>HazardJournalName</Name>
+			<Cardinality>ZeroMore</Cardinality>
+			<RelatedTable>InventJournalName</RelatedTable>
+			<RelatedTableCardinality>ZeroOne</RelatedTableCardinality>
+			<RelationshipType>Association</RelationshipType>
+			<UseDefaultRoleNames>No</UseDefaultRoleNames>
+			<Constraints>
+				<AxTableRelationConstraint xmlns=""
+					i:type="AxTableRelationConstraintField">
+					<Name>HazardJournalNameId</Name>
+					<Field>HazardJournalNameId</Field>
+					<RelatedField>JournalNameId</RelatedField>
+				</AxTableRelationConstraint>
+				<AxTableRelationConstraint xmlns=""
+					i:type="AxTableRelationConstraintRelatedFixed">
+					<Name>JournalType_Extern</Name>
+					<RelatedField>JournalType</RelatedField>
+					<ValueStr>InventJournalType::Count</ValueStr>
+				</AxTableRelationConstraint>
+			</Constraints>
+			<Index>NamesIdx</Index>
+		</AxTableRelation>
+		<AxTableRelation xmlns=""
+			i:type="AxTableRelationForeignKey">
+			<Name>WallToWallJournalName</Name>
+			<Cardinality>ZeroMore</Cardinality>
+			<RelatedTable>InventJournalName</RelatedTable>
+			<RelatedTableCardinality>ZeroOne</RelatedTableCardinality>
+			<RelationshipType>Association</RelationshipType>
+			<UseDefaultRoleNames>No</UseDefaultRoleNames>
+			<Constraints>
+				<AxTableRelationConstraint xmlns=""
+					i:type="AxTableRelationConstraintField">
+					<Name>WallToWallJournalNameId</Name>
+					<Field>WallToWallJournalNameId</Field>
+					<RelatedField>JournalNameId</RelatedField>
+				</AxTableRelationConstraint>
+				<AxTableRelationConstraint xmlns=""
+					i:type="AxTableRelationConstraintRelatedFixed">
+					<Name>JournalType_Extern</Name>
+					<RelatedField>JournalType</RelatedField>
+					<ValueStr>InventJournalType::Count</ValueStr>
+				</AxTableRelationConstraint>
+			</Constraints>
+			<Index>NamesIdx</Index>
+		</AxTableRelation>
+		<AxTableRelation xmlns=""
+			i:type="AxTableRelationForeignKey">
+			<Name>CycleJournalName</Name>
+			<Cardinality>ZeroMore</Cardinality>
+			<RelatedTable>InventJournalName</RelatedTable>
+			<RelatedTableCardinality>ZeroOne</RelatedTableCardinality>
+			<RelationshipType>Association</RelationshipType>
+			<UseDefaultRoleNames>No</UseDefaultRoleNames>
+			<Constraints>
+				<AxTableRelationConstraint xmlns=""
+					i:type="AxTableRelationConstraintField">
+					<Name>CycleJournalNameId</Name>
+					<Field>CycleJournalNameId</Field>
+					<RelatedField>JournalNameId</RelatedField>
+				</AxTableRelationConstraint>
+				<AxTableRelationConstraint xmlns=""
+					i:type="AxTableRelationConstraintRelatedFixed">
+					<Name>JournalType_Extern</Name>
+					<RelatedField>JournalType</RelatedField>
+					<ValueStr>InventJournalType::Count</ValueStr>
+				</AxTableRelationConstraint>
+			</Constraints>
+			<Index>NamesIdx</Index>
+		</AxTableRelation>
+	</Relations>
+	<StateMachines />
+</AxTable>

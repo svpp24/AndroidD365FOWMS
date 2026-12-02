@@ -19,9 +19,22 @@ internal sealed class FakeD365Counting : ID365Counting
         return Task.FromResult<IReadOnlyList<(decimal, decimal?)>?>(Down ? null : lines.Select(l => (10m, (decimal?)2.5m)).ToList());
     }
 
-    public Task<(string JournalId, string Error)> WriteJournalAsync(string resource, string company, string store, string journalId, string reference,
-        IReadOnlyList<(CountLine Key, decimal Counted)> lines, CancellationToken ct)
+    /// <summary>D365FO's Inventory hub parameters: every type has a journal name and allows posting unless a test changes it.</summary>
+    public List<CountParameter> Parameters { get; } =
+        [new("Hazard", "CNT-HAZ", "Hazard counts", true), new("WallToWall", "CNT-W2W", "Wall to wall", true), new("Cycle", "CYC", "Cycle counting", true)];
+    public List<string> TypesWritten { get; } = [];
+    public int ParameterCalls;
+
+    public Task<IReadOnlyList<CountParameter>?> ParametersAsync(string resource, string company, CancellationToken ct)
     {
+        ParameterCalls++;
+        return Task.FromResult<IReadOnlyList<CountParameter>?>(Down ? null : Parameters.ToList());
+    }
+
+    public Task<(string JournalId, string Error)> WriteJournalAsync(string resource, string company, string store, string journalId, string reference,
+        IReadOnlyList<(CountLine Key, decimal Counted)> lines, CancellationToken ct, string countType = "")
+    {
+        TypesWritten.Add(countType);
         if (Down) throw new UnavailableException("down");
         var id = journalId.Length > 0 ? journalId : $"JN-{++_next}";
         Written.RemoveAll(w => w.JournalId == id);
@@ -29,9 +42,11 @@ internal sealed class FakeD365Counting : ID365Counting
         return Task.FromResult((id, ""));
     }
 
-    public Task<string> PostAsync(string resource, string company, string journalId, CancellationToken ct)
+    public Task<string> PostAsync(string resource, string company, string journalId, CancellationToken ct, string countType = "")
     {
         if (Down) throw new UnavailableException("down");
+        // D365FO checks Allow posting itself too.
+        if (Parameters.FirstOrDefault(p => p.CountType == countType) is { AllowPosting: false }) return Task.FromResult("POSTING_NOT_ALLOWED: off in Inventory hub parameters");
         Posted.Add(journalId);
         return Task.FromResult("");
     }
@@ -324,17 +339,26 @@ public class CountTests
     }
 
     [Fact]
-    public async Task Hold_keeps_a_journal_from_auto_post()
+    public async Task Posting_follows_D365FOs_parameters_per_count_type_and_hold()
     {
         var (svc, d365, _) = New();
         var id = await Released(svc, "F01");
         await svc.SubmitBinAsync(Co, id, "F01", "s1", false, [L("40115", 3)], "d1", Worker(), default);
         await svc.AcceptAllAsync(Co, id, Sup, default);
         await svc.CreateJournalAsync(Co, id, Sup, default);
+        Assert.Equal("Hazard", d365.TypesWritten.Single());   // a blind count made before uses the hazard settings
         await svc.HoldAsync(Co, id, true, Sup, default);
-        Assert.Equal(0, await svc.AutoPostAsync(Co, _ => true, default));
+        Assert.Equal("ON_HOLD", (await svc.PostAsync(Co, id, Sup, default)).ErrorCode);
         await svc.HoldAsync(Co, id, false, Sup, default);
-        Assert.Equal(1, await svc.AutoPostAsync(Co, _ => true, default));
+        d365.Parameters[0] = d365.Parameters[0] with { AllowPosting = false };
+        var refused = await svc.PostAsync(Co, id, Sup, default);
+        Assert.Equal("POSTING_NOT_ALLOWED", refused.ErrorCode);
+        Assert.Contains("Post JN-", refused.Message);
+        Assert.Empty(d365.Posted);
+        d365.Parameters[0] = d365.Parameters[0] with { AllowPosting = true };
+        Assert.Equal("POSTING_NOT_ALLOWED", (await svc.PostAsync(Co, id, Sup, default)).ErrorCode);   // kept 5 minutes
+        Assert.True((await svc.ParametersAsync("https://contoso.operations.dynamics.com", Co, default, fresh: true))![0].AllowPosting);
+        Assert.True((await svc.PostAsync(Co, id, Sup, default)).Success);
         Assert.Single(d365.Posted);
     }
 }

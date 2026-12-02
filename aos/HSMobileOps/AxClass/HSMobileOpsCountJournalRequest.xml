@@ -7,7 +7,8 @@
 /// HSMobileOpsCountJournalSvc's request: the company (DataAreaId) and, by operation - getOnHand:
 /// the store (InventLocationId) and StockKeysJson; writeJournal: InventLocationId, JournalId (blank
 /// = a new journal), Reference (the inventory hub's count) and LinesJson; postJournal: JournalId;
-/// journalStatus: JournalIdsJson.
+/// journalStatus: JournalIdsJson. CountType (Hazard, WallToWall, Cycle; blank = Hazard) picks writeJournal's
+/// journal name and postJournal's Allow posting in HSMobileOpsCountParameters.
 /// </summary>
 [DataContractAttribute]
 class HSMobileOpsCountJournalRequest
@@ -20,6 +21,7 @@ class HSMobileOpsCountJournalRequest
     str linesJson;
     str journalIdsJson;
     str callerJson;
+    str countType;
 }
 ]]></Declaration>
 		<Methods>
@@ -104,6 +106,18 @@ class HSMobileOpsCountJournalRequest
     {
         journalIdsJson = _value;
         return journalIdsJson;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmCountType</Name>
+				<Source><![CDATA[
+
+    [DataMemberAttribute('CountType')]
+    public str parmCountType(str _value = countType)
+    {
+        countType = _value;
+        return countType;
     }
 ]]></Source>
 			</Method>

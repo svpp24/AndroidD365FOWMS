@@ -151,7 +151,20 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             switch (op)
             {
                 case "" when p.Length == 2:
-                    return Ok(new { count = Summary(view), bins = view.Bins.Select(BinJson).ToList() });
+                {
+                    // Posting (user, 2 Dec 2026): the Post button shows for users who can post and is enabled when
+                    // D365FO's Inventory hub parameters allow posting this count type.
+                    var parameter = view.Header.JournalId.Length > 0 && view.Header.Posted is null ? await counts.ParameterForAsync(view.Header, ct) : null;
+                    return Ok(new
+                    {
+                        count = Summary(view), bins = view.Bins.Select(BinJson).ToList(),
+                        posting = new
+                        {
+                            canPost = c.Access.CanPost, allowed = parameter?.AllowPosting, journalNameId = parameter?.JournalNameId ?? "",
+                            typeText = CountService.TypeText(view.Header.Type),
+                        },
+                    });
+                }
                 case "items":
                 {
                     // A cycle count's items, with name and category when the item copy has them.
@@ -238,6 +251,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             case "journal":
                 return Result(await counts.CreateJournalAsync(c.Company, countId, c.Actor, ct), conflict: true);
             case "post":
+                // Only users given "Can post journals" (Users page); D365FO's parameters decide the rest (CountService.PostAsync).
+                if (!c.Access.CanPost) return Fail(403, "NO_POST_RIGHT", "You can't post journals. Ask an admin for \"Can post journals\".");
                 return Result(await counts.PostAsync(c.Company, countId, c.Actor, ct), conflict: true);
             case "hold":
                 return Result(await counts.HoldAsync(c.Company, countId, Body()["hold"]?.GetValue<bool>() == true, c.Actor, ct));
@@ -378,14 +393,17 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             // Hazard API webhooks (1 Dec 2026): environment-wide, one per calling app.
             case "webhooks" when hazard?.Hooks is not null:
                 return await WebhooksAsync(c, m, At(2), At(3), req.Body, ct);
+            // Count setup (user, 2 Dec 2026): D365FO's Inventory hub parameters, read-only here - journal name and
+            // Allow posting per count type. ?fresh=1 asks D365FO again. No auto-post settings any more.
             case "setup" when m == "GET":
-                return Ok(await Setup(c.Company, ct));
-            case "setup" when m == "POST":
             {
-                var s = JsonSerializer.Deserialize<CountSetup>(req.Body, Json) ?? throw new JsonException();
-                if (s.AutoPostHourUtc is < 0 or > 23) return Fail(400, "INVALID_REQUEST", "The auto-post hour must be 0 to 23.");
-                await store.SaveSetupAsync(c.Company, JsonSerializer.Serialize(s, Json), ct);
-                return Ok(new { });
+                var rows = await counts.ParametersAsync(defaultResource(), c.Company, ct, fresh: req.Query.GetValueOrDefault("fresh") == "1");
+                if (rows is null) return Fail(503, "D365_UNAVAILABLE", "D365FO's Inventory hub parameters could not be read. Try again.");
+                return Ok(new
+                {
+                    countJournals = rows.Select(r => new { countType = r.CountType, journalNameId = r.JournalNameId, journalName = r.JournalName, allowPosting = r.AllowPosting }).ToList(),
+                    readAt = _clock(),
+                });
             }
         }
         return Fail(404, "NOT_FOUND", "No such call.");
@@ -393,8 +411,6 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
 
     private static PortalCaller Caller(Ctx c, PortalRequest req) => new(c.User.UserId, c.Company, c.Access.Admin, c.Access.Stores, req.PublicBase);
 
-    public async Task<CountSetup> Setup(string company, CancellationToken ct) =>
-        await store.GetSetupAsync(company, ct) is { } json ? JsonSerializer.Deserialize<CountSetup>(json, Json) ?? new CountSetup() : new CountSetup();
 
     // ---------- sign-in ----------
 
@@ -424,7 +440,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
     private static object UserJson(PortalUser u) => new
     {
         userId = u.UserId, name = u.Name, defaultCompany = u.DefaultCompany,
-        companies = u.Companies.ToDictionary(kv => kv.Key, kv => new { admin = kv.Value.Admin, stores = kv.Value.Stores }),
+        companies = u.Companies.ToDictionary(kv => kv.Key, kv => new { admin = kv.Value.Admin, stores = kv.Value.Stores, canPost = kv.Value.CanPost }),
     };
 
     // ---------- helpers ----------
