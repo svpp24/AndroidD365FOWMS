@@ -237,6 +237,12 @@ class SecureStore internal constructor(
          */
         const val KEY_DEBUG_SESSION_INSTALL_TIME = "debug_worker_session_install_time"
 
+        /**
+         * Debug builds: set by a deliberate sign-out, cleared by the next real sign-in. While set,
+         * DEV_SKIP_SIGN_IN does not sign the developer straight back in (2 Dec 2026).
+         */
+        const val KEY_DEBUG_SIGNED_OUT = "debug_signed_out"
+
         /** Offline licensing (certificate-chain design) - see LicenseRepository. */
         const val KEY_LICENSE_CERTIFICATE = "license_certificate"
         const val KEY_LICENSE_LAST_TRUSTED_TIME = "license_last_trusted_time_utc_millis"

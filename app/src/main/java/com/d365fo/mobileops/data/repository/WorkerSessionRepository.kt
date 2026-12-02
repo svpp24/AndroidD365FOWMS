@@ -168,7 +168,12 @@ class WorkerSessionRepository @Inject constructor(
         if (context.getSharedPreferences("demo_mode", Context.MODE_PRIVATE).getBoolean("active", false)) return null
         // Development only (DEV_SKIP_SIGN_IN, debug builds): no sign-in screen at all - the last
         // real session if one is cached, else one built from DEV_* in local.properties.
-        if (BuildConfig.DEV_SKIP_SIGN_IN) return cachedDebugSession() ?: devSession()
+        // A deliberate sign-out stands until the next real sign-in: skipping straight back in as
+        // DEV_USER_NAME after one hid the sign-in screen and showed a made-up session (2 Dec 2026).
+        if (BuildConfig.DEV_SKIP_SIGN_IN) {
+            if (secureStore.getString(SecureStore.KEY_DEBUG_SIGNED_OUT) != null) return null
+            return cachedDebugSession() ?: devSession()
+        }
 
         val cachedInstallTime = secureStore.getString(SecureStore.KEY_DEBUG_SESSION_INSTALL_TIME)
             ?.toLongOrNull()
@@ -377,6 +382,7 @@ class WorkerSessionRepository @Inject constructor(
                     permissionDao.replaceNamedFor(body.userName, body.modulePermissions.toEntities(body.userName))
                 }.onFailure { Timber.w(it, "could not cache module permissions for '%s'", body.userName) }
                 if (BuildConfig.DEBUG) {
+                    secureStore.remove(SecureStore.KEY_DEBUG_SIGNED_OUT)
                     secureStore.putString(
                         SecureStore.KEY_DEBUG_WORKER_SESSION,
                         json.encodeToString(WorkerSession.serializer(), session),
@@ -433,6 +439,7 @@ class WorkerSessionRepository @Inject constructor(
         if (BuildConfig.DEBUG) {
             secureStore.remove(SecureStore.KEY_DEBUG_WORKER_SESSION)
             secureStore.remove(SecureStore.KEY_DEBUG_SESSION_INSTALL_TIME)
+            secureStore.putString(SecureStore.KEY_DEBUG_SIGNED_OUT, "1")
         }
     }
 
