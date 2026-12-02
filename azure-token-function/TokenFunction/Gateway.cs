@@ -140,7 +140,7 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
                 System.Text.Json.Nodes.JsonNode? parsed = null;
                 try { parsed = raw.Length == 0 ? null : System.Text.Json.Nodes.JsonNode.Parse(raw); } catch (System.Text.Json.JsonException) { }
                 if (parsed?["_request"] is System.Text.Json.Nodes.JsonObject lookupRequest
-                    && await ServerTiming.Time("lookup", () => lookups.HandleAsync(session.Resource, req.Path[ServicesPrefix.Length..], lookupRequest, ct)) is { } found)
+                    && await ServerTiming.Time("lookup", () => lookups.HandleAsync(session.Resource, req.Path[ServicesPrefix.Length..], lookupRequest, ct, device.Device?.LastWarehouse ?? "")) is { } found)
                     return new GatewayAnswer(200, new Dictionary<string, string> { ["Content-Type"] = "application/json" }, Encoding.UTF8.GetBytes(found.ToJsonString()));
                 req = req with { Body = new MemoryStream(raw) };
             }

@@ -147,6 +147,10 @@ class HSMobileOpsSkuPageService
                 case 'BARCODEKEYS':
                     HSMobileOpsSkuPageService::barcodeKeysPage(response, str2Int64(_request.parmAfterKey()), bigPage);
                     break;
+                // The Inventory hub's one item list (user, 2 Dec 2026), made again before a read.
+                case 'HUBSCOPE':
+                    HSMobileOpsSkuPageService::hubScopePage(response);
+                    break;
                 case 'SCOPEREFRESH':
                     HSMobileOpsSkuPageService::scopeRefresh(response, _request.parmWarehouse());
                     break;
@@ -457,40 +461,18 @@ class HSMobileOpsSkuPageService
     internal static void itemInfoPage(HSMobileOpsSkuPageResponse _response, ItemId _after, utcdatetime _since, int _pageSize, ItemId _upTo = '', InventLocationId _scope = '')
     {
         System.Text.StringBuilder   json = new System.Text.StringBuilder();
-        HSMobileOpsSyncAssortItem   assortItem;
         container                   result;
         int                         rows;
         ItemId                      last;
         boolean                     more;
 
         json.Append('[');
-        if (_scope)
-        {
-            // A store's items only (Inventory hub, 2 Dec 2026): its item list, one item's details at a time.
-            while select ItemId from assortItem
-                order by assortItem.ItemId
-                where assortItem.Warehouse == _scope
-                   && assortItem.ItemId    >  _after
-                   && (!_upTo || assortItem.ItemId <= _upTo)
-            {
-                if (rows >= _pageSize)
-                {
-                    more = true;
-                    break;
-                }
-                result = HSMobileOpsSkuPageService::itemInfoRows(json, '', '', _since, 1, assortItem.ItemId);
-                rows  += conPeek(result, 1);
-                last   = assortItem.ItemId;
-            }
-        }
-        else
-        {
-            // The range's end too (1 Dec ranges were read to the end of the items, side by side).
-            result = HSMobileOpsSkuPageService::itemInfoRows(json, _after, _upTo, _since, _pageSize, '');
-            rows   = conPeek(result, 1);
-            last   = conPeek(result, 2);
-            more   = conPeek(result, 3);
-        }
+        // The range's end too (1 Dec ranges were read to the end of the items, side by side). A scope
+        // (Inventory hub, 2 Dec 2026) is one set-based read joined to its item list, not one per item.
+        result = HSMobileOpsSkuPageService::itemInfoRows(json, _after, _upTo, _since, _pageSize, _scope);
+        rows   = conPeek(result, 1);
+        last   = conPeek(result, 2);
+        more   = conPeek(result, 3);
         json.Append(']');
         _response.parmRowsJson(json.ToString());
         _response.parmRowCount(rows);
@@ -503,8 +485,8 @@ class HSMobileOpsSkuPageService
 				<Name>itemInfoRows</Name>
 				<Source><![CDATA[
 
-    /// <summary>ITEMINFO rows after _after (to _upTo, or just _onlyItem) appended to the JSON: [rows, last item, more].</summary>
-    private static container itemInfoRows(System.Text.StringBuilder json, ItemId _after, ItemId _upTo, utcdatetime _since, int _pageSize, ItemId _onlyItem)
+    /// <summary>ITEMINFO rows after _after (to _upTo; only a scope's item list when _scope is given) appended to the JSON: [rows, last item, more].</summary>
+    private static container itemInfoRows(System.Text.StringBuilder json, ItemId _after, ItemId _upTo, utcdatetime _since, int _pageSize, InventLocationId _scope)
     {
         InventTable                         inventTable;
         InventTableModule                   inventModule;
@@ -515,101 +497,202 @@ class HSMobileOpsSkuPageService
         EcoResTrackingDimensionGroupItem    trackingItem;
         EcoResStorageDimensionGroupItem     storageItem;
         EcoResProductDimensionGroupProduct  productGroup;
+        HSMobileOpsSyncAssortItem           assortItem;
         Map                                 flagCache = new Map(Types::String, Types::Container);
         Map                                 modelCache = new Map(Types::String, Types::Integer);
         LanguageId                          language = CompanyInfo::languageId();
         InventDimId                         blankDim = InventDim::inventDimIdBlank();
-        container                           flags;
-        str                                 groups;
-        str                                 name;
-        int                                 negative;
         int                                 rows;
         ItemId                              last;
         boolean                             more;
 
-        while select ItemId, Product, ItemType, ProductLifecycleStateId, PdsVendorCheckItem from inventTable
-            order by inventTable.ItemId
-            where inventTable.ItemId           >  _after
-               && (!_upTo     || inventTable.ItemId <= _upTo)
-               && (!_onlyItem || inventTable.ItemId == _onlyItem)
-               && inventTable.ModifiedDateTime >= _since
-            outer join UnitId from inventModule
-                where inventModule.ItemId     == inventTable.ItemId
-                   && inventModule.ModuleType == ModuleInventPurchSales::Invent
-            outer join UnitId from purchModule
-                where purchModule.ItemId     == inventTable.ItemId
-                   && purchModule.ModuleType == ModuleInventPurchSales::Purch
-            outer join Name from translation
-                where translation.Product    == inventTable.Product
-                   && translation.LanguageId == language
-            outer join LowestQty, HighestQty, MultipleQty, StandardQty, Stopped from purchSetup
-                where purchSetup.ItemId      == inventTable.ItemId
-                   && purchSetup.InventDimId == blankDim
-            outer join ModelGroupId from modelItem
-                where modelItem.ItemId         == inventTable.ItemId
-                   && modelItem.ItemDataAreaId == inventTable.DataAreaId
-            outer join TrackingDimensionGroup from trackingItem
-                where trackingItem.ItemId         == inventTable.ItemId
-                   && trackingItem.ItemDataAreaId == inventTable.DataAreaId
-            outer join StorageDimensionGroup from storageItem
-                where storageItem.ItemId         == inventTable.ItemId
-                   && storageItem.ItemDataAreaId == inventTable.DataAreaId
-            outer join ProductDimensionGroup from productGroup
-                where productGroup.Product == inventTable.Product
+        if (_scope)
         {
-            if (rows >= _pageSize)
+            while select ItemId, Product, ItemType, ProductLifecycleStateId, PdsVendorCheckItem from inventTable
+                order by inventTable.ItemId
+                where inventTable.ItemId           >  _after
+                   && (!_upTo     || inventTable.ItemId <= _upTo)
+                   && inventTable.ModifiedDateTime >= _since
+                outer join UnitId from inventModule
+                    where inventModule.ItemId     == inventTable.ItemId
+                       && inventModule.ModuleType == ModuleInventPurchSales::Invent
+                outer join UnitId from purchModule
+                    where purchModule.ItemId     == inventTable.ItemId
+                       && purchModule.ModuleType == ModuleInventPurchSales::Purch
+                outer join Name from translation
+                    where translation.Product    == inventTable.Product
+                       && translation.LanguageId == language
+                outer join LowestQty, HighestQty, MultipleQty, StandardQty, Stopped from purchSetup
+                    where purchSetup.ItemId      == inventTable.ItemId
+                       && purchSetup.InventDimId == blankDim
+                outer join ModelGroupId from modelItem
+                    where modelItem.ItemId         == inventTable.ItemId
+                       && modelItem.ItemDataAreaId == inventTable.DataAreaId
+                outer join TrackingDimensionGroup from trackingItem
+                    where trackingItem.ItemId         == inventTable.ItemId
+                       && trackingItem.ItemDataAreaId == inventTable.DataAreaId
+                outer join StorageDimensionGroup from storageItem
+                    where storageItem.ItemId         == inventTable.ItemId
+                       && storageItem.ItemDataAreaId == inventTable.DataAreaId
+                outer join ProductDimensionGroup from productGroup
+                    where productGroup.Product == inventTable.Product
+                exists join assortItem
+                    where assortItem.ItemId    == inventTable.ItemId
+                       && assortItem.Warehouse == _scope
             {
-                more = true;
-                break;
+                if (rows >= _pageSize)
+                {
+                    more = true;
+                    break;
+                }
+                HSMobileOpsSkuPageService::appendItemInfo(json, inventTable, inventModule, purchModule, translation, purchSetup,
+                    modelItem, trackingItem, storageItem, productGroup, flagCache, modelCache);
+                last = inventTable.ItemId;
+                rows++;
             }
-            // The same dimension groups give the same flags: InventDimGroupSetup once per set.
-            groups = strFmt('%1|%2|%3', productGroup.ProductDimensionGroup, trackingItem.TrackingDimensionGroup, storageItem.StorageDimensionGroup);
-            if (flagCache.exists(groups))
+        }
+        else
+        {
+            while select ItemId, Product, ItemType, ProductLifecycleStateId, PdsVendorCheckItem from inventTable
+                order by inventTable.ItemId
+                where inventTable.ItemId           >  _after
+                   && (!_upTo     || inventTable.ItemId <= _upTo)
+                   && inventTable.ModifiedDateTime >= _since
+                outer join UnitId from inventModule
+                    where inventModule.ItemId     == inventTable.ItemId
+                       && inventModule.ModuleType == ModuleInventPurchSales::Invent
+                outer join UnitId from purchModule
+                    where purchModule.ItemId     == inventTable.ItemId
+                       && purchModule.ModuleType == ModuleInventPurchSales::Purch
+                outer join Name from translation
+                    where translation.Product    == inventTable.Product
+                       && translation.LanguageId == language
+                outer join LowestQty, HighestQty, MultipleQty, StandardQty, Stopped from purchSetup
+                    where purchSetup.ItemId      == inventTable.ItemId
+                       && purchSetup.InventDimId == blankDim
+                outer join ModelGroupId from modelItem
+                    where modelItem.ItemId         == inventTable.ItemId
+                       && modelItem.ItemDataAreaId == inventTable.DataAreaId
+                outer join TrackingDimensionGroup from trackingItem
+                    where trackingItem.ItemId         == inventTable.ItemId
+                       && trackingItem.ItemDataAreaId == inventTable.DataAreaId
+                outer join StorageDimensionGroup from storageItem
+                    where storageItem.ItemId         == inventTable.ItemId
+                       && storageItem.ItemDataAreaId == inventTable.DataAreaId
+                outer join ProductDimensionGroup from productGroup
+                    where productGroup.Product == inventTable.Product
             {
-                flags = flagCache.lookup(groups);
+                if (rows >= _pageSize)
+                {
+                    more = true;
+                    break;
+                }
+                HSMobileOpsSkuPageService::appendItemInfo(json, inventTable, inventModule, purchModule, translation, purchSetup,
+                    modelItem, trackingItem, storageItem, productGroup, flagCache, modelCache);
+                last = inventTable.ItemId;
+                rows++;
             }
-            else
-            {
-                InventDimGroupSetup setup = InventDimGroupSetup::newItemId(inventTable.ItemId);
-                flags = [setup.isDimensionActive(fieldNum(InventDim, ConfigId)), setup.isDimensionActive(fieldNum(InventDim, InventSizeId)),
-                    setup.isDimensionActive(fieldNum(InventDim, InventColorId)), setup.isDimensionActive(fieldNum(InventDim, InventStyleId)),
-                    setup.isDimensionActive(fieldNum(InventDim, InventBatchId)), setup.isDimensionActive(fieldNum(InventDim, InventSerialId)),
-                    setup.isDimensionActive(fieldNum(InventDim, wMSLocationId))];
-                flagCache.insert(groups, flags);
-            }
-            if (!modelCache.exists(modelItem.ModelGroupId))
-            {
-                modelCache.insert(modelItem.ModelGroupId, InventModelGroup::find(modelItem.ModelGroupId).NegativePhysical == NoYes::Yes ? 1 : 0);
-            }
-            negative = modelCache.lookup(modelItem.ModelGroupId);
-            name = translation.Name ? translation.Name : inventTable.itemName();
-            if (json.get_Length() > 1)
-            {
-                json.Append(',');
-            }
-            json.Append('[');
-            json.Append(HSMobileOpsSkuPageService::jsonStr(inventTable.ItemId)); json.Append(',');
-            json.Append(HSMobileOpsSkuPageService::jsonStr(name)); json.Append(',');
-            json.Append(HSMobileOpsSkuPageService::jsonStr(inventModule.UnitId)); json.Append(',');
-            json.Append(HSMobileOpsSkuPageService::jsonStr(purchModule.UnitId)); json.Append(',');
-            for (int f = 1; f <= 7; f++)
-            {
-                json.Append(conPeek(flags, f) ? '1' : '0'); json.Append(',');
-            }
-            json.Append(int2Str(negative)); json.Append(',');
-            json.Append(num2Str(purchSetup.LowestQty, 0, 6, 1, 0)); json.Append(',');
-            json.Append(num2Str(purchSetup.HighestQty, 0, 6, 1, 0)); json.Append(',');
-            json.Append(num2Str(purchSetup.MultipleQty, 0, 6, 1, 0)); json.Append(',');
-            json.Append(num2Str(purchSetup.StandardQty, 0, 6, 1, 0)); json.Append(',');
-            json.Append(purchSetup.Stopped ? '1' : '0'); json.Append(',');
-            json.Append(int2Str(enum2int(inventTable.PdsVendorCheckItem))); json.Append(',');
-            json.Append(!inventTable.ProductLifecycleStateId || inventTable.ProductLifecycleStateId == 'Active' ? '1' : '0'); json.Append(',');
-            json.Append(inventTable.ItemType == ItemType::Service ? '1' : '0');
-            json.Append(']');
-            last = inventTable.ItemId;
-            rows++;
         }
         return [rows, last, more];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>appendItemInfo</Name>
+				<Source><![CDATA[
+
+    /// <summary>One ITEMINFO row appended to the JSON; dimension flags and model groups cached across rows.</summary>
+    private static void appendItemInfo(System.Text.StringBuilder json, InventTable inventTable, InventTableModule inventModule,
+        InventTableModule purchModule, EcoResProductTranslation translation, InventItemPurchSetup purchSetup,
+        InventModelGroupItem modelItem, EcoResTrackingDimensionGroupItem trackingItem, EcoResStorageDimensionGroupItem storageItem,
+        EcoResProductDimensionGroupProduct productGroup, Map flagCache, Map modelCache)
+    {
+        container   flags;
+        str         groups;
+        str         name;
+        int         negative;
+
+        // The same dimension groups give the same flags: InventDimGroupSetup once per set.
+        groups = strFmt('%1|%2|%3', productGroup.ProductDimensionGroup, trackingItem.TrackingDimensionGroup, storageItem.StorageDimensionGroup);
+        if (flagCache.exists(groups))
+        {
+            flags = flagCache.lookup(groups);
+        }
+        else
+        {
+            InventDimGroupSetup setup = InventDimGroupSetup::newItemId(inventTable.ItemId);
+            flags = [setup.isDimensionActive(fieldNum(InventDim, ConfigId)), setup.isDimensionActive(fieldNum(InventDim, InventSizeId)),
+                setup.isDimensionActive(fieldNum(InventDim, InventColorId)), setup.isDimensionActive(fieldNum(InventDim, InventStyleId)),
+                setup.isDimensionActive(fieldNum(InventDim, InventBatchId)), setup.isDimensionActive(fieldNum(InventDim, InventSerialId)),
+                setup.isDimensionActive(fieldNum(InventDim, wMSLocationId))];
+            flagCache.insert(groups, flags);
+        }
+        if (!modelCache.exists(modelItem.ModelGroupId))
+        {
+            modelCache.insert(modelItem.ModelGroupId, InventModelGroup::find(modelItem.ModelGroupId).NegativePhysical == NoYes::Yes ? 1 : 0);
+        }
+        negative = modelCache.lookup(modelItem.ModelGroupId);
+        name = translation.Name ? translation.Name : inventTable.itemName();
+        if (json.get_Length() > 1)
+        {
+            json.Append(',');
+        }
+        json.Append('[');
+        json.Append(HSMobileOpsSkuPageService::jsonStr(inventTable.ItemId)); json.Append(',');
+        json.Append(HSMobileOpsSkuPageService::jsonStr(name)); json.Append(',');
+        json.Append(HSMobileOpsSkuPageService::jsonStr(inventModule.UnitId)); json.Append(',');
+        json.Append(HSMobileOpsSkuPageService::jsonStr(purchModule.UnitId)); json.Append(',');
+        for (int f = 1; f <= 7; f++)
+        {
+            json.Append(conPeek(flags, f) ? '1' : '0'); json.Append(',');
+        }
+        json.Append(int2Str(negative)); json.Append(',');
+        json.Append(num2Str(purchSetup.LowestQty, 0, 6, 1, 0)); json.Append(',');
+        json.Append(num2Str(purchSetup.HighestQty, 0, 6, 1, 0)); json.Append(',');
+        json.Append(num2Str(purchSetup.MultipleQty, 0, 6, 1, 0)); json.Append(',');
+        json.Append(num2Str(purchSetup.StandardQty, 0, 6, 1, 0)); json.Append(',');
+        json.Append(purchSetup.Stopped ? '1' : '0'); json.Append(',');
+        json.Append(int2Str(enum2int(inventTable.PdsVendorCheckItem))); json.Append(',');
+        json.Append(!inventTable.ProductLifecycleStateId || inventTable.ProductLifecycleStateId == 'Active' ? '1' : '0'); json.Append(',');
+        json.Append(inventTable.ItemType == ItemType::Service ? '1' : '0');
+        json.Append(']');
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>hubScopePage</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// HUBSCOPE: the hub item list made again (HSMobileOpsWarehouseControl::hubScope) - Scope '~HUB'
+    /// and [["~HUB", items, "warehouse,warehouse,..."]], or Scope '' and [] when every item is read.
+    /// </summary>
+    internal static void hubScopePage(HSMobileOpsSkuPageResponse _response)
+    {
+        HSMobileOpsWarehouseControl control;
+        HSMobileOpsSyncAssortItem   hubItem;
+        InventLocationId            scope = HSMobileOpsWarehouseControl::hubScope(true);
+        str                         stores;
+
+        _response.parmScope(scope);
+        if (scope)
+        {
+            while select Warehouse from control
+                order by control.Warehouse
+                where control.InventoryHub == NoYes::Yes
+            {
+                stores += (stores ? ',' : '') + control.Warehouse;
+            }
+            select count(RecId) from hubItem where hubItem.Warehouse == scope;
+            _response.parmRowsJson(strFmt('[[%1,%2,%3]]', HSMobileOpsSkuPageService::jsonStr(scope), int642Str(hubItem.RecId), HSMobileOpsSkuPageService::jsonStr(stores)));
+            _response.parmRowCount(1);
+        }
+        else
+        {
+            _response.parmRowsJson('[]');
+        }
+        _response.parmHasMore(false);
     }
 ]]></Source>
 			</Method>

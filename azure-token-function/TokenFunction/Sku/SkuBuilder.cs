@@ -51,10 +51,12 @@ public sealed class SkuBuildOptions
 public sealed class SkuJob
 {
     /// <summary>
-    /// The Inventory hub stores this company read is limited to (one store per item list): the
-    /// copy holds only their items. Empty: every item of the company.
+    /// The item list this company read is limited to - ["~HUB"], D365FO's one list of every Inventory
+    /// hub store's items, each once - or empty: every item of the company.
     /// </summary>
     public List<string> Hub { get; set; } = [];
+    /// <summary>The switched-on stores behind <see cref="Hub"/> ("CHDC,CHFT,..."): a change means a full read.</summary>
+    public string HubStores { get; set; } = "";
     public string Id { get; set; } = "";
     public string Kind { get; set; } = "";
     public string Store { get; set; } = "";
@@ -364,11 +366,11 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         // Inventory hub (user, 2 Dec 2026): only the switched-on warehouses' items are read - one store
         // for each item list. A switched-on warehouse that gets every item needs the company's read.
         var hubBase = await store.ReadAsync<SkuBase>(BasePath(root), ct);
-        job.Hub = await HubStoresAsync(resource, root, company, job, ct);
-        if (job.Kind == "incremental" && hubBase is not null && !job.Hub.SequenceEqual(hubBase.Hub))
+        (job.Hub, job.HubStores) = await HubScopeAsync(resource, company, job, ct);
+        if (job.Kind == "incremental" && hubBase is not null && (!job.Hub.SequenceEqual(hubBase.Hub) || job.HubStores != hubBase.HubStores))
         {
             // The switched-on stores changed: their items are read in full.
-            logger.LogInformation("item read {Root}: Inventory hub stores changed ({Old} -> {New}) - full read", root, string.Join(",", hubBase.Hub), string.Join(",", job.Hub));
+            logger.LogInformation("item read {Root}: Inventory hub stores changed ({Old} -> {New}) - full read", root, hubBase.HubStores, job.HubStores);
             job.Kind = "full";
         }
         if (job.Hub.Count > 0 && job.Kind == "full")
@@ -377,7 +379,7 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
             foreach (var wh in job.Hub)
                 foreach (var feed in SkuStore.Areas.Append("ITEMINFO").Append("BLOCKEDBARCODES"))
                     job.Reads.Add(new SkuRead { Feed = feed, Warehouse = wh });
-            logger.LogInformation("item read {Root}: full read of the Inventory hub stores {Stores}", root, string.Join(",", job.Hub));
+            logger.LogInformation("item read {Root}: full read of the Inventory hub item list ({Stores})", root, job.HubStores);
             job.Step = "read";
             return true;
         }
@@ -387,23 +389,22 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
     }
 
     /// <summary>
-    /// The Inventory hub stores to read (D365FO's HUBWAREHOUSES), one for each item list, in order.
-    /// Empty - read every item - when none is switched on, D365FO is older than the switch, or a
-    /// switched-on warehouse gets every item (no assortment).
+    /// The Inventory hub's item list (user, 2 Dec 2026), made again by D365FO before every read
+    /// (HUBSCOPE): the switched-on warehouses; every item when one of them is not a store, does not
+    /// sync by assortment, or Assortment-wise data sync is off; otherwise the items of all their
+    /// assortments, each item once - one read with that list as the filter, never once per store.
+    /// ([], "") - every item - also when D365FO is older than the switch.
     /// </summary>
-    private async Task<List<string>> HubStoresAsync(string resource, string root, string company, SkuJob job, CancellationToken ct)
+    private async Task<(List<string> Hub, string Stores)> HubScopeAsync(string resource, string company, SkuJob job, CancellationToken ct)
     {
         JsonObject page;
-        try { page = await CallAsync(resource, company, job, "HUBWAREHOUSES", "", "", "", 5000, ct); }
-        catch (InvalidOperationException) { return []; }
-        var hub = (JsonNode.Parse(page["RowsJson"]?.ToString() ?? "[]") as JsonArray ?? []).Select(x => x?.ToString().ToUpperInvariant() ?? "").Where(x => x.Length > 0).Order(StringComparer.Ordinal).ToList();
-        var byGroup = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        foreach (var wh in hub)
-        {
-            if (await store.ScopeAsync(root, wh, ct) is not { Scope.Length: > 0 } s) return [];
-            byGroup.TryAdd(s.Group, wh);
-        }
-        return byGroup.Values.Order(StringComparer.Ordinal).ToList();
+        try { page = await CallAsync(resource, company, job, "HUBSCOPE", "", "", "", 1, ct); }
+        catch (InvalidOperationException) { return ([], ""); }
+        var scope = page["Scope"]?.ToString() ?? "";
+        if (scope.Length == 0) return ([], "");
+        var row = (JsonNode.Parse(page["RowsJson"]?.ToString() ?? "[]") as JsonArray ?? []).OfType<JsonArray>().FirstOrDefault();
+        logger.LogInformation("item read {Company}: Inventory hub list {Scope} - {Items} items for {Stores}", company, scope, row?[1]?.ToString(), row?[2]?.ToString());
+        return ([scope], row?[2]?.ToString() ?? "");
     }
 
     /// <summary>A full read of one store: D365FO refreshes its item list, then its own items are read.</summary>
@@ -716,7 +717,7 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         b.Parts = SkuStore.CopyAreas.ToDictionary(a => a, a => job.NewBase.GetValueOrDefault(a) ?? []);
         if (companyRead) b.BuiltAtUtc = job.StartUtc;
         if (job.Kind == "full" && job.Store.Length == 0) b.LastFullUtc = Now.ToString("o");
-        if (companyRead) b.Hub = job.Hub;
+        if (companyRead) { b.Hub = job.Hub; b.HubStores = job.HubStores; }
         if (job.Kind == "incremental") b.LastIncrementalUtc = Now.ToString("o");
         if (job.VariantAfter.Length > 0) b.VariantAfter = job.VariantAfter;
         await WriteManifestAsync(root, "", b.BuiltAtUtc, SkuStore.Areas.SelectMany(a => b.Parts[a]), ct);

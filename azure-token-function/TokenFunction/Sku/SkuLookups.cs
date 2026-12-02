@@ -201,38 +201,47 @@ public sealed class SkuLookups(ISkuD365 d365, SkuStore store, ILogger logger, Fu
     }
 
     /// <summary>The answer to an app call, or null to pass it on (the copies are not ready yet).</summary>
-    public async Task<JsonObject?> HandleAsync(string resource, string path, JsonObject request, CancellationToken ct)
+    /// <remarks>
+    /// <paramref name="warehouse"/> is the device's warehouse (the middleware's record, never the request): a store
+    /// syncing by assortment answers only its own items - another store's item is unknown there (2 Dec 2026).
+    /// </remarks>
+    public async Task<JsonObject?> HandleAsync(string resource, string path, JsonObject request, CancellationToken ct, string warehouse = "")
     {
         string S(string name) => request[name]?.ToString().Trim() ?? "";
         var company = S("DataAreaId").ToUpperInvariant();
         if (company.Length == 0) return null; // D365FO's own INVALID_REQUEST
         var root = SkuStore.Root(resource, company);
         if (!await Files.ExistsAsync(Lookup(root, "ready.json"), ct)) return null;
+        HashSet<ulong>? only = null;
+        if (warehouse.Length > 0 && await store.ScopeAsync(root, warehouse, ct) is { Group.Length: > 0 } scope)
+            only = await store.ListAsync(root, scope.Group, Now, ct);
         return path switch
         {
-            "HSMobileOpsItemSvc/getItem" => await GetItemAsync(root, S("ItemId"), ct),
-            "HSMobileOpsItemSvc/getBarcode" => await GetBarcodeAsync(root, S("Barcode"), ct),
+            "HSMobileOpsItemSvc/getItem" => await GetItemAsync(root, S("ItemId"), only, ct),
+            "HSMobileOpsItemSvc/getBarcode" => await GetBarcodeAsync(root, S("Barcode"), only, ct),
             "HSMobileOpsItemSvc/getWarehouses" => await WarehousesAsync(root, ct),
-            "HSMobileOpsUnitSvc/getItemUnits" => await ItemUnitsAsync(root, S("ItemsJson"), ct),
-            "HSMobileOpsOrderCreateSvc/getOrderItem" => await OrderItemAsync(root, S("ItemId"), S("FromWarehouseId"), ct),
+            "HSMobileOpsUnitSvc/getItemUnits" => await ItemUnitsAsync(root, S("ItemsJson"), only, ct),
+            "HSMobileOpsOrderCreateSvc/getOrderItem" => await OrderItemAsync(root, S("ItemId"), S("FromWarehouseId"), only, ct),
             "HSMobileOpsOrderCreateSvc/listVendors" => await VendorsAsync(root, (int)(SkuStore.Long(request["Skip"]) ?? 0), (int)(SkuStore.Long(request["Take"]) ?? 0), ct),
             "HSMobileOpsOrderCreateSvc/listApprovedVendorRules" => await VendorRulesAsync(root, S("ItemId"), S("VendorAccount"), (int)(SkuStore.Long(request["Take"]) ?? 0), ct),
-            "HSMobileOpsOrderCreateSvc/listVendorItems" => await VendorItemsAsync(root, S("VendorAccount"), S("ItemId"), (int)(SkuStore.Long(request["Skip"]) ?? 0), (int)(SkuStore.Long(request["Take"]) ?? 0), ct),
+            "HSMobileOpsOrderCreateSvc/listVendorItems" => await VendorItemsAsync(root, S("VendorAccount"), S("ItemId"), only, (int)(SkuStore.Long(request["Skip"]) ?? 0), (int)(SkuStore.Long(request["Take"]) ?? 0), ct),
             "HSMobileOpsOrderCreateSvc/listReturnReasons" => await ReturnReasonsAsync(root, ct),
             _ => null,
         };
     }
 
-    private async Task<JsonObject?> ItemAsync(string root, string itemId, CancellationToken ct) =>
-        itemId.Length == 0 ? null : (await LoadAsync(ItemPath(root, Bucket(Up(itemId))), true, ct))?[Up(itemId)] as JsonObject;
+    /// <summary>The item's copy; null when unknown, or not one of the store's items (<paramref name="only"/>).</summary>
+    private async Task<JsonObject?> ItemAsync(string root, string itemId, HashSet<ulong>? only, CancellationToken ct) =>
+        itemId.Length == 0 || (only is not null && !only.Contains(SkuStore.Key(Up(itemId)))) ? null
+            : (await LoadAsync(ItemPath(root, Bucket(Up(itemId))), true, ct))?[Up(itemId)] as JsonObject;
 
     private static string T(JsonNode? row, int i) => row is JsonArray a && a.Count > i && a[i] is not null ? (a[i] is JsonValue v && v.TryGetValue<string>(out var s) ? s : a[i]!.ToJsonString()) : "";
     private static bool B(JsonNode? row, int i) => T(row, i) is "1" or "true";
     private static double D(JsonNode? row, int i) => double.TryParse(T(row, i), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : 0;
 
-    private async Task<JsonObject> GetItemAsync(string root, string itemId, CancellationToken ct)
+    private async Task<JsonObject> GetItemAsync(string root, string itemId, HashSet<ulong>? only, CancellationToken ct)
     {
-        var info = (await ItemAsync(root, itemId, ct))?["i"];
+        var info = (await ItemAsync(root, itemId, only, ct))?["i"];
         // D365FO: an unknown item is Success with every field blank.
         return new JsonObject
         {
@@ -241,9 +250,10 @@ public sealed class SkuLookups(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         };
     }
 
-    private async Task<JsonObject> GetBarcodeAsync(string root, string barcode, CancellationToken ct)
+    private async Task<JsonObject> GetBarcodeAsync(string root, string barcode, HashSet<ulong>? only, CancellationToken ct)
     {
         var row = barcode.Length == 0 ? null : (await LoadAsync(BarcodePath(root, Bucket(Up(barcode))), true, ct))?[Up(barcode)];
+        if (only is not null && row is not null && !only.Contains(SkuStore.Key(Up(T(row, 1))))) row = null;
         return new JsonObject
         {
             ["Success"] = true, ["ErrorCode"] = "", ["ItemId"] = T(row, 1), ["Quantity"] = D(row, 2), ["UnitId"] = T(row, 3),
@@ -261,7 +271,7 @@ public sealed class SkuLookups(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         };
     }
 
-    private async Task<JsonObject> ItemUnitsAsync(string root, string itemsJson, CancellationToken ct)
+    private async Task<JsonObject> ItemUnitsAsync(string root, string itemsJson, HashSet<ulong>? only, CancellationToken ct)
     {
         JsonArray asked;
         try { asked = JsonNode.Parse(itemsJson.Length == 0 ? "[]" : itemsJson) as JsonArray ?? []; }
@@ -270,7 +280,7 @@ public sealed class SkuLookups(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         var items = new JsonArray();
         foreach (var a in asked.OfType<JsonObject>())
         {
-            var units = (await ItemAsync(root, a["ItemId"]?.ToString() ?? "", ct))?["u"];
+            var units = (await ItemAsync(root, a["ItemId"]?.ToString() ?? "", only, ct))?["u"];
             if (units is not JsonArray u) continue; // D365FO leaves unknown items out
             items.Add(new JsonObject
             {
@@ -307,10 +317,10 @@ public sealed class SkuLookups(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         ["LineAmount"] = 0.0, ["PriceSource"] = "", ["Available"] = 0.0, ["Message"] = "", ["LocationId"] = "", ["ExpiryDate"] = "", ["VendorAccount"] = "",
     };
 
-    private async Task<JsonObject> OrderItemAsync(string root, string itemId, string fromWarehouse, CancellationToken ct)
+    private async Task<JsonObject> OrderItemAsync(string root, string itemId, string fromWarehouse, HashSet<ulong>? only, CancellationToken ct)
     {
         if (itemId.Length == 0) return OrderResponse(false, "INVALID_REQUEST");
-        var entry = await ItemAsync(root, itemId, ct);
+        var entry = await ItemAsync(root, itemId, only, ct);
         if (entry?["i"] is not JsonArray info) return OrderResponse(false, "ITEM_NOT_FOUND", $"No item {itemId}");
         var negative = B(info, 11);
         if (!negative && fromWarehouse.Length > 0 && await LoadAsync(Lookup(root, "warehouses.json"), false, ct) is JsonArray whs)
@@ -358,7 +368,7 @@ public sealed class SkuLookups(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         return r;
     }
 
-    private async Task<JsonObject?> VendorItemsAsync(string root, string vendor, string after, int skip, int take, CancellationToken ct)
+    private async Task<JsonObject?> VendorItemsAsync(string root, string vendor, string after, HashSet<ulong>? only, int skip, int take, CancellationToken ct)
     {
         if (vendor.Length == 0) return OrderResponse(false, "INVALID_REQUEST");
         if (await LoadAsync(Lookup(root, "approved.json.gz"), true, ct) is not JsonArray approved) return null;
@@ -373,7 +383,7 @@ public sealed class SkuLookups(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         var seen = 0;
         foreach (var id in ids)
         {
-            if (await ItemAsync(root, id, ct) is not { } entry || entry["i"] is not JsonArray info || B(info, 16)) continue; // unknown or purchase stopped
+            if (await ItemAsync(root, id, only, ct) is not { } entry || entry["i"] is not JsonArray info || B(info, 16)) continue; // unknown or purchase stopped
             if (++seen <= skip) continue;
             if (r["Lines"]!.AsArray().Count >= take) { r["HasMore"] = true; break; }
             var line = OrderLine(T(info, 0));

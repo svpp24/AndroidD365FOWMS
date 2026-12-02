@@ -19,6 +19,18 @@ public class HSMobileOpsWarehouseControl extends common
 ]]></Declaration>
 		<Methods>
 			<Method>
+				<Name>hubKey</Name>
+				<Source><![CDATA[
+
+    /// <summary>The hub item list's key in HSMobileOpsSyncAssortItem: every Inventory hub store's items, each once.</summary>
+    public static InventLocationId hubKey()
+    {
+        return '~HUB';
+    }
+
+]]></Source>
+			</Method>
+			<Method>
 				<Name>find</Name>
 				<Source><![CDATA[
 
@@ -47,11 +59,18 @@ public class HSMobileOpsWarehouseControl extends common
     public static InventLocationId itemScope(InventLocationId _warehouse)
     {
         HSMobileOpsWarehouseControl row;
+        HSMobileOpsSyncAssortItem   hubItem;
 
         // Inventory hub parameters, Assortment-wise data sync (user, 2 Dec 2026): off, every item.
         if (!HSMobileOpsCountParameters::find().AssortmentSync)
         {
             return '';
+        }
+        // The hub item list (hubScope) filters a read like a store's list does.
+        if (_warehouse == HSMobileOpsWarehouseControl::hubKey())
+        {
+            select firstonly RecId from hubItem where hubItem.Warehouse == HSMobileOpsWarehouseControl::hubKey();
+            return hubItem.RecId ? HSMobileOpsWarehouseControl::hubKey() : '';
         }
         row = HSMobileOpsWarehouseControl::find(_warehouse);
         return row.SyncByAssortment && row.AssortmentItems > 0 ? row.Warehouse : '';
@@ -78,6 +97,80 @@ public class HSMobileOpsWarehouseControl extends common
             return true;
         }
         return HSMobileOpsWarehouseControl::find(_warehouse).InventoryHub == NoYes::Yes;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>hubScope</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// What the middleware reads for the Inventory hub (user, 2 Dec 2026): HubKey - the items of every
+    /// switched-on store's assortments, each item once (the same item in two assortments is one
+    /// line) - or '' for every item of the company. Every item when: no warehouse is switched on,
+    /// Assortment-wise data sync is off, or a switched-on warehouse is not a store, does not sync by
+    /// assortment or has nothing in its assortment today. _refresh: the stores' item lists and the
+    /// hub list are made again from today's assortments first.
+    /// </summary>
+    public static InventLocationId hubScope(boolean _refresh = false)
+    {
+        HSMobileOpsWarehouseControl control;
+        HSMobileOpsSyncAssortItem   storeItem;
+        HSMobileOpsSyncAssortItem   hubItem;
+        RecordInsertList            rows;
+        boolean                     any;
+
+        if (!HSMobileOpsCountParameters::find().AssortmentSync)
+        {
+            return '';
+        }
+        if (_refresh)
+        {
+            ttsbegin;
+            while select forUpdate control
+                where control.InventoryHub     == NoYes::Yes
+                   && control.SyncByAssortment == NoYes::Yes
+            {
+                control.refreshItems();
+                control.doUpdate();
+            }
+            ttscommit;
+        }
+        while select Warehouse, SyncByAssortment, AssortmentItems from control
+            where control.InventoryHub == NoYes::Yes
+        {
+            any = true;
+            if (!HSMobileOpsCountAssortment::channelOperatingUnit(control.Warehouse)
+                || !control.SyncByAssortment
+                || control.AssortmentItems <= 0)
+            {
+                return '';
+            }
+        }
+        if (!any)
+        {
+            return '';
+        }
+        if (_refresh)
+        {
+            rows = new RecordInsertList(tableNum(HSMobileOpsSyncAssortItem));
+            ttsbegin;
+            delete_from hubItem where hubItem.Warehouse == HSMobileOpsWarehouseControl::hubKey();
+            while select ItemId from storeItem
+                group by storeItem.ItemId
+                exists join control
+                    where control.Warehouse    == storeItem.Warehouse
+                       && control.InventoryHub == NoYes::Yes
+            {
+                hubItem.clear();
+                hubItem.Warehouse = HSMobileOpsWarehouseControl::hubKey();
+                hubItem.ItemId    = storeItem.ItemId;
+                rows.add(hubItem);
+            }
+            rows.insertDatabase();
+            ttscommit;
+        }
+        return HSMobileOpsWarehouseControl::hubKey();
     }
 ]]></Source>
 			</Method>

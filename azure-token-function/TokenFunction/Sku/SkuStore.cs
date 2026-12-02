@@ -28,6 +28,7 @@ public sealed class SkuBase
 {
     /// <summary>The Inventory hub stores the copy was read for (empty: every item of the company).</summary>
     public List<string> Hub { get; set; } = [];
+    public string HubStores { get; set; } = "";
     /// <summary>D365FO's time when the read that made it started (yyyy-MM-ddTHH:mm:ss, UTC): changes since then are not in it.</summary>
     public string BuiltAtUtc { get; set; } = "";
     public string LastFullUtc { get; set; } = "";
