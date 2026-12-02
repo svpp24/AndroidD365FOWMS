@@ -106,6 +106,15 @@ class WorkerSessionRepository @Inject constructor(
         _signOutNotice.value = message
     }
 
+    /**
+     * The worker's access changed in the portal (Allow device login turned off, or deactivated):
+     * the session check says so, and the worker is signed out here with the server's reason.
+     */
+    fun signOutAccess(message: String) {
+        signOut(reason = "Access removed")
+        _signOutNotice.value = message
+    }
+
     /** The worker signed in on another device: sign out here and say so on the sign-in screen. */
     fun signOutElsewhere(message: String) {
         signOut(reason = "Signed in on another device")

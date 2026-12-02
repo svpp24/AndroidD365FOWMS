@@ -8,7 +8,7 @@ using HsMobileOps.TokenFunction.Counting;
 namespace HsMobileOps.TokenFunction.Hub;
 
 public sealed class AppDeviceServices(HubStores stores, DeviceRegistry registry, ID365Hub d365, WorkBook work, Func<DateTimeOffset>? clock = null,
-    Cleanup.CleanupService? cleanup = null)
+    Cleanup.CleanupService? cleanup = null, Users.UserDirectory? users = null)
 {
     /// <summary>A worker session lasts this long without a check (HSMobileOpsSessionService::sessionTtlSeconds).</summary>
     public static readonly TimeSpan SessionLife = TimeSpan.FromHours(12);
@@ -68,6 +68,24 @@ public sealed class AppDeviceServices(HubStores stores, DeviceRegistry registry,
                 response["ErrorCode"] = "DEVICE_INACTIVE";
                 response["Message"] = "This device has been deactivated in the portal.";
                 return response;
+            }
+            // The worker's own access (user, 2 Dec 2026): Allow device login turned off, or the user
+            // deactivated, ends the session here at its next check.
+            if (users is not null)
+            {
+                var hubUser = await users.GetAsync(company, user, ct);
+                var refusal = hubUser is null ? default
+                    : !hubUser.Active ? ("INACTIVE", "This account has been deactivated")
+                    : !hubUser.AllowDeviceLogin ? ("NO_DEVICE_LOGIN", "You can't sign in on handhelds any more. Ask your administrator to turn on Allow device login for you in Users.")
+                    : default;
+                if (refusal.Item1 is { } code)
+                {
+                    if (await stores.Sessions.GetAsync(company, user.ToUpperInvariant(), ct) is { } own && own.Value.DeviceId == deviceId)
+                        await stores.Sessions.DeleteAsync(company, user.ToUpperInvariant(), ct);
+                    response["ErrorCode"] = code;
+                    response["Message"] = refusal.Item2;
+                    return response;
+                }
             }
         }
 

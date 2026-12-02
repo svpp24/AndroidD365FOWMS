@@ -168,8 +168,9 @@ static HsMobileOps.TokenFunction.Hub.AppApi AppApi(IServiceProvider sp)
     var stores = sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.HubStores>>().Value;
     var registry = sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.DeviceRegistry>>().Value;
     var d365 = sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.ID365Hub>>().Value;
+    var hubUsers = sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Users.UserDirectory>>().Value;
     return new HsMobileOps.TokenFunction.Hub.AppApi(
-        new HsMobileOps.TokenFunction.Hub.AppUserServices(sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Users.UserDirectory>>().Value, registry, d365, stores),
+        new HsMobileOps.TokenFunction.Hub.AppUserServices(hubUsers, registry, d365, stores),
         new HsMobileOps.TokenFunction.Hub.AppDeviceServices(stores, registry, d365, sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.WorkBook>>().Value,
-            cleanup: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Cleanup.CleanupService>>().Value));
+            cleanup: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Cleanup.CleanupService>>().Value, users: hubUsers));
 }

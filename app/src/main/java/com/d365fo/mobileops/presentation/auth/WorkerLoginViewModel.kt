@@ -51,11 +51,14 @@ class WorkerLoginViewModel @Inject constructor(
     /** "You signed in on another device" after a takeover, until the next sign-in. */
     val signOutNotice: StateFlow<String?> = sessions.signOutNotice
 
+    // The reason the last attempt failed stays until the worker really types something: the PIN
+    // field reports itself again when it is emptied and refocused after a refusal, which cleared
+    // "That user name and PIN do not match" before anyone saw it (2 Dec 2026).
     fun onUserNameChange(value: String) =
-        _state.update { it.copy(userName = value, error = null) }
+        _state.update { if (value == it.userName) it else it.copy(userName = value, error = null) }
 
     fun onPasswordChange(value: String) =
-        _state.update { it.copy(password = value, error = null) }
+        _state.update { if (value == it.password || value.isEmpty()) it.copy(password = value) else it.copy(password = value, error = null) }
 
     fun signIn() {
         val current = _state.value

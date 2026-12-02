@@ -173,13 +173,14 @@ class ActiveSessionGuard @Inject constructor(
             val result = errorMapper.safeCall { api.startSession(body) }
             if ((result is NetworkResult.Success && result.data.success) || result.notDeployed()) pendingStart = null
             (result as? NetworkResult.Success)?.data?.let {
-                if (!wipeIfDeactivated(it.errorCode)) signOutIfUnlicensed(user, it.errorCode, it.message)
+                if (!wipeIfDeactivated(it.errorCode) && !signOutIfNoAccess(user, it.errorCode, it.message)) signOutIfUnlicensed(user, it.errorCode, it.message)
             }
             return@withLock
         }
         val result = errorMapper.safeCall { api.checkSession(body) }
         val answer = (result as? NetworkResult.Success)?.data ?: return@withLock
         if (wipeIfDeactivated(answer.errorCode)) return@withLock
+        if (signOutIfNoAccess(user, answer.errorCode, answer.message)) return@withLock
         if (signOutIfUnlicensed(user, answer.errorCode, answer.message)) return@withLock
         if (answer.success && answer.signedInElsewhere && sessions.session.value?.userName == user) {
             Timber.w("'%s' signed in on another device - signing out here", user)
@@ -202,6 +203,17 @@ class ActiveSessionGuard @Inject constructor(
         if (code != "DEVICE_INACTIVE") return false
         Timber.w("session check: device deactivated in the portal")
         deactivation.get().wipe()
+        return true
+    }
+
+    /**
+     * NO_DEVICE_LOGIN / INACTIVE: the worker's Allow device login was turned off or the worker was
+     * deactivated in the portal (2 Dec 2026). Signed out now, with the middleware's message.
+     */
+    private fun signOutIfNoAccess(user: String, code: String?, message: String?): Boolean {
+        if (code !in ACCESS_REFUSALS || sessions.session.value?.userName != user) return false
+        Timber.w("session check: %s - signing out", code)
+        sessions.signOutAccess(message?.takeIf { it.isNotBlank() } ?: "You can't use handhelds any more. Ask your administrator.")
         return true
     }
 
@@ -229,6 +241,7 @@ class ActiveSessionGuard @Inject constructor(
     companion object {
         // 10 minutes (was 2) - and on every return to the app, see checkOnResume.
         const val CHECK_MS = 600_000L
+        private val ACCESS_REFUSALS = setOf("NO_DEVICE_LOGIN", "INACTIVE")
         const val FIRST_CHECK_MS = 5_000L
         const val RESUME_CHECK_MIN_MS = 60_000L
         const val ELSEWHERE_MESSAGE =

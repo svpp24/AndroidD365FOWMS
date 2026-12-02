@@ -32,7 +32,7 @@ public class HubTests
             Users = new UserDirectory(new MemoryUserStore(), () => Hub.Now);
             Tokens = Fixture.Service(Cloud, clock: () => Hub.Now);
             var app = new AppApi(new AppUserServices(Users, Hub.Registry, Hub.D365, Hub.Stores, () => Hub.Now),
-                new AppDeviceServices(Hub.Stores, Hub.Registry, Hub.D365, Hub.Work, () => Hub.Now));
+                new AppDeviceServices(Hub.Stores, Hub.Registry, Hub.D365, Hub.Work, () => Hub.Now, users: Users));
             Gateway = new Gateway(Tokens, Sessions, new HttpClient(Cloud), NullLogger.Instance, () => Hub.Now, app: app);
             var admin = new HubAdmin(Hub.Stores, Users, Hub.Registry, Hub.D365, () => Fixture.D365, () => null, () => Hub.Now);
             Portal = new PortalApi(Users, new Counting.CountService(new Counting.MemoryCountStore(), new FakeD365Counting(), NullLogger.Instance),
@@ -286,6 +286,21 @@ public class HubTests
         Assert.False((await w.Call(a, "HSMobileOpsSessionSvc/checkSession", new { DataAreaId = "bsp", UserName = "002", DeviceId = "x" })).Body["SignedInElsewhere"]!.GetValue<bool>());
         Assert.Equal(1, (await w.Hub.Stores.CheckIns.ListAsync(HubStores.CheckInPk, default)).Count(c => c.Value.DeviceId == "dev-a"));
         Assert.Equal("INVALID_REQUEST", Code((await w.Call(a, "HSMobileOpsSessionSvc/startSession", new { DataAreaId = "bsp" })).Body));
+    }
+
+    [Fact]
+    public async Task Turning_off_device_login_or_deactivating_ends_the_open_session_at_its_next_check()
+    {
+        var w = new World();
+        var s = await w.Device("dev-1");
+        await w.User("002");
+        Assert.True((await w.Call(s, "HSMobileOpsSessionSvc/startSession", new { DataAreaId = "bsp", UserName = "002" })).Body["Success"]!.GetValue<bool>());
+        await Tweak(w, "002", u => u.AllowDeviceLogin = false);
+        var check = (await w.Call(s, "HSMobileOpsSessionSvc/checkSession", new { DataAreaId = "bsp", UserName = "002" })).Body;
+        Assert.Equal((false, "NO_DEVICE_LOGIN"), (check["Success"]!.GetValue<bool>(), Code(check)));
+        Assert.Null(await w.Hub.Stores.Sessions.GetAsync("BSP", "002", default));
+        await Tweak(w, "002", u => { u.AllowDeviceLogin = true; u.Active = false; });
+        Assert.Equal("INACTIVE", Code((await w.Call(s, "HSMobileOpsSessionSvc/startSession", new { DataAreaId = "bsp", UserName = "002" })).Body));
     }
 
     [Fact]
