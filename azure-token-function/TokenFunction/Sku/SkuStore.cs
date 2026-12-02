@@ -26,6 +26,8 @@ public sealed record PartFile(long Id, string Area, int Part, long Bytes, long R
 /// <summary>The middleware's copy of a company's items (all stores' rows).</summary>
 public sealed class SkuBase
 {
+    /// <summary>The Inventory hub stores the copy was read for (empty: every item of the company).</summary>
+    public List<string> Hub { get; set; } = [];
     /// <summary>D365FO's time when the read that made it started (yyyy-MM-ddTHH:mm:ss, UTC): changes since then are not in it.</summary>
     public string BuiltAtUtc { get; set; } = "";
     public string LastFullUtc { get; set; } = "";

@@ -50,6 +50,11 @@ public sealed class SkuBuildOptions
 /// <summary>A read in progress; kept after every step so it carries on after a stop.</summary>
 public sealed class SkuJob
 {
+    /// <summary>
+    /// The Inventory hub stores this company read is limited to (one store per item list): the
+    /// copy holds only their items. Empty: every item of the company.
+    /// </summary>
+    public List<string> Hub { get; set; } = [];
     public string Id { get; set; } = "";
     public string Kind { get; set; } = "";
     public string Store { get; set; } = "";
@@ -124,11 +129,17 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
                 catch (Exception e) when (e is ThrottledException or UnavailableException or HttpRequestException or InvalidOperationException)
                 { logger.LogWarning("lookups {Company}: masters not read ({Error}) - kept as they were", company, e.Message); }
             }
-            while (watch.Elapsed < budget && !ct.IsCancellationRequested)
+            // One runner at a time per company: the timer, or the portal's Sync now.
+            if (!await TryLockAsync(root, "timer", budget, ct)) continue;
+            try
             {
-                if (!await StepAsync(resource, root, company, ct)) break;
-                steps++;
+                while (watch.Elapsed < budget && !ct.IsCancellationRequested)
+                {
+                    if (!await StepAsync(resource, root, company, ct)) break;
+                    steps++;
+                }
             }
+            finally { await UnlockAsync(root, "timer", ct); }
             if (Now.Minute < 5) await CleanupAsync(root, ct);
         }
         return steps;
@@ -350,9 +361,49 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
             return await PrepareCutAsync(root, job, ct);
         }
         if (job.Kind == "full" && job.Store.Length > 0) { job.Step = "scope"; return true; }
-        PlanReads(job, await store.ReadAsync<SkuBase>(BasePath(root), ct));
+        // Inventory hub (user, 2 Dec 2026): only the switched-on warehouses' items are read - one store
+        // for each item list. A switched-on warehouse that gets every item needs the company's read.
+        var hubBase = await store.ReadAsync<SkuBase>(BasePath(root), ct);
+        job.Hub = await HubStoresAsync(resource, root, company, job, ct);
+        if (job.Kind == "incremental" && hubBase is not null && !job.Hub.SequenceEqual(hubBase.Hub))
+        {
+            // The switched-on stores changed: their items are read in full.
+            logger.LogInformation("item read {Root}: Inventory hub stores changed ({Old} -> {New}) - full read", root, string.Join(",", hubBase.Hub), string.Join(",", job.Hub));
+            job.Kind = "full";
+        }
+        if (job.Hub.Count > 0 && job.Kind == "full")
+        {
+            job.Reads.Clear();
+            foreach (var wh in job.Hub)
+                foreach (var feed in SkuStore.Areas.Append("ITEMINFO").Append("BLOCKEDBARCODES"))
+                    job.Reads.Add(new SkuRead { Feed = feed, Warehouse = wh });
+            logger.LogInformation("item read {Root}: full read of the Inventory hub stores {Stores}", root, string.Join(",", job.Hub));
+            job.Step = "read";
+            return true;
+        }
+        PlanReads(job, hubBase);
         job.Step = job.Reads.Count == 0 ? "plan" : "read";
         return true;
+    }
+
+    /// <summary>
+    /// The Inventory hub stores to read (D365FO's HUBWAREHOUSES), one for each item list, in order.
+    /// Empty - read every item - when none is switched on, D365FO is older than the switch, or a
+    /// switched-on warehouse gets every item (no assortment).
+    /// </summary>
+    private async Task<List<string>> HubStoresAsync(string resource, string root, string company, SkuJob job, CancellationToken ct)
+    {
+        JsonObject page;
+        try { page = await CallAsync(resource, company, job, "HUBWAREHOUSES", "", "", "", 5000, ct); }
+        catch (InvalidOperationException) { return []; }
+        var hub = (JsonNode.Parse(page["RowsJson"]?.ToString() ?? "[]") as JsonArray ?? []).Select(x => x?.ToString().ToUpperInvariant() ?? "").Where(x => x.Length > 0).Order(StringComparer.Ordinal).ToList();
+        var byGroup = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var wh in hub)
+        {
+            if (await store.ScopeAsync(root, wh, ct) is not { Scope.Length: > 0 } s) return [];
+            byGroup.TryAdd(s.Group, wh);
+        }
+        return byGroup.Values.Order(StringComparer.Ordinal).ToList();
     }
 
     /// <summary>A full read of one store: D365FO refreshes its item list, then its own items are read.</summary>
@@ -383,6 +434,19 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         }
         // Since the last read, with 10 minutes' overlap: a change saved while it ran is read again, never missed.
         var since = SkuStore.D365Time(SkuStore.ParseTime(b.BuiltAtUtc).AddMinutes(-10));
+        if (job.Hub.Count > 0)
+        {
+            // Inventory hub: the switched-on stores' changes only.
+            foreach (var wh in job.Hub)
+            {
+                foreach (var feed in new[] { "ITEMS", "CATEGORIES", "BARCODES", "UNITS", "ITEMINFO" })
+                    job.Reads.Add(new SkuRead { Feed = feed, Since = since, Warehouse = wh });
+                job.Reads.Add(new SkuRead { Feed = "VARIANTS", After = b.VariantAfter, Warehouse = wh });
+            }
+            job.Reads.Add(new SkuRead { Feed = "ITEMKEYS", Keys = true });
+            job.Reads.Add(new SkuRead { Feed = "BARCODEKEYS", Keys = true });
+            return;
+        }
         job.Reads.Add(new SkuRead { Feed = "ITEMS", Since = since });
         job.Reads.Add(new SkuRead { Feed = "CATEGORIES", Since = since });
         job.Reads.Add(new SkuRead { Feed = "BARCODES", Since = since });
@@ -539,8 +603,10 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         }
         if ((job.Kind == "full" && job.Store.Length == 0) || (lookupArea && b?.Parts.ContainsKey(area) != true))
         {
-            // A full read, or the lookups' first read of an area: what was read is the area.
-            await ForEachReadRowAsync(root, job, readFeed, row => writer.Add(row.GetRawText()), ct);
+            // A full read, or the lookups' first read of an area: what was read is the area - once per row
+            // when several Inventory hub stores were read (their items overlap).
+            var once = job.Hub.Count > 1 ? new HashSet<ulong>() : null;
+            await ForEachReadRowAsync(root, job, readFeed, row => { if (once is null || once.Add(RowKey(area, row))) writer.Add(row.GetRawText()); }, ct);
             await writer.DrainAsync(ct);
         }
         else if (job.Kind == "full")
@@ -650,6 +716,7 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         b.Parts = SkuStore.CopyAreas.ToDictionary(a => a, a => job.NewBase.GetValueOrDefault(a) ?? []);
         if (companyRead) b.BuiltAtUtc = job.StartUtc;
         if (job.Kind == "full" && job.Store.Length == 0) b.LastFullUtc = Now.ToString("o");
+        if (companyRead) b.Hub = job.Hub;
         if (job.Kind == "incremental") b.LastIncrementalUtc = Now.ToString("o");
         if (job.VariantAfter.Length > 0) b.VariantAfter = job.VariantAfter;
         await WriteManifestAsync(root, "", b.BuiltAtUtc, SkuStore.Areas.SelectMany(a => b.Parts[a]), ct);
@@ -869,16 +936,62 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
                 items = stores.Groups.GetValueOrDefault(SkuStore.GroupOf(s.Value)) }).OrderBy(s => s.warehouse).ToList(),
             storesChecked = stores.Checked,
             running = job is null ? null : new { job.Kind, job.Store, job.Step, job.By, job.Started, job.D365Calls, job.D365Seconds, job.Rows,
-                reading = job.Step == "read" ? string.Join(", ", job.Reads.Where(r => !r.Done).Take(_o.ReadLanes).Select(r => r.Feed)) : "", groups = job.Groups.Count, groupBatch = job.Index },
+                reading = job.Step == "read" ? string.Join(", ", job.Reads.Where(r => !r.Done).Take(_o.ReadLanes).Select(r => r.Feed)) : "", groups = job.Groups.Count, groupBatch = job.Index,
+                // Live progress (Sync now): every read with its pages, and the step's place in the read.
+                reads = job.Reads.Select(r => new { feed = r.Feed, warehouse = r.Warehouse, pages = r.Page, done = r.Done, started = r.Started }).ToList(),
+                hub = job.Hub, steps = StepNames, stepAt = Array.IndexOf(StepNames, job.Step) },
             queued, history = history.Select(h => new { h.Kind, h.Store, h.By, h.Started, h.Finished, h.Error, h.D365Calls, h.D365Seconds, h.Rows }),
             snapshots = snapshots,
         };
     }
 
-    /// <summary>The portal's Full read / Incremental read, for one store or all.</summary>
-    public async Task AskAsync(string resource, string company, string kind, string warehouse, string by, CancellationToken ct)
+    /// <summary>
+    /// The portal's Full read / Incremental read, for one store or all. Forced (Sync now): a read
+    /// already running is stopped - in the history as replaced - and this one starts in its place.
+    /// </summary>
+    public async Task AskAsync(string resource, string company, string kind, string warehouse, string by, CancellationToken ct, bool force = false)
     {
         await store.RememberCompanyAsync(resource, company, ct);
-        await store.EnqueueAsync(SkuStore.Root(resource, company), kind, warehouse.Trim().ToUpperInvariant(), by, Now, ct);
+        var root = SkuStore.Root(resource, company);
+        if (force && await store.ReadAsync<SkuJob>(JobPath(root), ct) is { } running)
+            await FinishAsync(root, running, "replaced by Sync now (" + by + ")", ct);
+        await store.EnqueueAsync(root, kind, warehouse.Trim().ToUpperInvariant(), by, Now, ct);
+    }
+
+    /// <summary>
+    /// Sync now in the portal: the read is worked on for up to <paramref name="budget"/> while the page
+    /// follows it, instead of waiting for the timer. False when another runner has it just now.
+    /// </summary>
+    public async Task<bool> RunNowAsync(string resource, string company, TimeSpan budget, CancellationToken ct)
+    {
+        var root = SkuStore.Root(resource, company);
+        if (!await TryLockAsync(root, "portal", budget, ct)) return false;
+        try
+        {
+            var watch = Stopwatch.StartNew();
+            while (watch.Elapsed < budget && !ct.IsCancellationRequested)
+                if (!await StepAsync(resource, root, company, ct)) break;
+            return true;
+        }
+        finally { await UnlockAsync(root, "portal", ct); }
+    }
+
+    /// <summary>A read's steps in order, for the portal's progress bar.</summary>
+    private static readonly string[] StepNames = ["lists", "scope", "plan", "read", "merge", "commit", "index", "cut"];
+
+    private static string LockPath(string root) => $"{root}/job/lock.json";
+
+    /// <summary>A short lock (its holder and expiry) so the timer and the portal never run the same read at once.</summary>
+    private async Task<bool> TryLockAsync(string root, string owner, TimeSpan budget, CancellationToken ct)
+    {
+        if (await store.ReadJsonAsync(LockPath(root), ct) is { } l && l["owner"]?.ToString() != owner
+            && SkuStore.ParseTime(l["until"]?.ToString()) > Now) return false;
+        await store.WriteJsonAsync(LockPath(root), new JsonObject { ["owner"] = owner, ["until"] = (Now + budget + TimeSpan.FromSeconds(30)).ToString("o") }, ct);
+        return true;
+    }
+
+    private async Task UnlockAsync(string root, string owner, CancellationToken ct)
+    {
+        if (await store.ReadJsonAsync(LockPath(root), ct) is { } l && l["owner"]?.ToString() == owner) await Files.DeleteAsync(LockPath(root), ct);
     }
 }

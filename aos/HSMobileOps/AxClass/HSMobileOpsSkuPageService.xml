@@ -126,7 +126,7 @@ class HSMobileOpsSkuPageService
                     break;
                 // Phase 2: what the item, warehouse and vendor lookups answer, copied by the middleware.
                 case 'ITEMINFO':
-                    HSMobileOpsSkuPageService::itemInfoPage(response, afterKey, since, pageSize);
+                    HSMobileOpsSkuPageService::itemInfoPage(response, afterKey, since, pageSize, upToKey, scope);
                     break;
                 case 'WAREHOUSES':
                     HSMobileOpsSkuPageService::warehousesPage(response);
@@ -139,7 +139,7 @@ class HSMobileOpsSkuPageService
                     HSMobileOpsSkuPageService::approvedVendorsPage(response, str2Int64(afterKey), bigPage);
                     break;
                 case 'BLOCKEDBARCODES':
-                    HSMobileOpsSkuPageService::blockedBarcodesPage(response, str2Int64(afterKey), pageSize);
+                    HSMobileOpsSkuPageService::blockedBarcodesPage(response, str2Int64(afterKey), pageSize, scope);
                     break;
                 case 'BARCODERANGE':
                     HSMobileOpsSkuPageService::barcodeRange(response);
@@ -184,10 +184,13 @@ class HSMobileOpsSkuPageService
         boolean                             more;
 
         json.Append('[');
+        // Assortment-wise data sync off (Inventory hub parameters): no store syncs by assortment.
+        NoYes assortmentSync = HSMobileOpsCountParameters::find().AssortmentSync;
         while select Warehouse from control
             order by control.Warehouse
             where control.SyncByAssortment == NoYes::Yes
                && control.Warehouse        >  _after
+               && assortmentSync           == NoYes::Yes
         {
             // Only warehouses the Inventory hub uses (all of them until one is switched on).
             if (!HSMobileOpsWarehouseControl::isHubWarehouse(control.Warehouse))
@@ -451,7 +454,57 @@ class HSMobileOpsSkuPageService
     /// only when there is none); dimension flags are worked out once per dimension group set and
     /// model groups once each, not per item.
     /// </summary>
-    internal static void itemInfoPage(HSMobileOpsSkuPageResponse _response, ItemId _after, utcdatetime _since, int _pageSize)
+    internal static void itemInfoPage(HSMobileOpsSkuPageResponse _response, ItemId _after, utcdatetime _since, int _pageSize, ItemId _upTo = '', InventLocationId _scope = '')
+    {
+        System.Text.StringBuilder   json = new System.Text.StringBuilder();
+        HSMobileOpsSyncAssortItem   assortItem;
+        container                   result;
+        int                         rows;
+        ItemId                      last;
+        boolean                     more;
+
+        json.Append('[');
+        if (_scope)
+        {
+            // A store's items only (Inventory hub, 2 Dec 2026): its item list, one item's details at a time.
+            while select ItemId from assortItem
+                order by assortItem.ItemId
+                where assortItem.Warehouse == _scope
+                   && assortItem.ItemId    >  _after
+                   && (!_upTo || assortItem.ItemId <= _upTo)
+            {
+                if (rows >= _pageSize)
+                {
+                    more = true;
+                    break;
+                }
+                result = HSMobileOpsSkuPageService::itemInfoRows(json, '', '', _since, 1, assortItem.ItemId);
+                rows  += conPeek(result, 1);
+                last   = assortItem.ItemId;
+            }
+        }
+        else
+        {
+            // The range's end too (1 Dec ranges were read to the end of the items, side by side).
+            result = HSMobileOpsSkuPageService::itemInfoRows(json, _after, _upTo, _since, _pageSize, '');
+            rows   = conPeek(result, 1);
+            last   = conPeek(result, 2);
+            more   = conPeek(result, 3);
+        }
+        json.Append(']');
+        _response.parmRowsJson(json.ToString());
+        _response.parmRowCount(rows);
+        _response.parmNextKey(last ? last : _after);
+        _response.parmHasMore(more);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>itemInfoRows</Name>
+				<Source><![CDATA[
+
+    /// <summary>ITEMINFO rows after _after (to _upTo, or just _onlyItem) appended to the JSON: [rows, last item, more].</summary>
+    private static container itemInfoRows(System.Text.StringBuilder json, ItemId _after, ItemId _upTo, utcdatetime _since, int _pageSize, ItemId _onlyItem)
     {
         InventTable                         inventTable;
         InventTableModule                   inventModule;
@@ -466,7 +519,6 @@ class HSMobileOpsSkuPageService
         Map                                 modelCache = new Map(Types::String, Types::Integer);
         LanguageId                          language = CompanyInfo::languageId();
         InventDimId                         blankDim = InventDim::inventDimIdBlank();
-        System.Text.StringBuilder           json = new System.Text.StringBuilder();
         container                           flags;
         str                                 groups;
         str                                 name;
@@ -475,10 +527,11 @@ class HSMobileOpsSkuPageService
         ItemId                              last;
         boolean                             more;
 
-        json.Append('[');
         while select ItemId, Product, ItemType, ProductLifecycleStateId, PdsVendorCheckItem from inventTable
             order by inventTable.ItemId
             where inventTable.ItemId           >  _after
+               && (!_upTo     || inventTable.ItemId <= _upTo)
+               && (!_onlyItem || inventTable.ItemId == _onlyItem)
                && inventTable.ModifiedDateTime >= _since
             outer join UnitId from inventModule
                 where inventModule.ItemId     == inventTable.ItemId
@@ -530,7 +583,7 @@ class HSMobileOpsSkuPageService
             }
             negative = modelCache.lookup(modelItem.ModelGroupId);
             name = translation.Name ? translation.Name : inventTable.itemName();
-            if (rows)
+            if (json.get_Length() > 1)
             {
                 json.Append(',');
             }
@@ -556,11 +609,7 @@ class HSMobileOpsSkuPageService
             last = inventTable.ItemId;
             rows++;
         }
-        json.Append(']');
-        _response.parmRowsJson(json.ToString());
-        _response.parmRowCount(rows);
-        _response.parmNextKey(last ? last : _after);
-        _response.parmHasMore(more);
+        return [rows, last, more];
     }
 ]]></Source>
 			</Method>
@@ -686,8 +735,9 @@ class HSMobileOpsSkuPageService
 				<Source><![CDATA[
 
     /// <summary>BLOCKEDBARCODES: the blocked barcodes, in BARCODES' columns, key RecId - ItemSvc/getBarcode finds them too.</summary>
-    internal static void blockedBarcodesPage(HSMobileOpsSkuPageResponse _response, RecId _after, int _pageSize)
+    internal static void blockedBarcodesPage(HSMobileOpsSkuPageResponse _response, RecId _after, int _pageSize, InventLocationId _scope = '')
     {
+        HSMobileOpsSyncAssortItem   assortItem;
         InventItemBarcode           barcode;
         InventDim                   inventDim;
         System.Text.StringBuilder   json = new System.Text.StringBuilder();
@@ -703,6 +753,17 @@ class HSMobileOpsSkuPageService
             outer join configId, InventSizeId, InventColorId, InventStyleId from inventDim
                 where inventDim.inventDimId == barcode.inventDimId
         {
+            // A store's items only (Inventory hub): blocked barcodes of its item list.
+            if (_scope)
+            {
+                select firstonly RecId from assortItem
+                    where assortItem.Warehouse == _scope
+                       && assortItem.ItemId    == barcode.ItemId;
+                if (!assortItem.RecId)
+                {
+                    continue;
+                }
+            }
             if (rows >= _pageSize)
             {
                 more = true;

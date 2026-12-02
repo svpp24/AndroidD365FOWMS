@@ -376,8 +376,17 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 var body = JsonNode.Parse(req.Body.Length == 0 ? "{}" : req.Body) as JsonObject;
                 var kind = body?["kind"]?.ToString() ?? "";
                 if (kind is not ("full" or "incremental")) return Fail(400, "INVALID_REQUEST", "kind must be full or incremental.");
-                await sku.AskAsync(defaultResource(), c.Company, kind, body?["store"]?.ToString() ?? "", "portal: " + c.User.UserId, ct);
+                var force = body?["force"]?.GetValue<bool>() == true;
+                await sku.AskAsync(defaultResource(), c.Company, kind, body?["store"]?.ToString() ?? "", "portal: " + c.User.UserId, ct, force);
                 return Ok(await sku.StatusAsync(defaultResource(), c.Company, ct));
+            }
+            // Sync now: the page drives the read a step at a time (about 20 s a call) and shows its progress.
+            case "item-sync" when m == "POST" && At(2) == "run" && sku is not null:
+            {
+                var ran = await sku.RunNowAsync(defaultResource(), c.Company, TimeSpan.FromSeconds(20), ct);
+                var status = JsonSerializer.SerializeToNode(await sku.StatusAsync(defaultResource(), c.Company, ct), Json)!.AsObject();
+                status["ranHere"] = ran;
+                return Ok(status);
             }
             // Clean-up (moved from D365FO, 1 Dec 2026): what is kept, for how long, and Run now.
             case "push-status" when m == "GET" && push is not null:

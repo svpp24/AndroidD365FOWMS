@@ -46,8 +46,14 @@ public class HSMobileOpsWarehouseControl extends common
     /// </summary>
     public static InventLocationId itemScope(InventLocationId _warehouse)
     {
-        HSMobileOpsWarehouseControl row = HSMobileOpsWarehouseControl::find(_warehouse);
+        HSMobileOpsWarehouseControl row;
 
+        // Inventory hub parameters, Assortment-wise data sync (user, 2 Dec 2026): off, every item.
+        if (!HSMobileOpsCountParameters::find().AssortmentSync)
+        {
+            return '';
+        }
+        row = HSMobileOpsWarehouseControl::find(_warehouse);
         return row.SyncByAssortment && row.AssortmentItems > 0 ? row.Warehouse : '';
     }
 ]]></Source>

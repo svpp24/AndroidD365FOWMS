@@ -123,7 +123,8 @@ export const api = {
   itemSync: (company) => call('GET', '/admin/item-sync', { company }),
   // Data inquiry: one page of the item copy's rows (area ITEMS, BARCODES, VARIANTS, UNITS, CATEGORIES).
   dataInquiry: (company, query) => call('GET', '/admin/data', { company, query }),
-  readItems: (company, kind, store) => call('POST', '/admin/item-sync/read', { company, body: { kind, store } }),
+  readItems: (company, kind, store, force) => call('POST', '/admin/item-sync/read', { company, body: { kind, store, force: !!force } }),
+  runItemSync: (company) => call('POST', '/admin/item-sync/run', { company }),
   status: (company) => call('GET', '/admin/status', { company }),
   setup: (company, fresh) => call('GET', '/admin/setup', { company, query: { fresh: fresh ? '1' : '' } }),
   cleanup: (company) => call('GET', '/admin/cleanup', { company }),

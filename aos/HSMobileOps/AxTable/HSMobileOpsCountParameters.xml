@@ -143,6 +143,13 @@ public class HSMobileOpsCountParameters extends common
 			<Visible>No</Visible>
 		</AxTableField>
 		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>AssortmentSync</Name>
+			<HelpText>On: a store with Sync by assortment (Warehouse control) gets only the items of its retail assortment. Off: every warehouse gets every item of the company.</HelpText>
+			<Label>Assortment-wise data sync</Label>
+			<EnumType>NoYes</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
 			i:type="AxTableFieldString">
 			<Name>HazardJournalNameId</Name>
 			<HelpText>The counting journal name hazard counts' journals are made on.</HelpText>

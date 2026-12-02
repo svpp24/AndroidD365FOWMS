@@ -180,8 +180,30 @@ export function ItemSyncPage({ company, run }) {
   const [store, setStore] = useState('')
   const [ask, setAsk] = useState(null)
   const busy = !!(q.data?.running || q.data?.queued?.length)
-  // While a read runs, the page follows it.
-  useEffect(() => { if (!busy) return undefined; const t = setInterval(() => q.reload(), 15000); return () => clearInterval(t) }, [busy])
+  // Sync now (user, 2 Dec 2026): the page drives the read itself, a step about every 20 s, and shows
+  // its progress live; without it, the timer picks the read up within 5 minutes.
+  const [live, setLive] = useState(null)
+  const [, tick] = useState(0)
+  const following = useRef(false)
+  useEffect(() => {
+    if (!busy || following.current) return undefined
+    following.current = true
+    let stop = false
+    ;(async () => {
+      while (!stop) {
+        let s = null
+        try { s = await api.runItemSync(company) } catch { await new Promise((r) => setTimeout(r, 5000)) }
+        if (stop) break
+        if (s) { setLive(s); if (!s.running && !(s.queued || []).length) break }
+        if (s && !s.ranHere) await new Promise((r) => setTimeout(r, 4000))
+      }
+      following.current = false
+      if (!stop) { setLive(null); q.reload() }
+    })()
+    return () => { stop = true; following.current = false }
+  }, [busy, company])
+  // The elapsed clock moves every second while a read runs.
+  useEffect(() => { if (!busy) return undefined; const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t) }, [busy])
   const name = (id) => (stores.data || []).find((s) => s.id.toUpperCase() === id.toUpperCase())?.name || ''
   const target = store ? `store ${store}${name(store) ? ' · ' + name(store) : ''}` : 'all stores'
   const read = (kind) => setAsk({
@@ -192,9 +214,17 @@ export function ItemSyncPage({ company, run }) {
     yes: kind === 'full' ? 'Start full read' : 'Start incremental read', danger: false,
     run: () => run(() => api.readItems(company, kind, store), 'Read asked for - it starts within 5 minutes.').then(() => q.reload()),
   })
+  const syncNow = (kind) => setAsk({
+    title: `Sync now: ${kind} read for ${target}?`,
+    text: (q.data?.running ? 'The read running now is stopped and this one starts in its place. ' : '')
+      + 'It starts at once and this page shows its progress. Keep the page open to drive it; if you leave, the timer carries on within 5 minutes.',
+    yes: 'Sync now', danger: false,
+    run: () => run(() => api.readItems(company, kind, store, true), 'Sync started.').then(() => q.reload()),
+  })
   return (<>
     <PageHead caption={`${company} · devices`} title="Data sync" />
-    <Loaded q={q}>{(s) => {
+    <Loaded q={q}>{(s0) => {
+      const s = live ? { ...s0, ...live } : s0
       if (!s) return <div className="card pad"><p className="mtext"><b>Not available yet.</b></p></div>
       const c = s.copy
       const lines = c?.lines || []
@@ -218,10 +248,12 @@ export function ItemSyncPage({ company, run }) {
                 {(stores.data || []).map((w) => <option key={w.id} value={w.id}>{w.id}{w.name ? ' · ' + w.name : ''}</option>)}
               </select>
             </label>
-            <button className="btn p" disabled={busy} onClick={() => read('incremental')}>Incremental read</button>
-            <button className="btn" disabled={busy} onClick={() => read('full')}>Full read</button>
+            <button className="btn p" onClick={() => syncNow('incremental')}>Sync now</button>
+            <button className="btn" onClick={() => syncNow('full')}>Full sync now</button>
+            <button className="btn" disabled={busy} onClick={() => read('incremental')}>Queue incremental read</button>
+            <button className="btn" disabled={busy} onClick={() => read('full')}>Queue full read</button>
           </div>
-          {s.running && <p className="mtext">Running: <b>{s.running.kind}</b> read for {s.running.store || 'all stores'} — {s.running.step}{s.running.reading ? ` ${s.running.reading}` : ''}{s.running.step === 'cut' ? ` (${s.running.groups} snapshot(s))` : ''} · {s.running.d365Calls} D365FO requests, {duration(s.running.d365Seconds)} in D365FO · asked by {s.running.by}</p>}
+          {s.running && <SyncProgress r={s.running} />}
           {s.queued.map((x) => <p key={x.kind + x.store} className="note">Waiting: {x.kind} read for {x.store || 'all stores'} ({x.by})</p>)}
         </div>
         <div className="card"><header><h2>What the middleware holds</h2></header><div className="scroll"><table><thead><tr><th>Data</th><th className="num">Lines</th><th className="num">Files</th><th className="num">Size</th></tr></thead><tbody>
@@ -252,6 +284,27 @@ export function ItemSyncPage({ company, run }) {
       </>)
     }}</Loaded>
   </>)
+}
+
+const STEP_NAMES = { lists: 'Store lists', scope: 'Store scope', plan: 'Planning', read: 'Reading from D365FO', merge: 'Merging', commit: 'Saving the copy', index: 'Lookups', cut: 'Snapshots' }
+
+/** A read's live progress: its steps, the reads with their pages, rows so far and time. */
+function SyncProgress({ r }) {
+  const reads = r.reads || []
+  const done = reads.filter((x) => x.done).length
+  const steps = (r.steps || []).filter((x) => x !== 'scope' || r.store)
+  const at = steps.indexOf(r.step)
+  const pct = r.step === 'read' && reads.length ? Math.round((done / reads.length) * 100) : at >= 0 ? Math.round((at / steps.length) * 100) : 0
+  const elapsed = r.started ? (Date.now() - new Date(r.started).getTime()) / 1000 : 0
+  return (<div className="mt">
+    <p className="mtext"><b>{r.kind === 'full' ? 'Full' : 'Incremental'} read</b> for {r.store || ((r.hub || []).length ? `the Inventory hub stores (${r.hub.join(', ')})` : 'all items')} · {STEP_NAMES[r.step] || r.step} · {duration(elapsed)} so far · {r.d365Calls} D365FO requests · asked by {r.by}</p>
+    <div className="syncbar" role="progressbar" aria-valuenow={pct} aria-valuemin="0" aria-valuemax="100"><i style={{ width: `${pct}%` }} /></div>
+    <div className="syncsteps">{steps.map((x, i) => <span key={x} className={i < at ? 'done' : i === at ? 'on' : ''}>{STEP_NAMES[x] || x}</span>)}</div>
+    {reads.length > 0 && <div className="scroll mt"><table><thead><tr><th>Data</th><th>Store</th><th className="num">Pages</th><th>State</th></tr></thead><tbody>
+      {reads.map((x, i) => <tr key={i}><td>{kindName(x.feed)}</td><td>{x.warehouse || 'all'}</td><td className="num">{x.pages}</td><td>{x.done ? 'Done' : x.started ? 'Reading' : 'Waiting'}</td></tr>)}
+    </tbody></table></div>}
+    {Object.keys(r.rows || {}).length > 0 && <p className="note">Rows read: {Object.entries(r.rows).map(([k, v]) => `${kindName(k)} ${Number(v).toLocaleString()}`).join(' · ')}</p>}
+  </div>)
 }
 
 // ---------------- Data inquiry (admins): the middleware's copy of the item data ----------------

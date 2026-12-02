@@ -474,3 +474,9 @@ button.link{background:none;border:0;padding:0;min-height:0;color:var(--sec);cur
 button.link:hover{text-decoration:underline}
 /* Item IDs never wrap (user, 1 Dec 2026). */
 .iid{white-space:nowrap}
+/* Data sync live progress (2 Dec 2026). */
+.syncbar{height:8px;background:var(--line);margin:8px 0}
+.syncbar i{display:block;height:100%;background:var(--teal,#00A5A4);transition:width .4s}
+.syncsteps{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted,#525252)}
+.syncsteps .done{color:var(--ink)}
+.syncsteps .on{color:var(--ink);font-weight:600}
