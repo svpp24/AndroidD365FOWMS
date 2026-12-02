@@ -185,6 +185,12 @@ public sealed class SkuStore(ISkuFiles files)
     }
 
     /// <summary>Today's items of a group (kept 10 minutes in memory), or null when not made yet.</summary>
+    /// <summary>The store lists kept in memory for a company, forgotten (Clear sync data).</summary>
+    public void Forget(string root)
+    {
+        foreach (var k in _lists.Keys.Where(k => k.StartsWith(root + "/", StringComparison.Ordinal)).ToList()) _lists.TryRemove(k, out _);
+    }
+
     public async Task<HashSet<ulong>?> ListAsync(string root, string group, DateTimeOffset now, CancellationToken ct)
     {
         var path = ListPath(root, group);

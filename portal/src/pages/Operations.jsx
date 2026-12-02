@@ -221,6 +221,14 @@ export function ItemSyncPage({ company, run }) {
     yes: 'Sync now', danger: false,
     run: () => run(() => api.readItems(company, kind, store, true), 'Sync started.').then(() => q.reload()),
   })
+  const clear = () => setAsk({
+    title: 'Clear all sync data?',
+    text: 'Everything the middleware holds for ' + company + ' is deleted: items, barcodes, units, snapshots, store lists and cached pages. '
+      + (q.data?.running ? 'The read running now is stopped. ' : '')
+      + 'Nothing changes in D365FO. Handhelds keep what they have; new data reaches them after the next sync - press Full sync now afterwards.',
+    yes: 'Clear sync data', danger: true,
+    run: () => run(() => api.clearItemSync(company), 'Sync data cleared.').then(() => { setLive(null); q.reload() }),
+  })
   return (<>
     <PageHead caption={`${company} · devices`} title="Data sync" />
     <Loaded q={q}>{(s0) => {
@@ -252,6 +260,7 @@ export function ItemSyncPage({ company, run }) {
             <button className="btn" onClick={() => syncNow('full')}>Full sync now</button>
             <button className="btn" disabled={busy} onClick={() => read('incremental')}>Queue incremental read</button>
             <button className="btn" disabled={busy} onClick={() => read('full')}>Queue full read</button>
+            <button className="btn d" onClick={clear}>Clear sync data</button>
           </div>
           {s.running && <SyncProgress r={s.running} />}
           {s.queued.map((x) => <p key={x.kind + x.store} className="note">Waiting: {x.kind} read for {x.store || 'all stores'} ({x.by})</p>)}

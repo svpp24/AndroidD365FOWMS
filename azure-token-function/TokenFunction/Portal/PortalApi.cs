@@ -380,6 +380,14 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 await sku.AskAsync(defaultResource(), c.Company, kind, body?["store"]?.ToString() ?? "", "portal: " + c.User.UserId, ct, force);
                 return Ok(await sku.StatusAsync(defaultResource(), c.Company, ct));
             }
+            // Clear sync data (2 Dec 2026): the middleware's copies deleted; the next read starts afresh.
+            case "item-sync" when m == "POST" && At(2) == "clear" && sku is not null:
+            {
+                var removed = await sku.ClearAsync(defaultResource(), c.Company, "portal: " + c.User.UserId, ct);
+                var status = JsonSerializer.SerializeToNode(await sku.StatusAsync(defaultResource(), c.Company, ct), Json)!.AsObject();
+                status["removed"] = removed;
+                return Ok(status);
+            }
             // Sync now: the page drives the read a step at a time (about 20 s a call) and shows its progress.
             case "item-sync" when m == "POST" && At(2) == "run" && sku is not null:
             {

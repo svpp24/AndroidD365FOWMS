@@ -122,7 +122,7 @@ class HSMobileOpsSkuPageService
                     HSMobileOpsSkuPageService::assortItemsPage(response, _request.parmWarehouse(), str2Int64(_request.parmAfterKey()), bigPage);
                     break;
                 case 'ITEMKEYS':
-                    HSMobileOpsSkuPageService::itemKeysPage(response, _request.parmAfterKey(), bigPage);
+                    HSMobileOpsSkuPageService::itemKeysPage(response, _request.parmAfterKey(), bigPage, scope);
                     break;
                 // Phase 2: what the item, warehouse and vendor lookups answer, copied by the middleware.
                 case 'ITEMINFO':
@@ -145,7 +145,7 @@ class HSMobileOpsSkuPageService
                     HSMobileOpsSkuPageService::barcodeRange(response);
                     break;
                 case 'BARCODEKEYS':
-                    HSMobileOpsSkuPageService::barcodeKeysPage(response, str2Int64(_request.parmAfterKey()), bigPage);
+                    HSMobileOpsSkuPageService::barcodeKeysPage(response, str2Int64(_request.parmAfterKey()), bigPage, scope);
                     break;
                 // The Inventory hub's one item list (user, 2 Dec 2026), made again before a read.
                 case 'HUBSCOPE':
@@ -351,32 +351,61 @@ class HSMobileOpsSkuPageService
 				<Source><![CDATA[
 
     /// <summary>ITEMKEYS: every item number (not service items) - ["itemId", ...], key ItemId. Lets the middleware drop deleted items without a full read.</summary>
-    internal static void itemKeysPage(HSMobileOpsSkuPageResponse _response, ItemId _after, int _pageSize)
+    internal static void itemKeysPage(HSMobileOpsSkuPageResponse _response, ItemId _after, int _pageSize, InventLocationId _scope = '')
     {
         InventTable                 inventTable;
+        HSMobileOpsSyncAssortItem   assortItem;
         System.Text.StringBuilder   json = new System.Text.StringBuilder();
         int                         rows;
         ItemId                      last;
         boolean                     more;
 
         json.Append('[');
+        // A scope (Inventory hub): only its item list's items - an item out of every hub assortment is dropped.
+        if (_scope)
+        {
         while select ItemId from inventTable
             order by inventTable.ItemId
             where inventTable.ItemId   >  _after
                && inventTable.ItemType != ItemType::Service
+            exists join assortItem
+                where assortItem.ItemId    == inventTable.ItemId
+                   && assortItem.Warehouse == _scope
+            {
+                if (rows >= _pageSize)
+                {
+                    more = true;
+                    break;
+                }
+                if (rows)
+                {
+                    json.Append(',');
+                }
+                json.Append(HSMobileOpsSkuPageService::jsonStr(inventTable.ItemId));
+                last = inventTable.ItemId;
+                rows++;
+            }
+        }
+        else
         {
-            if (rows >= _pageSize)
+            while select ItemId from inventTable
+                order by inventTable.ItemId
+                where inventTable.ItemId   >  _after
+                   && inventTable.ItemType != ItemType::Service
             {
-                more = true;
-                break;
+                if (rows >= _pageSize)
+                {
+                    more = true;
+                    break;
+                }
+                if (rows)
+                {
+                    json.Append(',');
+                }
+                json.Append(HSMobileOpsSkuPageService::jsonStr(inventTable.ItemId));
+                last = inventTable.ItemId;
+                rows++;
             }
-            if (rows)
-            {
-                json.Append(',');
-            }
-            json.Append(HSMobileOpsSkuPageService::jsonStr(inventTable.ItemId));
-            last = inventTable.ItemId;
-            rows++;
         }
         json.Append(']');
         _response.parmRowsJson(json.ToString());
@@ -391,31 +420,58 @@ class HSMobileOpsSkuPageService
 				<Source><![CDATA[
 
     /// <summary>BARCODEKEYS: every barcode - ["barcode", ...], key RecId. Lets the middleware drop deleted barcodes without a full read.</summary>
-    internal static void barcodeKeysPage(HSMobileOpsSkuPageResponse _response, RecId _after, int _pageSize)
+    internal static void barcodeKeysPage(HSMobileOpsSkuPageResponse _response, RecId _after, int _pageSize, InventLocationId _scope = '')
     {
         InventItemBarcode           barcode;
+        HSMobileOpsSyncAssortItem   assortItem;
         System.Text.StringBuilder   json = new System.Text.StringBuilder();
         int                         rows;
         RecId                       last;
         boolean                     more;
 
         json.Append('[');
+        if (_scope)
+        {
         while select itemBarCode, RecId from barcode
             order by barcode.RecId
             where barcode.RecId > _after
+            exists join assortItem
+                where assortItem.ItemId    == barcode.itemId
+                   && assortItem.Warehouse == _scope
+            {
+                if (rows >= _pageSize)
+                {
+                    more = true;
+                    break;
+                }
+                if (rows)
+                {
+                    json.Append(',');
+                }
+                json.Append(HSMobileOpsSkuPageService::jsonStr(barcode.itemBarCode));
+                last = barcode.RecId;
+                rows++;
+            }
+        }
+        else
         {
-            if (rows >= _pageSize)
+            while select itemBarCode, RecId from barcode
+                order by barcode.RecId
+                where barcode.RecId > _after
             {
-                more = true;
-                break;
+                if (rows >= _pageSize)
+                {
+                    more = true;
+                    break;
+                }
+                if (rows)
+                {
+                    json.Append(',');
+                }
+                json.Append(HSMobileOpsSkuPageService::jsonStr(barcode.itemBarCode));
+                last = barcode.RecId;
+                rows++;
             }
-            if (rows)
-            {
-                json.Append(',');
-            }
-            json.Append(HSMobileOpsSkuPageService::jsonStr(barcode.itemBarCode));
-            last = barcode.RecId;
-            rows++;
         }
         json.Append(']');
         _response.parmRowsJson(json.ToString());

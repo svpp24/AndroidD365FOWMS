@@ -169,7 +169,15 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
     /// <summary>One step of the current read (or starts the next one asked for). False: nothing to do now.</summary>
     public async Task<bool> StepAsync(string resource, string root, string company, CancellationToken ct)
     {
-        var job = await store.ReadAsync<SkuJob>(JobPath(root), ct) ?? await NextAsync(root, ct);
+        var job = await store.ReadAsync<SkuJob>(JobPath(root), ct);
+        // A read already finished or replaced (Sync now) whose state a runner part way through a step wrote
+        // back (2 Dec 2026): dropped, and the read asked for starts.
+        if (job is not null && await EndedAsync(root, job, ct))
+        {
+            await Files.DeleteAsync(JobPath(root), ct);
+            job = null;
+        }
+        job ??= await NextAsync(root, ct);
         if (job is null) return false;
         try
         {
@@ -177,14 +185,13 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
             if (job.Finished.Length > 0) return more; // finished: its state is gone
             job.Failures = 0;
             job.Error = "";
-            await store.WriteAsync(JobPath(root), job, ct);
-            return more;
+            return await SaveJobAsync(root, job, ct) && more;
         }
         catch (Exception e) when (e is ThrottledException or UnavailableException or HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
             // D365FO busy or away: not a failure - the read carries on next time from this step.
             logger.LogWarning("item read {Company} {Kind}: D365FO not answering ({Error}) - carries on later", company, job.Kind, e.Message);
-            await store.WriteAsync(JobPath(root), job, ct);
+            await SaveJobAsync(root, job, ct);
             return false;
         }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -192,10 +199,23 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
             job.Failures++;
             job.Error = $"{job.Step}: {e.Message}";
             logger.LogError(e, "item read {Company} {Kind} step {Step} failed ({Failures})", company, job.Kind, job.Step, job.Failures);
+            if (await EndedAsync(root, job, ct)) return false;
             if (job.Failures >= 3) await FinishAsync(root, job, $"{job.Step}: {e.Message}", ct);
-            else await store.WriteAsync(JobPath(root), job, ct);
+            else await SaveJobAsync(root, job, ct);
             return false;
         }
+    }
+
+    /// <summary>Was this read finished (or replaced by Sync now) while a runner was part way through a step?</summary>
+    private async Task<bool> EndedAsync(string root, SkuJob job, CancellationToken ct) =>
+        (await store.ReadAsync<SkuJob>(LastPath(root), ct))?.Id == job.Id;
+
+    /// <summary>The read's state saved - unless it ended meanwhile: then it stays ended (false).</summary>
+    private async Task<bool> SaveJobAsync(string root, SkuJob job, CancellationToken ct)
+    {
+        if (await EndedAsync(root, job, ct)) return false;
+        await store.WriteAsync(JobPath(root), job, ct);
+        return true;
     }
 
     private async Task<SkuJob?> NextAsync(string root, CancellationToken ct)
@@ -444,8 +464,10 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
                     job.Reads.Add(new SkuRead { Feed = feed, Since = since, Warehouse = wh });
                 job.Reads.Add(new SkuRead { Feed = "VARIANTS", After = b.VariantAfter, Warehouse = wh });
             }
-            job.Reads.Add(new SkuRead { Feed = "ITEMKEYS", Keys = true });
-            job.Reads.Add(new SkuRead { Feed = "BARCODEKEYS", Keys = true });
+            // The keys of the hub's items only, not the company's (2 Dec 2026): light on D365FO.
+            var keysOf = job.Hub.Count == 1 ? job.Hub[0] : "";
+            job.Reads.Add(new SkuRead { Feed = "ITEMKEYS", Keys = true, Warehouse = keysOf });
+            job.Reads.Add(new SkuRead { Feed = "BARCODEKEYS", Keys = true, Warehouse = keysOf });
             return;
         }
         job.Reads.Add(new SkuRead { Feed = "ITEMS", Since = since });
@@ -957,6 +979,28 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         if (force && await store.ReadAsync<SkuJob>(JobPath(root), ct) is { } running)
             await FinishAsync(root, running, "replaced by Sync now (" + by + ")", ct);
         await store.EnqueueAsync(root, kind, warehouse.Trim().ToUpperInvariant(), by, Now, ct);
+    }
+
+    /// <summary>
+    /// Clear sync data (portal, 2 Dec 2026): everything the middleware copied for the company - the items,
+    /// snapshots, store lists, cached pages, lookups and reads asked for - is deleted; a read running is
+    /// stopped. The reads' history stays. Until the next read, handhelds are answered by D365FO as before.
+    /// </summary>
+    public async Task<int> ClearAsync(string resource, string company, string by, CancellationToken ct)
+    {
+        var root = SkuStore.Root(resource, company);
+        if (await store.ReadAsync<SkuJob>(JobPath(root), ct) is { } running)
+            await FinishAsync(root, running, "stopped - sync data cleared (" + by + ")", ct);
+        var removed = 0;
+        foreach (var (path, _, _) in await Files.ListAsync(root + "/", ct))
+        {
+            if (path.StartsWith(root + "/job/history/", StringComparison.Ordinal) || path == LastPath(root)) continue;
+            await Files.DeleteAsync(path, ct);
+            removed++;
+        }
+        store.Forget(root);
+        logger.LogWarning("item sync {Root}: sync data cleared by {By} - {Files} file(s) removed", root, by, removed);
+        return removed;
     }
 
     /// <summary>
