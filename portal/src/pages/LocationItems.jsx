@@ -18,12 +18,12 @@ export default function LocationItems({ company, route, go }) {
   const q = useLoad(async () => {
     const d = await api.count(company, route.id)
     const live = d.bins.filter((b) => b.state !== 'Deleted' && b.versions?.length)
-    const [lines, names, locs] = await Promise.all([
-      Promise.all(live.map((b) => { const v = b.versions[b.versions.length - 1]; return v.empty ? [] : api.version(company, route.id, b.binId, v.number).then((ls) => ls || []) })),
+    const [byBin, names, locs] = await Promise.all([
+      api.latestLines(company, route.id).then((x) => x || {}),
       api.itemNames(company, route.id).catch(() => ({})),
       d.count.location ? Promise.resolve([d.count.location]) : api.locations(company, d.count.store).catch(() => []),
     ])
-    return { count: d.count, bins: live, lines, names: names || {}, locs: locs || [] }
+    return { count: d.count, bins: live, lines: live.map((b) => byBin[b.binId] || []), names: names || {}, locs: locs || [] }
   }, [company, route.id])
   const [view, setView] = useState('grouped')
   const [filter, setFilter] = useState('all')

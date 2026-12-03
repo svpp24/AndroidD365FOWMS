@@ -10,7 +10,6 @@ import Queue from './pages/Queue.jsx'
 import Review from './pages/Review.jsx'
 import BinVersions from './pages/BinVersions.jsx'
 import LocationItems from './pages/LocationItems.jsx'
-import Overlap from './pages/Overlap.jsx'
 import Journal from './pages/Journal.jsx'
 import Counters from './pages/Counters.jsx'
 import LogPage from './pages/LogPage.jsx'
@@ -23,7 +22,7 @@ import { FeedbackPage, FailedPostingsPage, DeviceHealthPage, ItemSyncPage, DataI
 
 const PAGES = {
   overview: Overview, counts: CountsPage, new: NewCount, count: CountPage, queue: Queue, review: Review, bin: BinVersions, locitems: LocationItems,
-  overlap: Overlap, journal: Journal, counters: Counters, log: LogPage, setup: Setup, cleanup: CleanupPage, stores: StoresPage, users: HubUsersPage, status: StatusPage,
+  journal: Journal, counters: Counters, log: LogPage, setup: Setup, cleanup: CleanupPage, stores: StoresPage, users: HubUsersPage, status: StatusPage,
   devices: DevicesPage, device: DevicePage, codes: SetupCodesPage, licence: LicencePage, menus: MenusPage,
   feedback: FeedbackPage, failed: FailedPostingsPage, health: DeviceHealthPage, itemsync: ItemSyncPage, data: DataInquiryPage, webhooks: WebhooksPage,
 }
@@ -162,7 +161,7 @@ export default function App() {
   }
 
   const ctx = { user, company, isAdmin, access, counts: shownCounts, store: storeOn, go, say, run, route }
-  const on = (p) => page === p || (p === 'counts' && ['count', 'new', 'journal'].includes(page)) || (p === 'queue' && ['review', 'bin', 'overlap', 'locitems'].includes(page)) || (p === 'devices' && page === 'device')
+  const on = (p) => page === p || (p === 'counts' && ['count', 'new', 'journal'].includes(page)) || (p === 'queue' && ['review', 'bin', 'locitems'].includes(page)) || (p === 'devices' && page === 'device')
   // Left nav links (Carbon): icon, label, the count on the right in Plex Mono; an urgent count is a red pill.
   const HOT = ['toReview', 'failed']
   const navItem = (p, label, icon, n, hot) => (

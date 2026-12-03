@@ -4,6 +4,7 @@ import { Chip, Confirm, LoadError, Loaded, LogTable, Modal, Pill, Tiles } from '
 import { useLoad } from '../hooks.js'
 import { BIN_RE, BIN_STATE, CLOSED, HAS_JOURNAL, REVIEWABLE, fileToCsv, typeLabel, when } from '../labels.js'
 import { addResultText } from './NewCount.jsx'
+import { createJournal } from './Review.jsx'
 
 const REFRESH = 20000
 
@@ -76,7 +77,7 @@ export default function CountPage({ company, route, go, say, run }) {
             <a className="btn" href={templateUrl} download>Template</a>
           </>}
           <button className="btn p" disabled={!REVIEWABLE.includes(st)} onClick={() => go('review', { id: c.countId })}>Review</button>
-          {st === 'Accepted' && <button className="btn o" onClick={() => go('review', { id: c.countId })}>Create journal</button>}
+          {st === 'Accepted' && <button className="btn o" disabled={busy} onClick={async () => { setBusy(true); await createJournal({ company, id: c.countId, go, say }); setBusy(false); q.reload(); log.reload() }}>Create journal</button>}
           {HAS_JOURNAL.includes(st) && <button className="btn" onClick={() => go('journal', { id: c.countId })}>Journal</button>}
         </header>
           <div className="pad"><div className="bins">{bins.map((b) => {

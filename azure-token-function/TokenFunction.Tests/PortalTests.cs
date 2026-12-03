@@ -128,13 +128,10 @@ public class PortalTests
         Assert.Equal(200, (await w.Call("POST", $"counts/{id}/bins/F01/accept", new { version = 2 })).Status);
         await w.Call("POST", $"counts/{id}/accept-all");
 
-        // Another open count in the store counted the same item: 409 until decided.
+        // Another open count in the store counted the same item: this count's journal doesn't look at it (3 Dec 2026).
         var other = (await w.Call("POST", "counts", new { store = "S0104", type = "Hazard", bins = new[] { new { binId = "B01" } }, release = true })).Body!["countId"]!.GetValue<string>();
         await w.Counts.SubmitBinAsync("BSP", other, "B01", "o1", false, [new CountLine { ItemId = "40115", Quantity = 2, WMSLocationId = "A-01" }], "d2", new Actor("V", "Handheld d2"), default);
-        var blocked = await w.Call("POST", $"counts/{id}/journal");
-        Assert.Equal((409, "OVERLAPS_UNDECIDED"), (blocked.Status, blocked.Body!["errorCode"]!.GetValue<string>()));
-        var o = (await w.Call("GET", $"counts/{id}/overlaps")).Body!.AsArray().Single()!;
-        Assert.Equal(200, (await w.Call("POST", $"counts/{id}/overlaps", new { stockKey = o["stockKey"]!.GetValue<string>(), otherCountId = other, decision = "This" })).Status);
+        Assert.Equal(10m, (await w.Call("GET", $"counts/{id}/journal-lines")).Body!.AsArray().Single()!["counted"]!.GetValue<decimal>());
         var j = await w.Call("POST", $"counts/{id}/journal");
         Assert.Equal(200, j.Status);
         Assert.Equal(10m, w.D365.Written.Single().Lines.Single().Counted);

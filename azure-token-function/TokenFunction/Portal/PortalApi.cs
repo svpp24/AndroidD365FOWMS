@@ -168,7 +168,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             // Under review: D365FO on-hand and cost for the lines not read yet, the whole count in
             // one call; nothing is asked once they are read (user, 1 Dec 2026: fewer calls).
             if (view.State is CountStates.Review or CountStates.Recounts or CountStates.Accepted
-                && (op == "" && p.Length == 2 || op == "journal-lines" || op == "bins" && At(4) == "versions")
+                && (op == "" && p.Length == 2 || op is "journal-lines" or "latest-lines" || op == "bins" && At(4) == "versions")
                 && await OnHandForReviewAsync(c.Company, countId, ct) > 0)
                 view = (await counts.ViewAsync(c.Company, countId, ct))!;
             switch (op)
@@ -197,16 +197,25 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                     var byId = (known ?? []).GroupBy(i => i.ItemId, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
                     return Ok(ids.Select(i => new { itemId = i, name = byId.GetValueOrDefault(i)?.Name ?? "", category = byId.GetValueOrDefault(i)?.Category ?? "" }).ToList());
                 }
+                case "latest-lines":
+                {
+                    // Every live bin's latest round in one call (Items by location): a 1000-bin count was 1000 calls from the browser.
+                    var want = view.Bins.Where(b => !b.IsDeleted && b.Latest is { Empty: false }).Select(b => (b.BinId, b.Latest!.Number)).ToList();
+                    var got = new System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<CountLine>>();
+                    await CountService.Each(want, async (k, t) => got[k.BinId] = await store.GetLinesAsync(c.Company, countId, k.BinId, k.Number, t), ct);
+                    return Ok(want.ToDictionary(k => k.BinId, k => got[k.BinId]));
+                }
                 case "item-names":
                 {
                     // Names of the items counted in any bin (bin page, Items by location; user, 3 Dec 2026). Empty when the item copy has none.
-                    var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var b in view.Bins)
-                        foreach (var v in b.Versions.Where(v => !v.Empty))
-                            foreach (var l in await store.GetLinesAsync(c.Company, countId, b.BinId, v.Number, ct)) ids.Add(l.ItemId);
+                    var ids = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
+                    await CountService.Each(view.Bins.SelectMany(b => b.Versions.Where(v => !v.Empty).Select(v => (b.BinId, v.Number))), async (k, t) =>
+                    {
+                        foreach (var l in await store.GetLinesAsync(c.Company, countId, k.BinId, k.Number, t)) ids.TryAdd(l.ItemId, 0);
+                    }, ct);
                     if (catalog is null || ids.Count == 0) return Ok(new Dictionary<string, string>());
                     var known = await catalog.ItemsAsync(view.Header.Resource, c.Company, view.Header.Store, ct);
-                    return Ok((known ?? []).Where(i => ids.Contains(i.ItemId)).GroupBy(i => i.ItemId, StringComparer.OrdinalIgnoreCase)
+                    return Ok((known ?? []).Where(i => ids.ContainsKey(i.ItemId)).GroupBy(i => i.ItemId, StringComparer.OrdinalIgnoreCase)
                         .ToDictionary(g => g.Key, g => g.First().Name ?? ""));
                 }
                 case "log":
@@ -215,9 +224,9 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                     return Ok((await counts.OverlapsAsync(c.Company, countId, ct)).Overlaps);
                 case "journal-lines":
                 {
-                    // What the journal holds (or will hold): accepted totals per stock key after the
-                    // overlap decisions, with D365FO on-hand as read when the counts arrived.
-                    var (_, overlaps, totals) = await counts.OverlapsAsync(c.Company, countId, ct);
+                    // What the journal holds (or will hold): this count's accepted totals per stock key,
+                    // with D365FO on-hand as read when the counts arrived. Other counts are not compared.
+                    var (_, totals) = await counts.JournalTotalsAsync(c.Company, countId, ct);
                     var rows = totals.Select(t =>
                     {
                         var k = t.Value.Key;
@@ -225,7 +234,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                         {
                             itemId = k.ItemId, configId = k.ConfigId, inventSizeId = k.InventSizeId, inventColorId = k.InventColorId, inventStyleId = k.InventStyleId,
                             inventBatchId = k.InventBatchId, inventSerialId = k.InventSerialId, wmsLocationId = k.WMSLocationId,
-                            counted = CountRules.Decide(t.Value.Quantity, overlaps.Where(o => o.StockKey == t.Key)), onHand = k.OnHand, unitCost = k.UnitCost,
+                            counted = t.Value.Quantity, onHand = k.OnHand, unitCost = k.UnitCost,
                             bins = t.Value.Bins.Distinct().ToList(), notFound = false,
                         };
                     }).ToList();

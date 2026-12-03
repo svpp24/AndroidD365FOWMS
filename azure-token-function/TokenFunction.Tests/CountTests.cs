@@ -347,33 +347,28 @@ public class CountTests
     }
 
     [Fact]
-    public async Task The_journal_is_blocked_until_items_shared_with_another_open_count_are_decided()
+    public async Task Each_journal_holds_its_own_counts_totals_whatever_other_counts_found()
     {
+        // User, 3 Dec 2026: "create journal for whatever data is inside this count, not comparing with other counts".
         var (svc, d365, _) = New();
-        var a = await Released(svc, "F01");
+        var a = await Released(svc, "F01", "F02");
         var b = await Released(svc, "B01");
         await svc.SubmitBinAsync(Co, a, "F01", "a1", false, [L("40115", 11), L("40388", 5)], "d1", Worker(), default);
+        await svc.SubmitBinAsync(Co, a, "F02", "a2", false, [L("40115", 3)], "d1", Worker(), default);
         await svc.SubmitBinAsync(Co, b, "B01", "b1", false, [L("40115", 4)], "d2", Worker(), default);
+        Assert.Equal("NOT_ACCEPTED", (await svc.CreateJournalAsync(Co, a, Sup, default)).ErrorCode);
         await svc.AcceptAllAsync(Co, a, Sup, default);
 
-        var blocked = await svc.CreateJournalAsync(Co, a, Sup, default);
-        Assert.Equal("OVERLAPS_UNDECIDED", blocked.ErrorCode);
-        var (_, overlaps, _) = await svc.OverlapsAsync(Co, a, default);
-        var o = Assert.Single(overlaps);
-        Assert.Equal((11m, 4m, false), (o.ThisQuantity, o.OtherQuantity, o.OtherAccepted));
-        // The other count isn't accepted: its figure can't be used, and adding waits for it.
-        Assert.Equal("OTHER_NOT_ACCEPTED", (await svc.DecideOverlapAsync(Co, a, o.StockKey, b, "Other", Sup, default)).ErrorCode);
-        await svc.DecideOverlapAsync(Co, a, o.StockKey, b, "Sum", Sup, default);
-        Assert.Equal("WAITING_FOR_OTHER", (await svc.CreateJournalAsync(Co, a, Sup, default)).ErrorCode);
-        await svc.AcceptAllAsync(Co, b, Sup, default);
-
-        var j = await svc.CreateJournalAsync(Co, a, Sup, default);
+        var j = await svc.CreateJournalAsync(Co, a, Sup, default);                // B is open with the same item: no matter
         Assert.True(j.Success, j.Message);
-        Assert.Equal(15m, d365.Written.Single(w => w.Reference == a).Lines.Single(l => l.Key.ItemId == "40115").Counted);
-        // B's journal leaves 40115 to A's journal, so the stock isn't set twice.
-        var jb = await svc.CreateJournalAsync(Co, b, Sup, default);
-        Assert.True(jb.Success, jb.Message);
-        Assert.Empty(d365.Written.Single(w => w.Reference == b).Lines);
+        var lines = d365.Written.Single(w => w.Reference == a).Lines;
+        Assert.Equal((14m, 5m), (lines.Single(l => l.Key.ItemId == "40115").Counted, lines.Single(l => l.Key.ItemId == "40388").Counted));
+        Assert.True((await svc.CreateJournalAsync(Co, a, Sup, default)).Success);  // a second click writes nothing more
+        Assert.Single(d365.Written, w => w.Reference == a);
+
+        await svc.AcceptAllAsync(Co, b, Sup, default);
+        Assert.True((await svc.CreateJournalAsync(Co, b, Sup, default)).Success);
+        Assert.Equal(4m, d365.Written.Single(w => w.Reference == b).Lines.Single().Counted);
     }
 
     [Fact]

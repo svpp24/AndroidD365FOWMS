@@ -125,8 +125,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         };
         await store.SaveCountAsync(h, ct);
         if (items.Count > 0) await store.SaveItemsAsync(company, h.CountId, items, ct);
-        foreach (var b in add.Added)
-            await store.SaveBinAsync(company, h.CountId, new CountBin { BinId = b.BinId, Location = b.Location, Description = b.Description }, ct);
+        await Each(add.Added, async (b, c) => await store.SaveBinAsync(company, h.CountId, new CountBin { BinId = b.BinId, Location = b.Location, Description = b.Description }, c), ct);
         await Log(company, h.CountId, who, $"Created with {add.Added.Count} bins{(items.Count > 0 ? $" and {items.Count} item(s) to count" : "")}{(release ? "; released" : " (draft)")}", ct);
         if (release) await Tell(e => e.ReleasedAsync(h, add.Added.Count, ct));
         return CountResult.Ok(new { h.CountId, Added = add.Added.Count, add.Duplicates, add.Errors });
@@ -138,8 +137,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         if (v is null) return NotFound(countId);
         if (!Editable(v.State)) return Closed(v);
         var add = CountRules.Add(v.Bins, rows, firstRow);
-        foreach (var b in add.Added)
-            await store.SaveBinAsync(company, countId, new CountBin { BinId = b.BinId, Location = b.Location, Description = b.Description }, ct);
+        await Each(add.Added, async (b, c) => await store.SaveBinAsync(company, countId, new CountBin { BinId = b.BinId, Location = b.Location, Description = b.Description }, c), ct);
         // Bins added to a count already on the handhelds: they are told.
         if (add.Added.Count > 0 && v.Header.Released && v.State != CountStates.Draft)
             await Tell(e => e.BinsAddedAsync(v.Header, add.Added.Select(b => b.BinId).ToList(), ct));
@@ -449,11 +447,9 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
     {
         var v = await ViewAsync(company, countId, ct);
         if (v is null) return 0;
-        var todo = new List<(CountBin Bin, BinVersion Version, List<CountLine> Lines)>();
-        foreach (var b in v.Bins.Where(b => !b.IsDeleted))
-            foreach (var ver in b.Versions.Where(x => !x.OnHandRead))
-                todo.Add((b, ver, (await store.GetLinesAsync(company, countId, b.BinId, ver.Number, ct)).ToList()));
+        var todo = v.Bins.Where(b => !b.IsDeleted).SelectMany(b => b.Versions.Where(x => !x.OnHandRead).Select(ver => (Bin: b, Version: ver, Lines: new List<CountLine>()))).ToList();
         if (todo.Count == 0) return 0;
+        await Each(todo, async (t, c) => t.Lines.AddRange(await store.GetLinesAsync(company, countId, t.Bin.BinId, t.Version.Number, c)), ct);
         var keys = todo.SelectMany(t => t.Lines).Where(l => l.OnHand is null || l.UnitCost is null)
             .GroupBy(l => l.StockKey).Select(g => g.First()).ToList();
         var read = new Dictionary<string, (decimal OnHand, decimal? UnitCost)>();
@@ -463,12 +459,13 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             if (answer is null) return 0; // D365FO not reached: tried again the next time the review opens
             for (var i = 0; i < chunk.Length; i++) read[chunk[i].StockKey] = answer[i];
         }
+        foreach (var (_, _, lines) in todo)
+            foreach (var l in lines)
+                if (read.TryGetValue(l.StockKey, out var r)) { l.OnHand ??= r.OnHand; l.UnitCost ??= r.UnitCost; }
+        await Each(todo, async (t, c) => await store.SaveLinesAsync(company, countId, t.Bin.BinId, t.Version.Number, t.Lines, c), ct);
         var filled = 0;
         foreach (var (bin, ver, lines) in todo)
         {
-            foreach (var l in lines)
-                if (read.TryGetValue(l.StockKey, out var r)) { l.OnHand ??= r.OnHand; l.UnitCost ??= r.UnitCost; }
-            await store.SaveLinesAsync(company, countId, bin.BinId, ver.Number, lines, ct);
             // Scans of the same item add up before on-hand is taken off - once per item, not per scan (3 Dec 2026).
             var perItem = lines.GroupBy(l => l.StockKey).Select(g => (Qty: g.Sum(l => l.Quantity), g.First().OnHand, g.First().UnitCost)).ToList();
             ver.VarianceLines = perItem.Count(x => x.OnHand is { } oh && oh != x.Qty);
@@ -477,11 +474,11 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             ver.OnHandRead = true;
             filled++;
         }
-        foreach (var bin in todo.Select(t => t.Bin).Distinct())
+        await Each(todo.Select(t => t.Bin).Distinct(), async (bin, c) =>
         {
-            try { await store.SaveBinAsync(company, countId, bin, ct); }
+            try { await store.SaveBinAsync(company, countId, bin, c); }
             catch (ConcurrencyException) { /* the bin changed meanwhile: its versions are read again next time */ }
-        }
+        }, ct);
         if (keys.Count > 0) await Log(company, countId, new Actor("Middleware", "D365FO"), $"On-hand and cost read for {keys.Count} item(s) in {(keys.Count + OnHandBatch - 1) / OnHandBatch} call(s)", ct);
         return filled;
     }
@@ -523,14 +520,14 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             return CountResult.No("MAX_RECOUNTS", atLimit.Count == 1
                 ? $"Bin {atLimit[0]} has had {max} recount(s), the most allowed. Accept one of its counts."
                 : $"These bins have had {max} recount(s), the most allowed: {string.Join(", ", atLimit)}. Accept one of their counts.");
-        foreach (var b in picked)
+        await Each(picked, async (b, c) =>
         {
             b.State = BinStates.RecountRequested;
             b.AcceptedVersion = 0;
             b.RecountAskedBy = who.User;
-            await store.SaveBinAsync(company, countId, b, ct);
-        }
-        await Log(company, countId, who, $"Recount asked: {string.Join(", ", picked.Select(b => b.BinId))}", ct);
+            await store.SaveBinAsync(company, countId, b, c);
+        }, ct);
+        await Log(company, countId, who, $"Recount asked: {string.Join(", ", picked.Take(20).Select(b => b.BinId))}{(picked.Count > 20 ? $" and {picked.Count - 20} more" : "")}", ct);
         await Tell(e => e.RecountAsync(v.Header, picked.Select(b => b.BinId).ToList(), ct));
         return CountResult.Ok(new { Bins = picked.Select(b => b.BinId).ToList(), AtLimit = atLimit });
     }
@@ -557,20 +554,46 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         if (v is null) return NotFound(countId);
         if (!Editable(v.State)) return Closed(v);
         var picked = v.Bins.Where(b => b.State is BinStates.Counted or BinStates.Empty).ToList();
-        foreach (var b in picked)
+        await Each(picked, async (b, c) =>
         {
             b.AcceptedVersion = b.Latest!.Number;
             b.State = BinStates.Accepted;
-            await store.SaveBinAsync(company, countId, b, ct);
-        }
+            await store.SaveBinAsync(company, countId, b, c);
+        }, ct);
         if (picked.Count > 0) await Log(company, countId, who, $"Accepted {picked.Count} bins", ct);
         return CountResult.Ok(new { Accepted = picked.Count });
     }
 
     // ---------- journal ----------
 
+    /// <summary>Table Storage calls of many bins at once, 32 at a time: one after another a 1000-bin count waits ~1000 round trips.</summary>
+    public static Task Each<T>(IEnumerable<T> items, Func<T, CancellationToken, ValueTask> work, CancellationToken ct) =>
+        Parallel.ForEachAsync(items, new ParallelOptions { MaxDegreeOfParallelism = 32, CancellationToken = ct }, work);
+
     private Func<CountBin, BinVersion, IReadOnlyList<CountLine>> LinesOf(string company, string countId, CancellationToken ct) =>
         (b, v) => store.GetLinesAsync(company, countId, b.BinId, v.Number, ct).GetAwaiter().GetResult();
+
+    /// <summary>The accepted lines of every bin, read together (a 1000-bin count is 1000 reads, not one after another).</summary>
+    private async Task<Func<CountBin, BinVersion, IReadOnlyList<CountLine>>> AcceptedLinesAsync(string company, string countId, IEnumerable<CountBin> bins, CancellationToken ct)
+    {
+        var want = bins.Where(b => !b.IsDeleted).Select(b => (b, v: b.Accepted ?? (b.State == BinStates.Accepted ? b.Latest : null)))
+            .Where(x => x.v is { Empty: false }).Select(x => (x.b.BinId, x.v!.Number)).Distinct().ToList();
+        var got = new System.Collections.Concurrent.ConcurrentDictionary<(string, int), IReadOnlyList<CountLine>>();
+        await Each(want, async (k, c) => got[k] = await store.GetLinesAsync(company, countId, k.BinId, k.Number, c), ct);
+        return (b, v) => got.TryGetValue((b.BinId, v.Number), out var l) ? l : [];
+    }
+
+    /// <summary>
+    /// What this count's journal holds: the accepted totals of its own bins per stock key. Other counts
+    /// are not compared - each journal carries whatever its own count found (user, 3 Dec 2026).
+    /// </summary>
+    public async Task<(CountView? View, Dictionary<string, (CountLine Key, decimal Quantity, List<string> Bins)> Totals)> JournalTotalsAsync(
+        string company, string countId, CancellationToken ct)
+    {
+        var v = await ViewAsync(company, countId, ct);
+        if (v is null) return (null, []);
+        return (v, CountRules.Totals(v.Bins, await AcceptedLinesAsync(company, countId, v.Bins, ct)));
+    }
 
     /// <summary>Items this count shares with other open counts of the store, with any decisions made.</summary>
     public async Task<(CountView? View, List<Overlap> Overlaps, Dictionary<string, (CountLine Key, decimal Quantity, List<string> Bins)> Totals)> OverlapsAsync(
@@ -605,46 +628,29 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
     }
 
     /// <summary>
-    /// Create journal: every bin accepted and every shared item decided, then the totals go to
-    /// D365FO. If D365FO can't be reached it is marked waiting and the timer sends it.
+    /// Create journal: every bin accepted, then this count's own totals go to D365FO. If D365FO can't
+    /// be reached it is marked waiting and the timer sends it.
     /// </summary>
     public async Task<CountResult> CreateJournalAsync(string company, string countId, Actor who, CancellationToken ct)
     {
-        var (v, overlaps, totals) = await OverlapsAsync(company, countId, ct);
+        var (v, totals) = await JournalTotalsAsync(company, countId, ct);
         if (v is null) return NotFound(countId);
-        if (v.State != CountStates.Accepted) return CountResult.No("NOT_ACCEPTED", "Every bin must have an accepted version first.");
-        var open = overlaps.Where(o => o.Decision.Length == 0).ToList();
-        if (open.Count > 0) return CountResult.No("OVERLAPS_UNDECIDED", $"{open.Count} item(s) were also counted in another open count. Decide each one first.", open);
-        var waiting = overlaps.Where(o => o.Decision == "Sum" && !o.OtherAccepted).ToList();
-        if (waiting.Count > 0) return CountResult.No("WAITING_FOR_OTHER", $"Add together waits for {string.Join(", ", waiting.Select(o => o.OtherCountId).Distinct())} to be accepted.", waiting);
-
+        if (v.Header.JournalId.Length > 0) return CountResult.Ok(new { JournalId = v.Header.JournalId, Lines = (int?)null });
+        if (v.State is not (CountStates.Accepted or CountStates.JournalWaiting)) return CountResult.No("NOT_ACCEPTED", "Every bin must have an accepted version first.");
         var h = v.Header;
         h.JournalRequested = true;
         await store.SaveCountAsync(h, ct);
-        // The other counts leave these items to this journal.
-        foreach (var g in overlaps.GroupBy(o => o.OtherCountId))
-        {
-            var other = await store.GetCountAsync(company, StoreOf(g.Key), g.Key, ct);
-            if (other is null) continue;
-            foreach (var o in g)
-            {
-                other.Overlaps.RemoveAll(d => d.StockKey == o.StockKey && d.OtherCountId == countId);
-                other.Overlaps.Add(new OverlapDecision { StockKey = o.StockKey, OtherCountId = countId, Decision = "InOther", DecidedBy = who.User, Decided = Now });
-            }
-            await store.SaveCountAsync(other, ct);
-            await Log(company, g.Key, who, $"{g.Count()} item(s) go in {countId}'s journal (decided there)", ct);
-        }
         await Log(company, countId, who, "Create journal asked", ct);
-        return await WriteJournalAsync(company, countId, new Actor(who.User, who.Where), ct, totals, overlaps);
+        return await WriteJournalAsync(company, countId, new Actor(who.User, who.Where), ct, totals);
     }
 
     private async Task<CountResult> WriteJournalAsync(string company, string countId, Actor who, CancellationToken ct,
-        Dictionary<string, (CountLine Key, decimal Quantity, List<string> Bins)>? totals = null, List<Overlap>? overlaps = null)
+        Dictionary<string, (CountLine Key, decimal Quantity, List<string> Bins)>? totals = null)
     {
-        if (totals is null) (_, overlaps, totals) = await OverlapsAsync(company, countId, ct);
+        if (totals is null) (_, totals) = await JournalTotalsAsync(company, countId, ct);
         var h = await store.GetCountAsync(company, StoreOf(countId), countId, ct);
         if (h is null) return NotFound(countId);
-        var lines = totals.Select(t => (t.Value.Key, CountRules.Decide(t.Value.Quantity, overlaps!.Where(o => o.StockKey == t.Key)))).ToList();
+        var lines = totals.Select(t => (t.Value.Key, t.Value.Quantity)).ToList();
         if (h.Type == CountTypes.Cycle) lines.AddRange(ZeroLines(h, await store.GetItemsAsync(company, countId, ct), lines.Select(l => l.Key)));
         string journalId, error;
         try
@@ -661,7 +667,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         await store.SaveCountAsync(h, ct);
         await Log(company, countId, who, journalId.Length > 0 ? $"Journal {journalId} written to D365FO ({lines.Count} lines)" : $"Journal not written: {error}", ct);
         return journalId.Length > 0
-            ? CountResult.Ok(new { JournalId = journalId, Lines = lines.Count })
+            ? CountResult.Ok(new { JournalId = journalId, Lines = (int?)lines.Count })
             : CountResult.No("JOURNAL_NOT_WRITTEN", error);
     }
 

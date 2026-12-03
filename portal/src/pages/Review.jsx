@@ -4,7 +4,7 @@ import { Chip, Confirm, LoadError, Loaded, LocTag, Pill, Round, roundName } from
 import { useLoad } from '../hooks.js'
 import { REVIEW_BIN_STATE, typeLabel, money, downloadXlsx, sortRows } from '../labels.js'
 
-/** POST /journal. Undecided overlaps open the overlap page; other refusals show the server's message. */
+/** POST /journal: this count's own accepted totals, one click (3 Dec 2026). Refusals show the server's message. */
 export async function createJournal({ company, id, go, say }) {
   try {
     const r = await api.journal(company, id)
@@ -13,7 +13,6 @@ export async function createJournal({ company, id, go, say }) {
     return true
   } catch (e) {
     if (e.status === 401) return false
-    if (e.errorCode === 'OVERLAPS_UNDECIDED') { say(e.message, true); go('overlap', { id }); return false }
     if (e.errorCode === 'JOURNAL_NOT_WRITTEN') { say(e.message, true); go('journal', { id }); return false }
     say(e.message, true)
     return false
