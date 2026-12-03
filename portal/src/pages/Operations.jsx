@@ -473,7 +473,7 @@ function CopiesCard({ company, run, items }) {
           const sum = (rs) => (rs.some((r) => r != null) ? rs.reduce((a, r) => a + (r || 0), 0) : null)
           const head = (id, name, note, count) => (
             <td className="grp" onClick={() => setOpen((o) => ({ ...o, [id]: !o[id] }))}>
-              <button type="button" className={`tw${open[id] ? ' on' : ''}`} aria-expanded={!!open[id]} aria-label={`${open[id] ? 'Hide' : 'Show'} the lists of ${name}`}>▶</button>
+              <button type="button" className={`tw${open[id] ? ' on' : ''}`} aria-expanded={!!open[id]} aria-label={`${open[id] ? 'Hide' : 'Show'} the lists of ${name}`}>{open[id] ? '▼' : '▶'}</button>
               <b>{name}</b><span className="pill">{count} lists</span><div className="note grpnote">{note}</div>
             </td>)
           const kids = (id, rows) => open[id] && rows.map(([name, n], i) => (

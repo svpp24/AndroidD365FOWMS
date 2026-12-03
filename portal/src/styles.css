@@ -515,8 +515,8 @@ tr.off td{color:#8d8d8d}
 .linkbtn{background:none;border:0;padding:4px 0;color:#0f62fe;font:inherit;font-size:13px;cursor:pointer}
 .linkbtn:hover{text-decoration:underline}
 .hhdata td.grp{cursor:pointer}
-.hhdata .tw{display:inline-flex;width:22px;height:22px;align-items:center;justify-content:center;margin-right:6px;border:0;background:none;color:#0f62fe;font-size:11px;cursor:pointer;transition:transform .15s;padding:0}
-.hhdata .tw.on{transform:rotate(90deg)}
+.hhdata .tw{display:inline-flex;width:22px;height:22px;align-items:center;justify-content:center;margin-right:6px;border:0;background:none;color:#0f62fe;font-size:11px;cursor:pointer;padding:0}
+
 .hhdata .pill{display:inline-block;margin-left:8px;font-size:12px;background:#e0e0e0;padding:1px 8px;border-radius:10px;color:#393939}
 .hhdata .grpnote{margin-left:28px}
 .hhdata tr.kid td{background:#fafafa;padding-top:8px;padding-bottom:8px}
