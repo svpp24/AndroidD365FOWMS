@@ -297,6 +297,7 @@ td .cid{font-size:14px;font-weight:600;color:var(--sec)}
 
 /* Bin versions */
 .ver{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px}
+.twist{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;border:0;background:none;color:var(--ink);font-size:16px;cursor:pointer;padding:0}button.twist:hover{background:var(--hover)}
 th.sortable{cursor:pointer;user-select:none}th.sortable:hover{background:var(--hover)}.sortmark{font-size:11px}
 .vgrid th,.vgrid td{white-space:nowrap}.vgrid th .note{white-space:normal;min-width:110px;font-weight:400}.vgrid .vcur{background:var(--sel)}.vgrid tfoot th{border-top:2px solid var(--line)}
 .vcard{border:1px solid var(--line);border-top:4px solid var(--grey);padding:12px;background:var(--page)}

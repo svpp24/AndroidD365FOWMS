@@ -167,6 +167,8 @@ function ItemsStep({ company, store, picked, setPicked, cats, setCats, say, back
   const [hits, setHits] = useState(null)
   const [pasted, setPasted] = useState('')
   const [catFilter, setCatFilter] = useState('')
+  // Collapse (user, 3 Dec 2026): the categories opened; null until the list loads - then the top level is open.
+  const [open, setOpen] = useState(null)
   const categories = useLoad(() => api.itemCategories(company, store), [company, store])
   const has = (id) => picked.some((p) => p.itemId === id)
   const addItems = (list) => setPicked((prev) => [...prev, ...list.filter((i) => !prev.some((p) => p.itemId === i.itemId))])
@@ -200,19 +202,37 @@ function ItemsStep({ company, store, picked, setPicked, cats, setCats, say, back
         <label className="mt block">Or paste item numbers (one per line, or separated by commas)<textarea rows="3" value={pasted} onChange={(e) => setPasted(e.target.value)} /></label>
         <button className="btn" onClick={lookup}>Add these items</button>
       </>)}
-      {mode === 'cats' && (<Loaded q={categories}>{(list) => (<>
-        <label className="field"><span>Filter</span><input value={catFilter} placeholder="e.g. Vitamins" onChange={(e) => setCatFilter(e.target.value)} /></label>
+      {mode === 'cats' && (<Loaded q={categories}>{(list) => {
+        const opened = open ?? new Set(list.filter((c) => !c.category.includes(' > ')).map((c) => c.category))
+        const parentOf = (path) => path.split(' > ').slice(0, -1).join(' > ')
+        const hasKids = (path) => list.some((c) => c.category.startsWith(path + ' > '))
+        // Shown when every ancestor is open; a filter shows every match.
+        const visible = (path) => { for (let p = parentOf(path); p; p = parentOf(p)) if (!opened.has(p)) return false; return true }
+        const flip = (path) => { const n = new Set(opened); if (n.has(path)) n.delete(path); else n.add(path); setOpen(n) }
+        return (<>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+          <label className="field grow"><span>Filter</span><input value={catFilter} placeholder="e.g. Vitamins" onChange={(e) => setCatFilter(e.target.value)} /></label>
+          <button className="btn" disabled={!!catFilter} onClick={() => setOpen(new Set(list.filter((c) => hasKids(c.category)).map((c) => c.category)))}>Expand all</button>
+          <button className="btn" disabled={!!catFilter} onClick={() => setOpen(new Set())}>Collapse all</button>
+        </div>
         <div className="scroll mt"><table><thead><tr><th>Category</th><th className="num">Items in {store}</th></tr></thead><tbody>
-          {list.filter((c) => !catFilter || c.category.toLowerCase().includes(catFilter.toLowerCase())).map((c) => {
+          {list.filter((c) => (catFilter ? c.category.toLowerCase().includes(catFilter.toLowerCase()) : visible(c.category))).map((c) => {
             const depth = c.category.split(' > ').length - 1
             const inParent = covered(c.category) && !cats.includes(c.category)
-            return <tr key={c.category}><td><label style={{ display: 'flex', gap: 8, alignItems: 'center', paddingLeft: depth * 20 }}>
+            const kids = hasKids(c.category)
+            const isOpen = catFilter || opened.has(c.category)
+            return <tr key={c.category}><td><div style={{ display: 'flex', gap: 8, alignItems: 'center', paddingLeft: depth * 24 }}>
+              {kids && !catFilter
+                ? <button className="twist" aria-expanded={!!isOpen} aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${shortName(c.category)}`} onClick={() => flip(c.category)}>{isOpen ? '▾' : '▸'}</button>
+                : <span className="twist" aria-hidden="true" />}
+              <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <input type="checkbox" checked={covered(c.category)} disabled={inParent} onChange={() => toggle(c.category)} />
-              <span>{shortName(c.category)}{inParent && <span className="note"> (in {cats.find((x) => c.category.startsWith(x + ' > '))})</span>}</span></label></td>
+              <span>{shortName(c.category)}{inParent && <span className="note"> (in {cats.find((x) => c.category.startsWith(x + ' > '))})</span>}</span></label></div></td>
               <td className="num">{c.items.toLocaleString()}</td></tr>
           })}
           {!list.length && <tr><td colSpan="2" className="empty">No categories in the item copy yet.</td></tr>}
-        </tbody></table></div></>)}</Loaded>)}
+        </tbody></table></div></>)
+      }}</Loaded>)}
 
       <h3>In this count</h3>
       {empty ? <span className="note">No items or categories chosen yet.</span> : (<div className="scroll"><table><thead><tr><th>Chosen</th><th>What</th><th /></tr></thead><tbody>
