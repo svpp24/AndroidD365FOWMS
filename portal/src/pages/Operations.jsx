@@ -368,7 +368,9 @@ export function DataInquiryPage({ company }) {
           {a.rows.map((r, n) => <tr key={n}>{a.columns.map((_, i) => {
             const v = r[i] ?? ''
             if (a.area === 'CATEGORIES' && i === 0) return <td key={i}><button className="link" onClick={() => openCategory(v)} title="Show its items">{v}</button></td>
-            return <td key={i} className={a.area === 'CATEGORIES' && i > 0 ? 'num' : i === 0 ? 'code' : ''}>{v === '' ? '—' : v}</td>
+            // Item numbers and barcodes never wrap (user, 3 Dec 2026).
+            const id = i === 0 || /^(item|barcode)/i.test(a.columns[i] || '')
+            return <td key={i} className={a.area === 'CATEGORIES' && i > 0 ? 'num' : `${i === 0 ? 'code' : ''} ${id ? 'iid' : ''}`}>{v === '' ? '—' : v}</td>
           })}</tr>)}
           {!a.rows.length && <tr><td colSpan={a.columns.length} className="empty">Nothing matches.</td></tr>}
         </tbody></table></div>
