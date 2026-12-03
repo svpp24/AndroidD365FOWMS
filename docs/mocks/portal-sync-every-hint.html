@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Sync every: time picker</title>
+<style>
+body{margin:0;font-family:"IBM Plex Sans","Segoe UI",sans-serif;background:#c6c6c6;color:#161616;padding:24px;display:flex;flex-direction:column;align-items:center;gap:18px}
+.card{width:1060px;background:#fff}.card header{padding:14px 18px;display:flex;gap:12px;align-items:baseline}.card h2{margin:0;font-weight:400;font-size:20px}
+.note{font-size:12px;color:#525252}
+table{width:100%;border-collapse:collapse;font-size:14px}th{background:#e0e0e0;text-align:left;padding:10px 12px;font-weight:600;white-space:nowrap}td{padding:10px 12px;border-bottom:1px solid #e0e0e0;vertical-align:middle}
+tr.off td{color:#8d8d8d}
+select{width:190px;height:40px;border:0;border-bottom:1px solid #8d8d8d;background:#f4f4f4;font:inherit;font-size:14px;padding:0 10px;color:#161616;cursor:pointer}
+select:focus{outline:2px solid #0f62fe;outline-offset:-2px}
+label.wifi{display:flex;gap:6px;align-items:center;font-size:12px;color:#525252;margin-top:6px;white-space:nowrap}
+.btn{display:inline-block;height:40px;line-height:40px;padding:0 18px;background:#ea6a12;color:#fff;cursor:pointer}
+.row{display:flex;gap:24px;width:1060px}
+.open{background:#fff;padding:14px 18px;flex:1}
+.open h3{margin:0 0 8px;font-size:14px;font-weight:600}
+.list{width:190px;box-shadow:0 2px 8px rgba(0,0,0,.25);font-size:14px}
+.list div{padding:9px 12px;border-bottom:1px solid #f4f4f4}.list div.on{background:#e0e0e0;font-weight:600}
+.notes{width:1060px;background:#fff;border-left:4px solid #0f62fe;padding:12px 16px;font-size:13px;line-height:1.55}
+</style></head><body>
+<p style="margin:0;font-weight:600">Data sync › Handheld data · Sync every and Full sync every as time pickers (try them)</p>
+
+<div class="card">
+  <header><h2>Handheld data</h2><span class="note">what the handhelds keep, and how often · times in your time zone</span></header>
+  <table>
+    <tr><th>Data</th><th>Sync every</th><th>Full sync every</th><th>Last sync</th><th>Next sync</th><th>Handhelds</th></tr>
+    <tr><td><b>Items and barcodes</b><div class="note">names, units, barcodes, categories</div></td>
+      <td><select class="every" data-v="120"></select></td>
+      <td><select class="full" data-v="24"></select><label class="wifi"><input type="checkbox" checked> Wi-Fi + charging</label></td>
+      <td>03/12 10:30</td><td>03/12 12:30</td><td>1 of 1 up to date</td></tr>
+    <tr><td><b>Store counts</b><div class="note">the store's open counts</div></td>
+      <td><select class="every" data-v="15"></select></td><td class="note">always whole</td>
+      <td>03/12 10:41</td><td>03/12 10:56</td><td>1 of 1 up to date</td></tr>
+    <tr class="off"><td><b>Vendors</b><div class="note">vendors and approved vendor rules</div></td>
+      <td><select class="every" data-v="360"></select></td><td class="note">always whole</td><td>—</td><td>Not sent</td><td>—</td></tr>
+    <tr class="off"><td><b>Open purchase orders</b><div class="note">for receiving offline</div></td>
+      <td><select class="every" data-v="30"></select></td><td class="note">always whole</td><td>—</td><td>Not sent</td><td>—</td></tr>
+    <tr class="off"><td><b>Open transfer orders</b><div class="note">for shipping and receiving offline</div></td>
+      <td><select class="every" data-v="90"></select></td><td class="note">always whole</td><td>—</td><td>Not sent</td><td>—</td></tr>
+  </table>
+  <div style="padding:12px 18px"><span class="btn">Save</span></div>
+</div>
+
+<div class="row">
+  <div class="open"><h3>Sync every, opened</h3><div class="list" id="l1"></div></div>
+  <div class="open"><h3>Full sync every (items), opened</h3><div class="list" id="l2"></div></div>
+</div>
+
+<div class="notes">
+  · Nothing under 15 minutes can be picked; "Only when asked" / "Off" replace typing 0.<br>
+  · A time saved before that is not on the list (Open transfer orders: 90 minutes) shows as itself, "1 hour 30 minutes", until changed.
+</div>
+
+<script>
+const EVERY = [0, 15, 30, 45, 60, 120, 180, 240, 360, 480, 720, 1440]
+const FULL = [0, 6, 12, 24, 48, 72, 168]
+const mins = (m) => m === 0 ? 'Only when asked' : m % 1440 === 0 ? (m === 1440 ? '1 day' : m / 1440 + ' days')
+  : m < 60 ? m + ' minutes' : (Math.floor(m / 60) + (m >= 120 ? ' hours' : ' hour')) + (m % 60 ? ' ' + (m % 60) + ' minutes' : '')
+const hrs = (h) => h === 0 ? 'Off' : h % 24 === 0 ? (h === 24 ? '1 day' : h / 24 + ' days') : h + ' hours'
+function fill(sel, list, name) {
+  const v = Number(sel.dataset.v)
+  const all = list.includes(v) ? list : [...list, v].sort((a, b) => a - b)
+  sel.innerHTML = all.map((x) => `<option value="${x}"${x === v ? ' selected' : ''}>${name(x)}</option>`).join('')
+}
+document.querySelectorAll('select.every').forEach((s) => fill(s, EVERY, mins))
+document.querySelectorAll('select.full').forEach((s) => fill(s, FULL, hrs))
+document.getElementById('l1').innerHTML = EVERY.map((x) => `<div class="${x === 15 ? 'on' : ''}">${mins(x)}</div>`).join('')
+document.getElementById('l2').innerHTML = FULL.map((x) => `<div class="${x === 24 ? 'on' : ''}">${hrs(x)}</div>`).join('')
+</script>
+</body></html>

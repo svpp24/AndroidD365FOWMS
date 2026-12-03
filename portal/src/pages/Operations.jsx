@@ -298,44 +298,108 @@ export function ItemSyncPage({ company, run }) {
 function HandheldDataCard({ company, run }) {
   const q = useLoad(() => api.handheldData(company).catch((e) => (e.status === 404 ? [] : Promise.reject(e))), [company], { refreshMs: 30000 })
   const [edit, setEdit] = useState({})
+  const [bad, setBad] = useState({})
   const list = q.data || []
   if (!list.length) return null
   const val = (r, k) => (edit[r.kind]?.[k] ?? r.setting[k])
-  const change = (r, k, v) => setEdit((e) => ({ ...e, [r.kind]: { ...e[r.kind], [k]: v } }))
-  const dirty = Object.keys(edit).length > 0
+  const change = (r, k, v) => setEdit((e) => {
+    const row = { ...e[r.kind], [k]: v }
+    Object.keys(row).forEach((x) => row[x] === r.setting[x] && delete row[x]) // back to what is saved: no change
+    const n = { ...e, [r.kind]: row }
+    if (!Object.keys(row).length) delete n[r.kind]
+    return n
+  })
+  const flag = (key, b) => setBad((x) => (!!x[key] === b ? x : { ...x, [key]: b }))
+  const changes = Object.values(edit).reduce((n, row) => n + Object.keys(row).length, 0)
+  const anyBad = Object.values(bad).some(Boolean)
   const save = async () => {
     const body = list.map((r) => ({ kind: r.kind, syncMinutes: Number(val(r, 'syncMinutes')), fullHours: Number(val(r, 'fullHours')), fullWifiCharging: !!val(r, 'fullWifiCharging') }))
     const ok = await run(() => api.saveHandheldData(company, body), 'Handheld data saved. Handhelds take it at their next check.')
-    if (ok !== undefined) { setEdit({}); q.reload() }
+    if (ok !== undefined) { setEdit({}); setBad({}); q.reload() }
   }
   const t = (s) => (s ? when(s) : '—')
   const next = (s) => (!s ? '—' : new Date(s) <= new Date() ? 'Due now' : when(s))
   return (
-    <div className="card"><header><h2>Handheld data</h2><span className="note">what the handhelds keep, and how often · times in your time zone</span></header>
-      <div className="scroll"><table><thead><tr>
-        <th>Data</th><th>Sync every (min)</th><th>Full sync every (h)</th><th>Last sync</th><th>Next sync</th><th>Handhelds</th></tr></thead><tbody>
+    <div className="card"><header><h2>Handheld data</h2><span className="note nowrap">what the handhelds keep, and how often · times in your time zone</span></header>
+      <div className="scroll"><table className="hhdata"><thead><tr>
+        <th>Data</th><th>Sync every</th><th>Full sync every</th><th>Last sync</th><th>Next sync</th><th>Handhelds</th></tr></thead><tbody>
         {list.map((r) => (
           <tr key={r.kind} className={r.used ? '' : 'off'}>
-            <td><b>{r.label}</b><div className="note">{r.detail}</div></td>
-            <td><input className="numin" type="number" min="0" aria-label={`${r.label}: sync every minutes`} value={val(r, 'syncMinutes')} onChange={(e) => change(r, 'syncMinutes', e.target.value)} /></td>
+            <td className="nowrap"><b>{r.label}</b><div className="note">{r.detail}</div></td>
+            <td><EveryPicker label={`${r.label}: sync every`} minutes value={Number(val(r, 'syncMinutes'))}
+              onChange={(v) => change(r, 'syncMinutes', v)} onBad={(b) => flag(r.kind + ':m', b)} /></td>
             <td>{r.hasFull ? <>
-              <input className="numin" type="number" min="0" aria-label={`${r.label}: full sync every hours`} value={val(r, 'fullHours')} onChange={(e) => change(r, 'fullHours', e.target.value)} />
-              <label className="note nowrap" style={{ display: 'block', marginTop: 4 }}><input type="checkbox" checked={!!val(r, 'fullWifiCharging')} onChange={(e) => change(r, 'fullWifiCharging', e.target.checked)} /> Wi-Fi + charging</label>
-            </> : <span className="note">always whole</span>}</td>
+              <EveryPicker label={`${r.label}: full sync every`} value={Number(val(r, 'fullHours'))}
+                onChange={(v) => change(r, 'fullHours', v)} onBad={(b) => flag(r.kind + ':h', b)} />
+              <label className="note nowrap" style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 6 }}><input type="checkbox" checked={!!val(r, 'fullWifiCharging')} onChange={(e) => change(r, 'fullWifiCharging', e.target.checked)} /> Wi-Fi + charging</label>
+            </> : <span className="note nowrap">always whole</span>}</td>
             <td className="nowrap">{r.used ? t(r.lastSyncUtc) : '—'}{r.used && r.hasFull && r.lastFullUtc && <div className="note">full {t(r.lastFullUtc)}</div>}</td>
             <td className="nowrap">{r.used ? next(r.nextSyncUtc) : 'Not sent'}{r.used && r.hasFull && r.nextFullUtc && <div className="note">full {next(r.nextFullUtc)}</div>}</td>
-            <td>{!r.used ? '—' : !r.devices ? <span className="note">none reported yet</span>
+            <td className="nowrap">{!r.used ? '—' : !r.devices ? <span className="note">none reported yet</span>
               : <><span className={`ltag ${r.behind.length ? 'lwarn' : 'lok'}`}>{r.behind.length ? `${r.behind.length} of ${r.devices} behind` : `${r.devices} of ${r.devices} up to date`}</span>
                 {r.behind.map((b) => <div key={b.deviceId} className="note">{b.name}: {b.lastUtc ? when(b.lastUtc) : 'never'}</div>)}</>}</td>
           </tr>
         ))}
       </tbody></table></div>
-      <div className="pad row gap">
-        <button className="btn p" disabled={!dirty} onClick={save}>Save</button>
-        <span className="note">Last sync: the oldest of the handhelds seen in the last 7 days. Next sync: the soonest due. 0 switches periodic sync off; sync every is 15 minutes or more.</span>
+      <div className="pad" style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+        <button className="btn p" disabled={!changes || anyBad} onClick={save}>Save</button>
+        {changes > 0 && <span className="note nowrap" style={{ color: '#8e6a00' }}>{changes} change{changes > 1 ? 's' : ''} not saved</span>}
+        <span className="note">Last sync: the oldest of the handhelds seen in the last 7 days. Next sync: the soonest due.</span>
       </div>
     </div>
   )
+}
+
+// Sync every in minutes, full sync every in hours: the usual times as buttons, Custom for the rest.
+const EVERY_MIN = [15, 30, 60, 120, 360, 1440]
+const EVERY_FULL_H = [0, 12, 24, 72, 168]
+const durationWords = (m) => {
+  const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mi = m % 60
+  return [d && `${d} day${d > 1 ? 's' : ''}`, h && `${h} hour${h > 1 ? 's' : ''}`, mi && `${mi} minute${mi > 1 ? 's' : ''}`].filter(Boolean).join(' ')
+}
+const chipText = (m) => (m === 0 ? 'Off' : m % 1440 === 0 ? `${m / 1440}d` : m % 60 === 0 ? `${m / 60}h` : `${m}m`)
+const UNIT_MIN = { minutes: 1, hours: 60, days: 1440 }
+
+/**
+ * Handheld data's time picker (user, 3 Dec 2026, mock C): buttons for the usual times and Custom - a
+ * number and a unit, the time in words under it. Sync every: 15 minutes to 7 days. Full sync every:
+ * Off or 1 hour to 30 days. A custom time matching a button lights the button.
+ */
+function EveryPicker({ value, minutes = false, onChange, onBad, label }) {
+  const toM = (v) => (minutes ? v : v * 60)
+  const fromM = (m) => (minutes ? m : m / 60)
+  const presets = (minutes ? EVERY_MIN : EVERY_FULL_H).map(toM)
+  const cur = toM(value)
+  const [custom, setCustom] = useState(() => !presets.includes(cur))
+  const start = () => (cur && cur % 1440 === 0 ? ['days', cur / 1440] : cur && cur % 60 === 0 ? ['hours', cur / 60] : [minutes ? 'minutes' : 'hours', minutes ? cur : cur / 60])
+  const [box, setBox] = useState(() => { const [u, n] = start(); return { unit: u, num: String(n) } })
+  const lo = minutes ? 15 : 60, hi = minutes ? 7 * 1440 : 30 * 1440
+  const typed = Number(box.num) * UNIT_MIN[box.unit]
+  const why = !custom ? '' : !(Number(box.num) > 0) ? 'Enter a number.' : typed < lo ? `At least ${durationWords(lo)}.` : typed > hi ? `At most ${durationWords(hi)}.`
+    : !minutes && typed % 60 ? 'Whole hours only.' : ''
+  useEffect(() => { onBad(!!why) }, [why])
+  const pick = (m) => { setCustom(false); onChange(fromM(m)) }
+  const type = (b) => {
+    setBox(b)
+    const m = Number(b.num) * UNIT_MIN[b.unit]
+    if (Number(b.num) > 0 && presets.includes(m)) { pick(m); return }
+    if (Number(b.num) > 0 && m >= lo && m <= hi && (minutes || m % 60 === 0)) onChange(fromM(m))
+  }
+  const openCustom = () => { const [u, n] = start(); setBox({ unit: u, num: String(n) }); setCustom(true) }
+  return (<div className="every">
+    <div className="chips" role="group" aria-label={label}>
+      {presets.map((p) => <button key={p} type="button" className={!custom && p === cur ? 'on' : ''} onClick={() => pick(p)}>{chipText(p)}</button>)}
+      <button type="button" className={custom ? 'on' : ''} onClick={openCustom}>Custom</button>
+    </div>
+    {custom && <div className={`custom${why ? ' bad' : ''}`}>
+      <input type="number" min="1" aria-label={`${label}: number`} value={box.num} onChange={(e) => type({ ...box, num: e.target.value })} />
+      <select aria-label={`${label}: unit`} value={box.unit} onChange={(e) => type({ ...box, unit: e.target.value })}>
+        {(minutes ? ['minutes', 'hours', 'days'] : ['hours', 'days']).map((u) => <option key={u}>{u}</option>)}
+      </select>
+    </div>}
+    {why ? <div className="everr">{why}</div>
+      : <div className="note nowrap">{(custom ? typed : cur) === 0 ? (minutes ? 'Only when asked' : 'No scheduled full sync') : <>Every <b>{durationWords(custom ? typed : cur)}</b></>}</div>}
+  </div>)
 }
 
 /**

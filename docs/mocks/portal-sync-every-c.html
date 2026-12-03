@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Handheld data: quick choices + Custom (C)</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"IBM Plex Sans","Segoe UI",sans-serif;background:#f4f4f4;color:#161616;font-size:14px}
+.top{height:48px;background:#161616;color:#fff;display:flex;align-items:center;gap:14px;padding:0 16px}
+.logo{width:28px;height:28px;background:#00203e;border-bottom:4px solid #00a5a4}
+.top b{font-weight:600}.top .sp{flex:1}.top .co{font-size:13px;color:#c6c6c6}
+.shell{display:flex;min-height:calc(100vh - 48px)}
+nav{width:240px;background:#fff;border-right:1px solid #e0e0e0;padding-top:12px}
+nav .g{font-size:12px;color:#6f6f6f;padding:14px 16px 4px;letter-spacing:.3px}
+nav a{display:block;padding:9px 16px;color:#161616;text-decoration:none;border-left:3px solid transparent}
+nav a.on{background:#e0e0e0;border-left-color:#0f62fe;font-weight:600}
+main{flex:1;padding:20px 32px 40px;min-width:0}
+.cap{font-size:13px;color:#525252}h1{font-weight:300;font-size:32px;margin:4px 0 18px}
+.card{background:#fff;margin-bottom:16px}.card header{padding:14px 18px;display:flex;gap:12px;align-items:baseline}.card h2{margin:0;font-weight:400;font-size:20px}
+.note{font-size:12px;color:#525252}
+table{width:100%;border-collapse:collapse}th{background:#e0e0e0;text-align:left;padding:10px 12px;font-weight:600;white-space:nowrap}td{padding:12px;border-bottom:1px solid #e0e0e0;vertical-align:top}
+tr.off td{color:#8d8d8d}
+.chips{display:flex;border:1px solid #8d8d8d;width:max-content;background:#fff}
+.chips button{border:0;border-right:1px solid #8d8d8d;background:#fff;height:34px;padding:0 11px;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap;color:#161616}
+.chips button:last-child{border-right:0}.chips button.on{background:#00203e;color:#fff}
+.chips button:hover:not(.on){background:#e8e8e8}
+.custom{display:flex;gap:8px;align-items:center;margin-top:8px;white-space:nowrap}
+.custom input{width:76px;height:34px;border:0;border-bottom:1px solid #8d8d8d;background:#f4f4f4;font:inherit;padding:0 8px}
+.custom select{height:34px;border:0;border-bottom:1px solid #8d8d8d;background:#f4f4f4;font:inherit;padding:0 6px}
+.custom input:focus,.custom select:focus{outline:2px solid #0f62fe;outline-offset:-2px}
+.custom.bad input{outline:2px solid #da1e28;outline-offset:-2px}
+.say{font-size:13px;color:#525252;margin-top:4px}.say b{color:#161616}.err{font-size:12px;color:#da1e28;margin-top:4px}
+.wifi{display:flex;gap:6px;align-items:center;font-size:12px;color:#525252;margin-top:8px}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:12px;white-space:nowrap}.ok{background:#a7f0ba;color:#0e6027}
+.foot{padding:12px 18px;display:flex;gap:14px;align-items:center}
+.btn{height:40px;padding:0 20px;border:0;background:#ea6a12;color:#fff;font:inherit;cursor:pointer}.btn:disabled{background:#c6c6c6;color:#8d8d8d;cursor:default}
+.dirty{font-size:12px;color:#8e6a00}
+.howto{background:#fff;border-left:4px solid #0f62fe;padding:12px 16px;font-size:13px;line-height:1.6}
+</style></head><body>
+<div class="top"><div class="logo"></div><b>Inventory hub</b><span class="sp"></span><span class="co">BSP · admin</span></div>
+<div class="shell">
+<nav>
+  <div class="g">COUNTS</div><a>Counts</a><a>Counters</a>
+  <div class="g">DEVICES</div><a>Devices</a><a>Device health</a><a class="on">Data sync</a><a>Data inquiry</a>
+  <div class="g">ADMIN</div><a>Users</a><a>Menus</a><a>Module switches</a><a>Failed postings</a>
+</nav>
+<main>
+  <div class="cap">BSP · devices</div>
+  <h1>Data sync</h1>
+
+  <div class="card"><header><h2>Handheld data</h2><span class="note">what the handhelds keep, and how often · times in your time zone</span></header>
+    <table>
+      <tr><th>Data</th><th>Sync every</th><th>Full sync every</th><th>Last sync</th><th>Next sync</th><th>Handhelds</th></tr>
+      <tr><td><b>Items and barcodes</b><div class="note">names, units, barcodes, categories</div></td>
+        <td class="pick" data-kind="m" data-v="120"></td>
+        <td><div class="pick" data-kind="h" data-v="24"></div><label class="wifi"><input type="checkbox" checked> Wi-Fi + charging</label></td>
+        <td>03/12 10:30<div class="note">full 02/12 23:10</div></td><td>03/12 12:30<div class="note">full 03/12 23:10</div></td><td><span class="tag ok">1 of 1 up to date</span></td></tr>
+      <tr><td><b>Store counts</b><div class="note">the store's open counts</div></td>
+        <td class="pick" data-kind="m" data-v="15"></td><td class="note">always whole</td>
+        <td>03/12 10:41</td><td>03/12 10:56</td><td><span class="tag ok">1 of 1 up to date</span></td></tr>
+      <tr class="off"><td><b>Vendors</b><div class="note">vendors and approved vendor rules</div></td>
+        <td class="pick" data-kind="m" data-v="360"></td><td class="note">always whole</td><td>—</td><td>Not sent</td><td>—</td></tr>
+      <tr class="off"><td><b>Open purchase orders</b><div class="note">for receiving offline</div></td>
+        <td class="pick" data-kind="m" data-v="90"></td><td class="note">always whole</td><td>—</td><td>Not sent</td><td>—</td></tr>
+      <tr class="off"><td><b>Open transfer orders</b><div class="note">for shipping and receiving offline</div></td>
+        <td class="pick" data-kind="m" data-v="30"></td><td class="note">always whole</td><td>—</td><td>Not sent</td><td>—</td></tr>
+    </table>
+    <div class="foot"><button class="btn" id="save" disabled>Save</button><span class="dirty" id="dirty"></span>
+      <span class="note">Last sync: the oldest of the handhelds seen in the last 7 days. Next sync: the soonest due.</span></div>
+  </div>
+
+  <div class="howto"><b>How Custom works</b> (try it above)<br>
+    1. Click <b>Custom</b>: a number box and a unit (minutes / hours / days) open under the buttons, filled with the current time.<br>
+    2. Type a number and pick the unit: the line under it says the time in words, e.g. <i>Every 1 hour 30 minutes</i>.<br>
+    3. A custom time that matches a button (e.g. 2 hours) lights that button and the box closes.<br>
+    4. Under 15 minutes, or more than 7 days (30 days for full sync): the box turns red, the reason shows, and Save stays off.<br>
+    5. A time saved earlier that is not a button (Open purchase orders: 90 minutes) opens with Custom already on.<br>
+    6. Any change turns on Save and says how many rows changed.
+  </div>
+</main></div>
+
+<script>
+const UNITS = { m: { min: 15, max: 7 * 1440, presets: [15, 30, 60, 120, 360, 1440], zero: 'Off' }, h: { min: 1, max: 720, presets: [0, 12, 24, 72, 168], zero: 'Off' } }
+const changed = new Set()
+const words = (m) => {
+  if (m === 0) return null
+  const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mi = m % 60
+  return [d && `${d} day${d > 1 ? 's' : ''}`, h && `${h} hour${h > 1 ? 's' : ''}`, mi && `${mi} minute${mi > 1 ? 's' : ''}`].filter(Boolean).join(' ')
+}
+const chip = (m) => (m === 0 ? 'Off' : m % 1440 === 0 ? m / 1440 + 'd' : m % 60 === 0 ? m / 60 + 'h' : m + 'm')
+function picker(el) {
+  const kind = el.dataset.kind, u = UNITS[kind]
+  // everything in minutes inside; full sync keeps hours outside
+  const toM = (v) => (kind === 'h' ? v * 60 : v)
+  const orig = toM(+el.dataset.v)
+  const presets = u.presets.map(toM)
+  let cur = orig, custom = !presets.includes(orig), num = null, unit = null
+  const draw = () => {
+    if (num === null) { // the box starts from the current time, in its biggest whole unit
+      unit = cur % 1440 === 0 && cur ? 'days' : cur % 60 === 0 && cur ? 'hours' : 'minutes'
+      num = unit === 'days' ? cur / 1440 : unit === 'hours' ? cur / 60 : cur
+    }
+    const m = custom ? num * (unit === 'days' ? 1440 : unit === 'hours' ? 60 : 1) : cur
+    const lo = toM(u.min), hi = toM(u.max)
+    const bad = custom && (!(num > 0) || m < lo || m > hi)
+    const why = !(num > 0) ? 'Enter a number.' : m < lo ? `At least ${words(lo)}.` : m > hi ? `At most ${words(hi)}.` : ''
+    el.innerHTML = `<div class="chips">${presets.map((p) => `<button class="${!custom && p === cur ? 'on' : ''}" data-p="${p}">${chip(p)}</button>`).join('')}<button class="${custom ? 'on' : ''}" data-p="c">Custom</button></div>`
+      + (custom ? `<div class="custom${bad ? ' bad' : ''}"><input type="number" min="1" value="${num ?? ''}"><select>${(kind === 'h' ? ['hours', 'days'] : ['minutes', 'hours', 'days']).map((x) => `<option${x === unit ? ' selected' : ''}>${x}</option>`).join('')}</select></div>` : '')
+      + (bad ? `<div class="err">${why}</div>` : `<div class="say">${m === 0 ? (kind === 'h' ? 'No scheduled full sync' : 'Only when asked') : `Every <b>${words(m)}</b>`}</div>`)
+    el.querySelectorAll('button').forEach((b) => (b.onclick = () => {
+      if (b.dataset.p === 'c') { custom = true; num = null } else { custom = false; cur = +b.dataset.p; num = null }
+      draw(); mark(m)
+    }))
+    const inp = el.querySelector('input'), sel = el.querySelector('select')
+    if (inp) {
+      inp.oninput = () => { num = inp.value === '' ? NaN : +inp.value; settle() }
+      sel.onchange = () => { unit = sel.value; settle() }
+    }
+    const settle = () => {
+      const v = num * (unit === 'days' ? 1440 : unit === 'hours' ? 60 : 1)
+      if (num > 0 && presets.includes(v)) { custom = false; cur = v; num = null; draw(); mark(v); return } // matches a button
+      cur = v; draw(); el.querySelector('input')?.focus(); mark(v)
+    }
+    el._bad = bad
+  }
+  const mark = () => {
+    const now = custom ? num * (unit === 'days' ? 1440 : unit === 'hours' ? 60 : 1) : cur
+    if (now !== orig) changed.add(el); else changed.delete(el)
+    const anyBad = [...document.querySelectorAll('.pick')].some((p) => p._bad)
+    document.getElementById('save').disabled = !changed.size || anyBad
+    document.getElementById('dirty').textContent = changed.size ? `${changed.size} change${changed.size > 1 ? 's' : ''} not saved` : ''
+  }
+  draw()
+}
+document.querySelectorAll('.pick').forEach(picker)
+</script>
+</body></html>
