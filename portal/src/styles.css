@@ -235,7 +235,7 @@ td .cid{font-size:14px;font-weight:600;color:var(--sec)}
 .pos{color:var(--greentext);font-weight:600}
 
 /* Status tags (Carbon pills) */
-.st{display:inline-flex;align-items:center;min-height:24px;padding:2px 8px;border-radius:12px;font-size:12px;line-height:16px;letter-spacing:.32px;background:var(--greybg);color:var(--greytext);vertical-align:middle}
+.st{white-space:nowrap;display:inline-flex;align-items:center;min-height:24px;padding:2px 8px;border-radius:12px;font-size:12px;line-height:16px;letter-spacing:.32px;background:var(--greybg);color:var(--greytext);vertical-align:middle}
 .st.teal{background:var(--tealbg);color:var(--tealtext)}
 .st.amber{background:var(--warnbg);color:var(--warntext)}
 .st.violet{background:var(--violetbg);color:var(--violettext)}
@@ -528,3 +528,4 @@ tr.off td{color:#8d8d8d}
 .locitems .bins{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .locitems td{vertical-align:top}
 .mt4{margin-top:4px}
+.nowrap-h th{white-space:nowrap}

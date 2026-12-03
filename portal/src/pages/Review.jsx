@@ -81,7 +81,7 @@ export default function Review({ company, route, go, say, run }) {
           <button className="btn o" disabled={busy || st !== 'Accepted'} onClick={journal}>Create journal</button>
           <button className="btn" disabled={!live.some((b) => latestOf(b))} onClick={() => go('locitems', { id: c.countId })}>Items by location</button>
           <button className="btn" disabled={!live.length} onClick={exportBins}>Export to Excel</button></header>
-          <div className="scroll"><table><thead><tr><th /><Th col="bin">Bin</Th><Th col="version">Round</Th><th>Recounts</th><Th col="by">Counted by</Th><Th col="lines" className="num">Lines</Th><Th col="qty" className="num">Qty</Th><Th col="varLines" className="num">Lines with variance</Th><Th col="value" className="num">Value</Th><Th col="varValue" className="num">Variance value</Th><Th col="status">Status</Th><th /></tr></thead><tbody>
+          <div className="scroll"><table className="nowrap-h"><thead><tr><th /><Th col="bin">Bin</Th><Th col="version">Round</Th><th>Recounts</th><Th col="by">Counted by</Th><Th col="lines" className="num">Lines</Th><Th col="qty" className="num">Qty</Th><Th col="varLines" className="num">Lines with variance</Th><Th col="value" className="num">Value</Th><Th col="varValue" className="num">Variance value</Th><Th col="status">Status</Th><th /></tr></thead><tbody>
             {sorted.map((b) => {
               const v = b.versions?.length ? b.versions[b.versions.length - 1] : null
               const can = CAN_PICK.includes(b.state)
