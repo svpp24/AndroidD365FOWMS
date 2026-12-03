@@ -447,11 +447,11 @@ function CopiesCard({ company, run, items }) {
   const t = (s) => (s ? when(s) : '—')
   const next = (s) => (!s ? 'Off' : new Date(s) <= new Date() ? 'Due now' : when(s))
   return (
-    <div className="card"><header><h2>Data kept in the middleware</h2><span className="note">kept in the middleware · times in your time zone</span></header>
-      {items && <div className="grptools">
-        <button type="button" className="linkbtn" onClick={() => setOpen({ items: true, masters: true })}>Expand all</button>
-        <button type="button" className="linkbtn" onClick={() => setOpen({})}>Collapse all</button>
-      </div>}
+    <div className="card"><header><h2>Data kept in the middleware</h2><span className="note">times in your time zone</span>
+        {items && <span className="hdrend acts">
+          <button type="button" className="btn sm" onClick={() => setOpen({ items: true, masters: true })}>Expand all</button>
+          <button type="button" className="btn sm" onClick={() => setOpen({})}>Collapse all</button>
+        </span>}</header>
       <div className="scroll"><table className="hhdata"><thead><tr>
         <th>List</th><th className="num">Lines</th><th>Last sync</th><th>Next sync</th>
         <th>Sync every</th><th>Full sync every</th><th /></tr></thead><tbody>
@@ -472,10 +472,11 @@ function CopiesCard({ company, run, items }) {
           const lines = (n) => (n != null ? n.toLocaleString() : '—')
           const sum = (rs) => (rs.some((r) => r != null) ? rs.reduce((a, r) => a + (r || 0), 0) : null)
           const head = (id, name, note, count) => (
-            <td className="grp" onClick={() => setOpen((o) => ({ ...o, [id]: !o[id] }))}>
-              <button type="button" className={`tw${open[id] ? ' on' : ''}`} aria-expanded={!!open[id]} aria-label={`${open[id] ? 'Hide' : 'Show'} the lists of ${name}`}>{open[id] ? '▼' : '▶'}</button>
-              <b>{name}</b><span className="pill">{count} lists</span><div className="note grpnote">{note}</div>
-            </td>)
+            <td><div className="grp">
+              <button type="button" className="twist" aria-expanded={!!open[id]} aria-label={`${open[id] ? 'Collapse' : 'Expand'} ${name}`}
+                onClick={() => setOpen((o) => ({ ...o, [id]: !o[id] }))}>{open[id] ? '▾' : '▸'}</button>
+              <div><b>{name}</b><div className="note">{note} · {count} lists</div></div>
+            </div></td>)
           const kids = (id, rows) => open[id] && rows.map(([name, n], i) => (
             <tr key={id + ':' + name} className={`kid${i === rows.length - 1 ? ' last' : ''}`}>
               <td>{name}</td><td className="num">{lines(n)}</td><td colSpan={5} />

@@ -510,17 +510,6 @@ tr.off td{color:#8d8d8d}
 .hhdata th{white-space:nowrap}
 .hhdata td{white-space:nowrap}
 
-/* Data kept in the middleware: groups with their lists as children (user, 3 Dec 2026) */
-.grptools{display:flex;gap:16px;padding:0 18px 8px}
-.linkbtn{background:none;border:0;padding:4px 0;color:#0f62fe;font:inherit;font-size:13px;cursor:pointer}
-.linkbtn:hover{text-decoration:underline}
-.hhdata td.grp{cursor:pointer}
-.hhdata .tw{display:inline-flex;width:22px;height:22px;align-items:center;justify-content:center;margin-right:6px;border:0;background:none;color:#0f62fe;font-size:11px;cursor:pointer;padding:0}
-
-.hhdata .pill{display:inline-block;margin-left:8px;font-size:12px;background:#e0e0e0;padding:1px 8px;border-radius:10px;color:#393939}
-.hhdata .grpnote{margin-left:28px}
-.hhdata tr.kid td{background:#fafafa;padding-top:8px;padding-bottom:8px}
-.hhdata tr.kid td:first-child{padding-left:52px;position:relative}
-.hhdata tr.kid td:first-child::before{content:"";position:absolute;left:23px;top:0;bottom:0;border-left:1px solid #c6c6c6}
-.hhdata tr.kid td:first-child::after{content:"";position:absolute;left:23px;top:50%;width:18px;border-top:1px solid #c6c6c6}
-.hhdata tr.kid.last td:first-child::before{bottom:50%}
+/* Data kept in the middleware: groups with their lists as children (user, 3 Dec 2026) - the category tree's twist */
+.hhdata .grp{display:flex;gap:8px;align-items:flex-start}
+.hhdata tr.kid td:first-child{padding-left:52px}
