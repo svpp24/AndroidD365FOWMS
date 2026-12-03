@@ -365,10 +365,10 @@ const UNIT_MIN = { minutes: 1, hours: 60, days: 1440 }
  * number and a unit, the time in words under it. Sync every: 15 minutes to 7 days. Full sync every:
  * Off or 1 hour to 30 days. A custom time matching a button lights the button.
  */
-function EveryPicker({ value, minutes = false, onChange, onBad, label }) {
+function EveryPicker({ value, minutes = false, off = false, zeroText, onChange, onBad, label }) {
   const toM = (v) => (minutes ? v : v * 60)
   const fromM = (m) => (minutes ? m : m / 60)
-  const presets = (minutes ? EVERY_MIN : EVERY_FULL_H).map(toM)
+  const presets = (minutes ? (off ? [0, ...EVERY_MIN] : EVERY_MIN) : EVERY_FULL_H).map(toM)
   const cur = toM(value)
   const [custom, setCustom] = useState(() => !presets.includes(cur))
   const start = () => (cur && cur % 1440 === 0 ? ['days', cur / 1440] : cur && cur % 60 === 0 ? ['hours', cur / 60] : [minutes ? 'minutes' : 'hours', minutes ? cur : cur / 60])
@@ -398,7 +398,7 @@ function EveryPicker({ value, minutes = false, onChange, onBad, label }) {
       </select>
     </div>}
     {why ? <div className="everr">{why}</div>
-      : <div className="note nowrap">{(custom ? typed : cur) === 0 ? (minutes ? 'Only when asked' : 'No scheduled full sync') : <>Every <b>{durationWords(custom ? typed : cur)}</b></>}</div>}
+      : <div className="note nowrap">{(custom ? typed : cur) === 0 ? (zeroText || (minutes ? 'Only when asked' : 'No scheduled full sync')) : <>Every <b>{durationWords(custom ? typed : cur)}</b></>}</div>}
   </div>)
 }
 
@@ -411,6 +411,7 @@ function CopiesCard({ company, run, items }) {
   const q = useLoad(() => api.copies(company).catch((e) => (e.status === 404 ? [] : Promise.reject(e))), [company], { refreshMs: 15000 })
   const [edit, setEdit] = useState({})
   const [busy, setBusy] = useState('')
+  const [copyBad, setCopyBad] = useState({})
   const list = q.data || []
   if (!list.length) return null
   const sync = async (set, full) => {
@@ -419,7 +420,15 @@ function CopiesCard({ company, run, items }) {
     setBusy(''); q.reload()
   }
   const val = (c, k) => (edit[c.set]?.[k] ?? String(c.schedule[k]))
-  const change = (c, k, v) => setEdit((e) => ({ ...e, [c.set]: { ...e[c.set], [k]: v } }))
+  // Back to the saved time: no change, no Save.
+  const change = (c, k, v) => setEdit((e) => {
+    const row = { ...e[c.set], [k]: v }
+    if (v === String(c.schedule[k])) delete row[k]
+    const n = { ...e, [c.set]: row }
+    if (!Object.keys(row).length) delete n[c.set]
+    return n
+  })
+  const flagCopy = (c, k, b) => setCopyBad((x) => (!!x[c.set + k] === b ? x : { ...x, [c.set + k]: b }))
   const save = async (c) => {
     const ok = await run(() => api.saveCopySchedule(company, c.set, Number(val(c, 'syncMinutes')), Number(val(c, 'fullHours'))), `${c.label}: schedule saved.`)
     if (ok !== undefined) { setEdit((e) => { const n = { ...e }; delete n[c.set]; return n }); q.reload() }
@@ -428,9 +437,9 @@ function CopiesCard({ company, run, items }) {
   const next = (s) => (!s ? 'Off' : new Date(s) <= new Date() ? 'Due now' : when(s))
   return (
     <div className="card"><header><h2>Data kept in the middleware</h2><span className="note">kept in the middleware · times in your time zone</span></header>
-      <div className="scroll"><table><thead><tr>
-        <th>List</th><th className="num">Lines</th><th>Last sync</th><th>Last full sync</th><th>Next sync</th><th>Next full sync</th>
-        <th>Sync every (min)</th><th>Full sync every (h)</th><th /></tr></thead><tbody>
+      <div className="scroll"><table className="hhdata"><thead><tr>
+        <th>List</th><th className="num">Lines</th><th>Last sync</th><th>Next sync</th>
+        <th>Sync every</th><th>Full sync every</th><th /></tr></thead><tbody>
         {items && (() => {
           // Every list the item read takes from D365FO, one row each (user, 3 Dec 2026): read together -
           // changes nightly at the read hour, a full read every N days - so they share times and buttons.
@@ -446,10 +455,10 @@ function CopiesCard({ company, run, items }) {
               <tr key={'item:' + l.area}>
                 <td><b>{kindName(l.area)}</b><div className="note">item read</div></td>
                 <td className="num">{l.rows != null ? l.rows.toLocaleString() : '—'}</td>
-                <td>{items.running ? 'Running…' : t(ic?.lastIncremental || (ic?.builtAtUtc ? ic.builtAtUtc + 'Z' : ''))}</td><td>{t(ic?.lastFull)}</td>
-                <td>{next(nextRead)}</td><td>{next(nextFull)}</td>
-                <td className="note">daily at {String(hour).padStart(2, '0')}:00 UTC</td>
-                <td className="note">{items.schedule.fullReadDays * 24}</td>
+                <td>{items.running ? 'Running…' : t(ic?.lastIncremental || (ic?.builtAtUtc ? ic.builtAtUtc + 'Z' : ''))}<div className="note">full {t(ic?.lastFull)}</div></td>
+                <td>{next(nextRead)}<div className="note">full {next(nextFull)}</div></td>
+                <td className="nowrap">Daily at {String(hour).padStart(2, '0')}:00 UTC<div className="note">set in the middleware</div></td>
+                <td className="nowrap">Every {durationWords(items.schedule.fullReadDays * 1440)}</td>
                 <td className="nowrap">
                   <button className="btn sm" disabled={items.running} onClick={() => items.syncNow('incremental')}>Sync</button>
                   <button className="btn sm" disabled={items.running} onClick={() => items.syncNow('full')}>Full sync</button>
@@ -458,28 +467,30 @@ function CopiesCard({ company, run, items }) {
             ))}
             {[['Item warehouses', null], ['Vendors', ms?.vendors ?? null], ['Approved vendor rules', null], ['Return reasons and actions', null]].map(([label, rows]) => (
               <tr key={'m:' + label}>
-                <td><b>{label}</b><div className="note">read with the item reads, at most hourly</div></td>
+                <td><b>{label}</b><div className="note">read with the items</div></td>
                 <td className="num">{rows != null ? rows.toLocaleString() : '—'}</td>
-                <td>{t(ms?.checkedUtc)}</td><td className="note">always whole</td>
-                <td>{next(msNext)}</td><td>—</td>
-                <td className="note">{ms?.everyMinutes ?? 60}</td><td>—</td><td />
+                <td>{t(ms?.checkedUtc)}<div className="note">always whole</div></td>
+                <td>{next(msNext)}</td>
+                <td className="nowrap">At most every {durationWords(ms?.everyMinutes ?? 60)}<div className="note">with the item reads</div></td><td>—</td><td />
               </tr>
             ))}
           </>)
         })()}
         {list.map((c) => {
-          const dirty = !!edit[c.set]
+          const dirty = !!edit[c.set] && Object.keys(edit[c.set]).some((k) => k !== 'bad')
           return (
             <tr key={c.set}>
               <td><b>{c.label}</b>{c.company === 'ALL' && <div className="note">all companies</div>}
                 {c.lastError && <div className="warn">{c.lastError} ({t(c.lastErrorUtc)})</div>}</td>
               <td className="num">{c.rows.toLocaleString()}</td>
-              <td>{c.running ? 'Running…' : t(c.lastSyncUtc)}</td><td>{t(c.lastFullUtc)}</td>
-              <td>{next(c.nextSyncUtc)}</td><td>{next(c.nextFullUtc)}</td>
-              <td><input className="numin" type="number" min="0" aria-label={`${c.label}: sync every minutes`} value={val(c, 'syncMinutes')} onChange={(e) => change(c, 'syncMinutes', e.target.value)} /></td>
-              <td><input className="numin" type="number" min="0" aria-label={`${c.label}: full sync every hours`} value={val(c, 'fullHours')} onChange={(e) => change(c, 'fullHours', e.target.value)} /></td>
+              <td>{c.running ? 'Running…' : t(c.lastSyncUtc)}<div className="note">full {t(c.lastFullUtc)}</div></td>
+              <td>{next(c.nextSyncUtc)}<div className="note">full {next(c.nextFullUtc)}</div></td>
+              <td><EveryPicker key={'m' + c.schedule.syncMinutes} label={`${c.label}: sync every`} minutes off zeroText="Off" value={Number(val(c, 'syncMinutes'))}
+                onChange={(v) => change(c, 'syncMinutes', String(v))} onBad={(b) => flagCopy(c, 'm', b)} /></td>
+              <td><EveryPicker key={'h' + c.schedule.fullHours} label={`${c.label}: full sync every`} zeroText="Off" value={Number(val(c, 'fullHours'))}
+                onChange={(v) => change(c, 'fullHours', String(v))} onBad={(b) => flagCopy(c, 'h', b)} /></td>
               <td className="nowrap">
-                {dirty && <button className="btn p sm" onClick={() => save(c)}>Save</button>}
+                {dirty && <button className="btn p sm" disabled={!!copyBad[c.set + 'm'] || !!copyBad[c.set + 'h']} onClick={() => save(c)}>Save</button>}
                 <button className="btn sm" disabled={!!busy || c.running} onClick={() => sync(c.set, false)}>{busy === c.set + ':sync' ? 'Syncing…' : 'Sync'}</button>
                 <button className="btn sm" disabled={!!busy || c.running} onClick={() => sync(c.set, true)}>{busy === c.set + ':full' ? 'Syncing…' : 'Full sync'}</button>
               </td>
@@ -487,7 +498,7 @@ function CopiesCard({ company, run, items }) {
           )
         })}
       </tbody></table></div>
-      <p className="note pad">Sync adds and updates; full sync also removes what D365FO no longer has. 0 switches that periodic run off; sync every is 15 minutes or more. The schedule is checked every 15 minutes.</p>
+      <p className="note pad">Sync adds and updates; full sync also removes what D365FO no longer has. The schedule is checked every 15 minutes.</p>
     </div>
   )
 }
