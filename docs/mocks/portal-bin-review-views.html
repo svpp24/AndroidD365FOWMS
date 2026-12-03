@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Bin review: alternative views</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"IBM Plex Sans","Segoe UI",sans-serif;background:#f4f4f4;color:#161616;font-size:14px}
+.top{height:48px;background:#161616;color:#fff;display:flex;align-items:center;gap:14px;padding:0 16px}
+.logo{width:28px;height:28px;background:#00203e;border-bottom:4px solid #00a5a4}.top b{font-weight:600}.top .sp{flex:1}.top .co{font-size:13px;color:#c6c6c6}
+main{padding:16px 32px 40px;max-width:1400px}
+.crumb{font-size:14px;color:#525252;margin-bottom:6px}.crumb a{color:#0f62fe}
+h1{font-weight:300;font-size:32px;margin:4px 0 14px}
+.tabs{display:flex;gap:0;margin-bottom:16px;border-bottom:1px solid #c6c6c6}
+.tabs button{border:0;background:none;font:inherit;padding:10px 16px;cursor:pointer;color:#525252;border-bottom:3px solid transparent}
+.tabs button.on{color:#161616;font-weight:600;border-bottom-color:#0f62fe}
+.card{background:#fff;margin-bottom:16px}.card>header{display:flex;align-items:center;gap:12px;padding:14px 18px;flex-wrap:wrap}.card h2{margin:0;font-weight:400;font-size:20px}
+.note{font-size:12px;color:#525252}.sp{flex:1}
+.btn{height:40px;padding:0 16px;border:1px solid #0f62fe;background:#fff;color:#0f62fe;font:inherit;cursor:pointer}
+.btn.p{background:#ea6a12;border-color:#ea6a12;color:#fff}.btn.k{border-color:#8d8d8d;color:#161616}
+table{width:100%;border-collapse:collapse}
+th{background:#e0e0e0;text-align:left;padding:10px 12px;font-weight:600;white-space:nowrap;vertical-align:bottom}
+td{padding:11px 12px;border-bottom:1px solid #e0e0e0;white-space:nowrap;vertical-align:top}
+.num{text-align:right}
+.pos{color:#0e6027;font-weight:600}.neg{color:#da1e28;font-weight:600}.zero{color:#6f6f6f}
+.iid{font-weight:600}.nm{font-size:12px;color:#525252}
+.latest{background:#edf5ff}
+th.latest{background:#d0e2ff}
+.tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:1px;background:#e0e0e0;margin-bottom:16px}
+.tile{background:#fff;padding:14px 16px}.tile .k{font-size:12px;color:#525252}.tile .v{font-size:26px;font-weight:300;margin-top:4px}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:12px;white-space:nowrap}
+.t-over{background:#a7f0ba;color:#0e6027}.t-short{background:#ffd7d9;color:#a2191f}.t-ok{background:#e0e0e0;color:#393939}.t-gone{background:#fcf4d6;color:#8e6a00}
+.chip{display:inline-block;font-size:12px;color:#525252;background:#f4f4f4;border:1px solid #e0e0e0;padding:0 6px;margin-left:6px}
+.warnbar{background:#fcf4d6;border-left:4px solid #f1c21b;padding:10px 16px;font-size:13px;margin-bottom:16px}
+.twist{border:0;background:none;width:28px;height:28px;cursor:pointer;font-size:16px}
+tr.sub td{background:#fafafa;font-size:13px;padding-top:6px;padding-bottom:6px}
+tr.sub td:first-child{padding-left:52px}
+tr.gone td{color:#8d8d8d}
+.bar{height:8px;background:#e0e0e0;position:relative;min-width:120px}.bar i{position:absolute;top:0;bottom:0;display:block}
+.sec{font-size:13px;font-weight:600;padding:10px 18px;background:#f4f4f4;border-bottom:1px solid #e0e0e0}
+.why{background:#fff;border-left:4px solid #0f62fe;padding:12px 16px;font-size:13px;line-height:1.55;margin-top:8px}
+.foot{display:flex;gap:8px;padding:14px 18px}
+</style></head><body>
+<div class="top"><div class="logo"></div><b>Inventory hub</b><span class="sp"></span><span class="co">BSP · admin</span></div>
+<main>
+  <div class="crumb"><a>Review CHGM-C-0003</a> › BIN01</div>
+  <h1>Bin BIN01 · CHGM-C-0003</h1>
+  <div class="tabs" id="tabs"></div>
+  <div id="view"></div>
+</main>
+<script>
+// BIN01's real lines (CHGM-C-0003): v1 by 100916 at 15:53 (all at B-01), v2 recount by 100916 at 16:04 (no location).
+const V1 = [['CHP-1009','B-01',10,0,16.79],['CHP-1008','B-01',10,0,8.39],['CHP-1007','B-01',10,24,17.49],['CHP-1008','B-01',10,0,8.39],['CHP-1007','B-01',10,24,17.49],['CHP-1007','B-01',10,24,17.49],['CHP-1005','B-01',10,0,55.99],['CHP-1005','B-01',10,0,55.99],['CHP-1004','B-01',10,0,31.49],['CHP-1002','B-01',10,0,7.69],['CHP-1004','B-01',10,0,31.49],['CHP-1001','B-01',10,0,41.99]]
+const V2 = [['CHP-1008','',35,24,8.39],['CHP-1006','',32,24,16.79],['CHP-1006','',32,24,16.79],['CHP-1005','',24,24,55.99],['CHP-1004','',58,24,31.49],['CHP-1005','',32,24,55.99],['CHP-1005','',35,24,55.99],['CHP-1003','',34,24,27.99],['CHP-1001','',34,24,41.99],['CHP-1001','',20,24,41.99]]
+const NAMES = {'CHP-1001':"Kellogg's Corn Flake",'CHP-1002':'Choppies Smoothie 1L','CHP-1003':'Sta Soft Fabric Soft','CHP-1004':'Sunlight Hand Washin','CHP-1005':'Choppies Super Maize','CHP-1006':'Bokomo Weet-Bix 450g','CHP-1007':'Choppies Orange Squa','CHP-1008':'Koo Baked Beans in T','CHP-1009':'Choppies Corned Meat'}
+const fmt = (n, d = 0) => n.toLocaleString('en', { minimumFractionDigits: d, maximumFractionDigits: d })
+const sg = (n, d = 0) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n), d)
+const cls = (n) => (n > 0 ? 'pos' : n < 0 ? 'neg' : 'zero')
+const loc = (l) => l || 'no location'
+// One row per item + location; scans of the same item added up.
+function rows() {
+  const m = new Map()
+  const add = (lines, v) => lines.forEach(([item, l, q, oh, cost]) => {
+    const k = item + '|' + l
+    const r = m.get(k) || { item, loc: l, onHand: oh, cost, v1: null, v2: null, scans1: [], scans2: [] }
+    r[v] = (r[v] || 0) + q; r['scans' + v.slice(1)].push(q); r.onHand = oh; m.set(k, r)
+  })
+  add(V1, 'v1'); add(V2, 'v2')
+  return [...m.values()].sort((a, b) => a.item.localeCompare(b.item) || a.loc.localeCompare(b.loc))
+    .map((r) => ({ ...r, counted: r.v2 ?? 0, inLatest: r.v2 != null, varQ: (r.v2 ?? 0) - r.onHand, varV: ((r.v2 ?? 0) - r.onHand) * r.cost }))
+}
+const R = rows()
+const latest = R.filter((r) => r.inLatest)
+const sum = (a, f) => a.reduce((t, r) => t + f(r), 0)
+const head = `<header><h2>Lines</h2><span class="note">latest: v2 · recount · 100916 · Today 16:04</span><span class="sp"></span><button class="btn k">Export to Excel</button></header>`
+const acts = `<div class="foot"><button class="btn p">Accept v2</button><button class="btn">Accept v1</button><button class="btn k">Ask another recount</button></div>`
+const locWarn = `<div class="warnbar"><b>v1 and v2 were counted at different locations.</b> v1: every line at B-01. v2: no location on any line. They are shown as separate rows.</div>`
+const item = (r) => `<span class="iid">${r.item}</span><div class="nm">${NAMES[r.item] || ''}</div>`
+
+const VIEWS = {
+  A: ['A · Latest count only', () => `
+    <div class="tiles">
+      <div class="tile"><div class="k">Counted (v2)</div><div class="v">${fmt(sum(latest, (r) => r.counted))}</div></div>
+      <div class="tile"><div class="k">On-hand</div><div class="v">${fmt(sum(latest, (r) => r.onHand))}</div></div>
+      <div class="tile"><div class="k">Variance</div><div class="v ${cls(sum(latest, (r) => r.varQ))}">${sg(sum(latest, (r) => r.varQ))}</div></div>
+      <div class="tile"><div class="k">Variance value</div><div class="v ${cls(sum(latest, (r) => r.varV))}">${sg(sum(latest, (r) => r.varV), 2)}</div></div>
+      <div class="tile"><div class="k">Lines with variance</div><div class="v">${latest.filter((r) => r.varQ).length} of ${latest.length}</div></div>
+    </div>${locWarn}
+    <div class="card">${head}<table>
+      <tr><th>Item</th><th>Location</th><th class="num">On-hand</th><th class="num">Counted</th><th class="num">Variance</th><th class="num">Unit cost</th><th class="num">Variance value</th></tr>
+      ${latest.map((r) => `<tr><td>${item(r)}</td><td>${loc(r.loc)}</td><td class="num">${fmt(r.onHand)}</td>
+        <td class="num"><b>${fmt(r.counted)}</b>${r.scans2.length > 1 ? `<div class="nm">${r.scans2.join(' + ')}</div>` : ''}</td>
+        <td class="num ${cls(r.varQ)}">${sg(r.varQ)}</td><td class="num">${fmt(r.cost, 2)}</td><td class="num ${cls(r.varV)}">${sg(r.varV, 2)}</td></tr>`).join('')}
+    </table>
+    <div class="note" style="padding:10px 18px">${R.length - latest.length} line(s) counted only in v1 are not in v2. <a style="color:#0f62fe;cursor:pointer">Compare with v1</a></div>${acts}</div>`,
+    'Shows only what the journal will use if v2 is accepted. Earlier counts are one click away. Fewest numbers.'],
+
+  B: ['B · Versions side by side', () => `${locWarn}
+    <div class="card">${head}<table>
+      <tr><th>Item</th><th>Location</th><th class="num">On-hand</th><th class="num">v1<div class="nm">15:53</div></th><th class="num latest">v2 · latest<div class="nm">16:04 · recount</div></th><th class="num">Variance</th><th class="num">Unit cost</th><th class="num">Variance value</th></tr>
+      ${R.map((r) => `<tr class="${r.inLatest ? '' : 'gone'}"><td>${item(r)}</td><td>${loc(r.loc)}</td><td class="num">${fmt(r.onHand)}</td>
+        <td class="num">${r.v1 == null ? '—' : fmt(r.v1)}</td><td class="num latest"><b>${r.v2 == null ? '—' : fmt(r.v2)}</b></td>
+        <td class="num ${cls(r.varQ)}">${r.inLatest ? sg(r.varQ) : 'not in v2'}</td><td class="num">${fmt(r.cost, 2)}</td><td class="num ${cls(r.varV)}">${r.inLatest ? sg(r.varV, 2) : '—'}</td></tr>`).join('')}
+    </table>${acts}</div>`,
+    'Keeps every version as a plain column; the latest is shaded. Variance is always against the latest. No small numbers under the counts, no Change column.'],
+
+  C: ['C · By item, scans underneath', () => `${locWarn}
+    <div class="card">${head}<table>
+      <tr><th>Item</th><th>Location</th><th class="num">On-hand</th><th class="num">Counted (v2)</th><th class="num">Variance</th><th class="num">Variance value</th><th>Status</th></tr>
+      ${R.map((r, i) => `<tr class="${r.inLatest ? '' : 'gone'}"><td><button class="twist" data-i="${i}">${i === 0 ? '▾' : '▸'}</button>${item(r)}</td><td>${loc(r.loc)}</td><td class="num">${fmt(r.onHand)}</td>
+        <td class="num"><b>${r.inLatest ? fmt(r.counted) : '—'}</b></td><td class="num ${cls(r.varQ)}">${r.inLatest ? sg(r.varQ) : '—'}</td><td class="num ${cls(r.varV)}">${r.inLatest ? sg(r.varV, 2) : '—'}</td>
+        <td>${!r.inLatest ? '<span class="tag t-gone">Only in v1</span>' : r.varQ > 0 ? '<span class="tag t-over">Over</span>' : r.varQ < 0 ? '<span class="tag t-short">Short</span>' : '<span class="tag t-ok">Matches</span>'}</td></tr>
+        <tr class="sub" data-of="${i}" ${i === 0 ? '' : 'hidden'}><td colspan="7">
+          v2 scans: ${r.scans2.length ? r.scans2.join(' + ') + ' = <b>' + fmt(r.v2) + '</b>' : 'none'} &nbsp;·&nbsp; v1 scans: ${r.scans1.length ? r.scans1.join(' + ') + ' = ' + fmt(r.v1) : 'none'}</td></tr>`).join('')}
+    </table>${acts}</div>`,
+    'One row per item with a status tag. Open a row to see each scan and the earlier count. Good when the same item was scanned several times.'],
+
+  D: ['D · Variance first', () => {
+    const over = latest.filter((r) => r.varQ > 0), short = latest.filter((r) => r.varQ < 0), ok = latest.filter((r) => !r.varQ), gone = R.filter((r) => !r.inLatest)
+    const max = Math.max(...latest.map((r) => Math.abs(r.varV)))
+    const sec = (title, list, extra = '') => !list.length ? '' : `<div class="sec">${title} · ${list.length}${extra}</div><table>${list.map((r) => `<tr>
+      <td style="width:28%">${item(r)}</td><td>${loc(r.loc)}</td><td class="num">on-hand ${fmt(r.onHand)}</td><td class="num">counted <b>${r.inLatest ? fmt(r.counted) : '—'}</b></td>
+      <td class="num ${cls(r.varQ)}" style="width:80px">${r.inLatest ? sg(r.varQ) : ''}</td><td style="width:160px"><div class="bar"><i style="left:${r.varV < 0 ? 50 - 50 * Math.abs(r.varV) / max : 50}%;width:${50 * Math.abs(r.varV) / max}%;background:${r.varV < 0 ? '#da1e28' : '#24a148'}"></i></div></td>
+      <td class="num ${cls(r.varV)}" style="width:110px">${r.inLatest ? sg(r.varV, 2) : ''}</td></tr>`).join('')}</table>`
+    return `<div class="tiles">
+      <div class="tile"><div class="k">Over</div><div class="v pos">${over.length}</div></div><div class="tile"><div class="k">Short</div><div class="v neg">${short.length}</div></div>
+      <div class="tile"><div class="k">Matches</div><div class="v">${ok.length}</div></div><div class="tile"><div class="k">Only in v1</div><div class="v">${gone.length}</div></div>
+      <div class="tile"><div class="k">Variance value</div><div class="v ${cls(sum(latest, (r) => r.varV))}">${sg(sum(latest, (r) => r.varV), 2)}</div></div></div>${locWarn}
+      <div class="card">${head}${sec('Short', short)}${sec('Over', over.sort((a, b) => b.varV - a.varV))}${sec('Matches', ok)}${sec('Only in v1 - not in the latest count', gone)}${acts}</div>`
+  }, 'Groups lines by what needs attention: short, over, matching, dropped. Bars show which lines matter most by value.'],
+
+  E: ['E · List and detail', () => {
+    const pick = R.find((r) => r.item === 'CHP-1001' && r.loc === '')
+    const hist = R.filter((r) => r.item === pick.item)
+    return `${locWarn}<div style="display:grid;grid-template-columns:420px 1fr;gap:16px">
+      <div class="card">${head.replace('<button class="btn k">Export to Excel</button>', '')}<table>
+        <tr><th>Item</th><th class="num">Counted</th><th class="num">Variance</th></tr>
+        ${R.map((r) => `<tr class="${r.inLatest ? '' : 'gone'}" style="${r === pick ? 'background:#edf5ff;box-shadow:inset 3px 0 #0f62fe' : ''}"><td>${item(r)}<div class="nm">${loc(r.loc)}</div></td>
+          <td class="num"><b>${r.inLatest ? fmt(r.counted) : '—'}</b></td><td class="num ${cls(r.varQ)}">${r.inLatest ? sg(r.varQ) : 'not in v2'}</td></tr>`).join('')}
+      </table></div>
+      <div><div class="card" style="padding:18px">
+        <div class="note">${loc(pick.loc)} · Pieces · unit cost ${fmt(pick.cost, 2)}</div>
+        <h2 style="font-weight:400;margin:4px 0 2px">${pick.item}</h2><div class="nm" style="font-size:14px">${NAMES[pick.item]}</div>
+        <div class="tiles" style="grid-template-columns:repeat(4,1fr);margin:16px 0">
+          <div class="tile"><div class="k">On-hand</div><div class="v">${fmt(pick.onHand)}</div></div>
+          <div class="tile"><div class="k">Counted (v2)</div><div class="v">${fmt(pick.counted)}</div></div>
+          <div class="tile"><div class="k">Variance</div><div class="v ${cls(pick.varQ)}">${sg(pick.varQ)}</div></div>
+          <div class="tile"><div class="k">Variance value</div><div class="v ${cls(pick.varV)}">${sg(pick.varV, 2)}</div></div></div>
+        <table><tr><th>Count</th><th>Location</th><th>Scans</th><th class="num">Total</th></tr>
+          ${['v2', 'v1'].map((v) => hist.filter((r) => r[v] != null).map((r) => `<tr class="${v === 'v2' ? 'latest' : ''}"><td>${v === 'v2' ? 'v2 · recount · 16:04' : 'v1 · 15:53'}</td><td>${loc(r.loc)}</td><td>${r['scans' + v.slice(1)].join(' + ')}</td><td class="num"><b>${fmt(r[v])}</b></td></tr>`).join('')).join('')}
+        </table></div>${acts}</div></div>`
+  }, 'Short list on the left, everything about one item on the right: both counts, where, and each scan. Click a line to see it. Good on wide screens.'],
+
+  F: ['F · What the recount changed', () => {
+    const byItem = {}
+    R.forEach((r) => { const x = byItem[r.item] || (byItem[r.item] = { item: r.item, v1: 0, v2: 0, onHand: 0, cost: r.cost, any1: false, any2: false }); x.v1 += r.v1 || 0; x.v2 += r.v2 || 0; x.any1 ||= r.v1 != null; x.any2 ||= r.v2 != null; if (r.inLatest) x.onHand = r.onHand })
+    const all = Object.values(byItem)
+    const sec = (t, list, f) => !list.length ? '' : `<div class="sec">${t} · ${list.length}</div><table>${list.map(f).join('')}</table>`
+    const line = (x, what) => `<tr><td style="width:30%"><span class="iid">${x.item}</span><div class="nm">${NAMES[x.item]}</div></td><td>${what}</td></tr>`
+    return `<div class="card"><header><h2>Recount v2 compared with v1</h2><span class="note">same item added up across locations</span></header>
+      ${sec('Counted higher in v2', all.filter((x) => x.any1 && x.any2 && x.v2 > x.v1), (x) => line(x, `${fmt(x.v1)} → <b>${fmt(x.v2)}</b> <span class="pos">${sg(x.v2 - x.v1)}</span>`))}
+      ${sec('Counted lower in v2', all.filter((x) => x.any1 && x.any2 && x.v2 < x.v1), (x) => line(x, `${fmt(x.v1)} → <b>${fmt(x.v2)}</b> <span class="neg">${sg(x.v2 - x.v1)}</span>`))}
+      ${sec('New in v2', all.filter((x) => !x.any1 && x.any2), (x) => line(x, `<b>${fmt(x.v2)}</b> counted, not in v1`))}
+      ${sec('Dropped in v2', all.filter((x) => x.any1 && !x.any2), (x) => line(x, `${fmt(x.v1)} in v1, <b>not counted</b> in v2`))}
+      ${sec('Unchanged', all.filter((x) => x.any1 && x.any2 && x.v2 === x.v1), (x) => line(x, fmt(x.v2)))}
+      ${acts}</div>`
+  }, 'For a recounted bin: what the worker changed, item by item. Answers "which count do I trust?" before accepting. Shown only when a bin has more than one count.'],
+
+  G: ['G · By location', () => {
+    const locs = [...new Set(R.map((r) => r.loc))].sort((a, b) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b)))
+    return `<div class="card">${head}<table>
+      <tr><th>Item</th><th class="num">On-hand</th><th class="num">v1</th><th class="num latest">v2 · latest</th><th class="num">Variance</th><th class="num">Variance value</th></tr>
+      ${locs.map((l) => { const rs = R.filter((r) => r.loc === l); const lv = rs.filter((r) => r.inLatest)
+        return `<tr><td colspan="6" style="background:#f4f4f4;font-weight:600">${l ? 'Location ' + l : 'No location'} <span class="note" style="font-weight:400">· ${rs.length} item(s) · ${rs.some((r) => r.v1 != null) ? 'counted in v1' : ''}${rs.some((r) => r.v1 != null) && lv.length ? ' and v2' : lv.length ? 'counted in v2' : ''}</span></td></tr>`
+        + rs.map((r) => `<tr class="${r.inLatest ? '' : 'gone'}"><td style="padding-left:28px">${item(r)}</td><td class="num">${fmt(r.onHand)}</td><td class="num">${r.v1 == null ? '—' : fmt(r.v1)}</td>
+          <td class="num latest"><b>${r.v2 == null ? '—' : fmt(r.v2)}</b></td><td class="num ${cls(r.varQ)}">${r.inLatest ? sg(r.varQ) : 'not in v2'}</td><td class="num ${cls(r.varV)}">${r.inLatest ? sg(r.varV, 2) : '—'}</td></tr>`).join('') }).join('')}
+    </table>${acts}</div>`
+  }, 'Lines grouped under each location, so a bin counted at two places (or with the location missing) is obvious at once.'],
+
+  H: ['H · Cards', () => `${locWarn}
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px">
+      ${R.map((r) => `<div class="card" style="margin:0;padding:14px 16px;${r.inLatest ? '' : 'opacity:.6'};border-top:4px solid ${!r.inLatest ? '#f1c21b' : r.varQ > 0 ? '#24a148' : r.varQ < 0 ? '#da1e28' : '#8d8d8d'}">
+        <div style="display:flex;justify-content:space-between;align-items:baseline"><span class="iid">${r.item}</span><span class="note">${loc(r.loc)}</span></div>
+        <div class="nm">${NAMES[r.item]}</div>
+        <div style="display:flex;gap:18px;margin-top:12px;align-items:baseline">
+          <div><div class="note">Counted</div><div style="font-size:28px;font-weight:300">${r.inLatest ? fmt(r.counted) : '—'}</div></div>
+          <div><div class="note">On-hand</div><div style="font-size:18px">${fmt(r.onHand)}</div></div>
+          <div class="sp"></div><div class="num"><div class="${cls(r.varQ)}" style="font-size:18px">${r.inLatest ? sg(r.varQ) : 'not in v2'}</div><div class="note ${cls(r.varV)}">${r.inLatest ? sg(r.varV, 2) : ''}</div></div></div>
+        <div class="note" style="margin-top:8px">${r.scans2.length ? 'v2: ' + r.scans2.join(' + ') : ''}${r.scans1.length ? (r.scans2.length ? ' · ' : '') + 'v1: ' + r.scans1.join(' + ') : ''}</div>
+      </div>`).join('')}
+    </div><div class="card" style="margin-top:16px">${acts}</div>`,
+    'A card per item, colour bar for over / short / dropped. Easy to scan by eye and works on a tablet; less good for sorting or many lines.'],
+}
+let cur = 'A'
+function draw() {
+  document.getElementById('tabs').innerHTML = Object.entries(VIEWS).map(([k, v]) => `<button class="${k === cur ? 'on' : ''}" data-k="${k}">${v[0]}</button>`).join('')
+  document.getElementById('view').innerHTML = VIEWS[cur][1]() + `<div class="why">${VIEWS[cur][2]}<br><b>All views:</b> scans of the same item are added up (today's page shows only the first scan, e.g. CHP-1001 v2 = 34 + 20 = 54, shown as 34).</div>`
+  document.querySelectorAll('#tabs button').forEach((b) => (b.onclick = () => { cur = b.dataset.k; draw() }))
+  document.querySelectorAll('.twist').forEach((b) => (b.onclick = () => { const s = document.querySelector(`tr.sub[data-of="${b.dataset.i}"]`); s.hidden = !s.hidden; b.textContent = s.hidden ? '▸' : '▾' }))
+}
+draw()
+</script>
+</body></html>

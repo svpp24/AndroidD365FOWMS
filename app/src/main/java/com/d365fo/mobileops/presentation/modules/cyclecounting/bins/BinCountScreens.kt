@@ -156,7 +156,7 @@ class BinCountListViewModel @Inject constructor(
 fun BinCountListScreen(
     onBack: () -> Unit,
     onCount: (countId: String) -> Unit,
-    onBin: (countId: String, binId: String) -> Unit,
+    onBin: (countId: String, binId: String, location: String) -> Unit,
     viewModel: BinCountListViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -210,7 +210,8 @@ fun BinCountListScreen(
                             r.recountAskedBy.takeIf { it.isNotBlank() }?.let { "Asked by $it" },
                         ).joinToString(" · "),
                         chevron = true,
-                        onClick = { onBin(r.countId, r.binId) },
+                        // Recounted where it was counted (user, 3 Dec 2026: every bin is inside a location).
+                        onClick = { onBin(r.countId, r.binId, r.location) },
                     )
                 }
             } else {
@@ -600,7 +601,9 @@ class BinCountBinViewModel @Inject constructor(
             _state.update {
                 it.copy(
                     bin = bin,
-                    location = bin?.location?.takeIf { l -> l.isNotBlank() } ?: detail?.count?.location?.takeIf { l -> l.isNotBlank() } ?: chosenLocation,
+                    // A recount stays where the bin was counted last when nothing else says where it is.
+                    location = bin?.location?.takeIf { l -> l.isNotBlank() } ?: detail?.count?.location?.takeIf { l -> l.isNotBlank() }
+                        ?: chosenLocation.takeIf { l -> l.isNotBlank() } ?: bin?.countedIn.orEmpty(),
                     cycle = detail?.count?.type == "Cycle",
                     error = if (bin == null) "Bin $binId is not in the copy of $countId on this device. Open the count again online." else null,
                 )

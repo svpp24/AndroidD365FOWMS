@@ -130,7 +130,7 @@ public class PortalTests
 
         // Another open count in the store counted the same item: 409 until decided.
         var other = (await w.Call("POST", "counts", new { store = "S0104", type = "Hazard", bins = new[] { new { binId = "B01" } }, release = true })).Body!["countId"]!.GetValue<string>();
-        await w.Counts.SubmitBinAsync("BSP", other, "B01", "o1", false, [new CountLine { ItemId = "40115", Quantity = 2 }], "d2", new Actor("V", "Handheld d2"), default);
+        await w.Counts.SubmitBinAsync("BSP", other, "B01", "o1", false, [new CountLine { ItemId = "40115", Quantity = 2, WMSLocationId = "A-01" }], "d2", new Actor("V", "Handheld d2"), default);
         var blocked = await w.Call("POST", $"counts/{id}/journal");
         Assert.Equal((409, "OVERLAPS_UNDECIDED"), (blocked.Status, blocked.Body!["errorCode"]!.GetValue<string>()));
         var o = (await w.Call("GET", $"counts/{id}/overlaps")).Body!.AsArray().Single()!;

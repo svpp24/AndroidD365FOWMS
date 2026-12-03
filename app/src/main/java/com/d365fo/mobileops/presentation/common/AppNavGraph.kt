@@ -488,7 +488,7 @@ fun AppNavGraph(
                     com.d365fo.mobileops.presentation.modules.cyclecounting.bins.BinCountListScreen(
                         onBack = { navController.popBackStackSafely() },
                         onCount = { countId -> navController.navigate(Routes.binCount(countId)) },
-                        onBin = { countId, binId -> navController.navigate(Routes.binCountBin(countId, binId)) },
+                        onBin = { countId, binId, location -> navController.navigate(Routes.binCountBin(countId, binId, location)) },
                     )
                 }
 

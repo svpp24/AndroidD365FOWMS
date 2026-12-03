@@ -79,6 +79,21 @@ public class CountTests
     private static string Claim(CountResult r) => (string)r.Payload!.GetType().GetProperty("ClaimId")!.GetValue(r.Payload)!;
 
     [Fact]
+    public async Task A_recount_sent_without_a_location_stays_in_the_location_the_bin_was_counted_in()
+    {
+        var (svc, _, store) = New();
+        var id = await Released(svc, "F01");
+        var first = new CountLine { ItemId = "40115", Quantity = 10, WMSLocationId = "B-01" };
+        Assert.True((await svc.SubmitBinAsync(Co, id, "F01", "s1", false, [first], "TC52-0193", Worker(), default)).Success);
+        Assert.True((await svc.RecountAsync(Co, id, ["F01"], Sup, default)).Success);
+        // The handheld's Recount list (app 2.4.1) opened the bin without its location.
+        Assert.True((await svc.SubmitBinAsync(Co, id, "F01", "s2", false, [L("40115", 34), L("40115", 20)], "TC52-0193", Worker(), default)).Success);
+        var v2 = await store.GetLinesAsync(Co, id, "F01", 2, default);
+        Assert.All(v2, l => Assert.Equal("B-01", l.WMSLocationId));
+        Assert.Equal("B-01", (await svc.ViewAsync(Co, id, default))!.Bins[0].Latest!.Location);
+    }
+
+    [Fact]
     public async Task A_claimed_bin_is_locked_for_other_workers_until_submitted()
     {
         var (svc, _, _) = New();

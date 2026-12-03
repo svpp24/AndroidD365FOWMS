@@ -396,14 +396,24 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             if (leftOut.Count > 0 && attempt == 0)
                 await Log(company, countId, who, $"Bin {b.BinId}: {leftOut.Count} item(s) not in this cycle count left out ({string.Join(", ", leftOut.Take(10))}{(leftOut.Count > 10 ? ", ..." : "")})", ct);
             if (!empty && listed.Count == 0) empty = true;
-            var keep = listed.Select((l, i) => { l.LineId = string.IsNullOrEmpty(l.LineId) ? $"{i + 1:00000}" : l.LineId; return l; }).ToList();
+            // Every bin is in a location (user, 3 Dec 2026): lines sent without one (a recount opened from the
+            // handheld's Recount list, app 2.4.1 and older) take the bin's location - the one the worker chose,
+            // the bin's or the count's, else where the bin was counted last time.
+            var place = new[] { lines.Select(l => l.WMSLocationId.Trim()).FirstOrDefault(l => l.Length > 0), location.Trim(), b.Location, v.Header.Location, b.Latest?.Location }
+                .FirstOrDefault(l => !string.IsNullOrWhiteSpace(l))?.Trim() ?? "";
+            var keep = listed.Select((l, i) =>
+            {
+                l.LineId = string.IsNullOrEmpty(l.LineId) ? $"{i + 1:00000}" : l.LineId;
+                if (l.WMSLocationId.Trim().Length == 0 && place.Length > 0) l.WMSLocationId = place;
+                return l;
+            }).ToList();
             // On-hand and cost are not read here, bin by bin: the review reads them for the whole
             // count in one call (OnHandForReviewAsync) - far fewer calls to D365FO (user, 1 Dec 2026).
             b.Versions.Add(new BinVersion
             {
                 Number = number, CountedBy = who.User, DeviceId = deviceId, SubmissionId = submissionId, Submitted = Now, Empty = empty,
                 LineCount = keep.Count, Quantity = keep.Sum(l => l.Quantity), IsRecount = recount,
-                Location = lines.Select(l => l.WMSLocationId.Trim()).FirstOrDefault(l => l.Length > 0) ?? (location.Trim().Length > 0 ? location.Trim() : b.Location),
+                Location = place,
             });
             var late = b.State == BinStates.Accepted || v.Header.JournalRequested;
             if (!late) b.State = empty ? BinStates.Empty : BinStates.Counted;

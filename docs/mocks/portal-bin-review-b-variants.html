@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Bin review: variations of B (versions side by side)</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"IBM Plex Sans","Segoe UI",sans-serif;background:#f4f4f4;color:#161616;font-size:14px}
+.top{height:48px;background:#161616;color:#fff;display:flex;align-items:center;gap:14px;padding:0 16px}
+.logo{width:28px;height:28px;background:#00203e;border-bottom:4px solid #00a5a4}.top b{font-weight:600}.top .sp{flex:1}.top .co{font-size:13px;color:#c6c6c6}
+main{padding:16px 32px 40px;max-width:1400px}
+.crumb{font-size:14px;color:#525252;margin-bottom:6px}.crumb a{color:#0f62fe}
+h1{font-weight:300;font-size:32px;margin:4px 0 14px}
+.tabs{display:flex;flex-wrap:wrap;margin-bottom:16px;border-bottom:1px solid #c6c6c6}
+.tabs button{border:0;background:none;font:inherit;padding:10px 14px;cursor:pointer;color:#525252;border-bottom:3px solid transparent}
+.tabs button.on{color:#161616;font-weight:600;border-bottom-color:#0f62fe}
+.card{background:#fff;margin-bottom:16px}.card>header{display:flex;align-items:center;gap:12px;padding:14px 18px;flex-wrap:wrap}.card h2{margin:0;font-weight:400;font-size:20px}
+.note{font-size:12px;color:#525252}.sp{flex:1}
+.btn{height:40px;padding:0 16px;border:1px solid #0f62fe;background:#fff;color:#0f62fe;font:inherit;cursor:pointer}
+.btn.sm{height:32px;padding:0 12px;font-size:13px}
+.btn.p{background:#ea6a12;border-color:#ea6a12;color:#fff}.btn.k{border-color:#8d8d8d;color:#161616}
+table{width:100%;border-collapse:collapse}
+th{background:#e0e0e0;text-align:left;padding:10px 12px;font-weight:600;white-space:nowrap;vertical-align:bottom}
+td{padding:11px 12px;border-bottom:1px solid #e0e0e0;white-space:nowrap;vertical-align:top}
+.num{text-align:right}
+.pos{color:#0e6027;font-weight:600}.neg{color:#da1e28;font-weight:600}.zero{color:#6f6f6f}
+.iid{font-weight:600}.nm{font-size:12px;color:#525252;font-weight:400}
+.latest{background:#edf5ff}th.latest{background:#d0e2ff}
+tr.gone td{color:#8d8d8d}
+.warnbar{background:#fcf4d6;border-left:4px solid #f1c21b;padding:10px 16px;font-size:13px;margin-bottom:16px}
+.foot{display:flex;gap:8px;padding:14px 18px}
+.why{background:#fff;border-left:4px solid #0f62fe;padding:12px 16px;font-size:13px;line-height:1.55;margin-top:8px}
+.chips{display:flex;border:1px solid #8d8d8d;width:max-content}
+.chips button{border:0;border-right:1px solid #8d8d8d;background:#fff;height:32px;padding:0 12px;font:inherit;font-size:13px;cursor:pointer}
+.chips button:last-child{border-right:0}.chips button.on{background:#00203e;color:#fff}
+.vh{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.arrow{color:#8d8d8d;padding:0 4px}
+.pill{display:inline-block;font-size:12px;padding:0 6px;border:1px solid #c6c6c6;color:#393939;margin:2px 4px 0 0;background:#f4f4f4}
+.inl{font-size:12px;margin-left:6px}
+</style></head><body>
+<div class="top"><div class="logo"></div><b>Inventory hub</b><span class="sp"></span><span class="co">BSP · admin</span></div>
+<main>
+  <div class="crumb"><a>Review CHGM-C-0003</a> › BIN01</div>
+  <h1>Bin BIN01 · CHGM-C-0003</h1>
+  <div class="tabs" id="tabs"></div>
+  <div id="view"></div>
+</main>
+<script>
+// BIN01's real lines (CHGM-C-0003): v1 by 100916 at 15:53 (all at B-01), v2 recount by 100916 at 16:04 (no location).
+const V1 = [['CHP-1009','B-01',10,0,16.79],['CHP-1008','B-01',10,0,8.39],['CHP-1007','B-01',10,24,17.49],['CHP-1008','B-01',10,0,8.39],['CHP-1007','B-01',10,24,17.49],['CHP-1007','B-01',10,24,17.49],['CHP-1005','B-01',10,0,55.99],['CHP-1005','B-01',10,0,55.99],['CHP-1004','B-01',10,0,31.49],['CHP-1002','B-01',10,0,7.69],['CHP-1004','B-01',10,0,31.49],['CHP-1001','B-01',10,0,41.99]]
+const V2 = [['CHP-1008','',35,24,8.39],['CHP-1006','',32,24,16.79],['CHP-1006','',32,24,16.79],['CHP-1005','',24,24,55.99],['CHP-1004','',58,24,31.49],['CHP-1005','',32,24,55.99],['CHP-1005','',35,24,55.99],['CHP-1003','',34,24,27.99],['CHP-1001','',34,24,41.99],['CHP-1001','',20,24,41.99]]
+const NAMES = {'CHP-1001':"Kellogg's Corn Flake",'CHP-1002':'Choppies Smoothie 1L','CHP-1003':'Sta Soft Fabric Soft','CHP-1004':'Sunlight Hand Washin','CHP-1005':'Choppies Super Maize','CHP-1006':'Bokomo Weet-Bix 450g','CHP-1007':'Choppies Orange Squa','CHP-1008':'Koo Baked Beans in T','CHP-1009':'Choppies Corned Meat'}
+const fmt = (n, d = 0) => n.toLocaleString('en', { minimumFractionDigits: d, maximumFractionDigits: d })
+const sg = (n, d = 0) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n), d)
+const cls = (n) => (n > 0 ? 'pos' : n < 0 ? 'neg' : 'zero')
+const loc = (l) => l || 'no location'
+function build(byLoc) {
+  const m = new Map()
+  const add = (lines, v) => lines.forEach(([item, l, q, oh, cost]) => {
+    const k = byLoc ? item + '|' + l : item
+    const r = m.get(k) || { item, locs: new Set(), loc: l, onHand1: null, onHand2: null, cost, v1: null, v2: null, s1: [], s2: [] }
+    r[v] = (r[v] || 0) + q; r['s' + v.slice(1)].push(q); r.locs.add(l)
+    if (v === 'v2') r.onHand2 = oh; else r.onHand1 = oh
+    m.set(k, r)
+  })
+  add(V1, 'v1'); add(V2, 'v2')
+  return [...m.values()].sort((a, b) => a.item.localeCompare(b.item) || a.loc.localeCompare(b.loc)).map((r) => {
+    const onHand = r.onHand2 ?? r.onHand1 ?? 0
+    return { ...r, onHand, inLatest: r.v2 != null, varQ: (r.v2 ?? 0) - onHand, varV: ((r.v2 ?? 0) - onHand) * r.cost, var1: (r.v1 ?? 0) - onHand }
+  })
+}
+const R = build(true)
+const head = (extra = '') => `<header><h2>Lines</h2><span class="note">latest: v2 · recount · 100916 · Today 16:04</span><span class="sp"></span>${extra}<button class="btn k">Export to Excel</button></header>`
+const acts = `<div class="foot"><button class="btn p">Accept v2</button><button class="btn">Accept v1</button><button class="btn k">Ask another recount</button></div>`
+const locWarn = `<div class="warnbar"><b>v1 and v2 were counted at different locations.</b> v1: every line at B-01. v2: no location on any line.</div>`
+const item = (r, withLoc) => `<span class="iid">${r.item}</span><div class="nm">${NAMES[r.item] || ''}${withLoc ? ' · ' + loc(r.loc) : ''}</div>`
+const qty = (n) => (n == null ? '—' : fmt(n))
+
+const VIEWS = {
+  B1: ['B1 · Location under the item', () => `${locWarn}<div class="card">${head()}<table>
+      <tr><th>Item</th><th class="num">On-hand</th><th class="num">v1<div class="nm">15:53</div></th><th class="num latest">v2 · latest<div class="nm">16:04 · recount</div></th><th class="num">Variance</th><th class="num">Unit cost</th><th class="num">Variance value</th></tr>
+      ${R.map((r) => `<tr class="${r.inLatest ? '' : 'gone'}"><td>${item(r, true)}</td><td class="num">${fmt(r.onHand)}</td><td class="num">${qty(r.v1)}</td>
+        <td class="num latest"><b>${qty(r.v2)}</b></td><td class="num ${cls(r.varQ)}">${r.inLatest ? sg(r.varQ) : 'not in v2'}</td><td class="num">${fmt(r.cost, 2)}</td><td class="num ${cls(r.varV)}">${r.inLatest ? sg(r.varV, 2) : '—'}</td></tr>`).join('')}
+    </table>${acts}</div>`,
+    'B with the location folded under the item name: one column less, the item stays the first thing you read.'],
+
+  B2: ['B2 · Variance inside each version', () => `${locWarn}<div class="card">${head()}<table>
+      <tr><th>Item</th><th>Location</th><th class="num">On-hand</th><th class="num">v1<div class="nm">counted · variance</div></th><th class="num latest">v2 · latest<div class="nm">counted · variance</div></th><th class="num">Variance value (v2)</th></tr>
+      ${R.map((r) => `<tr class="${r.inLatest ? '' : 'gone'}"><td>${item(r)}</td><td>${loc(r.loc)}</td><td class="num">${fmt(r.onHand)}</td>
+        <td class="num">${r.v1 == null ? '—' : `${fmt(r.v1)}<span class="inl ${cls(r.var1)}">${sg(r.var1)}</span>`}</td>
+        <td class="num latest">${r.v2 == null ? '—' : `<b>${fmt(r.v2)}</b><span class="inl ${cls(r.varQ)}">${sg(r.varQ)}</span>`}</td>
+        <td class="num ${cls(r.varV)}">${r.inLatest ? sg(r.varV, 2) : '—'}</td></tr>`).join('')}
+    </table>${acts}</div>`,
+    'Each version shows its count and, beside it on the same line, how far it is from on-hand. You can see which count is closer to the system without a separate column.'],
+
+  B3: ['B3 · v1 → v2 in one column', () => `${locWarn}<div class="card">${head()}<table>
+      <tr><th>Item</th><th>Location</th><th class="num">On-hand</th><th class="num latest">Counted<div class="nm">v1 → v2 (latest)</div></th><th class="num">Variance</th><th class="num">Variance value</th></tr>
+      ${R.map((r) => `<tr class="${r.inLatest ? '' : 'gone'}"><td>${item(r)}</td><td>${loc(r.loc)}</td><td class="num">${fmt(r.onHand)}</td>
+        <td class="num latest"><span class="nm" style="font-size:14px">${qty(r.v1)}</span><span class="arrow">→</span><b>${qty(r.v2)}</b></td>
+        <td class="num ${cls(r.varQ)}">${r.inLatest ? sg(r.varQ) : 'not in v2'}</td><td class="num ${cls(r.varV)}">${r.inLatest ? sg(r.varV, 2) : '—'}</td></tr>`).join('')}
+    </table>${acts}</div>`,
+    'The two counts read as a change, "10 → 34", in one column. Narrow, and the history is still visible. With three or more counts it becomes "10 → 34 → 30".'],
+
+  B4: ['B4 · One row per item', () => { const I = build(false); return `<div class="card">${head()}<table>
+      <tr><th>Item</th><th>Counted at</th><th class="num">On-hand</th><th class="num">v1</th><th class="num latest">v2 · latest</th><th class="num">Variance</th><th class="num">Variance value</th></tr>
+      ${I.map((r) => `<tr class="${r.inLatest ? '' : 'gone'}"><td>${item(r)}</td><td>${[...r.locs].map((l) => `<span class="pill">${loc(l)}</span>`).join('')}</td><td class="num">${fmt(r.onHand)}</td>
+        <td class="num">${qty(r.v1)}</td><td class="num latest"><b>${qty(r.v2)}</b></td><td class="num ${cls(r.varQ)}">${r.inLatest ? sg(r.varQ) : 'not in v2'}</td><td class="num ${cls(r.varV)}">${r.inLatest ? sg(r.varV, 2) : '—'}</td></tr>`).join('')}
+    </table>${acts}</div>` },
+    'The same item at different locations is one row; the locations it was counted at show as tags. No duplicate-looking rows. (The journal still keeps locations apart.)'],
+
+  B5: ['B5 · Actions in the version headers', () => `${locWarn}<div class="card">${head()}<table>
+      <tr><th>Item</th><th>Location</th><th class="num">On-hand</th>
+        <th class="num"><div class="vh"><span>v1</span><span class="nm">100916 · 15:53</span><button class="btn sm">Accept v1</button></div></th>
+        <th class="num latest"><div class="vh"><span>v2 · latest</span><span class="nm">100916 · 16:04 · recount</span><button class="btn sm p">Accept v2</button></div></th>
+        <th class="num">Variance</th><th class="num">Variance value</th></tr>
+      ${R.map((r) => `<tr class="${r.inLatest ? '' : 'gone'}"><td>${item(r)}</td><td>${loc(r.loc)}</td><td class="num">${fmt(r.onHand)}</td><td class="num">${qty(r.v1)}</td>
+        <td class="num latest"><b>${qty(r.v2)}</b></td><td class="num ${cls(r.varQ)}">${r.inLatest ? sg(r.varQ) : 'not in v2'}</td><td class="num ${cls(r.varV)}">${r.inLatest ? sg(r.varV, 2) : '—'}</td></tr>`).join('')}
+      <tr><td><b>Total</b></td><td></td><td class="num"><b>${fmt(R.filter((r) => r.inLatest).reduce((t, r) => t + r.onHand, 0))}</b></td><td class="num"><b>${fmt(R.reduce((t, r) => t + (r.v1 || 0), 0))}</b></td>
+        <td class="num latest"><b>${fmt(R.reduce((t, r) => t + (r.v2 || 0), 0))}</b></td><td></td><td class="num ${cls(R.reduce((t, r) => t + (r.inLatest ? r.varV : 0), 0))}"><b>${sg(R.reduce((t, r) => t + (r.inLatest ? r.varV : 0), 0), 2)}</b></td></tr>
+    </table><div class="foot"><button class="btn k">Ask another recount</button></div></div>`,
+    'Who counted, when, and the Accept button sit on top of each version\'s column, with totals at the bottom. You accept the column you are looking at.'],
+
+  B6: ['B6 · Filters on top', () => {
+    const F = { all: ['All', R], var: ['With variance', R.filter((r) => r.inLatest && r.varQ)], chg: ['Changed in recount', R.filter((r) => r.v1 !== r.v2)], gone: ['Only in v1', R.filter((r) => !r.inLatest)] }
+    const f = window._f || 'var'
+    return `${locWarn}<div class="card">${head(`<div class="chips">${Object.entries(F).map(([k, [t, l]]) => `<button class="${k === f ? 'on' : ''}" data-f="${k}">${t} (${l.length})</button>`).join('')}</div>`)}<table>
+      <tr><th>Item</th><th>Location</th><th class="num">On-hand</th><th class="num">v1</th><th class="num latest">v2 · latest</th><th class="num">Variance</th><th class="num">Variance value</th></tr>
+      ${F[f][1].map((r) => `<tr class="${r.inLatest ? '' : 'gone'}"><td>${item(r)}</td><td>${loc(r.loc)}</td><td class="num">${fmt(r.onHand)}</td><td class="num">${qty(r.v1)}</td>
+        <td class="num latest"><b>${qty(r.v2)}</b></td><td class="num ${cls(r.varQ)}">${r.inLatest ? sg(r.varQ) : 'not in v2'}</td><td class="num ${cls(r.varV)}">${r.inLatest ? sg(r.varV, 2) : '—'}</td></tr>`).join('')}
+    </table>${acts}</div>`
+  }, 'B with quick filters instead of the one checkbox: all lines, with variance, changed by the recount, or dropped by it. Each shows how many.'],
+
+  B7: ['B7 · Tinted cells', () => { const max = Math.max(...R.map((r) => Math.abs(r.varQ)))
+    const tint = (n) => !n ? '' : `background:${n > 0 ? `rgba(36,161,72,${0.1 + 0.35 * Math.abs(n) / max})` : `rgba(218,30,40,${0.1 + 0.35 * Math.abs(n) / max})`}`
+    return `${locWarn}<div class="card">${head()}<table>
+      <tr><th>Item</th><th>Location</th><th class="num">On-hand</th><th class="num">v1</th><th class="num">v2 · latest</th><th class="num">Variance</th><th class="num">Variance value</th></tr>
+      ${R.map((r) => `<tr class="${r.inLatest ? '' : 'gone'}"><td>${item(r)}</td><td>${loc(r.loc)}</td><td class="num">${fmt(r.onHand)}</td>
+        <td class="num" style="${r.v1 == null ? '' : tint(r.var1)}">${qty(r.v1)}</td><td class="num" style="${r.v2 == null ? '' : tint(r.varQ)}"><b>${qty(r.v2)}</b></td>
+        <td class="num ${cls(r.varQ)}">${r.inLatest ? sg(r.varQ) : 'not in v2'}</td><td class="num ${cls(r.varV)}">${r.inLatest ? sg(r.varV, 2) : '—'}</td></tr>`).join('')}
+    </table>${acts}</div>` },
+    'Each count cell is tinted green (over on-hand) or red (short), stronger the further off. Matches stay white. You see the problem lines before reading a number.'],
+}
+let cur = 'B1'
+function draw() {
+  document.getElementById('tabs').innerHTML = Object.entries(VIEWS).map(([k, v]) => `<button class="${k === cur ? 'on' : ''}" data-k="${k}">${v[0]}</button>`).join('')
+  document.getElementById('view').innerHTML = VIEWS[cur][1]() + `<div class="why">${VIEWS[cur][2]}<br><b>All:</b> scans of the same item added up; variance against the latest count; no small numbers under the counts.</div>`
+  document.querySelectorAll('#tabs button').forEach((b) => (b.onclick = () => { cur = b.dataset.k; draw() }))
+  document.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { window._f = b.dataset.f; draw() }))
+}
+draw()
+</script>
+</body></html>

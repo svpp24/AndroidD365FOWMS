@@ -44,7 +44,8 @@ public sealed class CountBinApi(CountService counts, Push.PushService? push = nu
             "listRecounts" => CountResult.Ok((await counts.WorkAsync(company, S("WarehouseId"), ct))
                 .SelectMany(v => v.Bins.Where(b => b.State == BinStates.RecountRequested).Select(b => new
                 {
-                    v.Header.CountId, b.BinId, b.Location, b.Description, b.RecountAskedBy, Recount = b.Versions.Count,
+                    // The location to recount in: the bin's own, else where it was counted last (an "All locations" count).
+                    v.Header.CountId, b.BinId, Location = b.Location.Length > 0 ? b.Location : b.Latest?.Location ?? "", b.Description, b.RecountAskedBy, Recount = b.Versions.Count,
                 })).ToList()),
             "claimBin" => await counts.ClaimBinAsync(company, S("CountId"), S("BinId"), who, ct),
             "submitBin" => await Submit(company, S("CountId"), S("BinId"), S("SubmissionId"), S("Empty").Equals("true", StringComparison.OrdinalIgnoreCase),
