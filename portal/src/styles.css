@@ -198,7 +198,7 @@ button.tile:hover{background:var(--hover)}
 .tile .tic{display:none}
 .tile .tbody{display:flex;flex-direction:column;flex:1;min-width:0}
 .tile .tbody>span{color:var(--muted)}
-.tile b{display:block;margin-top:auto;padding-top:8px;font:300 42px/50px var(--sans);letter-spacing:0;color:var(--ink)}
+.tile b{display:block;margin-top:auto;padding-top:8px;font:300 clamp(28px,2.7vw,42px)/1.2 var(--sans);letter-spacing:0;color:var(--ink);white-space:nowrap}
 .tile.amber b{color:var(--warntext)}
 .tile.red b{color:var(--red)}
 .tile.violet b{color:var(--violettext)}
