@@ -10,7 +10,7 @@ using System.Text.Json.Nodes;
 
 namespace HsMobileOps.TokenFunction.Counting;
 
-public sealed class CountBinApi(CountService counts, Push.PushService? push = null)
+public sealed class CountBinApi(CountService counts, Push.PushService? push = null, Hub.ID365Hub? d365 = null)
 {
     public const string Prefix = "HSMobileOpsServiceGroup/HSMobileOpsCountBinSvc/";
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = null };
@@ -35,6 +35,12 @@ public sealed class CountBinApi(CountService counts, Push.PushService? push = nu
         {
             "listCounts" => CountResult.Ok((await counts.WorkAsync(company, S("WarehouseId"), ct)).Select(Summary).ToList()),
             "getCount" => await GetCount(company, S("CountId"), ct),
+            // The worker's own counted lines in a count (the handheld's "Items in count" enquiry); never anybody else's.
+            "myLines" => CountResult.Ok((await counts.CountedByAsync(company, S("CountId"), who.User, ct)).Select(m => new
+            {
+                m.BinId, m.Version, m.InProgress,
+                Lines = m.Lines.Select(l => new { l.ItemId, l.Quantity, l.UnitId }).ToList(),
+            }).ToList()),
             "listRecounts" => CountResult.Ok((await counts.WorkAsync(company, S("WarehouseId"), ct))
                 .SelectMany(v => v.Bins.Where(b => b.State == BinStates.RecountRequested).Select(b => new
                 {
@@ -72,10 +78,19 @@ public sealed class CountBinApi(CountService counts, Push.PushService? push = nu
         if (v is null) return CountResult.No("NO_COUNT", $"Count {countId} was not found.");
         // A cycle count: the handheld counts only these items and refuses any other (the middleware leaves others out too).
         var items = v.Header.Type == CountTypes.Cycle ? await counts.ItemsAsync(company, countId, ct) : [];
+        // "All locations" and bins without one: the handheld lists the store's locations to pick first.
+        var live = v.Bins.Where(b => !b.IsDeleted).ToList();
+        IReadOnlyList<string> locations = [];
+        if (d365 is not null && v.Header.Location.Length == 0 && live.All(b => b.Location.Length == 0))
+        {
+            try { locations = await d365.LocationsAsync(company, v.Header.Store, ct); }
+            catch (Exception) { locations = []; }
+        }
         return CountResult.Ok(new
         {
             Count = Summary(v),
             Items = items,
+            Locations = locations,
             // Blind: the handheld gets the bins and their state, never quantities or on-hand.
             BinList = v.Bins.Where(b => !b.IsDeleted).Select(b => new
             {

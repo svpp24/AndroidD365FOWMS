@@ -145,7 +145,8 @@ builder.Services.AddSingleton(sp => new Lazy<Gateway>(() => new Gateway(
     sp.GetRequiredService<IHttpClientFactory>().CreateClient("gateway"),
     sp.GetRequiredService<ILoggerFactory>().CreateLogger<Gateway>(),
     countBins: new HsMobileOps.TokenFunction.Counting.CountBinApi(sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountService>>().Value,
-        sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Push.PushService>>().Value),
+        sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Push.PushService>>().Value,
+        sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.ID365Hub>>().Value),
     app: AppApi(sp),
     sku: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Sku.SkuCache>>().Value,
     lookups: sp.GetRequiredService<HsMobileOps.TokenFunction.Sku.SkuLookups>())));

@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Count items enquiry</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--page:#f4f4f4;--surface:#fff;--ink:#161616;--soft:#393939;--muted:#525252;--line:#e0e0e0;--navy:#00203e;--onbar:#fff;--teal:#00a5a4;--tealbg:#e8f7f7;
+  --orange:#eb6a10;--green:#24a148;--greenbg:#defbe6;--greentext:#0e6027;--greybg:#e8e8e8;--red:#da1e28;--redbg:#fff1f1;--sel:#edf5ff}
+*{box-sizing:border-box}
+body{margin:0;background:#c6c6c6;font-family:"IBM Plex Sans",Arial,sans-serif;color:var(--ink);display:flex;flex-wrap:wrap;gap:40px;justify-content:center;padding:40px 16px}
+.wrap{display:flex;flex-direction:column;gap:10px;align-items:center}
+.cap{font-size:14px;color:#262626}
+.ph{width:380px;height:800px;background:var(--page);border:10px solid #111;border-radius:36px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.hdr{background:var(--navy);color:var(--onbar);padding:14px 12px 12px;display:flex;gap:12px;align-items:center;border-bottom:3px solid var(--teal);flex:none}
+.hdr .back{font-size:22px;width:32px;text-align:center}
+.hdr .t{flex:1;min-width:0}
+.hdr h1{font-size:18px;font-weight:600;margin:0}
+.hdr .s{font-size:13px;color:#a8c4dd;margin-top:2px}
+.chipst{background:var(--orange);color:#fff;font-family:"IBM Plex Mono",monospace;font-weight:500;font-size:13px;padding:3px 7px}
+.prog{background:var(--surface);padding:12px 16px;border-bottom:1px solid var(--line);flex:none}
+.prog .n{display:flex;justify-content:space-between;font-size:14px}
+.prog .n b{font-weight:600}
+.bar{height:6px;background:var(--greybg);margin-top:8px}.bar i{display:block;height:100%;background:var(--teal)}
+.seg{display:flex;margin:12px 16px 0;border:1px solid #8d8d8d;flex:none}
+.seg button{flex:1;height:44px;border:0;background:var(--surface);font:inherit;font-size:15px;color:var(--ink);cursor:pointer}
+.seg button.on{background:#393939;color:#fff}
+.search{margin:12px 16px 0;display:flex;align-items:center;gap:10px;background:var(--surface);border-bottom:2px solid var(--teal);padding:0 12px;height:48px;flex:none}
+.search input{flex:1;border:0;outline:0;font:inherit;font-size:15px;background:none;min-width:0}
+.search .ic{font-family:"IBM Plex Mono",monospace;font-size:18px;letter-spacing:-2px}
+.filters{display:flex;gap:8px;margin:12px 16px 4px;flex-wrap:wrap;flex:none}
+.filters button{border:1px solid #8d8d8d;background:var(--surface);font:inherit;font-size:13px;padding:6px 12px;cursor:pointer}
+.filters button.on{background:var(--sel);border-color:#0f62fe;color:#0043ce}
+.list{flex:1;overflow:auto;margin-top:8px;padding-bottom:16px}
+.grp{background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:14px 16px;cursor:pointer;width:100%;border-left:0;border-right:0;border-top:0;font:inherit;text-align:left;color:inherit}
+.grp .tw{width:18px;font-size:14px;color:var(--soft)}
+.grp .gn{flex:1;font-size:16px;font-weight:600}
+.grp .gc{font-size:13px;color:var(--muted);text-align:right}
+.grp .gb{height:4px;background:var(--greybg);margin-top:6px;width:80px;margin-left:auto}.grp .gb i{display:block;height:100%;background:var(--teal)}
+.grp.done .gn::after{content:" ✓";color:var(--green)}
+.it{background:var(--surface);border-bottom:1px solid var(--line);padding:12px 16px 12px 16px;display:flex;gap:12px;align-items:center}
+.it.in{padding-left:44px;background:#fafafa}
+.it .m{flex:1;min-width:0}
+.it .id{font-family:"IBM Plex Mono",monospace;font-size:14px;white-space:nowrap}
+.it .nm{font-size:15px;margin-top:2px}
+.it .bc{font-size:12px;color:var(--muted);margin-top:2px;font-family:"IBM Plex Mono",monospace;white-space:nowrap}
+.it .cat{font-size:12px;color:var(--muted);margin-top:2px}
+.tag{font-size:12px;padding:3px 8px;white-space:nowrap;text-align:right}
+.tag.ok{background:var(--greenbg);color:var(--greentext)}
+.tag.no{background:var(--greybg);color:var(--soft)}
+.tag .q{display:block;font-family:"IBM Plex Mono",monospace;font-size:15px;font-weight:500}
+.it{cursor:pointer}.it.sel{background:var(--sel)}
+.det{background:var(--surface);border-bottom:1px solid var(--line);padding:4px 16px 14px;font-size:14px}
+.det.in{padding-left:44px}
+.det dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:8px 0 0}.det dt{color:var(--muted)}.det dd{margin:0}
+.det .mono{font-family:"IBM Plex Mono",monospace;white-space:nowrap}
+.det table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}.det th{text-align:left;font-weight:600;background:#e0e0e0;padding:6px 8px}.det td{padding:6px 8px;border-bottom:1px solid var(--line)}.det td.n,.det th.n{text-align:right}
+.scanband{background:var(--navy);padding:4px 16px 18px;flex:none}
+.pill{background:var(--surface);height:56px;display:flex;align-items:center;gap:12px;padding:0 16px;border-bottom:2px solid var(--teal);font-size:16px;color:var(--soft)}
+.pill .ic{font-family:"IBM Plex Mono",monospace;font-size:18px;letter-spacing:-2px;color:var(--ink)}
+.ln{background:var(--surface);border-bottom:1px solid var(--line);padding:12px 16px;display:flex;justify-content:space-between;gap:12px}
+.ln .q{font-family:"IBM Plex Mono",monospace;font-size:18px;font-weight:500}
+.cnt{font-size:13px;color:#a8c4dd}
+.kebab{font-size:22px;width:36px;height:36px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.12)}
+.menu{position:absolute;top:58px;right:14px;background:var(--surface);box-shadow:0 4px 14px rgba(0,0,0,.3);min-width:220px;z-index:3}
+.menu div{height:56px;display:flex;align-items:center;gap:14px;padding:0 16px;font-size:16px}
+.menu .new{background:var(--sel);font-weight:600}
+.menu .new span{font-size:11px;font-weight:600;background:var(--orange);color:#fff;padding:2px 6px;margin-left:auto}
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.18);z-index:2}
+.hold{flex:1;height:52px;background:var(--orange);color:#fff;display:flex;align-items:center;justify-content:center;gap:8px;font-size:16px;position:relative}
+.note2{max-width:380px;font-size:13px;color:#262626;text-align:center;line-height:1.4}
+.empty{padding:30px 16px;text-align:center;color:var(--muted);font-size:14px}
+.foot{position:absolute;left:0;right:0;bottom:0;padding:12px 16px 18px;background:var(--page);display:flex;gap:10px}
+.btn{flex:1;height:52px;border:0;font:inherit;font-size:16px;cursor:pointer}
+.btn.p{background:var(--orange);color:#fff}
+.btn.s{background:var(--surface);border:1px solid var(--navy);color:var(--navy)}
+@media (max-width:420px){.ph{width:100%;max-width:380px;border-width:6px;border-radius:24px}body{padding:24px 8px}}
+</style></head>
+<body>
+<div class="wrap"><div class="cap">Bin count screen · unchanged</div>
+  <div class="ph">
+    <div class="hdr"><div class="back">←</div><div class="t"><h1>A-01</h1><div class="cnt">3 lines</div></div><div class="kebab">⋮</div></div>
+    <div class="scanband"><div class="pill"><span class="ic">|||</span>Scan an item to count</div></div>
+    <div class="list" style="margin-top:0">
+      <div class="ln"><div><div class="id" style="font-family:'IBM Plex Mono',monospace;font-size:14px">CHP-1002</div><div style="font-size:15px">Choppies Smoothie 1L</div></div><div class="q">16 <span style="font-size:13px;font-weight:400">Pieces</span></div></div>
+      <div class="ln"><div><div class="id" style="font-family:'IBM Plex Mono',monospace;font-size:14px">CHP-1015</div><div style="font-size:15px">Still Water 500ml</div></div><div class="q">48 <span style="font-size:13px;font-weight:400">Pieces</span></div></div>
+      <div class="ln"><div><div class="id" style="font-family:'IBM Plex Mono',monospace;font-size:14px">CHP-1004</div><div style="font-size:15px">Brown Bread 600g</div></div><div class="q">14 <span style="font-size:13px;font-weight:400">Pieces</span></div></div>
+    </div>
+    <div class="foot"><button class="btn s">Lines</button><div class="hold">Close bin</div></div>
+    <div class="dim"></div>
+    <div class="menu"><div>📷 Camera scan</div><div class="new">☰ Items in count <span>NEW</span></div></div>
+  </div>
+  <div class="note2">Only the ⋮ menu gets one new entry. Scanning, lines and Close bin stay as they are. The enquiry shows only what the signed-in worker counted.</div>
+</div>
+<div class="wrap"><div class="cap">Items in count · by category</div><div class="ph" data-view="cat"></div></div>
+<div class="wrap"><div class="cap">Items in count · by item</div><div class="ph" data-view="item"></div></div>
+<script>
+const CATS = {
+  'Bakery': [['CHP-1004','Brown Bread 600g','2000000010048',14],['CHP-1011','White Bread 700g','2000000010116',null],['CHP-1027','Hot Cross Buns 6s','2000000010277',6],['CHP-1052','Choc Muffins 4s','2000000010529',null]],
+  'Beverages': [['CHP-1002','Choppies Smoothie 1L','2000000010024',22],['CHP-1008','Orange Juice 2L','2000000010086',18],['CHP-1015','Still Water 500ml','2000000010154',48],['CHP-1019','Cola 2L','2000000010192',30],['CHP-1033','Ice Tea Peach 1.5L','2000000010338',null],['CHP-1041','Energy Drink 440ml','2000000010413',null],['CHP-1058','Rooibos Tea 80s','2000000010581',12],['CHP-1066','Instant Coffee 200g','2000000010666',null]],
+  'Breakfast & Cereals': [['CHP-1001',"Kellogg's Corn Flakes 500g",'2000000010017',24],['CHP-1045','Maize Meal Porridge 1kg','2000000010451',24]],
+  'Dairy & Eggs': [['CHP-1005','Fresh Milk 2L','2000000010055',null],['CHP-1013','Large Eggs 18s','2000000010130',null],['CHP-1021','Cheddar Cheese 400g','2000000010215',null],['CHP-1029','Plain Yoghurt 1kg','2000000010291',null],['CHP-1036','Butter 500g','2000000010369',null],['CHP-1048','Long Life Milk 1L','2000000010482',null],['CHP-1060','Sour Milk 2L','2000000010604',null],['CHP-1071','Fruit Yoghurt 6s','2000000010710',null]],
+  'Laundry': [['CHP-1003','Sta Soft Fabric Softener 2L','2000000010031',9],['CHP-1017','Washing Powder 2kg','2000000010178',16],['CHP-1039','Bar Soap 500g','2000000010390',20]],
+}
+const BINS = ['A-01', 'A-02', 'B-01', 'B-02']
+// Where each counted item was found: its quantity per bin (mock data).
+const ALL = Object.entries(CATS).flatMap(([c, l]) => l.map(([id, nm, bc, q], i) => {
+  const bins = q === null ? [] : (q > 20 ? [[BINS[i % 4], q - 6], [BINS[(i + 1) % 4], 6]] : [[BINS[i % 4], q]])
+  return { id, nm, bc, q, c, bins, unit: 'Pieces', other: i % 3 === 0 ? ['600' + bc.slice(3)] : [] }
+}))
+
+function phone(el) {
+  const st = { view: el.dataset.view, open: new Set(['Beverages']), q: '', f: 'all', sel: el.dataset.view === 'cat' ? 'CHP-1002' : 'CHP-1001' }
+  const counted = ALL.filter((x) => x.q !== null).length
+  el.innerHTML = `
+    <div class="hdr"><div class="back">←</div><div class="t"><h1>Items in count</h1><div class="s">CHGM-C-0003 · Your counts only</div></div><span class="chipst">CHGM</span></div>
+    <div class="prog"><div class="n"><span>Items you counted</span><b>${counted} of ${ALL.length}</b></div><div class="bar"><i style="width:${Math.round(counted / ALL.length * 100)}%"></i></div></div>
+    <div class="seg"><button data-v="cat">By category</button><button data-v="item">By item</button></div>
+    <div class="search"><span class="ic">⌕</span><input placeholder="Search item, name or barcode" aria-label="Search item, name or barcode"></div>
+    <div class="filters"><button data-f="all">All</button><button data-f="todo">Not counted</button><button data-f="done">Counted</button></div>
+    <div class="list"></div>`
+  const list = el.querySelector('.list')
+  const tag = (x) => x.q === null ? '<span class="tag no">Not counted</span>' : `<span class="tag ok"><span class="q">${x.q}</span>Pieces</span>`
+  const det = (x, inner) => `<div class="det ${inner ? 'in' : ''}"><dl>
+      <dt>Category</dt><dd>${x.c}</dd><dt>Unit</dt><dd>${x.unit}</dd>
+      <dt>Barcodes</dt><dd>${[x.bc, ...x.other].map((b) => `<div class="mono">${b}</div>`).join('')}</dd></dl>
+      ${x.bins.length ? `<table><thead><tr><th>Your bin</th><th class="n">Counted</th></tr></thead><tbody>${x.bins.map(([b, q]) => `<tr><td class="mono">${b}</td><td class="n">${q}</td></tr>`).join('')}</tbody></table>` : '<div class="cat" style="margin-top:10px">You have not counted it in any bin.</div>'}</div>`
+  const row = (x, inner, showCat) => `<div class="it ${inner ? 'in' : ''} ${st.sel === x.id ? 'sel' : ''}" data-id="${x.id}"><div class="m"><div class="id">${x.id}</div><div class="nm">${x.nm}</div><div class="bc">${x.bc}</div>${showCat ? `<div class="cat">${x.c}</div>` : ''}</div>${tag(x)}</div>${st.sel === x.id ? det(x, inner) : ''}`
+  const keep = (x) => (st.f === 'all' || (st.f === 'done') === (x.q !== null)) &&
+    (!st.q || `${x.id} ${x.nm} ${x.bc} ${x.c}`.toLowerCase().includes(st.q.toLowerCase()))
+  function draw() {
+    el.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('on', b.dataset.v === st.view))
+    el.querySelectorAll('.filters button').forEach((b) => b.classList.toggle('on', b.dataset.f === st.f))
+    let html = ''
+    if (st.view === 'cat') {
+      for (const [c] of Object.entries(CATS)) {
+        const items = ALL.filter((x) => x.c === c)
+        const shown = items.filter(keep)
+        if (!shown.length) continue
+        const done = items.filter((x) => x.q !== null).length
+        const open = st.open.has(c) || !!st.q
+        html += `<button class="grp ${done === items.length ? 'done' : ''}" data-c="${c}" aria-expanded="${open}"><span class="tw">${open ? '▾' : '▸'}</span><span class="gn">${c}</span>
+          <span class="gc">${done} of ${items.length}<span class="gb"><i style="width:${Math.round(done / items.length * 100)}%"></i></span></span></button>`
+        if (open) html += shown.map((x) => row(x, true, false)).join('')
+      }
+    } else {
+      html = ALL.filter(keep).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true })).map((x) => row(x, false, true)).join('')
+    }
+    list.innerHTML = html || '<div class="empty">No item matches.</div>'
+    list.querySelectorAll('.it').forEach((r) => r.onclick = () => { st.sel = st.sel === r.dataset.id ? '' : r.dataset.id; draw() })
+    list.querySelectorAll('.grp').forEach((g) => g.onclick = () => { const c = g.dataset.c; st.open.has(c) ? st.open.delete(c) : st.open.add(c); draw() })
+  }
+  el.querySelectorAll('.seg button').forEach((b) => b.onclick = () => { st.view = b.dataset.v; draw() })
+  el.querySelectorAll('.filters button').forEach((b) => b.onclick = () => { st.f = b.dataset.f; draw() })
+  el.querySelector('input').oninput = (e) => { st.q = e.target.value; draw() }
+  draw()
+}
+document.querySelectorAll('.ph[data-view]').forEach(phone)
+</script>
+</body></html>

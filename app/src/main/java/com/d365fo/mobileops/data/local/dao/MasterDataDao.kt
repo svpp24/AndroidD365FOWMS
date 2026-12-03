@@ -264,6 +264,10 @@ interface ItemDao {
     @Query("SELECT * FROM barcode WHERE itemId = :itemId ORDER BY active DESC, barcode")
     suspend fun barcodesOf(itemId: String): List<BarcodeEntity>
 
+    /** Barcodes of many items at once (keep [itemIds] under SQLite's 999 arguments). */
+    @Query("SELECT * FROM barcode WHERE itemId IN (:itemIds) ORDER BY active DESC, barcode")
+    suspend fun barcodesOfItems(itemIds: List<String>): List<BarcodeEntity>
+
     @Query("SELECT COUNT(*) FROM barcode")
     suspend fun barcodeCount(): Int
 

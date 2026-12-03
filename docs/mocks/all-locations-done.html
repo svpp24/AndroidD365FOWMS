@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>All locations: a location with no bins</title>
+<style>
+:root{--page:#f4f4f4;--surface:#fff;--ink:#161616;--muted:#525252;--line:#e0e0e0;--navy:#00203e;--teal:#00a5a4;--green:#24a148;--greenbg:#a7f0ba;--greentext:#0e6027;--greybg:#e0e0e0;--warnbg:#fcf4d6;--warntext:#8e6a00;--orange:#ea6a12;--sel:#edf5ff}
+*{box-sizing:border-box}body{margin:0;font-family:"IBM Plex Sans",Segoe UI,sans-serif;background:#c6c6c6;color:var(--ink);padding:24px;display:flex;flex-wrap:wrap;gap:32px;justify-content:center;align-items:flex-start}
+.mono{font-family:"IBM Plex Mono",Consolas,monospace;white-space:nowrap}
+.cap{width:100%;text-align:center;font-size:15px;font-weight:600;margin:0}
+.tag{display:inline-block;font-size:13px;padding:3px 8px;border-radius:12px;white-space:nowrap}
+.ok{background:var(--greenbg);color:var(--greentext)}.grey{background:var(--greybg);color:#393939}.warn{background:var(--warnbg);color:var(--warntext)}
+/* portal */
+.portal{width:880px;background:var(--page);padding:20px 24px;border:1px solid #8d8d8d}
+.crumb{font-size:14px;color:#0f62fe}.portal h1{font-weight:300;font-size:34px;margin:6px 0 14px}
+.tile{background:var(--surface);padding:16px 20px;margin-bottom:14px}.tile h2{font-weight:400;font-size:22px;margin:0 0 10px}
+table{width:100%;border-collapse:collapse;font-size:14px}th{background:var(--greybg);text-align:left;padding:10px 12px;font-weight:600}td{padding:10px 12px;border-bottom:1px solid var(--line)}
+.num{text-align:right}.note{font-size:12px;color:var(--muted)}tr.none td{background:#fffbeb}
+.btn{display:inline-block;height:48px;line-height:48px;padding:0 20px;background:var(--orange);color:#fff;font-size:15px;margin-right:8px}
+.btn.o{background:var(--surface);color:#0f62fe;border:1px solid #0f62fe;line-height:46px}
+/* phone */
+.ph{width:360px;background:var(--page);border:10px solid #161616;border-radius:32px;overflow:hidden}
+.bar{background:var(--navy);color:#fff;height:56px;display:flex;align-items:center;gap:12px;padding:0 14px}.bar b{flex:1;font-weight:600}
+.prog{height:4px;background:#33506b}.prog i{display:block;height:100%;background:var(--teal)}
+.band{background:#defbe6;padding:12px 16px;border-left:4px solid var(--green)}.band b{display:block;font-size:17px;color:var(--greentext)}.band span{font-size:13px;color:var(--greentext)}
+.lt{display:flex;gap:10px;align-items:center;padding:14px 16px 6px;font-weight:600;color:var(--navy)}.lt i{color:var(--orange);font-style:normal}
+.row{background:var(--surface);display:flex;align-items:center;gap:12px;min-height:64px;padding:8px 16px;border-bottom:1px solid var(--line)}
+.row .m{flex:1}.row .t{font-family:"IBM Plex Mono",monospace;font-size:18px}.row .s{font-size:13px;color:var(--muted);margin-top:2px}
+.ic{font-size:20px;width:24px;text-align:center}
+.foot{padding:16px;font-size:12px;color:var(--muted);text-align:center}
+.notes{max-width:880px;font-size:13px;line-height:1.5;background:#fff;padding:12px 16px;border-left:4px solid #0f62fe}
+</style></head><body>
+
+<p class="cap">Count CHGM-C-0004 · Location: All locations · 3 bins, all counted · store has locations FRONT, BACK, COLD</p>
+
+<div class="portal">
+  <div class="crumb">Counts › CHGM-C-0004</div>
+  <h1>Review CHGM-C-0004</h1>
+  <div class="tile">
+    <h2>Locations</h2>
+    <table>
+      <tr><th>Location</th><th class="num">Bins counted</th><th>Bins</th><th class="num">Lines</th><th class="num">Qty</th><th>Status</th></tr>
+      <tr><td class="mono">BACK</td><td class="num">1</td><td class="mono">B-01</td><td class="num">6</td><td class="num">84</td><td><span class="tag ok">Counted</span></td></tr>
+      <tr class="none"><td class="mono">COLD</td><td class="num">0</td><td class="note">—</td><td class="num">0</td><td class="num">0</td><td><span class="tag warn">No bins counted</span></td></tr>
+      <tr><td class="mono">FRONT</td><td class="num">2</td><td class="mono">A-01, A-02</td><td class="num">11</td><td class="num">203</td><td><span class="tag ok">Counted</span></td></tr>
+    </table>
+    <p class="note" style="margin:10px 0 0">COLD: nothing was counted there, so its D365 on-hand is not changed by this count.</p>
+  </div>
+  <div class="tile">
+    <h2>Bins</h2>
+    <table>
+      <tr><th>Bin</th><th>Version</th><th>Counted by</th><th class="num">Lines</th><th class="num">Qty</th><th>Status</th></tr>
+      <tr><td><b>A-01</b><div class="note">FRONT</div></td><td>v1</td><td>100916</td><td class="num">7</td><td class="num">121</td><td><span class="tag ok">Counted</span></td></tr>
+      <tr><td><b>A-02</b><div class="note">FRONT</div></td><td>v1</td><td>100916</td><td class="num">4</td><td class="num">82</td><td><span class="tag ok">Counted</span></td></tr>
+      <tr><td><b>B-01</b><div class="note">BACK</div></td><td>v1</td><td>100917</td><td class="num">6</td><td class="num">84</td><td><span class="tag ok">Counted</span></td></tr>
+    </table>
+  </div>
+  <span class="btn">Accept all</span><span class="btn o">Recount bins</span>
+</div>
+
+<div class="ph">
+  <div class="bar"><span>←</span><b>CHGM-C-0004</b><span>3/3</span></div>
+  <div class="prog"><i style="width:100%"></i></div>
+  <div class="band"><b>All bins counted</b><span>The supervisor reviews CHGM-C-0004</span></div>
+  <div class="lt"><i>⌖</i>Locations</div>
+  <div class="row"><span class="ic" style="color:var(--green)">✔</span><div class="m"><div class="t">BACK</div><div class="s">B-01</div></div><span class="tag ok">1 bin</span></div>
+  <div class="row"><span class="ic" style="color:#8d8d8d">○</span><div class="m"><div class="t">COLD</div></div><span class="tag grey">No bins</span></div>
+  <div class="row"><span class="ic" style="color:var(--green)">✔</span><div class="m"><div class="t">FRONT</div><div class="s">A-01 · A-02</div></div><span class="tag ok">2 bins</span></div>
+  <div class="foot">Rows are not tappable once every bin is counted.</div>
+</div>
+
+<div class="notes">
+  <b>What changes from today</b><br>
+  App: when every bin is counted the location list stays visible with what was counted in each location; a location where no bin was counted shows a grey <b>No bins</b> tag (today every location just says “Counted”).<br>
+  Portal: Review gets a <b>Locations</b> table (built from the location each bin was counted in); a location with none is highlighted <b>No bins counted</b> so the supervisor can send a recount or leave it. Nothing is posted for that location.
+</div>
+</body></html>

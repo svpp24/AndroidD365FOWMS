@@ -70,6 +70,29 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
     }
 
     /// <summary>A cycle count's items (item numbers); empty for the other types.</summary>
+    /// <summary>
+    /// What one worker counted in a count, for the handheld's "Items in count" enquiry: per bin the
+    /// latest version they submitted, or their unsubmitted progress while they hold the bin. No on-hand.
+    /// </summary>
+    public async Task<List<(string BinId, int Version, bool InProgress, IReadOnlyList<CountLine> Lines)>> CountedByAsync(
+        string company, string countId, string user, CancellationToken ct)
+    {
+        var mine = new List<(string, int, bool, IReadOnlyList<CountLine>)>();
+        var v = await ViewAsync(company, countId, ct);
+        if (v is null || user.Length == 0) return mine;
+        foreach (var b in v.Bins.Where(b => !b.IsDeleted))
+        {
+            if (b.ClaimedBy.Equals(user, StringComparison.OrdinalIgnoreCase) && b.ProgressLines > 0)
+            {
+                mine.Add((b.BinId, 0, true, await store.GetLinesAsync(company, countId, b.BinId, 0, ct)));
+                continue;
+            }
+            var last = b.Versions.LastOrDefault(x => x.CountedBy.Equals(user, StringComparison.OrdinalIgnoreCase));
+            if (last is not null) mine.Add((b.BinId, last.Number, false, last.Empty ? [] : await store.GetLinesAsync(company, countId, b.BinId, last.Number, ct)));
+        }
+        return mine;
+    }
+
     public Task<IReadOnlyList<string>> ItemsAsync(string company, string countId, CancellationToken ct) => store.GetItemsAsync(company, countId, ct);
 
     /// <summary>Every legal entity that has counts (for the timers).</summary>

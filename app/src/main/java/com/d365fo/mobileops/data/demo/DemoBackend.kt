@@ -218,6 +218,10 @@ object DemoBackend {
 
         /** A portal bin count (HSMobileOpsCountBinSvc): bin -> state, versions. */
         val portalBins = linkedMapOf("E1" to ("NotStarted" to 0), "E2" to ("NotStarted" to 0), "E3" to ("RecountRequested" to 1))
+        /** DEMO-C-0002: a cycle count on all locations - its bins have none, so the store's locations are chosen first. */
+        val cycleBins = linkedMapOf("F1" to ("NotStarted" to 0), "F2" to ("NotStarted" to 0))
+        /** Lines submitted per count|bin, for myLines. */
+        val binLines = mutableMapOf<String, JsonArray>()
         val queue = mutableListOf<JsonObject>()
         val documents = mutableMapOf<String, JsonObject>()
         val feedback = mutableListOf<JsonObject>()
@@ -558,9 +562,10 @@ object DemoBackend {
     // Counts: bin counts made in the portal (HSMobileOpsCountBinSvc)
     // =============================================================================================
 
-    /** Bin counts made in the portal - one demo count, DEMO-C-0001, with three bins. */
+    /** Bin counts made in the portal: DEMO-C-0001 (three bins) and DEMO-C-0002 (a cycle count on all locations). */
     private fun countBin(op: String, r: JsonObject): Reply {
-        val bins = state.portalBins
+        val cycle = r.s("CountId").equals("DEMO-C-0002", true)
+        val bins = if (cycle) state.cycleBins else state.portalBins
         val toCount = bins.values.count { it.first == "NotStarted" || it.first == "Counting" }
         val toRecount = bins.values.count { it.first == "RecountRequested" }
         val count = obj(
@@ -569,11 +574,18 @@ object DemoBackend {
         )
         fun payload(v: Any?) = ok(obj("Success" to true, "ErrorCode" to "", "Message" to "", "PayloadJson" to element(v).toString()))
         return when (op) {
-            "listCounts" -> payload(listOf(count))
-            "getCount" -> payload(obj("Count" to count, "BinList" to bins.map { (b, v) ->
+            "listCounts" -> payload(listOf(count, cycleCount()))
+            "getCount" -> if (cycle) payload(obj("Count" to cycleCount(), "Items" to items.map { it.id }, "Locations" to locations,
+                "BinList" to bins.map { (b, v) ->
+                    obj("BinId" to b, "Location" to "", "Description" to "", "State" to v.first, "ClaimedBy" to "", "RecountAskedBy" to "", "Versions" to v.second)
+                }))
+            else payload(obj("Count" to count, "BinList" to bins.map { (b, v) ->
                 obj("BinId" to b, "Location" to "MAIN", "Description" to "", "State" to v.first, "ClaimedBy" to "",
                     "RecountAskedBy" to if (v.first == "RecountRequested") "DEMO" else "", "Versions" to v.second)
             }))
+            "myLines" -> payload(state.binLines.filterKeys { it.startsWith(r.s("CountId").uppercase() + "|") }.map { (k, lines) ->
+                obj("BinId" to k.substringAfter("|"), "Version" to 1, "InProgress" to false, "Lines" to lines)
+            })
             "listRecounts" -> payload(bins.filter { it.value.first == "RecountRequested" }.map { (b, v) ->
                 obj("CountId" to "DEMO-C-0001", "BinId" to b, "Location" to "MAIN", "Description" to "", "RecountAskedBy" to "DEMO", "Recount" to v.second)
             })
@@ -582,10 +594,20 @@ object DemoBackend {
                 val b = r.s("BinId").uppercase()
                 val v = bins[b] ?: return ok(obj("Success" to false, "ErrorCode" to "BIN_DELETED", "Message" to "Bin $b was removed from this count.", "PayloadJson" to ""))
                 bins[b] = (if (r.b("Empty")) "Empty" else "Counted") to v.second + 1
+                state.binLines[r.s("CountId").uppercase() + "|" + b] = JsonArray(parseArray(r.s("LinesJson")))
                 payload(obj("BinId" to b, "Version" to v.second + 1))
             }
             else -> payload(null)
         }
+    }
+
+    private fun cycleCount(): JsonObject {
+        val bins = state.cycleBins
+        return obj(
+            "CountId" to "DEMO-C-0002", "Store" to "MAIN", "Type" to "Cycle", "Description" to "Demo cycle count", "Location" to "",
+            "Due" to "", "State" to "Counting", "Bins" to bins.size,
+            "ToCount" to bins.values.count { it.first == "NotStarted" || it.first == "Counting" }, "ToRecount" to 0,
+        )
     }
 
     // =============================================================================================

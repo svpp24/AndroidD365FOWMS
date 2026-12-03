@@ -273,6 +273,7 @@ data class BinCountState(
      */
     val locations: List<String> get() = bins.map { it.location.trim() }.filter { it.isNotBlank() }.distinctBy { it.uppercase() }
         .ifEmpty { listOfNotNull(detail?.count?.location?.trim()?.takeIf { it.isNotBlank() }) }
+        .ifEmpty { detail?.storeLocations.orEmpty().map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.uppercase() } }
     fun inLocation(b: CountBin, loc: String = location): Boolean =
         !binsHaveLocations || b.location.isBlank() || b.location.trim().equals(loc, ignoreCase = true)
     fun toCountIn(loc: String): Int = toCount.count { inLocation(it, loc) }
@@ -373,7 +374,7 @@ class BinCountViewModel @Inject constructor(
 }
 
 @Composable
-fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String) -> Unit, viewModel: BinCountViewModel = hiltViewModel()) {
+fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, location: String) -> Unit, viewModel: BinCountViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     // Read again each time the list is back in front: a bin just counted, or locked by someone else.
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
@@ -381,7 +382,7 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String) -
         viewModel.setInFront(true)
         onPauseOrDispose { viewModel.setInFront(false) }
     }
-    LaunchedEffect(state.open) { state.open?.let { viewModel.opened(); onBin(state.countId, it) } }
+    LaunchedEffect(state.open) { state.open?.let { viewModel.opened(); onBin(state.countId, it, state.location) } }
     var showCamera by remember { mutableStateOf(false) }
     if (showCamera) {
         com.d365fo.mobileops.presentation.common.scan.CameraScannerSheet(
@@ -477,7 +478,7 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String) -
                             lines.takeIf { it > 0 }?.let { if (it == 1) "1 line here" else "$it lines here" },
                         ).joinToString(" · ").ifEmpty { null },
                         chevron = lockedBy == null,
-                        onClick = { if (lockedBy != null) viewModel.showLocked(b) else onBin(state.countId, b.binId) },
+                        onClick = { if (lockedBy != null) viewModel.showLocked(b) else onBin(state.countId, b.binId, state.location) },
                     )
                 }
             }
@@ -528,6 +529,8 @@ data class BinCountBinState(
      * supervisor or admin releases it in the portal.
      */
     val scanned: Boolean = false,
+    /** A cycle count: the menu offers Items in count. */
+    val cycle: Boolean = false,
 )
 
 @HiltViewModel
@@ -543,6 +546,8 @@ class BinCountBinViewModel @Inject constructor(
 ) : ViewModel() {
     private val countId: String = savedStateHandle.get<String>("countId").orEmpty()
     private val binId: String = savedStateHandle.get<String>("binId").orEmpty()
+    /** The location chosen on the count's list ("All locations": one of the store's). */
+    private val chosenLocation: String = savedStateHandle.get<String>("location").orEmpty()
     private val warehouse = workerSession.session.value?.selected?.warehouseId.orEmpty()
     /** D365FO answers (items, batches): offline the device's item copy is used. */
     private var online = true
@@ -570,7 +575,8 @@ class BinCountBinViewModel @Inject constructor(
             _state.update {
                 it.copy(
                     bin = bin,
-                    location = bin?.location?.takeIf { l -> l.isNotBlank() } ?: detail?.count?.location.orEmpty(),
+                    location = bin?.location?.takeIf { l -> l.isNotBlank() } ?: detail?.count?.location?.takeIf { l -> l.isNotBlank() } ?: chosenLocation,
+                    cycle = detail?.count?.type == "Cycle",
                     error = if (bin == null) "Bin $binId is not in the copy of $countId on this device. Open the count again online." else null,
                 )
             }
@@ -748,7 +754,7 @@ class BinCountBinViewModel @Inject constructor(
 }
 
 @Composable
-fun BinCountBinScreen(onBack: () -> Unit, viewModel: BinCountBinViewModel = hiltViewModel()) {
+fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {}, viewModel: BinCountBinViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.finished) { if (state.finished) onBack() }
     var showCamera by remember { mutableStateOf(false) }
@@ -832,6 +838,12 @@ fun BinCountBinScreen(onBack: () -> Unit, viewModel: BinCountBinViewModel = hilt
                         leadingIcon = { Icon(Icons.Default.PhotoCamera, contentDescription = null) },
                         enabled = !state.busy,
                         onClick = { menuOpen = false; showCamera = true },
+                        modifier = Modifier.heightIn(min = 56.dp),
+                    )
+                    if (state.cycle) DropdownMenuItem(
+                        text = { Text("Items in count") },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = null) },
+                        onClick = { menuOpen = false; onItems(state.countId) },
                         modifier = Modifier.heightIn(min = 56.dp),
                     )
                 }

@@ -58,6 +58,10 @@ interface CountBinServiceApi {
     @POST("HSMobileOpsServiceGroup/HSMobileOpsCountBinSvc/getCount")
     suspend fun getCount(@Body body: BinCountServiceRequest, @Tag tag: IdempotentRead = IdempotentRead): Response<BinCountServiceResponse>
 
+    /** What this worker counted in a count, per bin (the "Items in count" enquiry); never anybody else's lines. */
+    @POST("HSMobileOpsServiceGroup/HSMobileOpsCountBinSvc/myLines")
+    suspend fun myLines(@Body body: BinCountServiceRequest, @Tag tag: IdempotentRead = IdempotentRead): Response<BinCountServiceResponse>
+
     @POST("HSMobileOpsServiceGroup/HSMobileOpsCountBinSvc/listRecounts")
     suspend fun listRecounts(@Body body: BinCountServiceRequest, @Tag tag: IdempotentRead = IdempotentRead): Response<BinCountServiceResponse>
 
@@ -187,7 +191,28 @@ data class BinCountDetail(
     @SerialName("BinList") val bins: List<CountBin> = emptyList(),
     /** A cycle count's items (item numbers): only these are counted. Empty for the other types. */
     @SerialName("Items") val items: List<String> = emptyList(),
+    /** "All locations" with bins that have none: the store's locations, to choose one before the bins. */
+    @SerialName("Locations") val storeLocations: List<String> = emptyList(),
 )
+
+/** myLines: one bin as this worker counted it last (version 0 = counting it now). */
+@Serializable
+data class MyBinLines(
+    @SerialName("BinId") val binId: String = "",
+    @SerialName("Version") val version: Int = 0,
+    @SerialName("InProgress") val inProgress: Boolean = false,
+    @SerialName("Lines") val lines: List<MyLine> = emptyList(),
+)
+
+@Serializable
+data class MyLine(
+    @SerialName("ItemId") val itemId: String = "",
+    @SerialName("Quantity") val quantity: Double = 0.0,
+    @SerialName("UnitId") val unitId: String = "",
+)
+
+/** What this worker counted of one item in one bin. */
+data class MyCounted(val binId: String, val itemId: String, val quantity: Double, val unitId: String)
 
 /** A bin the supervisor sent back for a recount (listRecounts). */
 @Serializable
@@ -354,6 +379,27 @@ class BinCountRepository @Inject constructor(
                 ),
             )
         }.payload<Unit>(null)
+
+    /**
+     * What this worker counted in [countId]: the middleware's copy (when it answers), with this
+     * device's bins on top - those waiting to be sent and those being counted now win for their bin.
+     * Second: false when the middleware could not be read and only this device's lines are shown.
+     */
+    suspend fun myCounted(countId: String, bins: List<String>): Pair<List<MyCounted>, Boolean> {
+        val user = userName()
+        val byBin = linkedMapOf<String, List<MyCounted>>()
+        val read = errorMapper.safeCall { api.myLines(body(countId = countId)) }.payload(ListSerializer(MyBinLines.serializer()))
+        if (read is NetworkResult.Success) for (b in read.data) {
+            byBin[b.binId.uppercase()] = b.lines.map { MyCounted(b.binId, it.itemId, it.quantity, it.unitId) }
+        }
+        for (sub in _outbox.value.filter { it.countId.equals(countId, true) && it.refused.isEmpty() && it.userName.equals(user, true) }) {
+            byBin[sub.binId.uppercase()] = sub.lines.map { MyCounted(sub.binId, it.itemId, it.quantity, it.unitId) }
+        }
+        for (b in bins) draft(countId, b)?.lines?.takeIf { it.isNotEmpty() }?.let { lines ->
+            byBin[b.uppercase()] = lines.map { MyCounted(b, it.itemId, it.quantity, it.unitId) }
+        }
+        return byBin.values.flatten() to (read is NetworkResult.Success)
+    }
 
     /** The supervisor released the bin: this device's lines for it go (the portal decided what to keep). */
     fun dropDraft(countId: String, binId: String) = secureStore.remove(draftKey(countId, binId))

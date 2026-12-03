@@ -150,8 +150,11 @@ object Routes {
     fun binCounts(recount: Boolean) = "counting/bincounts?recount=${if (recount) 1 else 0}"
     const val BIN_COUNT = "counting/bincount/{countId}"
     fun binCount(countId: String) = "counting/bincount/${android.net.Uri.encode(countId)}"
-    const val BIN_COUNT_BIN = "counting/bincount/{countId}/bin/{binId}"
-    fun binCountBin(countId: String, binId: String) = "counting/bincount/${android.net.Uri.encode(countId)}/bin/${android.net.Uri.encode(binId)}"
+    const val BIN_COUNT_BIN = "counting/bincount/{countId}/bin/{binId}?location={location}"
+    fun binCountBin(countId: String, binId: String, location: String = "") =
+        "counting/bincount/${android.net.Uri.encode(countId)}/bin/${android.net.Uri.encode(binId)}?location=${android.net.Uri.encode(location)}"
+    const val BIN_COUNT_ITEMS = "counting/bincount/{countId}/items"
+    fun binCountItems(countId: String) = "counting/bincount/${android.net.Uri.encode(countId)}/items"
 
 
 
@@ -495,7 +498,7 @@ fun AppNavGraph(
                 ) {
                     com.d365fo.mobileops.presentation.modules.cyclecounting.bins.BinCountScreen(
                         onBack = { navController.popBackStackSafely() },
-                        onBin = { countId, binId -> navController.navigate(Routes.binCountBin(countId, binId)) },
+                        onBin = { countId, binId, location -> navController.navigate(Routes.binCountBin(countId, binId, location)) },
                     )
                 }
 
@@ -504,9 +507,20 @@ fun AppNavGraph(
                     arguments = listOf(
                         navArgument("countId") { type = NavType.StringType },
                         navArgument("binId") { type = NavType.StringType },
+                        navArgument("location") { type = NavType.StringType; nullable = true; defaultValue = "" },
                     ),
                 ) {
                     com.d365fo.mobileops.presentation.modules.cyclecounting.bins.BinCountBinScreen(
+                        onBack = { navController.popBackStackSafely() },
+                        onItems = { countId -> navController.navigate(Routes.binCountItems(countId)) },
+                    )
+                }
+
+                composable(
+                    Routes.BIN_COUNT_ITEMS,
+                    arguments = listOf(navArgument("countId") { type = NavType.StringType }),
+                ) {
+                    com.d365fo.mobileops.presentation.modules.cyclecounting.bins.BinCountItemsScreen(
                         onBack = { navController.popBackStackSafely() },
                     )
                 }
