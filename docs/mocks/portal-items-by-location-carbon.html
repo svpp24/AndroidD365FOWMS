@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Items by location · Carbon</title>
+<style>
+/* IBM Carbon (g10) tokens + the app's orange primary button */
+*{box-sizing:border-box}
+:root{
+  --background:#f4f4f4;--layer:#ffffff;--layer-accent:#e0e0e0;--layer-hover:#e8e8e8;--field:#f4f4f4;
+  --border-subtle:#e0e0e0;--border-strong:#8d8d8d;--text-primary:#161616;--text-secondary:#525252;--text-helper:#6f6f6f;--text-on-color:#fff;
+  --link:#0f62fe;--focus:#0f62fe;--icon:#161616;--support-error:#da1e28;--support-success:#24a148;--support-warning:#f1c21b;--support-info:#0043ce;
+  --primary:#ea6a12;--primary-hover:#d35f0f;--interactive:#0f62fe;
+  --tag-blue-bg:#d0e2ff;--tag-blue:#0043ce;--tag-purple-bg:#e8daff;--tag-purple:#6929c4;--tag-teal-bg:#9ef0f0;--tag-teal:#005d5d;
+  --tag-green-bg:#a7f0ba;--tag-green:#0e6027;--tag-red-bg:#ffd7d9;--tag-red:#a2191f;--tag-gray-bg:#e0e0e0;--tag-gray:#393939;--tag-warm-bg:#e5e0df;--tag-warm:#3c3838;
+}
+body{margin:0;font-family:"IBM Plex Sans","Helvetica Neue",Arial,sans-serif;background:var(--background);color:var(--text-primary);font-size:14px;line-height:1.29;letter-spacing:.16px}
+/* UI shell */
+.shell-h{height:48px;background:#161616;color:#f4f4f4;display:flex;align-items:center;border-bottom:1px solid #393939;position:sticky;top:0;z-index:5}
+.shell-h .menu{width:48px;height:48px;display:flex;align-items:center;justify-content:center;font-size:18px}
+.shell-h .name{padding:0 16px 0 0;font-size:14px;font-weight:600;letter-spacing:.1px}.shell-h .name span{font-weight:400;color:#c6c6c6}
+.shell-h .sp{flex:1}.shell-h .act{height:48px;padding:0 16px;display:flex;align-items:center;font-size:14px;color:#c6c6c6;border-left:1px solid #393939}
+.wrap{display:flex}
+.sidenav{width:256px;background:#fff;border-right:1px solid var(--border-subtle);min-height:calc(100vh - 48px);padding-top:16px;flex:none}
+.sidenav .g{padding:16px 16px 8px;font-size:12px;color:var(--text-secondary);letter-spacing:.32px}
+.sidenav a{display:block;height:32px;line-height:32px;padding:0 16px;color:var(--text-secondary);text-decoration:none;font-weight:600;font-size:14px;border-left:3px solid transparent}
+.sidenav a.on{background:var(--layer-accent);color:var(--text-primary);border-left-color:var(--interactive)}
+.content{flex:1;padding:24px 32px 48px;min-width:0;max-width:1440px}
+/* breadcrumb + page header */
+.bc{font-size:14px;margin-bottom:8px}.bc a{color:var(--link);text-decoration:none}.bc span{color:var(--text-secondary);margin:0 8px}
+h1{font-size:32px;font-weight:300;line-height:1.25;margin:0 0 8px}
+.tags{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:24px}
+/* tag */
+.tag{display:inline-flex;align-items:center;height:24px;padding:0 8px;border-radius:24px;font-size:12px;line-height:16px;letter-spacing:.32px;background:var(--tag-gray-bg);color:var(--tag-gray);white-space:nowrap;margin:0}
+.tag.sm{height:18px;padding:0 6px}
+.tag.blue{background:var(--tag-blue-bg);color:var(--tag-blue)}.tag.purple{background:var(--tag-purple-bg);color:var(--tag-purple)}.tag.teal{background:var(--tag-teal-bg);color:var(--tag-teal)}
+.tag.green{background:var(--tag-green-bg);color:var(--tag-green)}.tag.red{background:var(--tag-red-bg);color:var(--tag-red)}.tag.warm{background:var(--tag-warm-bg);color:var(--tag-warm)}
+.tag.outline{background:var(--layer);border:1px solid var(--border-strong);color:var(--text-primary)}
+.tag.mono{font-family:"IBM Plex Mono",Menlo,monospace}
+.tag.filter{cursor:pointer}.tag.filter.on{background:#393939;color:#fff}
+/* tiles */
+.tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:1px;margin-bottom:24px}
+.tile{background:var(--layer);padding:16px;min-height:96px}.tile .k{font-size:12px;color:var(--text-secondary);letter-spacing:.32px}.tile .v{font-size:28px;font-weight:300;line-height:1.29;margin-top:8px}.tile .h{font-size:12px;color:var(--text-helper);margin-top:4px}
+/* inline notification */
+.notif{display:flex;gap:12px;align-items:flex-start;background:#fcf4d6;border-left:3px solid var(--support-warning);padding:14px 16px;margin-bottom:24px;font-size:14px}
+.notif .i{width:20px;height:20px;border-radius:50%;background:var(--support-warning);color:#161616;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex:none}
+.notif b{font-weight:600}
+/* content switcher */
+.switch{display:inline-flex;margin-bottom:16px;border:1px solid var(--border-strong)}
+.switch button{height:40px;padding:0 16px;border:0;border-right:1px solid var(--border-strong);background:var(--layer);font:inherit;color:var(--text-secondary);cursor:pointer}
+.switch button:last-child{border-right:0}.switch button.on{background:#161616;color:#fff}
+/* data table */
+.dt{background:var(--layer)}
+.dt-title{padding:16px 16px 24px}.dt-title h3{margin:0;font-size:20px;font-weight:400;line-height:1.4}.dt-title p{margin:4px 0 0;color:var(--text-secondary);font-size:14px}
+.toolbar{display:flex;align-items:center;height:48px;background:var(--layer)}
+.search{flex:1;display:flex;align-items:center;height:48px;background:var(--field);border-bottom:1px solid var(--border-strong)}
+.search .ic{width:48px;text-align:center;color:var(--text-secondary)}.search input{flex:1;border:0;background:transparent;font:inherit;height:48px;outline:0}
+.tb-btn{height:48px;width:48px;border:0;background:var(--layer);cursor:pointer;font-size:16px}
+.tb-primary{height:48px;padding:0 64px 0 16px;border:0;background:var(--primary);color:#fff;font:inherit;cursor:pointer;text-align:left}
+.tb-ghost{height:48px;padding:0 16px;border:0;background:var(--layer);color:var(--link);font:inherit;cursor:pointer}
+.filters{display:flex;gap:8px;flex-wrap:wrap;padding:12px 16px;background:var(--layer);border-top:1px solid var(--border-subtle)}
+table{width:100%;border-collapse:collapse}
+thead th{background:var(--layer-accent);height:48px;padding:0 16px;text-align:left;font-weight:600;white-space:nowrap;font-size:14px}
+tbody td{height:48px;padding:14px 16px;border-top:1px solid var(--border-subtle);vertical-align:top;white-space:nowrap}
+tbody tr:hover td{background:var(--layer-hover)}
+.num{text-align:right}
+.exp{width:48px;padding:0!important;text-align:center}
+.chev{display:inline-block;transition:transform .11s;color:var(--icon);font-size:12px}
+tr.open .chev{transform:rotate(90deg)}
+tr.grp td{background:var(--layer);font-weight:400;cursor:pointer}
+tr.grp.open td{background:var(--layer-hover)}
+tr.child td{background:#fafafa}
+tr.child td:nth-child(2){padding-left:16px}
+.iid{font-weight:600}.sub{font-size:12px;color:var(--text-secondary);margin-top:2px}
+.pos{color:var(--tag-green);font-weight:600}.neg{color:var(--support-error);font-weight:600}.zero{color:var(--text-helper)}
+.pager{display:flex;align-items:center;height:48px;border-top:1px solid var(--border-subtle);background:var(--layer);font-size:14px;color:var(--text-secondary)}
+.pager>div{padding:0 16px;height:48px;display:flex;align-items:center;border-right:1px solid var(--border-subtle)}.pager .sp{flex:1;border:0}
+</style></head><body>
+<header class="shell-h"><div class="menu">☰</div><div class="name">Inventory hub <span>Control center</span></div><span class="sp"></span><div class="act">BSP ▾</div><div class="act">All stores ▾</div><div class="act">Sign out</div></header>
+<div class="wrap">
+<nav class="sidenav">
+  <div class="g">COUNTS</div><a>Overview</a><a>Counts</a><a class="on">To review</a><a>Counters</a><a>Count log</a>
+  <div class="g">OPERATIONS</div><a>Failed postings</a><a>Feedback</a>
+  <div class="g">DEVICES</div><a>Devices</a><a>Data sync</a>
+</nav>
+<div class="content">
+  <div class="bc"><a>To review</a><span>/</span><a>CHGM-C-0003</a><span>/</span>Items by location</div>
+  <h1>Items by location</h1>
+  <div class="tags"><span class="tag outline mono">CHGM-C-0003</span><span class="tag outline mono">CHGM</span><span class="tag blue">Wall to wall</span><span class="tag teal">To review</span><span class="tag">All locations</span><span class="tag">Due 04/12 18:00</span></div>
+  <div id="tiles"></div>
+  <div class="notif"><div class="i">!</div><div><b>Some items have no location.</b> BIN01's Recount (1) was saved before every line had to be in a location. Ask a recount of BIN01 to place its items.</div></div>
+  <div class="switch" id="sw"></div>
+  <div class="dt">
+    <div class="dt-title"><h3>Items</h3><p>Latest count of every bin, added together per item and location.</p></div>
+    <div class="toolbar"><div class="search"><span class="ic">⌕</span><input id="q" placeholder="Find an item"></div><button class="tb-ghost" id="ex">Expand all</button><button class="tb-btn" title="Download">⤓</button><button class="tb-btn" title="Settings">⚙</button><button class="tb-primary">Create journal</button></div>
+    <div class="filters" id="filters"></div>
+    <div id="table"></div>
+    <div class="pager"><div>Items per page: 50 ▾</div><div id="pg"></div><span class="sp"></span><div>1 of 1 pages</div><div>‹</div><div>›</div></div>
+  </div>
+</div></div>
+<script>
+const BINS = [
+  ['BIN01', 2, '', [['CHP-1008',35,24,8.39],['CHP-1006',32,24,16.79],['CHP-1006',32,24,16.79],['CHP-1005',24,24,55.99],['CHP-1004',58,24,31.49],['CHP-1005',32,24,55.99],['CHP-1005',35,24,55.99],['CHP-1003',34,24,27.99],['CHP-1001',34,24,41.99],['CHP-1001',20,24,41.99]]],
+  ['BIN02', 1, 'B-01', [['CHP-1011',10,24,41.99],['CHP-1009',10,0,16.79]]],
+  ['BIN03', 1, 'A-01', [['CHP-1024',58,0,9.79],['CHP-1023',35,0,16.09],['CHP-1022',10,0,76.99],['CHP-1021',20,24,9.09],['CHP-1021',10,24,9.09],['CHP-1019',10,0,10.49],['CHP-1018',10,0,2.45],['CHP-1017',10,24,24.49]]],
+  ['BIN04', 1, 'B-01', []],
+  ['BIN05', 1, 'B-02', [['CHP-1071',50,0,45.49],['CHP-1072',30,24,9.09],['CHP-1073',10,0,12.59],['CHP-1074',6,0,25.19],['CHP-1075',20,0,20.99],['CHP-1076',40,24,24.49],['CHP-1077',50,0,10.49],['CHP-1078',7,0,10.49],['CHP-1079',30,0,9.09],['CHP-1080',100,24,10.49],['CHP-1073',80,0,12.59],['CHP-1074',10,0,25.19]]],
+]
+const STORE_LOCS = ['A-01', 'A-02', 'B-01', 'B-02']
+const NAMES = {"CHP-1001": "Kellogg's Corn Flake", "CHP-1003": "Sta Soft Fabric Soft", "CHP-1004": "Sunlight Hand Washin", "CHP-1005": "Choppies Super Maize", "CHP-1006": "Bokomo Weet-Bix 450g", "CHP-1008": "Koo Baked Beans in T", "CHP-1009": "Choppies Corned Meat", "CHP-1011": "Choppies Parboiled R", "CHP-1017": "Joko Rooibos Tea 80'", "CHP-1018": "Choppies Soup 2x50g", "CHP-1019": "Cadbury Dairy Milk C", "CHP-1021": "Monster Energy Drink", "CHP-1022": "Bonnita Full Cream M", "CHP-1023": "Bakers Eet-Sum-Mor B", "CHP-1024": "Everyday Jam 520g", "CHP-1071": "Seswa Wors", "CHP-1072": "Fried Chicken", "CHP-1073": "Hot Dog 3's", "CHP-1074": "Pap, Beef Seswa & Mo", "CHP-1075": "Beef Cheese Burger,", "CHP-1076": "Pap or Rice, Quarter", "CHP-1077": "Cocktail Scones 8's", "CHP-1078": "Queen Cakes 6's", "CHP-1079": "Yellow Raisin Bread", "CHP-1080": "Banana Loaf"}
+const fmt = (n, d = 0) => n.toLocaleString('en', { minimumFractionDigits: d, maximumFractionDigits: d })
+const sg = (n, d = 0) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n), d)
+const cls = (n) => (n > 0 ? 'pos' : n < 0 ? 'neg' : 'zero')
+const tag = (t, c = '', sm) => `<span class="tag ${c}${sm ? ' sm' : ''}">${t}</span>`
+const round = (n) => (n === 1 ? tag('Count', 'blue', 1) : tag(`Recount (${n - 1})`, 'purple', 1))
+const status = (v) => (v > 0 ? tag('Over', 'green') : v < 0 ? tag('Short', 'red') : tag('Matches'))
+const locTag = (l) => (l ? tag(l, 'outline mono') : tag('No location', 'warm'))
+const map = new Map()
+for (const [bin, ver, loc, lines] of BINS) for (const [item, q, oh, cost] of lines) {
+  const k = loc + '|' + item; const r = map.get(k) || { loc, item, qty: 0, onHand: oh, cost, bins: {} }
+  r.qty += q; r.bins[bin] = (r.bins[bin] || 0) + q; map.set(k, r)
+}
+const ROWS = [...map.values()].map((r) => ({ ...r, vq: r.qty - r.onHand, vv: (r.qty - r.onHand) * r.cost })).sort((a, b) => a.item.localeCompare(b.item))
+const LOCS = [...STORE_LOCS, ...(ROWS.some((r) => !r.loc) ? [''] : [])]
+const binsAt = (l) => BINS.filter((b) => b[2] === l)
+const sum = (a, f) => a.reduce((t, r) => t + f(r), 0)
+const binTags = (r) => Object.entries(r.bins).map(([b, q]) => tag(`${b} · ${fmt(q)}`, 'outline', 1)).join(' ')
+const open = new Set(['A-01'])
+let view = 'grouped', filter = 'all', q = ''
+const pass = (r) => (filter === 'all' || (filter === 'over' && r.vq > 0) || (filter === 'short' && r.vq < 0) || (filter === 'multi' && Object.keys(r.bins).length > 1))
+  && (!q || (r.item + ' ' + (NAMES[r.item] || '')).toLowerCase().includes(q.toLowerCase()))
+document.getElementById('tiles').innerHTML = `<div class="tiles">
+  <div class="tile"><div class="k">Locations</div><div class="v">${STORE_LOCS.length}</div><div class="h">${STORE_LOCS.filter((l) => !binsAt(l).length).length} with no bins counted</div></div>
+  <div class="tile"><div class="k">Items</div><div class="v">${new Set(ROWS.map((r) => r.item)).size}</div><div class="h">${ROWS.length} item–location lines</div></div>
+  <div class="tile"><div class="k">Counted</div><div class="v">${fmt(sum(ROWS, (r) => r.qty))}</div><div class="h">on-hand ${fmt(sum(ROWS, (r) => r.onHand))}</div></div>
+  <div class="tile"><div class="k">Variance</div><div class="v ${cls(sum(ROWS, (r) => r.vq))}">${sg(sum(ROWS, (r) => r.vq))}</div><div class="h">${ROWS.filter((r) => r.vq).length} lines differ</div></div>
+  <div class="tile"><div class="k">Variance value</div><div class="v ${cls(sum(ROWS, (r) => r.vv))}">${sg(sum(ROWS, (r) => r.vv), 2)}</div><div class="h">at unit cost</div></div></div>`
+function draw() {
+  document.getElementById('sw').innerHTML = [['grouped', 'By location'], ['flat', 'One list']].map(([k, t]) => `<button class="${k === view ? 'on' : ''}" data-v="${k}">${t}</button>`).join('')
+  document.getElementById('filters').innerHTML = [['all', 'All', ROWS.length], ['over', 'Over', ROWS.filter((r) => r.vq > 0).length], ['short', 'Short', ROWS.filter((r) => r.vq < 0).length], ['multi', 'In more than one bin', ROWS.filter((r) => Object.keys(r.bins).length > 1).length]]
+    .map(([k, t, n]) => `<span class="tag filter ${k === filter ? 'on' : 'outline'}" data-f="${k}">${t} (${n})</span>`).join('')
+  const rows = ROWS.filter(pass)
+  document.getElementById('pg').textContent = `1–${rows.length} of ${rows.length} items`
+  let html = ''
+  if (view === 'grouped') {
+    html = `<table><thead><tr><th class="exp"></th><th>Location / item</th><th>Bins</th><th class="num">On-hand</th><th class="num">Counted</th><th class="num">Variance</th><th class="num">Unit cost</th><th class="num">Variance value</th><th>Status</th></tr></thead><tbody>`
+    for (const l of LOCS) {
+      const all = ROWS.filter((r) => r.loc === l), rs = rows.filter((r) => r.loc === l), bins = binsAt(l), on = open.has(l)
+      html += `<tr class="grp${on ? ' open' : ''}" data-l="${l}"><td class="exp"><span class="chev">▶</span></td><td>${locTag(l)} <span class="sub" style="display:inline;margin-left:8px">${all.length} item(s)</span></td>
+        <td>${bins.length ? bins.map((b) => `${tag(b[0], 'outline mono', 1)} ${round(b[1])}`).join(' &nbsp;') : tag('No bins counted', 'red')}</td>
+        <td class="num">${all.length ? fmt(sum(all, (r) => r.onHand)) : ''}</td><td class="num"><b>${all.length ? fmt(sum(all, (r) => r.qty)) : ''}</b></td>
+        <td class="num ${cls(sum(all, (r) => r.vq))}">${all.length ? sg(sum(all, (r) => r.vq)) : ''}</td><td></td>
+        <td class="num ${cls(sum(all, (r) => r.vv))}">${all.length ? sg(sum(all, (r) => r.vv), 2) : ''}</td><td></td></tr>`
+      if (on) html += rs.map((r) => `<tr class="child"><td class="exp"></td><td><span class="iid">${r.item}</span><div class="sub">${NAMES[r.item] || ''}</div></td><td>${binTags(r)}</td>
+        <td class="num">${fmt(r.onHand)}</td><td class="num"><b>${fmt(r.qty)}</b></td><td class="num ${cls(r.vq)}">${sg(r.vq)}</td><td class="num">${fmt(r.cost, 2)}</td><td class="num ${cls(r.vv)}">${sg(r.vv, 2)}</td><td>${status(r.vq)}</td></tr>`).join('')
+    }
+    html += '</tbody></table>'
+  } else {
+    const rs = [...rows].sort((a, b) => (a.loc || '~').localeCompare(b.loc || '~') || a.item.localeCompare(b.item))
+    html = `<table><thead><tr><th>Location ▲</th><th>Item</th><th>Bins</th><th class="num">On-hand</th><th class="num">Counted</th><th class="num">Variance</th><th class="num">Variance value</th><th>Status</th></tr></thead><tbody>
+      ${rs.map((r) => `<tr><td>${locTag(r.loc)}</td><td><span class="iid">${r.item}</span><div class="sub">${NAMES[r.item] || ''}</div></td><td>${binTags(r)}</td><td class="num">${fmt(r.onHand)}</td><td class="num"><b>${fmt(r.qty)}</b></td>
+        <td class="num ${cls(r.vq)}">${sg(r.vq)}</td><td class="num ${cls(r.vv)}">${sg(r.vv, 2)}</td><td>${status(r.vq)}</td></tr>`).join('')}
+      ${STORE_LOCS.filter((l) => !binsAt(l).length).map((l) => `<tr><td>${locTag(l)}</td><td colspan="7">${tag('No bins counted', 'red')}</td></tr>`).join('')}</tbody></table>`
+  }
+  document.getElementById('table').innerHTML = html
+  document.getElementById('ex').style.display = view === 'grouped' ? '' : 'none'
+  document.getElementById('ex').textContent = open.size === LOCS.length ? 'Collapse all' : 'Expand all'
+  document.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => { view = b.dataset.v; draw() }))
+  document.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { filter = b.dataset.f; draw() }))
+  document.querySelectorAll('tr.grp').forEach((tr) => (tr.onclick = () => { const l = tr.dataset.l; open.has(l) ? open.delete(l) : open.add(l); draw() }))
+}
+document.getElementById('ex').onclick = () => { if (open.size === LOCS.length) open.clear(); else LOCS.forEach((l) => open.add(l)); draw() }
+document.getElementById('q').oninput = (e) => { q = e.target.value; draw() }
+draw()
+</script>
+</body></html>

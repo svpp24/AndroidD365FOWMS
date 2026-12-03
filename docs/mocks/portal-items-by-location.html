@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Count CHGM-C-0003: items by location</title>
+<style>
+*{box-sizing:border-box}
+:root{--infoT:#1E3A8A;--infoB:#DBEAFE;--redbg:#FFD7D9;--redtext:#A2191F;--warnbg:#FCF4D6;--warntext:#8E6A00;--greenbg:#A7F0BA;--greentext:#0E6027;--tealbg:#9EF0F0;--tealtext:#005D5D;--violetbg:#E8DAFF;--violettext:#6929C4;--greybg:#E0E0E0;--greytext:#393939}
+body{margin:0;font-family:"IBM Plex Sans","Segoe UI",sans-serif;background:#f4f4f4;color:#161616;font-size:14px}
+.top{height:48px;background:#161616;color:#fff;display:flex;align-items:center;gap:14px;padding:0 16px}
+.logo{width:28px;height:28px;background:#00203e;border-bottom:4px solid #00a5a4}.top b{font-weight:600}.top .sp{flex:1}.top .co{font-size:13px;color:#c6c6c6}
+main{padding:16px 32px 40px;max-width:1400px}
+.crumb{font-size:14px;color:#525252;margin-bottom:6px}.crumb a{color:#0f62fe}
+h1{font-weight:300;font-size:32px;margin:4px 0 8px}
+.sub{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+.tabs{display:flex;margin-bottom:16px;border-bottom:1px solid #c6c6c6}
+.tabs button{border:0;background:none;font:inherit;padding:10px 16px;cursor:pointer;color:#525252;border-bottom:3px solid transparent}
+.tabs button.on{color:#161616;font-weight:600;border-bottom-color:#0f62fe}
+.card{background:#fff;margin-bottom:16px}.card>header{display:flex;align-items:center;gap:10px;padding:14px 18px;flex-wrap:wrap}.card h2{margin:0;font-weight:400;font-size:20px}
+.note{font-size:12px;color:#525252}.sp{flex:1}
+.btn{height:40px;padding:0 16px;border:1px solid #0f62fe;background:#fff;color:#0f62fe;font:inherit;cursor:pointer}.btn.k{border-color:#8d8d8d;color:#161616}.btn.sm{height:32px;font-size:13px;padding:0 12px}
+input.search{height:40px;border:0;border-bottom:1px solid #8d8d8d;background:#f4f4f4;font:inherit;padding:0 12px;width:240px}
+table{width:100%;border-collapse:collapse}
+th{background:#e0e0e0;text-align:left;padding:10px 12px;font-weight:600;white-space:nowrap}
+td{padding:10px 12px;border-bottom:1px solid #e0e0e0;white-space:nowrap;vertical-align:top}
+.num{text-align:right}
+.pos{color:#0e6027;font-weight:600}.neg{color:#da1e28;font-weight:600}.zero{color:#6f6f6f}
+.iid{font-weight:600}.nm{font-size:12px;color:#525252;font-weight:400}
+.st{display:inline-flex;align-items:center;gap:4px;min-height:24px;padding:2px 8px;border-radius:12px;font-size:12px;line-height:16px;letter-spacing:.32px;background:var(--greybg);color:var(--greytext);white-space:nowrap;font-weight:400}
+.st.navy{background:var(--infoB);color:var(--infoT)}.st.violet{background:var(--violetbg);color:var(--violettext)}.st.teal{background:var(--tealbg);color:var(--tealtext)}
+.st.green{background:var(--greenbg);color:var(--greentext)}.st.red{background:var(--redbg);color:var(--redtext)}.st.amber{background:var(--warnbg);color:var(--warntext)}
+.st.line{background:#fff;border:1px solid #c6c6c6}.st.mono{font-family:"IBM Plex Mono",Consolas,monospace}
+.lochead td{background:#f4f4f4;padding:10px 12px;cursor:pointer}
+.lochead .twist{display:inline-block;width:20px}
+.chipbar{display:flex;gap:6px;flex-wrap:wrap}
+.tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:1px;background:#e0e0e0;margin-bottom:16px}
+.tile{background:#fff;padding:14px 16px}.tile .k{font-size:12px;color:#525252}.tile .v{font-size:26px;font-weight:300;margin-top:4px}
+.why{background:#fff;border-left:4px solid #0f62fe;padding:12px 16px;font-size:13px;line-height:1.6}
+</style></head><body>
+<div class="top"><div class="logo"></div><b>Inventory hub</b><span class="sp"></span><span class="co">BSP · admin</span></div>
+<main>
+  <div class="crumb"><a>Review CHGM-C-0003</a> › Items by location</div>
+  <h1>Items by location · CHGM-C-0003</h1>
+  <div class="sub"><span class="st line mono">CHGM</span><span class="st navy">Wall to wall</span><span class="st teal">To review</span><span class="st">All locations</span><span class="note">latest count of every bin; bins added together</span></div>
+  <div class="tabs" id="tabs"></div>
+  <div id="view"></div>
+  <div class="why"><b>One page for the whole count:</b> every item, added up across bins, under the location it was counted in. The bin chips show which bins it came from and how many each. Location A-02 had no bins counted, so it shows with nothing in it. BIN01's recount was saved with no location before today's fix, so its items sit under <b>No location</b> until it is recounted.</div>
+</main>
+<script>
+// CHGM-C-0003, latest count of each bin (real data, 3 Dec 2026).
+const BINS = [
+  ['BIN01', 2, '', [['CHP-1008',35,24,8.39],['CHP-1006',32,24,16.79],['CHP-1006',32,24,16.79],['CHP-1005',24,24,55.99],['CHP-1004',58,24,31.49],['CHP-1005',32,24,55.99],['CHP-1005',35,24,55.99],['CHP-1003',34,24,27.99],['CHP-1001',34,24,41.99],['CHP-1001',20,24,41.99]]],
+  ['BIN02', 1, 'B-01', [['CHP-1011',10,24,41.99],['CHP-1009',10,0,16.79]]],
+  ['BIN03', 1, 'A-01', [['CHP-1024',58,0,9.79],['CHP-1023',35,0,16.09],['CHP-1022',10,0,76.99],['CHP-1021',20,24,9.09],['CHP-1021',10,24,9.09],['CHP-1019',10,0,10.49],['CHP-1018',10,0,2.45],['CHP-1017',10,24,24.49]]],
+  ['BIN04', 1, 'B-01', []],
+  ['BIN05', 1, 'B-02', [['CHP-1071',50,0,45.49],['CHP-1072',30,24,9.09],['CHP-1073',10,0,12.59],['CHP-1074',6,0,25.19],['CHP-1075',20,0,20.99],['CHP-1076',40,24,24.49],['CHP-1077',50,0,10.49],['CHP-1078',7,0,10.49],['CHP-1079',30,0,9.09],['CHP-1080',100,24,10.49],['CHP-1073',80,0,12.59],['CHP-1074',10,0,25.19]]],
+]
+const STORE_LOCS = ['A-01', 'A-02', 'B-01', 'B-02']
+const NAMES = {"CHP-1001": "Kellogg's Corn Flake", "CHP-1003": "Sta Soft Fabric Soft", "CHP-1004": "Sunlight Hand Washin", "CHP-1005": "Choppies Super Maize", "CHP-1006": "Bokomo Weet-Bix 450g", "CHP-1008": "Koo Baked Beans in T", "CHP-1009": "Choppies Corned Meat", "CHP-1011": "Choppies Parboiled R", "CHP-1017": "Joko Rooibos Tea 80'", "CHP-1018": "Choppies Soup 2x50g", "CHP-1019": "Cadbury Dairy Milk C", "CHP-1021": "Monster Energy Drink", "CHP-1022": "Bonnita Full Cream M", "CHP-1023": "Bakers Eet-Sum-Mor B", "CHP-1024": "Everyday Jam 520g", "CHP-1071": "Seswa Wors", "CHP-1072": "Fried Chicken", "CHP-1073": "Hot Dog 3's", "CHP-1074": "Pap, Beef Seswa & Mo", "CHP-1075": "Beef Cheese Burger,", "CHP-1076": "Pap or Rice, Quarter", "CHP-1077": "Cocktail Scones 8's", "CHP-1078": "Queen Cakes 6's", "CHP-1079": "Yellow Raisin Bread", "CHP-1080": "Banana Loaf"}
+const fmt = (n, d = 0) => n.toLocaleString('en', { minimumFractionDigits: d, maximumFractionDigits: d })
+const sg = (n, d = 0) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n), d)
+const cls = (n) => (n > 0 ? 'pos' : n < 0 ? 'neg' : 'zero')
+const chip = (t, c = '') => `<span class="st ${c}">${t}</span>`
+const round = (n) => (n === 1 ? 'Count' : `Recount (${n - 1})`)
+const status = (v) => (v > 0 ? chip('Over', 'green') : v < 0 ? chip('Short', 'red') : chip('Matches'))
+
+// item + location -> counted across bins
+const map = new Map()
+for (const [bin, ver, loc, lines] of BINS) for (const [item, q, oh, cost] of lines) {
+  const k = loc + '|' + item
+  const r = map.get(k) || { loc, item, qty: 0, onHand: oh, cost, bins: {} }
+  r.qty += q; r.bins[bin] = (r.bins[bin] || 0) + q; map.set(k, r)
+}
+const ROWS = [...map.values()].map((r) => ({ ...r, vq: r.qty - r.onHand, vv: (r.qty - r.onHand) * r.cost })).sort((a, b) => a.item.localeCompare(b.item))
+const LOCS = [...STORE_LOCS, ...(ROWS.some((r) => !r.loc) ? [''] : [])]
+const binsAt = (l) => BINS.filter((b) => b[2] === l)
+const binChips = (r) => Object.entries(r.bins).map(([b, q]) => chip(`${b} · ${fmt(q)}`, 'line')).join(' ')
+const sum = (a, f) => a.reduce((t, r) => t + f(r), 0)
+const open = new Set(['A-01', 'B-01', ''])
+let filter = 'all', q = ''
+const pass = (r) => (filter === 'all' || (filter === 'over' && r.vq > 0) || (filter === 'short' && r.vq < 0) || (filter === 'multi' && Object.keys(r.bins).length > 1))
+  && (!q || (r.item + ' ' + (NAMES[r.item] || '')).toLowerCase().includes(q.toLowerCase()))
+
+const tiles = () => `<div class="tiles">
+  <div class="tile"><div class="k">Locations</div><div class="v">${LOCS.filter((l) => l).length}</div><div class="note">${STORE_LOCS.filter((l) => !binsAt(l).length).length} with no bins counted</div></div>
+  <div class="tile"><div class="k">Items</div><div class="v">${new Set(ROWS.map((r) => r.item)).size}</div></div>
+  <div class="tile"><div class="k">Counted</div><div class="v">${fmt(sum(ROWS, (r) => r.qty))}</div></div>
+  <div class="tile"><div class="k">Variance</div><div class="v ${cls(sum(ROWS, (r) => r.vq))}">${sg(sum(ROWS, (r) => r.vq))}</div></div>
+  <div class="tile"><div class="k">Variance value</div><div class="v ${cls(sum(ROWS, (r) => r.vv))}">${sg(sum(ROWS, (r) => r.vv), 2)}</div></div></div>`
+const tools = () => `<header><h2>Items</h2><input class="search" placeholder="Find an item" value="${q}" id="q"><span class="sp"></span>
+  <div class="chipbar">${[['all', 'All', ROWS.length], ['over', 'Over', ROWS.filter((r) => r.vq > 0).length], ['short', 'Short', ROWS.filter((r) => r.vq < 0).length], ['multi', 'In more than one bin', ROWS.filter((r) => Object.keys(r.bins).length > 1).length]]
+    .map(([k, t, n]) => `<span class="st ${k === filter ? 'navy' : 'line'}" style="cursor:pointer" data-f="${k}">${t} ${n}</span>`).join('')}</div>
+  <button class="btn k">Export to Excel</button></header>`
+
+function grouped() {
+  return tiles() + `<div class="card">${tools()}<div style="padding:0 18px 10px" class="note"><a style="color:#0f62fe;cursor:pointer" id="all">Expand all</a> · <a style="color:#0f62fe;cursor:pointer" id="none">Collapse all</a></div><table>
+    <tr><th>Item</th><th>Bins</th><th class="num">On-hand</th><th class="num">Counted</th><th class="num">Variance</th><th class="num">Unit cost</th><th class="num">Variance value</th><th>Status</th></tr>
+    ${LOCS.map((l) => {
+      const rs = ROWS.filter((r) => r.loc === l && pass(r)); const all = ROWS.filter((r) => r.loc === l); const bins = binsAt(l)
+      const head = `<tr class="lochead" data-l="${l}"><td colspan="8"><span class="twist">${open.has(l) ? '▾' : '▸'}</span>
+        ${l ? chip(l, 'line mono') : chip('No location', 'amber')} &nbsp;
+        ${bins.length ? bins.map((b) => chip(`${b[0]} · ${round(b[1])}`, b[1] > 1 ? 'violet' : 'navy')).join(' ') : chip('No bins counted', 'red')}
+        &nbsp;<span class="note">${all.length} item(s) · counted ${fmt(sum(all, (r) => r.qty))} · variance value <span class="${cls(sum(all, (r) => r.vv))}">${sg(sum(all, (r) => r.vv), 2)}</span></span></td></tr>`
+      return head + (open.has(l) ? rs.map((r) => `<tr><td style="padding-left:40px"><span class="iid">${r.item}</span><div class="nm">${NAMES[r.item] || ''}</div></td><td>${binChips(r)}</td>
+        <td class="num">${fmt(r.onHand)}</td><td class="num"><b>${fmt(r.qty)}</b></td><td class="num ${cls(r.vq)}">${sg(r.vq)}</td><td class="num">${fmt(r.cost, 2)}</td><td class="num ${cls(r.vv)}">${sg(r.vv, 2)}</td><td>${status(r.vq)}</td></tr>`).join('') : '')
+    }).join('')}</table></div>`
+}
+function flat() {
+  const rs = ROWS.filter(pass).sort((a, b) => (a.loc || '~').localeCompare(b.loc || '~') || a.item.localeCompare(b.item))
+  return tiles() + `<div class="card">${tools()}<table>
+    <tr><th>Location</th><th>Item</th><th>Bins</th><th class="num">On-hand</th><th class="num">Counted</th><th class="num">Variance</th><th class="num">Variance value</th><th>Status</th></tr>
+    ${rs.map((r) => `<tr><td>${r.loc ? chip(r.loc, 'line mono') : chip('No location', 'amber')}</td><td><span class="iid">${r.item}</span><div class="nm">${NAMES[r.item] || ''}</div></td><td>${binChips(r)}</td>
+      <td class="num">${fmt(r.onHand)}</td><td class="num"><b>${fmt(r.qty)}</b></td><td class="num ${cls(r.vq)}">${sg(r.vq)}</td><td class="num ${cls(r.vv)}">${sg(r.vv, 2)}</td><td>${status(r.vq)}</td></tr>`).join('')}
+    ${STORE_LOCS.filter((l) => !binsAt(l).length).map((l) => `<tr><td>${chip(l, 'line mono')}</td><td colspan="7">${chip('No bins counted', 'red')}</td></tr>`).join('')}
+    </table></div>`
+}
+const VIEWS = { grouped: ['Grouped by location', grouped], flat: ['One list, sortable', flat] }
+let cur = 'grouped'
+function draw() {
+  document.getElementById('tabs').innerHTML = Object.entries(VIEWS).map(([k, v]) => `<button class="${k === cur ? 'on' : ''}" data-k="${k}">${v[0]}</button>`).join('')
+  document.getElementById('view').innerHTML = VIEWS[cur][1]()
+  document.querySelectorAll('#tabs button').forEach((b) => (b.onclick = () => { cur = b.dataset.k; draw() }))
+  document.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { filter = b.dataset.f; draw() }))
+  document.querySelectorAll('tr.lochead').forEach((tr) => (tr.onclick = () => { const l = tr.dataset.l; open.has(l) ? open.delete(l) : open.add(l); draw() }))
+  const a = document.getElementById('all'); if (a) a.onclick = () => { LOCS.forEach((l) => open.add(l)); draw() }
+  const n = document.getElementById('none'); if (n) n.onclick = () => { open.clear(); draw() }
+  const s = document.getElementById('q'); s.oninput = () => { q = s.value; const pos = s.selectionStart; draw(); const s2 = document.getElementById('q'); s2.focus(); s2.setSelectionRange(pos, pos) }
+}
+draw()
+</script>
+</body></html>

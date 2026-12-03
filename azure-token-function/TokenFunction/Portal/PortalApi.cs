@@ -197,6 +197,18 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                     var byId = (known ?? []).GroupBy(i => i.ItemId, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
                     return Ok(ids.Select(i => new { itemId = i, name = byId.GetValueOrDefault(i)?.Name ?? "", category = byId.GetValueOrDefault(i)?.Category ?? "" }).ToList());
                 }
+                case "item-names":
+                {
+                    // Names of the items counted in any bin (bin page, Items by location; user, 3 Dec 2026). Empty when the item copy has none.
+                    var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var b in view.Bins)
+                        foreach (var v in b.Versions.Where(v => !v.Empty))
+                            foreach (var l in await store.GetLinesAsync(c.Company, countId, b.BinId, v.Number, ct)) ids.Add(l.ItemId);
+                    if (catalog is null || ids.Count == 0) return Ok(new Dictionary<string, string>());
+                    var known = await catalog.ItemsAsync(view.Header.Resource, c.Company, view.Header.Store, ct);
+                    return Ok((known ?? []).Where(i => ids.Contains(i.ItemId)).GroupBy(i => i.ItemId, StringComparer.OrdinalIgnoreCase)
+                        .ToDictionary(g => g.Key, g => g.First().Name ?? ""));
+                }
                 case "log":
                     return Ok((await store.GetLogAsync(c.Company, countId, ct)).OrderByDescending(e => e.At).Select(e => new { at = e.At, who = e.Who, where = e.Where, what = e.What }).ToList());
                 case "overlaps":

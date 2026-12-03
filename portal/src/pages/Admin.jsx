@@ -7,7 +7,7 @@ import { NEW_COUNT_TYPE, when } from '../labels.js'
 const pad = (n) => String(n).padStart(2, '0')
 const localHour = (utcHour) => { const d = new Date(); d.setUTCHours(utcHour, 0, 0, 0); return `${pad(d.getHours())}:${pad(d.getMinutes())}` }
 
-export function Setup({ company }) {
+export function Setup({ company, run }) {
   // Count journals (user, 2 Dec 2026): D365FO's Inventory hub parameters, shown here read-only - they are set in D365FO.
   const [fresh, setFresh] = useState(0)
   const q = useLoad(() => api.setup(company, fresh > 0), [company, fresh])
@@ -22,7 +22,26 @@ export function Setup({ company }) {
           <td>{r.allowPosting ? <span className="st green">Allowed</span> : <><span className="st grey">Not allowed</span> <span className="note">posted in D365FO</span></>}</td></tr>)}
       </tbody></table></div>
       <div className="pad"><div className="info">Set in D365FO: <b>Inventory hub › Setup › General › Inventory hub parameters</b>. Who may post from the portal: <b>Can post journals</b> on the Users page.</div></div>
-    </div>)}</Loaded></>)
+    </div>)}</Loaded>
+    <RecountLimit company={company} run={run} /></>)
+}
+
+/** Max recounts per bin (user, 3 Dec 2026): 5 unless changed; a bin at the limit can't be sent back again. */
+function RecountLimit({ company, run }) {
+  const q = useLoad(() => api.countSettings(company), [company])
+  const [val, setVal] = useState(null)
+  const [busy, setBusy] = useState(false)
+  return (<Loaded q={q}>{(s) => {
+    const v = val ?? s.maxRecounts
+    const ok = Number.isInteger(v) && v >= 1 && v <= s.limit
+    const save = async () => { setBusy(true); const r = await run(() => api.saveCountSettings(company, { maxRecounts: v }), `Max recounts per bin is ${v} for ${company}.`); setBusy(false); if (r) { setVal(null); q.reload() } }
+    return (<div className="card"><header><h2>Recounts</h2></header>
+      <div className="pad"><label className="field"><span>Max recounts per bin</span>
+        <input type="number" min="1" max={s.limit} value={Number.isNaN(v) ? '' : v} onChange={(e) => setVal(parseInt(e.target.value, 10))} style={{ width: 96, textAlign: 'right' }} aria-label="Max recounts per bin" /></label>
+        <p className="note">1 to {s.limit}. Default {s.defaultMaxRecounts}. A bin that has had this many recounts is accepted or left as it is.</p>
+        <div className="acts mt"><button className="btn p" disabled={busy || !ok || v === s.maxRecounts} onClick={save}>Save</button></div></div>
+    </div>)
+  }}</Loaded>)
 }
 
 export function StoresPage({ company }) {
