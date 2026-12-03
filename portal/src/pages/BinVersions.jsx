@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api } from '../api.js'
 import { Loaded, LogTable } from '../components.jsx'
 import { useLoad } from '../hooks.js'
-import { when, money } from '../labels.js'
+import { when, money, downloadXlsx } from '../labels.js'
 
 const DIMS = ['configId', 'inventSizeId', 'inventColorId', 'inventStyleId', 'inventBatchId', 'inventSerialId', 'wmsLocationId']
 const keyOf = (l) => [l.itemId, ...DIMS.map((d) => l[d] || '')].join('|')
@@ -107,6 +107,12 @@ export default function BinVersions({ company, route, go, run, say }) {
           )
           return (
             <div className="card"><header><h2>Lines</h2><span className="grow" />
+              <button className="btn" onClick={() => downloadXlsx(`${c.countId} ${b.binId}`, b.binId, [
+                ['Item', 'Dimensions', 'Unit', 'On-hand', ...versions.map((v) => `v${v.number}${v.countedBy ? ' ' + v.countedBy : ''}`),
+                  ...(prevV ? [`Change v${prevV.number}-v${latest}`] : []), `Variance v${latest}`, 'Unit cost', 'Variance value'],
+                ...shown.map((d) => [d.row.itemId, dimsText(d.row), d.row.unitId || '', d.oh ?? '', ...versions.map((v) => d.qty[v.number] ?? ''),
+                  ...(prevV ? [d.change ?? ''] : []), d.variance ?? '', d.cost ?? '', d.value ?? '']),
+              ])}>Export to Excel</button>
               <label className="cb"><input type="checkbox" checked={onlyVariance} onChange={(e) => setOnlyVariance(e.target.checked)} /><span>Only lines with variance ({data.filter(varied).length} of {data.length})</span></label>
             </header><div className="scroll"><table className="vgrid"><thead>
               <tr>

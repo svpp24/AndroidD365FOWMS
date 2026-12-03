@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api } from '../api.js'
 import { Chip, Confirm, LoadError, Loaded, Pill } from '../components.jsx'
 import { useLoad } from '../hooks.js'
-import { REVIEW_BIN_STATE, typeLabel, money } from '../labels.js'
+import { REVIEW_BIN_STATE, typeLabel, money, downloadXlsx, sortRows } from '../labels.js'
 
 /** POST /journal. Undecided overlaps open the overlap page; other refusals show the server's message. */
 export async function createJournal({ company, id, go, say }) {
@@ -27,6 +27,8 @@ export default function Review({ company, route, go, say, run }) {
   const [sel, setSel] = useState(new Set())
   const [busy, setBusy] = useState(false)
   const [ask, setAsk] = useState(null)
+  // Sorting and Excel export of the bins (user, 3 Dec 2026).
+  const [sort, setSort] = useState({ col: 'bin', dir: 1 })
   const act = async (fn, ok) => { setBusy(true); const r = await run(fn, ok); setBusy(false); q.reload(); return r }
 
   return (<>
@@ -42,6 +44,30 @@ export default function Review({ company, route, go, say, run }) {
       }
       const journal = async () => { setBusy(true); await createJournal({ company, id: c.countId, go, say }); setBusy(false); q.reload() }
       const toAccept = live.some((b) => ['Counted', 'Empty'].includes(b.state))
+      const latestOf = (b) => (b.versions?.length ? b.versions[b.versions.length - 1] : null)
+      const stateText = (b) => (REVIEW_BIN_STATE[b.state] || [b.state])[0]
+      const cols = {
+        bin: (b) => b.binId, version: (b) => latestOf(b)?.number ?? null,
+        by: (b) => latestOf(b)?.countedBy || (b.state === 'Counting' && b.claimedBy) || null,
+        lines: (b) => { const v = latestOf(b); return v && !v.empty ? v.lineCount : null },
+        qty: (b) => { const v = latestOf(b); return v ? (v.empty ? 0 : v.quantity) : null },
+        varLines: (b) => latestOf(b)?.varianceLines ?? null, value: (b) => latestOf(b)?.value ?? null,
+        varValue: (b) => latestOf(b)?.varianceValue ?? null, status: (b) => stateText(b),
+      }
+      const sorted = sortRows(live, cols[sort.col] || cols.bin, sort.dir)
+      const Th = ({ col, className = '', children }) => (
+        <th className={`sortable ${className}`} onClick={() => setSort((s0) => ({ col, dir: s0.col === col ? -s0.dir : 1 }))}
+          aria-sort={sort.col === col ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none'}>
+          {children}{sort.col === col && <span className="sortmark">{sort.dir > 0 ? ' ▲' : ' ▼'}</span>}
+        </th>
+      )
+      const exportBins = () => downloadXlsx(`${c.countId} bins`, 'Bins', [
+        ['Bin', 'Location', 'Version', 'Accepted version', 'Counted by', 'Lines', 'Qty', 'Empty', 'Lines with variance', 'Value', 'Variance value', 'Status'],
+        ...sorted.map((b) => { const v = latestOf(b); return [
+          b.binId, b.location || '', v ? v.number : '', b.acceptedVersion || '', cols.by(b) || '', v && !v.empty ? v.lineCount : '',
+          v ? (v.empty ? 0 : v.quantity) : '', v?.empty ? 'Yes' : '', v ? v.varianceLines ?? '' : '', v?.value ?? '', v?.varianceValue ?? '', stateText(b),
+        ] }),
+      ])
       return (<>
         <div className="titlerow"><Chip>{c.store}</Chip><h1>Review {c.countId}</h1><Pill s={st} /></div>
         <p className="sub">{[c.description, typeLabel(c.type)].filter(Boolean).join(' · ')}</p>
@@ -52,9 +78,10 @@ export default function Review({ company, route, go, say, run }) {
           <button className="btn v" disabled={busy || !picked.length} onClick={() => recount(picked)}>Recount selected ({picked.length})</button>
           <button className="btn v" disabled={busy || !live.some((b) => CAN_PICK.includes(b.state))} onClick={() => setAsk({ title: `Recount every bin in ${c.countId}?`, text: 'Every bin goes back to the handhelds to be counted again.', yes: 'Recount all bins', no: 'Not now', danger: false, run: () => recount(null) })}>Recount all bins</button>
           <button className="btn p" disabled={busy || !toAccept} onClick={() => act(() => api.acceptAll(company, c.countId), (r) => `${r?.accepted ?? 0} bin(s) accepted.`)}>Accept all</button>
-          <button className="btn o" disabled={busy || st !== 'Accepted'} onClick={journal}>Create journal</button></header>
-          <div className="scroll"><table><thead><tr><th /><th>Bin</th><th>Version</th><th>Counted by</th><th className="num">Lines</th><th className="num">Qty</th><th className="num">Lines with variance</th><th className="num">Value</th><th className="num">Variance value</th><th>Status</th><th /></tr></thead><tbody>
-            {live.map((b) => {
+          <button className="btn o" disabled={busy || st !== 'Accepted'} onClick={journal}>Create journal</button>
+          <button className="btn" disabled={!live.length} onClick={exportBins}>Export to Excel</button></header>
+          <div className="scroll"><table><thead><tr><th /><Th col="bin">Bin</Th><Th col="version">Version</Th><Th col="by">Counted by</Th><Th col="lines" className="num">Lines</Th><Th col="qty" className="num">Qty</Th><Th col="varLines" className="num">Lines with variance</Th><Th col="value" className="num">Value</Th><Th col="varValue" className="num">Variance value</Th><Th col="status">Status</Th><th /></tr></thead><tbody>
+            {sorted.map((b) => {
               const v = b.versions?.length ? b.versions[b.versions.length - 1] : null
               const can = CAN_PICK.includes(b.state)
               return (

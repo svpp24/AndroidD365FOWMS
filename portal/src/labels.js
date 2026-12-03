@@ -102,6 +102,26 @@ export function parseCsv(text) {
   return rows.filter((r) => r.some((c) => c.trim() !== ''))
 }
 
+/** Rows (the first is the header) saved as an Excel file - numbers stay numbers. */
+export async function downloadXlsx(fileName, sheetName, rows) {
+  const XLSX = await import('xlsx')
+  const ws = XLSX.utils.aoa_to_sheet(rows)
+  ws['!cols'] = rows[0].map((_, i) => ({ wch: Math.min(40, Math.max(8, ...rows.map((r) => String(r[i] ?? '').length + 2))) }))
+  const wb = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31))
+  XLSX.writeFile(wb, fileName.replace(/[\\/:*?"<>|]/g, '-') + '.xlsx')
+}
+
+/** Sorts rows by a getter: numbers as numbers, text naturally (F2 before F10), blanks always last. */
+export function sortRows(rows, get, dir) {
+  return rows.slice().sort((a, b) => {
+    const x = get(a); const y = get(b)
+    const nx = x === null || x === undefined || x === ''; const ny = y === null || y === undefined || y === ''
+    if (nx || ny) return nx === ny ? 0 : nx ? 1 : -1
+    return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * dir
+  })
+}
+
 /** An uploaded .csv or .xlsx file -> CSV text with the template header (Bin,Location,Description). */
 export async function fileToCsv(file) {
   if (/\.xlsx$/i.test(file.name)) {
