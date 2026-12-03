@@ -74,8 +74,9 @@ public sealed class SkuInquiry(SkuStore store, Func<DateTimeOffset>? clock = nul
     private DateTimeOffset Now => (clock ?? (() => DateTimeOffset.UtcNow))();
 
     /// <summary>One page of an area's rows matching the filters; null when the copy was never read.</summary>
+    /// <remarks>Sorted by column <paramref name="sort"/> (user, 3 Dec 2026): every match is sorted, then paged - numbers as numbers, blanks last.</remarks>
     public async Task<InquiryAnswer?> QueryAsync(string resource, string company, string area, string? text, string? category, string? warehouse, int page,
-        CancellationToken ct)
+        CancellationToken ct, int sort = -1, bool desc = false)
     {
         area = (area ?? "").Trim().ToUpperInvariant();
         if (!InquiryAreas.Columns.TryGetValue(area, out var columns)) throw new ArgumentException("Area is items, barcodes, variants, units or categories.");
@@ -110,8 +111,11 @@ public sealed class SkuInquiry(SkuStore store, Func<DateTimeOffset>? clock = nul
 
         var rows = new List<IReadOnlyList<string>>();
         var total = 0;
+        var sorting = sort >= 0 && sort < columns.Count();
+        var all = sorting ? new List<IReadOnlyList<string>>() : null;
         void Take(IReadOnlyList<string> cells)
         {
+            if (all is not null) { all.Add(cells); return; }
             if (total >= page * size && rows.Count < size) rows.Add(cells);
             total++;
         }
@@ -138,6 +142,44 @@ public sealed class SkuInquiry(SkuStore store, Func<DateTimeOffset>? clock = nul
                     if (InquiryAreas.Matches(cells, words)) Take(cells);
                 }, ct);
         }
+        if (all is not null)
+        {
+            string Cell(IReadOnlyList<string> r) => sort < r.Count ? r[sort] ?? "" : "";
+            all.Sort((x, y) =>
+            {
+                var a = Cell(x); var c = Cell(y);
+                if (a.Length == 0 || c.Length == 0) return a.Length == c.Length ? 0 : a.Length == 0 ? 1 : -1;
+                var n = decimal.TryParse(a, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var da)
+                    && decimal.TryParse(c, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var dc)
+                    ? da.CompareTo(dc) : Natural(a, c);
+                return desc ? -n : n;
+            });
+            total = all.Count;
+            rows = all.Skip(page * size).Take(size).ToList();
+        }
         return new InquiryAnswer(area, columns, rows, total, page, size, b.BuiltAtUtc, wh, only is not null);
+    }
+
+    /// <summary>Text with numbers in order: CHP-2 before CHP-10, ignoring case.</summary>
+    private static int Natural(string a, string b)
+    {
+        int i = 0, j = 0;
+        while (i < a.Length && j < b.Length)
+        {
+            if (char.IsDigit(a[i]) && char.IsDigit(b[j]))
+            {
+                int si = i, sj = j;
+                while (i < a.Length && char.IsDigit(a[i])) i++;
+                while (j < b.Length && char.IsDigit(b[j])) j++;
+                var na = a[si..i].TrimStart('0'); var nb = b[sj..j].TrimStart('0');
+                var d = na.Length != nb.Length ? na.Length.CompareTo(nb.Length) : string.CompareOrdinal(na, nb);
+                if (d != 0) return d;
+                continue;
+            }
+            var ch = char.ToUpperInvariant(a[i]).CompareTo(char.ToUpperInvariant(b[j]));
+            if (ch != 0) return ch;
+            i++; j++;
+        }
+        return (a.Length - i).CompareTo(b.Length - j);
     }
 }

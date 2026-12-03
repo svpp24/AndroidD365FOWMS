@@ -328,10 +328,12 @@ const DATA_AREAS = [['ITEMS', 'Items'], ['BARCODES', 'Barcodes'], ['VARIANTS', '
 
 export function DataInquiryPage({ company }) {
   const stores = useLoad(() => api.warehouses(company).catch(() => []), [company])
-  const [f, setF] = useState({ area: 'ITEMS', q: '', category: '', store: '', page: 0 })
+  const [f, setF] = useState({ area: 'ITEMS', q: '', category: '', store: '', page: 0, sort: -1, dir: 'asc' })
   const [typed, setTyped] = useState({ q: '', category: '' })
-  const q = useLoad(() => api.dataInquiry(company, { area: f.area, q: f.q, category: f.category, store: f.store, page: f.page })
-    .catch((e) => (e.status === 409 ? null : Promise.reject(e))), [company, f.area, f.q, f.category, f.store, f.page])
+  // Sorting (user, 3 Dec 2026): the middleware sorts every match, then pages - click again to reverse.
+  const q = useLoad(() => api.dataInquiry(company, { area: f.area, q: f.q, category: f.category, store: f.store, page: f.page, ...(f.sort >= 0 ? { sort: f.sort, dir: f.dir } : {}) })
+    .catch((e) => (e.status === 409 ? null : Promise.reject(e))), [company, f.area, f.q, f.category, f.store, f.page, f.sort, f.dir])
+  const sortBy = (i) => setF({ ...f, page: 0, sort: i, dir: f.sort === i && f.dir === 'asc' ? 'desc' : 'asc' })
   const apply = () => setF({ ...f, q: typed.q.trim(), category: typed.category.trim(), page: 0 })
   const clear = () => { setTyped({ q: '', category: '' }); setF({ ...f, q: '', category: '', page: 0 }) }
   // A category row opens its items.
@@ -341,7 +343,7 @@ export function DataInquiryPage({ company }) {
   return (<>
     <PageHead caption={`${company} · devices`} title="Data inquiry" />
     <div className="card pad">
-      <div className="seg">{DATA_AREAS.map(([k, l]) => <button key={k} className={f.area === k ? 'on' : ''} onClick={() => setF({ ...f, area: k, page: 0 })}>{l}</button>)}</div>
+      <div className="seg">{DATA_AREAS.map(([k, l]) => <button key={k} className={f.area === k ? 'on' : ''} onClick={() => setF({ ...f, area: k, page: 0, sort: -1, dir: 'asc' })}>{l}</button>)}</div>
       <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
         <label className="field" style={{ flex: '1 1 240px' }}><span>Search (every word, any column)</span>
           <input value={typed.q} placeholder="e.g. vitamin 1000 or a barcode" onChange={(e) => setTyped({ ...typed, q: e.target.value })} onKeyDown={enter} /></label>
@@ -364,7 +366,8 @@ export function DataInquiryPage({ company }) {
       return (<div className="card">
         <header><h2>{DATA_AREAS.find(([k]) => k === a.area)?.[1]} · {a.total.toLocaleString()}</h2><span className="grow" />
           <span className="note">{a.store ? (a.storeByAssortment ? `as ${a.store}'s handhelds get it (its assortment)` : `${a.store}: every item (not by assortment)`) : 'whole company'} · data as of {when(a.builtAtUtc + 'Z')}</span></header>
-        <div className="scroll"><table><thead><tr>{a.columns.map((c, i) => <th key={i} className={a.area === 'CATEGORIES' && i > 0 ? 'num' : ''}>{c}</th>)}</tr></thead><tbody>
+        <div className="scroll"><table><thead><tr>{a.columns.map((c, i) => <th key={i} className={`sortable ${a.area === 'CATEGORIES' && i > 0 ? 'num' : ''}`} onClick={() => sortBy(i)}
+          aria-sort={f.sort === i ? (f.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>{c}{f.sort === i && <span className="sortmark">{f.dir === 'asc' ? ' ▲' : ' ▼'}</span>}</th>)}</tr></thead><tbody>
           {a.rows.map((r, n) => <tr key={n}>{a.columns.map((_, i) => {
             const v = r[i] ?? ''
             if (a.area === 'CATEGORIES' && i === 0) return <td key={i}><button className="link" onClick={() => openCategory(v)} title="Show its items">{v}</button></td>

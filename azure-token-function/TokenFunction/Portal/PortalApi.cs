@@ -365,7 +365,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 var q = req.Query;
                 var page = int.TryParse(q.GetValueOrDefault("page"), out var pg) ? pg : 0;
                 var a = await inquiry.QueryAsync(defaultResource(), c.Company, q.GetValueOrDefault("area") ?? "ITEMS", q.GetValueOrDefault("q"),
-                    q.GetValueOrDefault("category"), q.GetValueOrDefault("store"), page, ct);
+                    q.GetValueOrDefault("category"), q.GetValueOrDefault("store"), page, ct,
+                    int.TryParse(q.GetValueOrDefault("sort"), out var so) ? so : -1, q.GetValueOrDefault("dir") == "desc");
                 return a is null ? Fail(409, "NO_ITEM_COPY", "The middleware has no copy of the items yet. Read them on the Data sync page first.") : Ok(a);
             }
             // Item sync (1 Dec 2026): the middleware's copy of the items, its snapshots, and Full / Incremental read for a store or all.
