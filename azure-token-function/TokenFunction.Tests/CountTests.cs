@@ -94,6 +94,44 @@ public class CountTests
     }
 
     [Fact]
+    public async Task A_bin_can_be_recounted_up_to_the_companys_limit_5_unless_changed()
+    {
+        var (svc, _, _) = New();
+        Assert.Equal(5, await svc.MaxRecountsAsync(Co, default));
+        Assert.Equal("Max recounts per bin: 1 to 20.", await svc.SaveMaxRecountsAsync(Co, 0, default));
+        Assert.Null(await svc.SaveMaxRecountsAsync(Co, 2, default));
+        var id = await Released(svc, "F01", "F02");
+        await svc.SubmitBinAsync(Co, id, "F01", "a1", false, [L("40115", 1)], "d", Worker(), default);
+        await svc.SubmitBinAsync(Co, id, "F02", "b1", false, [L("40115", 1)], "d", Worker(), default);
+        for (var i = 2; i <= 3; i++)
+        {
+            Assert.True((await svc.RecountAsync(Co, id, ["F01"], Sup, default)).Success);
+            await svc.SubmitBinAsync(Co, id, "F01", "a" + i, false, [L("40115", i)], "d", Worker(), default);
+        }
+        // F01: Count + Recount (1) + Recount (2) - at the limit of 2.
+        var refused = await svc.RecountAsync(Co, id, ["F01"], Sup, default);
+        Assert.Equal("MAX_RECOUNTS", refused.ErrorCode);
+        // Both asked: F02 is recounted, F01 left out.
+        var both = await svc.RecountAsync(Co, id, ["F01", "F02"], Sup, default);
+        Assert.True(both.Success);
+        Assert.Equal(BinStates.RecountRequested, (await svc.ViewAsync(Co, id, default))!.Bins.Single(b => b.BinId == "F02").State);
+        Assert.NotEqual(BinStates.RecountRequested, (await svc.ViewAsync(Co, id, default))!.Bins.Single(b => b.BinId == "F01").State);
+    }
+
+    [Fact]
+    public async Task Scans_of_the_same_item_add_up_before_on_hand_is_taken_off()
+    {
+        var (svc, d365, _) = New();
+        var id = await Released(svc, "F01");
+        // 34 + 20 of one item, on-hand 10 (the fake): one item 44 over, not 24 + 10.
+        await svc.SubmitBinAsync(Co, id, "F01", "s1", false, [L("40115", 34), L("40115", 20)], "d", Worker(), default);
+        await svc.OnHandForReviewAsync(Co, id, default);
+        var v = (await svc.ViewAsync(Co, id, default))!.Bins[0].Latest!;
+        Assert.Equal(1, v.VarianceLines);
+        Assert.Equal(44m * 2.5m, v.VarianceValue);
+    }
+
+    [Fact]
     public async Task A_claimed_bin_is_locked_for_other_workers_until_submitted()
     {
         var (svc, _, _) = New();

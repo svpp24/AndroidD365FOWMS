@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Bin review: one row per item, Count / Recount (n)</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"IBM Plex Sans","Segoe UI",sans-serif;background:#f4f4f4;color:#161616;font-size:14px}
+.top{height:48px;background:#161616;color:#fff;display:flex;align-items:center;gap:14px;padding:0 16px}
+.logo{width:28px;height:28px;background:#00203e;border-bottom:4px solid #00a5a4}.top b{font-weight:600}.top .sp{flex:1}.top .co{font-size:13px;color:#c6c6c6}
+main{padding:16px 32px 40px;max-width:1400px}
+.crumb{font-size:14px;color:#525252;margin-bottom:6px}.crumb a{color:#0f62fe}
+h1{font-weight:300;font-size:32px;margin:4px 0 14px}
+.tabs{display:flex;margin-bottom:16px;border-bottom:1px solid #c6c6c6}
+.tabs button{border:0;background:none;font:inherit;padding:10px 16px;cursor:pointer;color:#525252;border-bottom:3px solid transparent}
+.tabs button.on{color:#161616;font-weight:600;border-bottom-color:#0f62fe}
+.card{background:#fff;margin-bottom:16px}.card>header{display:flex;align-items:center;gap:12px;padding:14px 18px;flex-wrap:wrap}.card h2{margin:0;font-weight:400;font-size:20px}
+.note{font-size:12px;color:#525252}.sp{flex:1}
+.btn{height:40px;padding:0 16px;border:1px solid #0f62fe;background:#fff;color:#0f62fe;font:inherit;cursor:pointer}
+.btn.p{background:#ea6a12;border-color:#ea6a12;color:#fff}.btn.k{border-color:#8d8d8d;color:#161616}
+table{width:100%;border-collapse:collapse}
+th{background:#e0e0e0;text-align:left;padding:10px 12px;font-weight:600;white-space:nowrap;vertical-align:bottom}
+td{padding:11px 12px;border-bottom:1px solid #e0e0e0;white-space:nowrap;vertical-align:top}
+.num{text-align:right}
+.pos{color:#0e6027;font-weight:600}.neg{color:#da1e28;font-weight:600}.zero{color:#6f6f6f}
+.iid{font-weight:600}.nm{font-size:12px;color:#525252;font-weight:400}
+.latest{background:#edf5ff}th.latest{background:#d0e2ff}
+.scans{font-size:12px;color:#525252;margin-top:2px}
+tr.tot td{font-weight:600;background:#f4f4f4}
+.foot{display:flex;gap:8px;padding:14px 18px}
+.why{background:#fff;border-left:4px solid #0f62fe;padding:12px 16px;font-size:13px;line-height:1.6;margin-top:8px}
+.ex{display:inline-block;font-size:12px;background:#fcf4d6;color:#8e6a00;padding:2px 8px;margin-left:8px}
+</style></head><body>
+<div class="top"><div class="logo"></div><b>Inventory hub</b><span class="sp"></span><span class="co">BSP · admin</span></div>
+<main>
+  <div class="crumb"><a>Review CHGM-C-0003</a> › BIN01</div>
+  <h1>Bin BIN01 · CHGM-C-0003</h1>
+  <div class="tabs" id="tabs"></div>
+  <div id="view"></div>
+  <div class="why">
+    <b>One row per item in the bin.</b> Every scan of the item in that count is added up; the scans show small under the total when there were more than one (34 + 20).<br>
+    <b>Column names:</b> the first count is <b>Count</b>, then <b>Recount (1)</b>, <b>Recount (2)</b>, ... The newest is shaded and is what the variance is worked out from.<br>
+    <b>—</b> means the item was not counted in that round. Location shows once under the bin title, since the whole bin is in one location.
+  </div>
+</main>
+<script>
+// BIN01's real lines (CHGM-C-0003): Count by 100916 at 15:53, Recount (1) by 100916 at 16:04.
+const ROUNDS_REAL = [
+  { who: '100916', at: 'Today 15:53', lines: [['CHP-1009',10],['CHP-1008',10],['CHP-1007',10],['CHP-1008',10],['CHP-1007',10],['CHP-1007',10],['CHP-1005',10],['CHP-1005',10],['CHP-1004',10],['CHP-1002',10],['CHP-1004',10],['CHP-1001',10]] },
+  { who: '100916', at: 'Today 16:04', lines: [['CHP-1008',35],['CHP-1006',32],['CHP-1006',32],['CHP-1005',24],['CHP-1004',58],['CHP-1005',32],['CHP-1005',35],['CHP-1003',34],['CHP-1001',34],['CHP-1001',20]] },
+]
+// Example only: what a second recount would add.
+const ROUNDS_EX = [...ROUNDS_REAL, { who: '9999', at: 'Today 17:10', lines: [['CHP-1001',54],['CHP-1003',34],['CHP-1004',30],['CHP-1005',91],['CHP-1006',64],['CHP-1008',35],['CHP-1007',30]] }]
+const ON_HAND = { 'CHP-1001': 24, 'CHP-1002': 0, 'CHP-1003': 24, 'CHP-1004': 24, 'CHP-1005': 24, 'CHP-1006': 24, 'CHP-1007': 24, 'CHP-1008': 24, 'CHP-1009': 0 }
+const COST = { 'CHP-1001': 41.99, 'CHP-1002': 7.69, 'CHP-1003': 27.99, 'CHP-1004': 31.49, 'CHP-1005': 55.99, 'CHP-1006': 16.79, 'CHP-1007': 17.49, 'CHP-1008': 8.39, 'CHP-1009': 16.79 }
+const NAMES = {'CHP-1001':"Kellogg's Corn Flake",'CHP-1002':'Choppies Smoothie 1L','CHP-1003':'Sta Soft Fabric Soft','CHP-1004':'Sunlight Hand Washin','CHP-1005':'Choppies Super Maize','CHP-1006':'Bokomo Weet-Bix 450g','CHP-1007':'Choppies Orange Squa','CHP-1008':'Koo Baked Beans in T','CHP-1009':'Choppies Corned Meat'}
+const fmt = (n, d = 0) => n.toLocaleString('en', { minimumFractionDigits: d, maximumFractionDigits: d })
+const sg = (n, d = 0) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n), d)
+const cls = (n) => (n > 0 ? 'pos' : n < 0 ? 'neg' : 'zero')
+const roundName = (i) => (i === 0 ? 'Count' : `Recount (${i})`)
+
+function table(rounds, example) {
+  const items = [...new Set(rounds.flatMap((r) => r.lines.map((l) => l[0])))].sort()
+  const scans = (r, item) => r.lines.filter((l) => l[0] === item).map((l) => l[1])
+  const last = rounds.length - 1
+  const rows = items.map((item) => {
+    const per = rounds.map((r) => scans(r, item))
+    const latest = per[last].length ? per[last].reduce((a, b) => a + b, 0) : 0
+    const inLatest = per[last].length > 0
+    const vq = latest - ON_HAND[item]
+    return { item, per, latest, inLatest, vq, vv: vq * COST[item] }
+  })
+  const tot = (f) => rows.reduce((t, r) => t + f(r), 0)
+  return `<div class="card"><header><h2>Lines</h2>${example ? '<span class="ex">example: a second recount added</span>' : ''}
+      <span class="note">Location B-01 · ${items.length} items</span><span class="sp"></span><button class="btn k">Export to Excel</button></header>
+    <table>
+      <tr><th>Item</th><th class="num">On-hand</th>
+        ${rounds.map((r, i) => `<th class="num${i === last ? ' latest' : ''}">${roundName(i)}${i === last ? ' · latest' : ''}<div class="nm">${r.who} · ${r.at}</div></th>`).join('')}
+        <th class="num">Variance</th><th class="num">Unit cost</th><th class="num">Variance value</th></tr>
+      ${rows.map((r) => `<tr><td><span class="iid">${r.item}</span><div class="nm">${NAMES[r.item]}</div></td><td class="num">${fmt(ON_HAND[r.item])}</td>
+        ${r.per.map((s, i) => `<td class="num${i === last ? ' latest' : ''}">${s.length ? `${i === last ? '<b>' : ''}${fmt(s.reduce((a, b) => a + b, 0))}${i === last ? '</b>' : ''}${s.length > 1 ? `<div class="scans">${s.join(' + ')}</div>` : ''}` : '—'}</td>`).join('')}
+        <td class="num ${cls(r.vq)}">${sg(r.vq)}</td><td class="num">${fmt(COST[r.item], 2)}</td><td class="num ${cls(r.vv)}">${sg(r.vv, 2)}</td></tr>`).join('')}
+      <tr class="tot"><td>Total</td><td class="num">${fmt(tot((r) => ON_HAND[r.item]))}</td>
+        ${rounds.map((rd, i) => `<td class="num${i === last ? ' latest' : ''}">${fmt(rd.lines.reduce((t, l) => t + l[1], 0))}</td>`).join('')}
+        <td class="num ${cls(tot((r) => r.vq))}">${sg(tot((r) => r.vq))}</td><td></td><td class="num ${cls(tot((r) => r.vv))}">${sg(tot((r) => r.vv), 2)}</td></tr>
+    </table>
+    <div class="foot"><button class="btn p">Accept ${roundName(last)}</button>${rounds.slice(0, -1).map((_, i) => `<button class="btn">Accept ${roundName(i)}</button>`).reverse().join('')}<button class="btn k">Ask another recount</button></div></div>`
+}
+const VIEWS = { real: ['BIN01 as it is (Count, Recount (1))', () => table(ROUNDS_REAL, false)], ex: ['With a second recount (example)', () => table(ROUNDS_EX, true)] }
+let cur = 'real'
+function draw() {
+  document.getElementById('tabs').innerHTML = Object.entries(VIEWS).map(([k, v]) => `<button class="${k === cur ? 'on' : ''}" data-k="${k}">${v[0]}</button>`).join('')
+  document.getElementById('view').innerHTML = VIEWS[cur][1]()
+  document.querySelectorAll('#tabs button').forEach((b) => (b.onclick = () => { cur = b.dataset.k; draw() }))
+}
+draw()
+</script>
+</body></html>

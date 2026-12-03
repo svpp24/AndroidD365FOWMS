@@ -181,6 +181,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                     return Ok(new
                     {
                         count = Summary(view), bins = view.Bins.Select(BinJson).ToList(),
+                        maxRecounts = await counts.MaxRecountsAsync(c.Company, ct),
                         posting = new
                         {
                             canPost = c.Access.CanPost, allowed = parameter?.AllowPosting, journalNameId = parameter?.JournalNameId ?? "",
@@ -448,6 +449,17 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 return await WebhooksAsync(c, m, At(2), At(3), req.Body, ct);
             // Count setup (user, 2 Dec 2026): D365FO's Inventory hub parameters, read-only here - journal name and
             // Allow posting per count type. ?fresh=1 asks D365FO again. No auto-post settings any more.
+            // Count settings (user, 3 Dec 2026): the most recounts a bin may have, 5 unless changed.
+            case "count-settings" when m == "GET":
+                return Ok(new { maxRecounts = await counts.MaxRecountsAsync(c.Company, ct), limit = CountService.MaxRecountsLimit, defaultMaxRecounts = CountService.DefaultMaxRecounts });
+            case "count-settings" when m == "POST":
+            {
+                var body = JsonNode.Parse(req.Body.Length == 0 ? "{}" : req.Body) as JsonObject;
+                var max = body?["maxRecounts"] is JsonValue jv && jv.TryGetValue<int>(out var mi) ? mi : int.TryParse(body?["maxRecounts"]?.ToString(), out mi) ? mi : -1;
+                var problem = await counts.SaveMaxRecountsAsync(c.Company, max, ct);
+                if (problem is not null) return Fail(400, "BAD_SETTING", problem);
+                return Ok(new { maxRecounts = max, limit = CountService.MaxRecountsLimit, defaultMaxRecounts = CountService.DefaultMaxRecounts });
+            }
             case "setup" when m == "GET":
             {
                 var rows = await counts.ParametersAsync(defaultResource(), c.Company, ct, fresh: req.Query.GetValueOrDefault("fresh") == "1");

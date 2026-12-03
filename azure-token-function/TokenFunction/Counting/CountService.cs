@@ -469,9 +469,11 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             foreach (var l in lines)
                 if (read.TryGetValue(l.StockKey, out var r)) { l.OnHand ??= r.OnHand; l.UnitCost ??= r.UnitCost; }
             await store.SaveLinesAsync(company, countId, bin.BinId, ver.Number, lines, ct);
-            ver.VarianceLines = lines.Count(l => l.OnHand is { } oh && oh != l.Quantity);
-            ver.Value = Math.Round(lines.Where(l => l.UnitCost is not null).Sum(l => l.Quantity * l.UnitCost!.Value), 2);
-            ver.VarianceValue = Math.Round(lines.Where(l => l.UnitCost is not null && l.OnHand is not null).Sum(l => (l.Quantity - l.OnHand!.Value) * l.UnitCost!.Value), 2);
+            // Scans of the same item add up before on-hand is taken off - once per item, not per scan (3 Dec 2026).
+            var perItem = lines.GroupBy(l => l.StockKey).Select(g => (Qty: g.Sum(l => l.Quantity), g.First().OnHand, g.First().UnitCost)).ToList();
+            ver.VarianceLines = perItem.Count(x => x.OnHand is { } oh && oh != x.Qty);
+            ver.Value = Math.Round(perItem.Where(x => x.UnitCost is not null).Sum(x => x.Qty * x.UnitCost!.Value), 2);
+            ver.VarianceValue = Math.Round(perItem.Where(x => x.UnitCost is not null && x.OnHand is not null).Sum(x => (x.Qty - x.OnHand!.Value) * x.UnitCost!.Value), 2);
             ver.OnHandRead = true;
             filled++;
         }
@@ -484,6 +486,26 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         return filled;
     }
 
+    /// <summary>Recounts a bin may have after its first count (user, 3 Dec 2026: "max recount parameter per bin, 5 by default").</summary>
+    public const int DefaultMaxRecounts = 5, MaxRecountsLimit = 20;
+    private const string RecountSetting = "recounts";
+
+    public async Task<int> MaxRecountsAsync(string company, CancellationToken ct) =>
+        await store.GetSettingAsync(company, RecountSetting, ct) is { } json
+        && System.Text.Json.Nodes.JsonNode.Parse(json)?["maxRecounts"] is System.Text.Json.Nodes.JsonValue n && n.TryGetValue<int>(out var max) && max is >= 1 and <= MaxRecountsLimit
+            ? max : DefaultMaxRecounts;
+
+    /// <summary>Saves the company's recount limit; answers the problem when out of range.</summary>
+    public async Task<string?> SaveMaxRecountsAsync(string company, int max, CancellationToken ct)
+    {
+        if (max is < 1 or > MaxRecountsLimit) return $"Max recounts per bin: 1 to {MaxRecountsLimit}.";
+        await store.SaveSettingAsync(company, RecountSetting, new System.Text.Json.Nodes.JsonObject { ["maxRecounts"] = max }.ToJsonString(), ct);
+        return null;
+    }
+
+    /// <summary>Recounts a bin has had: every count after its first.</summary>
+    public static int RecountsOf(CountBin b) => Math.Max(0, b.Versions.Count - 1);
+
     public async Task<CountResult> RecountAsync(string company, string countId, IReadOnlyList<string>? binIds, Actor who, CancellationToken ct)
     {
         var v = await ViewAsync(company, countId, ct);
@@ -493,6 +515,14 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         var picked = v.Bins.Where(b => !b.IsDeleted && (ids is null || ids.Contains(b.BinId))
             && b.State is BinStates.Counted or BinStates.Empty or BinStates.Accepted).ToList();
         if (picked.Count == 0) return CountResult.No("NOTHING_TO_RECOUNT", "Pick bins that have been counted.");
+        // The recount limit: bins that reached it are left out; none left - refused.
+        var max = await MaxRecountsAsync(company, ct);
+        var atLimit = picked.Where(b => RecountsOf(b) >= max).Select(b => b.BinId).ToList();
+        picked = picked.Where(b => RecountsOf(b) < max).ToList();
+        if (picked.Count == 0)
+            return CountResult.No("MAX_RECOUNTS", atLimit.Count == 1
+                ? $"Bin {atLimit[0]} has had {max} recount(s), the most allowed. Accept one of its counts."
+                : $"These bins have had {max} recount(s), the most allowed: {string.Join(", ", atLimit)}. Accept one of their counts.");
         foreach (var b in picked)
         {
             b.State = BinStates.RecountRequested;
@@ -502,7 +532,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         }
         await Log(company, countId, who, $"Recount asked: {string.Join(", ", picked.Select(b => b.BinId))}", ct);
         await Tell(e => e.RecountAsync(v.Header, picked.Select(b => b.BinId).ToList(), ct));
-        return CountResult.Ok(new { Bins = picked.Select(b => b.BinId).ToList() });
+        return CountResult.Ok(new { Bins = picked.Select(b => b.BinId).ToList(), AtLimit = atLimit });
     }
 
     public async Task<CountResult> AcceptAsync(string company, string countId, string binId, int version, Actor who, CancellationToken ct)
