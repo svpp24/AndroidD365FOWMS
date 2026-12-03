@@ -10,6 +10,8 @@ const dimsText = (l) => DIMS.map((d) => l[d]).filter(Boolean).join(' · ')
 
 export default function BinVersions({ company, route, go, run, say }) {
   const [busy, setBusy] = useState(false)
+  // Grid sorting (user, 3 Dec 2026): any column, click again to reverse; blanks always last.
+  const [sort, setSort] = useState({ col: 'item', dir: 1 })
   // The bin and the lines of every version of it.
   const q = useLoad(async () => {
     const d = await api.count(company, route.id)
@@ -70,27 +72,51 @@ export default function BinVersions({ company, route, go, run, say }) {
           const totalOnHand = keys.reduce((t, k) => t + (onHand(k) ?? 0), 0)
           const total = (v) => keys.reduce((t, k) => t + (qtyIn(v, k) ?? 0), 0)
           const last = versions[versions.length - 1]
+          const prevV = versions.length > 1 ? versions[versions.length - 2] : null
+          const data = [...rows.entries()].map(([k, row]) => {
+            const oh = onHand(k)
+            const cost = unitCost(k)
+            const now = qtyIn(last, k)
+            const prev = prevV ? qtyIn(prevV, k) : null
+            const variance = now !== null && oh !== null ? now - oh : null
+            const qty = Object.fromEntries(versions.map((v) => [v.number, qtyIn(v, k)]))
+            return { k, row, oh, cost, now, prev, variance, qty,
+              change: now === null && prev === null ? null : (now ?? 0) - (prev ?? 0),
+              value: variance === null || cost === null ? null : variance * cost }
+          })
+          const getter = {
+            item: (d) => d.row.itemId + ' ' + dimsText(d.row), unit: (d) => d.row.unitId || null, onhand: (d) => d.oh,
+            change: (d) => d.change, variance: (d) => d.variance, cost: (d) => d.cost, value: (d) => d.value,
+          }
+          const get = sort.col.startsWith('v:') ? (d) => d.qty[sort.col.slice(2)] : (getter[sort.col] || getter.item)
+          data.sort((a, b) => {
+            const x = get(a); const y = get(b)
+            if (x === null || x === undefined) return y === null || y === undefined ? 0 : 1
+            if (y === null || y === undefined) return -1
+            return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * sort.dir
+          })
+          const Th = ({ col, className = '', children }) => (
+            <th className={`sortable ${className}`} onClick={() => setSort((s0) => ({ col, dir: s0.col === col ? -s0.dir : 1 }))}
+              aria-sort={sort.col === col ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none'}>
+              {children}{sort.col === col && <span className="sortmark">{sort.dir > 0 ? ' ▲' : ' ▼'}</span>}
+            </th>
+          )
           return (
             <div className="card"><div className="scroll"><table className="vgrid"><thead>
               <tr>
-                <th>Item</th><th>Unit</th><th className="num">On-hand</th>
+                <Th col="item">Item</Th><Th col="unit">Unit</Th><Th col="onhand" className="num">On-hand</Th>
                 {versions.map((v) => (
-                  <th key={v.number} className={`num ${v.number === latest ? 'vcur' : ''}`}>
+                  <Th key={v.number} col={`v:${v.number}`} className={`num ${v.number === latest ? 'vcur' : ''}`}>
                     v{v.number}{b.acceptedVersion === v.number ? ' ✓' : ''}
                     <div className="note">{[v.countedBy, when(v.submitted)].filter(Boolean).join(' · ')}</div>
                     <div className="note">{[v.number === latest ? 'latest' : '', b.acceptedVersion === v.number ? 'accepted' : '', v.isRecount ? 'recount' : '', v.empty ? 'marked empty' : ''].filter(Boolean).join(' · ')}</div>
-                  </th>
+                  </Th>
                 ))}
-                {versions.length > 1 && <th className="num">Change v{versions[versions.length - 2].number}→v{latest}</th>}
-                <th className="num">Variance v{latest}</th><th className="num">Unit cost</th><th className="num">Variance value</th>
+                {versions.length > 1 && <Th col="change" className="num">Change v{versions[versions.length - 2].number}→v{latest}</Th>}
+                <Th col="variance" className="num">Variance v{latest}</Th><Th col="cost" className="num">Unit cost</Th><Th col="value" className="num">Variance value</Th>
               </tr>
             </thead><tbody>
-              {[...rows.entries()].map(([k, row]) => {
-                const oh = onHand(k)
-                const cost = unitCost(k)
-                const now = qtyIn(last, k)
-                const prev = versions.length > 1 ? qtyIn(versions[versions.length - 2], k) : null
-                const variance = now !== null && oh !== null ? now - oh : null
+              {data.map(({ k, row, oh, cost, now, prev, variance }) => {
                 return (
                   <tr key={k}>
                     <td><span className="iid">{row.itemId}</span>{dimsText(row) && <div className="note">{dimsText(row)}</div>}</td>
