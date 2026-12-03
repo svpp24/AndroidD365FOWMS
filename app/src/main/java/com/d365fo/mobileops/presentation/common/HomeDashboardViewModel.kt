@@ -70,6 +70,25 @@ class HomeDashboardViewModel @Inject constructor(
                 last = s.pendingCount
             }
         }
+        // Bin counts: a bin finished on this device (outbox), sent, or a portal push - Home's
+        // Count figure follows at once instead of waiting for the next minute (user, 3 Dec 2026).
+        viewModelScope.launch { binCounts.outbox.collect { warehouseId?.takeIf { it.isNotBlank() }?.let { refreshCounts(it) } } }
+        viewModelScope.launch { binCounts.changed.collect { warehouseId?.takeIf { it.isNotBlank() }?.let { refreshCounts(it) } } }
+    }
+
+    /**
+     * The counts with bins still to count - what Count > Counts lists. Asked fresh each time (the
+     * middleware answers, not D365FO); bins finished here and still waiting to be sent are left out.
+     */
+    private fun refreshCounts(wh: String) {
+        viewModelScope.launch {
+            val started = System.currentTimeMillis()
+            val list = (binCounts.counts(wh) as? NetworkResult.Success)?.data ?: return@launch
+            val waiting = binCounts.outbox.value.filter { it.refused.isEmpty() }.groupingBy { it.countId.uppercase() }.eachCount()
+            val open = list.count { it.toCount - (waiting[it.countId.uppercase()] ?: 0) > 0 }
+            Timber.i("Home counts: open counts in %d ms", System.currentTimeMillis() - started)
+            set(wh) { it.copy(countsInProgress = open) }
+        }
     }
 
     companion object {
@@ -86,14 +105,7 @@ class HomeDashboardViewModel @Inject constructor(
             _figures.value = restore(wh)
         }
         val started = System.currentTimeMillis()
-        // The counts with bins still to count - what Count > Counts lists (portal counts, 1 Dec 2026).
-        viewModelScope.launch {
-            // Kept for a short while like the PO and transfer figures (ListCache) - Home showed again
-            // on every return, and asked each time (13 Nov, performance). The Count lists ask fresh.
-            val open = (listCache.get("counts:${wh.uppercase()}", ttlMs = 45_000L) { binCounts.counts(wh) } as? NetworkResult.Success)?.data?.count { it.toCount > 0 }
-            Timber.i("Home counts: open counts in %d ms", System.currentTimeMillis() - started)
-            if (open != null) set(wh) { it.copy(countsInProgress = open) }
-        }
+        refreshCounts(wh)
         viewModelScope.launch {
             // The same POs PO receiving lists under "Due today": open, with something left to
             // receive - one received in full earlier today no longer counts (user, 9 Nov: the

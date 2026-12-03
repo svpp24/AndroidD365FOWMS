@@ -186,6 +186,7 @@ class HubMessagingService : FirebaseMessagingService() {
     @Inject lateinit var registrar: PushRegistrar
     @Inject lateinit var notifier: SyncNotifier
     @Inject lateinit var watch: BinCountWatch
+    @Inject lateinit var binCounts: com.d365fo.mobileops.data.bincount.BinCountRepository
 
     override fun onNewToken(token: String) = registrar.registerSoon(token)
 
@@ -193,6 +194,7 @@ class HubMessagingService : FirebaseMessagingService() {
         val d = message.data
         val countId = d["countId"].orEmpty()
         watch.markSeen(d["store"].orEmpty(), d["kind"].orEmpty(), countId, d["bins"].orEmpty())
+        binCounts.markChanged()
         val open = when (d["kind"]) {
             "recount" -> "recount"
             "count" -> if (countId.isNotBlank()) "count:$countId" else "counts"

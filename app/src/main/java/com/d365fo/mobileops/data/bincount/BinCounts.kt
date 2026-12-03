@@ -21,7 +21,9 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -311,6 +313,12 @@ class BinCountRepository @Inject constructor(
     /** Bins finished on this device and not yet with the middleware, and those it refused. */
     val outbox: StateFlow<List<BinSubmission>> = _outbox.asStateFlow()
 
+    private val _changed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** The store's counts changed: a bin reached the middleware, or the portal sent a push. Home reads again. */
+    val changed: SharedFlow<Unit> = _changed
+
+    fun markChanged() { _changed.tryEmit(Unit) }
+
     fun company(): String = companyProvider()?.takeIf { it.isNotBlank() }?.uppercase().orEmpty()
     fun userName(): String = workerSession.session.value?.userName.orEmpty()
 
@@ -497,6 +505,7 @@ class BinCountRepository @Inject constructor(
 
     /** The device's copy of the count shows the bin as counted until it is read again. */
     private fun markSent(sub: BinSubmission) {
+        markChanged()
         val cached = cachedCount(sub.countId) ?: return
         saveCached(
             cached.copy(
