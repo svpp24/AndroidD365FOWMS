@@ -147,6 +147,8 @@ public sealed class AppDeviceServices(HubStores stores, DeviceRegistry registry,
             c.QueuePending = (int)r.L("QueuePending");
             c.QueueFailed = (int)r.L("QueueFailed");
             c.OldestQueuedSeconds = (int)r.L("OldestQueuedSeconds");
+            // Each kind of data's last and next sync (Operations > Handheld data); older apps send none.
+            if (r.S("SyncKindsJson").Length > 0) c.SyncKindsJson = Clip(r.S("SyncKindsJson"), 8000);
         }, ct);
         return SkuAnswer();
     }
@@ -221,7 +223,21 @@ public sealed class AppDeviceServices(HubStores stores, DeviceRegistry registry,
             ["Success"] = false, ["ErrorCode"] = "", ["Message"] = "", ["Stored"] = 0, ["Held"] = null,
             ["DeviceCleanup"] = on, ["FinishedJournalDays"] = journals, ["OrderHistoryDays"] = orders, ["OldWorkDays"] = work,
             ["Items"] = new JsonArray(), ["DisabledModules"] = await DisabledModulesAsync(appVersion, ct), ["FullResyncAfterUtc"] = "",
+            // How often each kind of data syncs and whether the company's menus use it (Operations > Handheld data).
+            ["SyncPlan"] = await PlanAsync(company, ct),
         };
+    }
+
+    private async Task<JsonArray> PlanAsync(string company, CancellationToken ct)
+    {
+        try
+        {
+            return await new HandheldSync(stores, _clock).PlanAsync(company, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            return []; // the device keeps the plan it has
+        }
     }
 
     /// <summary>HSMobileOpsModuleSwitch::disabledFor: switched off for every version (AppVersions blank) or for this one.</summary>

@@ -50,6 +50,9 @@ class OfflinePrefetcher @Inject constructor(
     private val transferLookup: TransferLookupRepository,
     private val enquiry: com.d365fo.mobileops.data.repository.EnquiryRepository,
     private val binCounts: com.d365fo.mobileops.data.bincount.BinCountRepository,
+    /** Only the kinds the worker's menus use (user, 3 Dec 2026), each with its own time. */
+    private val active: ActiveSyncKinds,
+    private val log: SyncKindLog,
     ioDispatcher: CoroutineDispatcher,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
@@ -88,41 +91,12 @@ class OfflinePrefetcher @Inject constructor(
     }
 
     private suspend fun save(warehouseId: String): OfflineReadiness {
-        var purchaseOrders = 0
-        var transferOrders = 0
-        var counts = 0
-        var error: String? = null
-
-        // Today's list as Home and PO receiving ask for it, then every open PO and its lines.
-        lookups.lookupOrdersForToday(warehouseId)
-        when (val open = enquiry.openOrders(warehouseId)) {
-            is NetworkResult.Success -> open.data.filter { it.receivable }.take(MAX_PER_KIND).forEach { order ->
-                delay(PACE_MS)
-                if (lookups.lookupOrder(order.purchId) is NetworkResult.Success) purchaseOrders++
-            }
-            is NetworkResult.Error -> error = open.failure.message
-            NetworkResult.Loading -> Unit
-        }
-
-        when (val open = transferList.openTransferOrders(warehouseId)) {
-            is NetworkResult.Success -> open.data.take(MAX_PER_KIND).forEach { order ->
-                delay(PACE_MS)
-                val mode = if (order.outbound) TransferMode.SHIP else TransferMode.RECEIVE
-                if (transferLookup.lookupOrder(order.transferId, mode, warehouseId) is NetworkResult.Success) transferOrders++
-            }
-            is NetworkResult.Error -> error = error ?: open.failure.message
-            NetworkResult.Loading -> Unit
-        }
-
-        // The store's counts (portal counts): the list Count > Counts opens with; a count itself is
-        // kept on the handheld when it is opened.
-        when (val open = binCounts.counts(warehouseId)) {
-            is NetworkResult.Success -> counts = open.data.count { it.toCount > 0 }
-            is NetworkResult.Error -> error = error ?: open.failure.message
-            NetworkResult.Loading -> Unit
-        }
-
-        Timber.i("offline prefetch for %s: %d purchase orders, %d transfer orders, %d counts", warehouseId, purchaseOrders, transferOrders, counts)
+        val kinds = runCatching { active.needed() }.getOrDefault(SyncKind.entries.toSet())
+        val errors = mutableListOf<String>()
+        val purchaseOrders = if (SyncKind.PURCHASE_ORDERS in kinds) run(SyncKind.PURCHASE_ORDERS, warehouseId, errors) else 0
+        val transferOrders = if (SyncKind.TRANSFERS in kinds) run(SyncKind.TRANSFERS, warehouseId, errors) else 0
+        val counts = if (SyncKind.COUNTS in kinds) run(SyncKind.COUNTS, warehouseId, errors) else 0
+        Timber.i("offline prefetch for %s (%s): %d purchase orders, %d transfer orders, %d counts", warehouseId, kinds.joinToString(), purchaseOrders, transferOrders, counts)
         return OfflineReadiness(
             warehouseId = warehouseId,
             purchaseOrders = purchaseOrders,
@@ -130,8 +104,79 @@ class OfflinePrefetcher @Inject constructor(
             counts = counts,
             savedAt = System.currentTimeMillis(),
             running = false,
-            error = error,
+            error = errors.firstOrNull(),
         )
+    }
+
+    /** One kind, recorded in [log]; the rows saved (or what was there, after a failure). */
+    private suspend fun run(kind: SyncKind, warehouseId: String, errors: MutableList<String>): Int {
+        val result = runCatching { syncKind(kind, warehouseId) }.getOrElse { Result.failure(it) }
+        return result.fold(
+            onSuccess = { n -> log.ok(kind, n); n },
+            onFailure = { e ->
+                val message = e.message ?: "Could not save for offline use"
+                log.failed(kind, message)
+                errors += message
+                log.times(kind).rows ?: 0
+            },
+        )
+    }
+
+    /**
+     * Saves one kind for [warehouseId] now - the data sync worker's step, and this class's own.
+     * Purchase and transfer orders: the list, then every open one with its lines, as the flows ask
+     * for them. Counts: the list Count > Counts opens with.
+     */
+    suspend fun syncKind(kind: SyncKind, warehouseId: String): Result<Int> = when (kind) {
+        SyncKind.PURCHASE_ORDERS -> {
+            lookups.lookupOrdersForToday(warehouseId)
+            when (val open = enquiry.openOrders(warehouseId)) {
+                is NetworkResult.Success -> {
+                    var n = 0
+                    open.data.filter { it.receivable }.take(MAX_PER_KIND).forEach { order ->
+                        delay(PACE_MS)
+                        if (lookups.lookupOrder(order.purchId) is NetworkResult.Success) n++
+                    }
+                    Result.success(n)
+                }
+                is NetworkResult.Error -> Result.failure(IllegalStateException(open.failure.message))
+                NetworkResult.Loading -> Result.success(0)
+            }
+        }
+        SyncKind.TRANSFERS -> when (val open = transferList.openTransferOrders(warehouseId)) {
+            is NetworkResult.Success -> {
+                var n = 0
+                open.data.take(MAX_PER_KIND).forEach { order ->
+                    delay(PACE_MS)
+                    val mode = if (order.outbound) TransferMode.SHIP else TransferMode.RECEIVE
+                    if (transferLookup.lookupOrder(order.transferId, mode, warehouseId) is NetworkResult.Success) n++
+                }
+                Result.success(n)
+            }
+            is NetworkResult.Error -> Result.failure(IllegalStateException(open.failure.message))
+            NetworkResult.Loading -> Result.success(0)
+        }
+        SyncKind.COUNTS -> when (val open = binCounts.counts(warehouseId)) {
+            is NetworkResult.Success -> Result.success(open.data.count { it.toCount > 0 })
+            is NetworkResult.Error -> Result.failure(IllegalStateException(open.failure.message))
+            NetworkResult.Loading -> Result.success(0)
+        }
+        SyncKind.ITEMS, SyncKind.VENDORS -> Result.success(0) // their own workers
+    }
+
+    /** One kind on its own (the Sync screen's row, the data sync worker), recorded like a full save. */
+    suspend fun runKind(kind: SyncKind, warehouseId: String): Boolean {
+        val errors = mutableListOf<String>()
+        val n = run(kind, warehouseId, errors)
+        _readiness.value = _readiness.value.let { r ->
+            when (kind) {
+                SyncKind.PURCHASE_ORDERS -> r.copy(purchaseOrders = n)
+                SyncKind.TRANSFERS -> r.copy(transferOrders = n)
+                SyncKind.COUNTS -> r.copy(counts = n)
+                else -> r
+            }
+        }
+        return errors.isEmpty()
     }
 
     private companion object {

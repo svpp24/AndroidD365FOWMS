@@ -44,6 +44,7 @@ class SkuSyncWorker @AssistedInject constructor(
      * vendor opened online fetched them, so a new or wiped device went offline with none ("No
      * vendors yet - connect once"). At most every 6 hours; every time when asked for in Settings.
      */
+    @Suppress("unused")
     private suspend fun refreshVendors() {
         when (val result = runCatching { orders.refreshVendors(force = manual == ManualSync.CHANGES || manual == ManualSync.FULL) }.getOrNull()) {
             is com.d365fo.mobileops.util.NetworkResult.Success -> Timber.i("vendors: %d on the device", result.data)
@@ -75,7 +76,8 @@ class SkuSyncWorker @AssistedInject constructor(
                         if (it.full) "full" else "delta", it.itemCount, it.barcodeCount, it.variantCount, it.seconds,
                     )
                 }
-                refreshVendors()
+                // Vendors are their own kind of data now, on their own times and only where a menu
+                // uses them (DataSyncWorker, user 3 Dec 2026).
                 Result.success()
             }
             SkuSyncStep.Pending -> {

@@ -58,6 +58,7 @@ class SkuSyncRepository @Inject constructor(
     private val sessions: WorkerSessionRepository,
     private val secureStore: com.d365fo.mobileops.data.security.SecureStore,
     private val blobs: com.d365fo.mobileops.data.remote.api.BlobTransferService,
+    private val syncPlan: com.d365fo.mobileops.data.sync.HandheldSyncPlan,
 ) {
     private val prefs = context.getSharedPreferences("sku_sync", Context.MODE_PRIVATE)
 
@@ -372,10 +373,21 @@ class SkuSyncRepository @Inject constructor(
         prefs.getLong(KEY_LAST_SUCCESS, 0L) == 0L || prefs.getLong(KEY_CYCLE_STARTED, 0L) != 0L ||
             prefs.getInt(KEY_SCHEMA, 0) < SCHEMA
 
+    /**
+     * How often a full sync is due: the portal's Full sync every for items once the middleware has
+     * sent it (0: none scheduled), else 7 days for a whole company and 20 hours for a store's
+     * assortment, as before.
+     */
+    private fun fullIntervalMs(scope: String): Long {
+        val setting = syncPlan.of(com.d365fo.mobileops.data.sync.SyncKind.ITEMS)
+        if (setting.fromPortal) return if (setting.fullHours > 0) setting.fullHours * 3_600_000L else Long.MAX_VALUE / 4
+        return if (scope.isBlank()) FULL_REFRESH_INTERVAL_MS else SCOPED_FULL_REFRESH_INTERVAL_MS
+    }
+
     /** Whether the next cycle would be a full one - see [startCycle]. */
     private fun fullDue(now: Long = System.currentTimeMillis()): Boolean {
         val scope = prefs.getString(KEY_SCOPE, "").orEmpty()
-        val fullInterval = if (scope.isBlank()) FULL_REFRESH_INTERVAL_MS else SCOPED_FULL_REFRESH_INTERVAL_MS
+        val fullInterval = fullIntervalMs(scope)
         return prefs.getString(KEY_WATERMARK, null).isNullOrBlank() ||
             now - prefs.getLong(KEY_LAST_FULL, 0L) >= fullInterval ||
             prefs.getInt(KEY_SCHEMA, 0) < SCHEMA
@@ -385,7 +397,7 @@ class SkuSyncRepository @Inject constructor(
     fun nextFullBy(): Long? {
         val last = prefs.getLong(KEY_LAST_FULL, 0L).takeIf { it > 0L } ?: return null
         val scope = prefs.getString(KEY_SCOPE, "").orEmpty()
-        return last + if (scope.isBlank()) FULL_REFRESH_INTERVAL_MS else SCOPED_FULL_REFRESH_INTERVAL_MS
+        return fullIntervalMs(scope).takeIf { it < Long.MAX_VALUE / 8 }?.let { last + it }
     }
 
     /** The last finished sync of any kind - for the Sync screen. */
@@ -398,7 +410,7 @@ class SkuSyncRepository @Inject constructor(
         // A store's assortment changes reach it by a full sync - of the store's items only, so
         // a small download - daily; every item of the company, weekly.
         val scope = prefs.getString(KEY_SCOPE, "").orEmpty()
-        val fullInterval = if (scope.isBlank()) FULL_REFRESH_INTERVAL_MS else SCOPED_FULL_REFRESH_INTERVAL_MS
+        val fullInterval = fullIntervalMs(scope)
         val full = forceFull || watermark.isNullOrBlank() || now - prefs.getLong(KEY_LAST_FULL, 0L) >= fullInterval ||
             prefs.getInt(KEY_SCHEMA, 0) < SCHEMA
         prefs.edit()

@@ -67,8 +67,10 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideSyncScheduler(@ApplicationContext context: Context): SyncScheduler =
-        SyncScheduler(context)
+    fun provideSyncScheduler(
+        @ApplicationContext context: Context,
+        plan: dagger.Lazy<com.d365fo.mobileops.data.sync.HandheldSyncPlan>,
+    ): SyncScheduler = SyncScheduler(context, plan)
 
     @Provides
     @Singleton

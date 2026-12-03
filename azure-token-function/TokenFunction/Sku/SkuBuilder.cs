@@ -924,6 +924,8 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         var b = await store.ReadAsync<SkuBase>(BasePath(root), ct);
         var stores = await store.ReadAsync<SkuStores>(StoresPath(root), ct) ?? new SkuStores();
         var job = await store.ReadAsync<SkuJob>(JobPath(root), ct);
+        // The small copies read hourly with the item reads (SkuLookups.RefreshMastersAsync): when, and how many vendors.
+        var masters = await store.ReadJsonAsync($"{root}/lookup/masters.json", ct);
         var queued = new List<object>();
         foreach (var (path, _, _) in await Files.ListAsync($"{root}/queue/", ct))
             if (await store.ReadJsonAsync(path, ct) is { } q)
@@ -955,6 +957,7 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
                 bytes = b.Parts.Values.SelectMany(p => p).Sum(p => p.Bytes), lines = Lines(b.Parts.Values.SelectMany(p => p)),
             },
             schedule = new { readHourUtc = _o.ReadHourUtc, fullReadDays = _o.FullReadDays },
+            masters = masters is null ? null : new { checkedUtc = masters["checked"]?.ToString() ?? "", vendors = SkuStore.Long(masters["vendors"]) ?? 0, everyMinutes = (int)SkuLookups.MastersEvery.TotalMinutes },
             stores = stores.Stores.Select(s => new { warehouse = s.Key, group = SkuStore.GroupOf(s.Value), assortments = s.Value,
                 items = stores.Groups.GetValueOrDefault(SkuStore.GroupOf(s.Value)) }).OrderBy(s => s.warehouse).ToList(),
             storesChecked = stores.Checked,

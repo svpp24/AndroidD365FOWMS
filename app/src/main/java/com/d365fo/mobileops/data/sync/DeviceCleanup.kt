@@ -70,6 +70,8 @@ data class DeviceCleanupSettings(
 class DeviceCleanupSettingsStore @Inject constructor(
     private val secureStore: SecureStore,
     private val json: Json,
+    /** The same answer carries the handheld data plan. */
+    private val syncPlan: HandheldSyncPlan,
 ) {
     @Volatile
     var current: DeviceCleanupSettings = load()
@@ -77,6 +79,7 @@ class DeviceCleanupSettingsStore @Inject constructor(
 
     fun update(answer: DeviceWorkServiceResponse) {
         if (!answer.success) return
+        syncPlan.update(answer.syncPlan)
         val settings = DeviceCleanupSettings(
             enabled = answer.deviceCleanup,
             finishedJournalDays = answer.finishedJournalDays,

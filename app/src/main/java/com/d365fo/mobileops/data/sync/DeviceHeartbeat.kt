@@ -27,6 +27,8 @@ class DeviceHeartbeat @Inject constructor(
     private val secureStore: SecureStore,
     private val queue: SyncQueueRepository,
     private val sessions: WorkerSessionRepository,
+    /** Each kind of data's last and next sync, for the portal's Handheld data. */
+    private val syncTimes: HandheldSyncTimes,
 ) {
     @Volatile private var lastSentAt = 0L
 
@@ -48,6 +50,7 @@ class DeviceHeartbeat @Inject constructor(
                         queueFailed = failed,
                         oldestQueuedSeconds = if (pending > 0 && oldest != null) ((now - oldest) / 1000).coerceIn(0, Int.MAX_VALUE.toLong()).toInt() else 0,
                         appVersion = com.d365fo.mobileops.BuildConfig.VERSION_NAME,
+                        syncKindsJson = runCatching { syncTimes.json() }.getOrDefault(""),
                     ),
                 ),
             )

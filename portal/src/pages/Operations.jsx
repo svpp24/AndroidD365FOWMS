@@ -250,12 +250,6 @@ export function ItemSyncPage({ company, run }) {
         <div className="card pad">
           <h2>Read from D365FO</h2>
           <div className="row wrap gap">
-            <label className="field"><span>For</span>
-              <select value={store} onChange={(e) => setStore(e.target.value)}>
-                <option value="">All stores</option>
-                {(stores.data || []).map((w) => <option key={w.id} value={w.id}>{w.id}{w.name ? ' · ' + w.name : ''}</option>)}
-              </select>
-            </label>
             <button className="btn p" onClick={() => syncNow('incremental')}>Sync now</button>
             <button className="btn" onClick={() => syncNow('full')}>Full sync now</button>
             <button className="btn" disabled={busy} onClick={() => read('incremental')}>Queue incremental read</button>
@@ -265,7 +259,8 @@ export function ItemSyncPage({ company, run }) {
           {s.running && <SyncProgress r={s.running} />}
           {s.queued.map((x) => <p key={x.kind + x.store} className="note">Waiting: {x.kind} read for {x.store || 'all stores'} ({x.by})</p>)}
         </div>
-        <CopiesCard company={company} run={run} />
+        <HandheldDataCard company={company} run={run} />
+        <CopiesCard company={company} run={run} items={{ c, total, schedule: s.schedule, masters: s.masters, running: busy, syncNow }} />
         <div className="card"><header><h2>What the middleware holds</h2></header><div className="scroll"><table><thead><tr><th>Data</th><th className="num">Lines</th><th className="num">Files</th><th className="num">Size</th></tr></thead><tbody>
           {lines.map((l) => <tr key={l.area}>
             <td><b>{kindName(l.area)}</b></td><td className="num">{l.rows.toLocaleString()}</td><td className="num">{l.files}</td><td className="num">{bytes(l.bytes)}</td>
@@ -296,12 +291,67 @@ export function ItemSyncPage({ company, run }) {
   </>)
 }
 
+const MODULE_NAMES = {
+  PO_RECEIVING: 'PO receiving', TRANSFER_SHIP: 'Ship', TRANSFER_RECEIVE: 'Receive', INVENTORY_COUNT: 'Store count', LOCATION_INQUIRY: 'Location enquiry',
+  PO_OF_TODAY: 'Purchase orders', TRANSFER_ORDERS: 'Transfer orders', PO_CREATE: 'Create PO', TO_CREATE: 'Create TO', PO_CONFIRM: 'PO confirmation',
+  PURCHASE_RETURN: 'Purchase return', ITEMS_BY_CATEGORY: 'Items by category', PRICE_CHECK: 'Price check',
+}
+
+/**
+ * Handheld data (user, 3 Dec 2026): each kind of data the handhelds keep - how often it syncs, the
+ * menus that use it, and the fleet's last and next sync. A kind no menu uses is not sent.
+ */
+function HandheldDataCard({ company, run }) {
+  const q = useLoad(() => api.handheldData(company).catch((e) => (e.status === 404 ? [] : Promise.reject(e))), [company], { refreshMs: 30000 })
+  const [edit, setEdit] = useState({})
+  const list = q.data || []
+  if (!list.length) return null
+  const val = (r, k) => (edit[r.kind]?.[k] ?? r.setting[k])
+  const change = (r, k, v) => setEdit((e) => ({ ...e, [r.kind]: { ...e[r.kind], [k]: v } }))
+  const dirty = Object.keys(edit).length > 0
+  const save = async () => {
+    const body = list.map((r) => ({ kind: r.kind, syncMinutes: Number(val(r, 'syncMinutes')), fullHours: Number(val(r, 'fullHours')), fullWifiCharging: !!val(r, 'fullWifiCharging') }))
+    const ok = await run(() => api.saveHandheldData(company, body), 'Handheld data saved. Handhelds take it at their next check.')
+    if (ok !== undefined) { setEdit({}); q.reload() }
+  }
+  const t = (s) => (s ? when(s) : '—')
+  const next = (s) => (!s ? '—' : new Date(s) <= new Date() ? 'Due now' : when(s))
+  return (
+    <div className="card"><header><h2>Handheld data</h2><span className="note">what the handhelds keep, and how often · times in your time zone</span></header>
+      <div className="scroll"><table><thead><tr>
+        <th>Data</th><th>Used by menus</th><th>Sync every (min)</th><th>Full sync every (h)</th><th>Last sync</th><th>Next sync</th><th>Handhelds</th></tr></thead><tbody>
+        {list.map((r) => (
+          <tr key={r.kind} className={r.used ? '' : 'off'}>
+            <td><b>{r.label}</b><div className="note">{r.detail}</div></td>
+            <td>{r.used ? r.modules.map((m) => MODULE_NAMES[m] || m).join(', ')
+              : <><span className="ltag">No active menu</span><div className="note">{r.modules.map((m) => MODULE_NAMES[m] || m).join(', ')}</div></>}</td>
+            <td><input className="numin" type="number" min="0" aria-label={`${r.label}: sync every minutes`} value={val(r, 'syncMinutes')} onChange={(e) => change(r, 'syncMinutes', e.target.value)} /></td>
+            <td>{r.hasFull ? <>
+              <input className="numin" type="number" min="0" aria-label={`${r.label}: full sync every hours`} value={val(r, 'fullHours')} onChange={(e) => change(r, 'fullHours', e.target.value)} />
+              <label className="note nowrap" style={{ display: 'block', marginTop: 4 }}><input type="checkbox" checked={!!val(r, 'fullWifiCharging')} onChange={(e) => change(r, 'fullWifiCharging', e.target.checked)} /> Wi-Fi + charging</label>
+            </> : <span className="note">always whole</span>}</td>
+            <td className="nowrap">{r.used ? t(r.lastSyncUtc) : '—'}{r.used && r.hasFull && r.lastFullUtc && <div className="note">full {t(r.lastFullUtc)}</div>}</td>
+            <td className="nowrap">{r.used ? next(r.nextSyncUtc) : 'Not sent'}{r.used && r.hasFull && r.nextFullUtc && <div className="note">full {next(r.nextFullUtc)}</div>}</td>
+            <td>{!r.used ? '—' : !r.devices ? <span className="note">none reported yet</span>
+              : <><span className={`ltag ${r.behind.length ? 'lwarn' : 'lok'}`}>{r.behind.length ? `${r.behind.length} of ${r.devices} behind` : `${r.devices} of ${r.devices} up to date`}</span>
+                {r.behind.map((b) => <div key={b.deviceId} className="note">{b.name}: {b.lastUtc ? when(b.lastUtc) : 'never'}</div>)}</>}</td>
+          </tr>
+        ))}
+      </tbody></table></div>
+      <div className="pad row gap">
+        <button className="btn p" disabled={!dirty} onClick={save}>Save</button>
+        <span className="note">Last sync: the oldest of the handhelds seen in the last 7 days. Next sync: the soonest due. 0 switches periodic sync off; sync every is 15 minutes or more.</span>
+      </div>
+    </div>
+  )
+}
+
 /**
  * The middleware's own copies of D365FO's lists (user, 3 Dec 2026): the portal and handhelds are
  * answered from them and never wait on D365FO. Each has its own sync and full sync, on demand and on
  * its own schedule (0 = that periodic run off).
  */
-function CopiesCard({ company, run }) {
+function CopiesCard({ company, run, items }) {
   const q = useLoad(() => api.copies(company).catch((e) => (e.status === 404 ? [] : Promise.reject(e))), [company], { refreshMs: 15000 })
   const [edit, setEdit] = useState({})
   const [busy, setBusy] = useState('')
@@ -321,10 +371,46 @@ function CopiesCard({ company, run }) {
   const t = (s) => (s ? when(s) : '—')
   const next = (s) => (!s ? 'Off' : new Date(s) <= new Date() ? 'Due now' : when(s))
   return (
-    <div className="card"><header><h2>Other D365FO lists</h2><span className="note">kept in the middleware · times in your time zone</span></header>
+    <div className="card"><header><h2>Everything read from D365FO</h2><span className="note">kept in the middleware · times in your time zone</span></header>
       <div className="scroll"><table><thead><tr>
         <th>List</th><th className="num">Lines</th><th>Last sync</th><th>Last full sync</th><th>Next sync</th><th>Next full sync</th>
         <th>Sync every (min)</th><th>Full sync every (h)</th><th /></tr></thead><tbody>
+        {items && (() => {
+          // Every list the item read takes from D365FO, one row each (user, 3 Dec 2026): read together -
+          // changes nightly at the read hour, a full read every N days - so they share times and buttons.
+          const ic = items.c
+          const hour = items.schedule.readHourUtc
+          const nextRead = (() => { const d = new Date(); d.setUTCHours(hour, 0, 0, 0); if (d <= new Date()) d.setUTCDate(d.getUTCDate() + 1); return d.toISOString() })()
+          const nextFull = ic?.lastFull ? new Date(new Date(ic.lastFull).getTime() + items.schedule.fullReadDays * 86400000).toISOString() : ''
+          const areas = ic?.lines?.length ? ic.lines : Object.keys(DATA_KINDS).map((area) => ({ area, rows: null }))
+          const ms = items.masters
+          const msNext = ms?.checkedUtc ? new Date(new Date(ms.checkedUtc).getTime() + ms.everyMinutes * 60000).toISOString() : ''
+          return (<>
+            {areas.map((l) => (
+              <tr key={'item:' + l.area}>
+                <td><b>{kindName(l.area)}</b><div className="note">item read</div></td>
+                <td className="num">{l.rows != null ? l.rows.toLocaleString() : '—'}</td>
+                <td>{items.running ? 'Running…' : t(ic?.lastIncremental || (ic?.builtAtUtc ? ic.builtAtUtc + 'Z' : ''))}</td><td>{t(ic?.lastFull)}</td>
+                <td>{next(nextRead)}</td><td>{next(nextFull)}</td>
+                <td className="note">daily at {String(hour).padStart(2, '0')}:00 UTC</td>
+                <td className="note">{items.schedule.fullReadDays * 24}</td>
+                <td className="nowrap">
+                  <button className="btn sm" disabled={items.running} onClick={() => items.syncNow('incremental')}>Sync</button>
+                  <button className="btn sm" disabled={items.running} onClick={() => items.syncNow('full')}>Full sync</button>
+                </td>
+              </tr>
+            ))}
+            {[['Item warehouses', null], ['Vendors', ms?.vendors ?? null], ['Approved vendor rules', null], ['Return reasons and actions', null]].map(([label, rows]) => (
+              <tr key={'m:' + label}>
+                <td><b>{label}</b><div className="note">read with the item reads, at most hourly</div></td>
+                <td className="num">{rows != null ? rows.toLocaleString() : '—'}</td>
+                <td>{t(ms?.checkedUtc)}</td><td className="note">always whole</td>
+                <td>{next(msNext)}</td><td>—</td>
+                <td className="note">{ms?.everyMinutes ?? 60}</td><td>—</td><td />
+              </tr>
+            ))}
+          </>)
+        })()}
         {list.map((c) => {
           const dirty = !!edit[c.set]
           return (
@@ -344,6 +430,13 @@ function CopiesCard({ company, run }) {
             </tr>
           )
         })}
+        {[['On-hand stock', 'Location enquiry and other enquiries'], ['Prices', 'Price check'], ['Purchase orders and lines', 'PO receiving, Purchase orders'],
+          ['Transfer orders and lines', 'Ship, Receive, Transfer orders'], ['Licence', 'every sign-in and session check']].map(([label, by]) => (
+          <tr key={'live:' + label}>
+            <td><b>{label}</b><div className="note">read live: {by}</div></td>
+            <td className="num">—</td><td colSpan="4" className="note">Not kept in the middleware: read from D365FO each time a handheld asks</td><td>—</td><td>—</td><td />
+          </tr>
+        ))}
       </tbody></table></div>
       <p className="note pad">Sync adds and updates; full sync also removes what D365FO no longer has. 0 switches that periodic run off; sync every is 15 minutes or more. The schedule is checked every 15 minutes.</p>
     </div>

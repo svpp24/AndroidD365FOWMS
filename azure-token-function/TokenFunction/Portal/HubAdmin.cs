@@ -173,6 +173,9 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
                 ("copies", "POST") when d365 is D365Copies copies && At(3) is "sync" or "full" && D365Copies.Sets.Contains(At(2)) =>
                     Ok(await copies.SyncAsync(At(2), c.Company, full: At(3) == "full", ct)),
                 ("copies", "POST") when d365 is D365Copies copies && At(3) == "schedule" => await SaveCopyScheduleAsync(copies, c, At(2), Obj(body), ct),
+                // What the handhelds keep, how often each kind syncs, and the fleet's last and next times (Hub/HandheldSync.cs).
+                ("handheld-data", "GET") => await HandheldDataAsync(c, ct),
+                ("handheld-data", "POST") => await SaveHandheldDataAsync(c, Arr(body), ct),
                 _ => null,
             };
         }
@@ -195,6 +198,20 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
         static int Int(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? i : int.TryParse(Str(n), out i) ? i : -1;
         var problem = await copies.SaveScheduleAsync(set, c.Company, new CopySchedule(Int(body["syncMinutes"]), Int(body["fullHours"])), ct);
         return problem is null ? Ok((await copies.StatusAsync(c.Company, ct)).First(s => s.Set == set)) : Fail(400, "BAD_SCHEDULE", problem);
+    }
+
+    private async Task<PortalAnswer> HandheldDataAsync(PortalCaller c, CancellationToken ct)
+    {
+        var names = (await registry.ListAsync(ct)).ToDictionary(d => d.DeviceId, d => d.Name.Length > 0 ? d.Name : d.DeviceId);
+        return Ok(await new HandheldSync(stores, _clock).StatusAsync(c.Company, names, ct));
+    }
+
+    private async Task<PortalAnswer> SaveHandheldDataAsync(PortalCaller c, JsonArray body, CancellationToken ct)
+    {
+        static int Int(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? i : int.TryParse(Str(n), out i) ? i : -1;
+        var settings = body.OfType<JsonObject>().Select(o => new HandheldSyncSetting(Str(o["kind"]), Int(o["syncMinutes"]), Int(o["fullHours"]), Bool(o["fullWifiCharging"]))).ToList();
+        var problem = await new HandheldSync(stores, _clock).SaveAsync(c.Company, settings, ct);
+        return problem is null ? await HandheldDataAsync(c, ct) : Fail(400, "BAD_SETTING", problem);
     }
 
     // ---------- devices and licence ----------

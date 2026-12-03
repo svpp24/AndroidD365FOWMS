@@ -180,6 +180,8 @@ public sealed class DeviceCheckIn
     public int SyncSeconds { get; set; }
     public string SyncMessage { get; set; } = "";
     public string Scope { get; set; } = "";
+    /// <summary>The device's own times per kind of data (HandheldSync.DeviceSyncKind, as JSON), from its check-in.</summary>
+    public string SyncKindsJson { get; set; } = "";
 }
 
 /// <summary>

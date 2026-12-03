@@ -20,7 +20,11 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class SyncScheduler @Inject constructor(context: Context) {
+class SyncScheduler @Inject constructor(
+    context: Context,
+    /** The portal's times per kind of data (Data sync > Handheld data). */
+    private val plan: dagger.Lazy<HandheldSyncPlan>,
+) {
 
     private val workManager = WorkManager.getInstance(context)
 
@@ -81,6 +85,17 @@ class SyncScheduler @Inject constructor(context: Context) {
                 .build(),
         )
 
+        // Every other kind of data, each on its own times (user, 3 Dec 2026): one job every 15
+        // minutes runs what is due - see DataSyncWorker. Debug builds too: these are small reads.
+        workManager.enqueueUniquePeriodicWork(
+            WORK_SYNC_DATA,
+            ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<com.d365fo.mobileops.data.sync.worker.DataSyncWorker>(15, TimeUnit.MINUTES)
+                .setConstraints(connectedOnly)
+                .setInitialDelay(FleetJitter.millisUpTo(TimeUnit.MINUTES.toMillis(5)), TimeUnit.MILLISECONDS)
+                .build(),
+        )
+
         // Debug builds never sync the SKU master: with the debug and the release app on one
         // handheld, both ran it - every export was done twice in D365FO, at the same moment.
         if (com.d365fo.mobileops.BuildConfig.DEBUG) {
@@ -90,13 +105,17 @@ class SyncScheduler @Inject constructor(context: Context) {
             return
         }
 
-        // Changes only, every 2 hours, on any connection (user, 16 Nov 2026): new items and
-        // barcodes reach the handhelds within the shift. Small downloads; when a full sync is due
-        // the run skips and leaves it to the Wi-Fi-and-charging job below.
-        workManager.enqueueUniquePeriodicWork(
+        // Changes only, on any connection (user, 16 Nov 2026): new items and barcodes reach the
+        // handhelds within the shift. Small downloads; when a full sync is due the run skips and
+        // leaves it to the full job below. How often: the portal's Sync every for items (user,
+        // 3 Dec 2026; 0 = only when asked), 2 hours until it is sent. UPDATE: a new time applies
+        // without losing the job's place.
+        val items = plan.get().of(SyncKind.ITEMS)
+        if (items.minutes <= 0) workManager.cancelUniqueWork(WORK_SYNC_CHANGES)
+        else workManager.enqueueUniquePeriodicWork(
             WORK_SYNC_CHANGES,
-            ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<SkuSyncWorker>(SKU_CHANGES_EVERY_HOURS, TimeUnit.HOURS)
+            ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<SkuSyncWorker>(items.minutes.coerceAtLeast(15).toLong(), TimeUnit.MINUTES)
                 .setConstraints(connectedOnly)
                 .setInputData(androidx.work.workDataOf(SkuSyncWorker.KEY_MANUAL to com.d365fo.mobileops.data.repository.ManualSync.SCHEDULED.name))
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.MINUTES)
@@ -109,11 +128,13 @@ class SyncScheduler @Inject constructor(context: Context) {
         // and WorkManager only runs it at all once the Wi-Fi-and-charging constraint above is
         // actually met, so a device that never sits on Wi-Fi while charging simply never
         // triggers this and keeps serving whatever it cached last, same as before this existed.
-        workManager.enqueueUniquePeriodicWork(
+        // The portal's Full sync every and Wi-Fi + charging for items, once sent (0: none scheduled).
+        if (items.fromPortal && items.fullHours <= 0) workManager.cancelUniqueWork(Constants.WORK_SYNC_SKU_MASTER)
+        else workManager.enqueueUniquePeriodicWork(
             Constants.WORK_SYNC_SKU_MASTER,
-            ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<SkuSyncWorker>(1, TimeUnit.DAYS)
-                .setConstraints(wifiAndCharging)
+            ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<SkuSyncWorker>(if (items.fromPortal) items.fullHours.toLong() else 24L, TimeUnit.HOURS)
+                .setConstraints(if (items.fullWifiCharging) wifiAndCharging else connectedOnly)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.HOURS)
                 // The heaviest call the app makes (a full SKU export): spread over hours, so a
                 // fleet put on charge at the end of a shift does not ask for it all at once.
@@ -232,6 +253,44 @@ class SyncScheduler @Inject constructor(context: Context) {
         )
     }
 
+    /**
+     * The Sync screen (user, 3 Dec 2026): every kind of data but items now ([kind] null), or one kind -
+     * due or not. Run at once where Android allows, like [syncMastersNow].
+     */
+    fun syncDataNow(kind: SyncKind? = null) {
+        workManager.enqueueUniqueWork(
+            WORK_SYNC_DATA_NOW,
+            ExistingWorkPolicy.APPEND_OR_REPLACE,
+            OneTimeWorkRequestBuilder<com.d365fo.mobileops.data.sync.worker.DataSyncWorker>()
+                .setConstraints(connectedOnly)
+                .setInputData(
+                    androidx.work.workDataOf(
+                        com.d365fo.mobileops.data.sync.worker.DataSyncWorker.KEY_KIND to kind?.name,
+                        com.d365fo.mobileops.data.sync.worker.DataSyncWorker.KEY_ASKED to true,
+                    ),
+                )
+                .addTag(KIND_TAG + (kind?.name ?: ALL_KINDS))
+                .apply {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                        setExpedited(androidx.work.OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                    }
+                }
+                .build(),
+        )
+    }
+
+    /** The kinds a Sync screen run is working on now (queued too); every kind but items when it asked for all. */
+    val dataSyncing: kotlinx.coroutines.flow.Flow<Set<SyncKind>> =
+        workManager.getWorkInfosForUniqueWorkFlow(WORK_SYNC_DATA_NOW)
+            .map { infos ->
+                infos.filter { !it.state.isFinished }.flatMap { info ->
+                    info.tags.filter { it.startsWith(KIND_TAG) }.map { it.removePrefix(KIND_TAG) }.flatMap { tag ->
+                        if (tag == ALL_KINDS) SyncKind.entries.filter { it != SyncKind.ITEMS }
+                        else listOfNotNull(runCatching { SyncKind.valueOf(tag) }.getOrNull())
+                    }
+                }.toSet()
+            }
+
     /** The next step of a manual sync - appended to the same chain, so its state stays visible. */
     fun continueMasterSyncNow() {
         workManager.enqueueUniqueWork(
@@ -267,6 +326,10 @@ class SyncScheduler @Inject constructor(context: Context) {
         const val SKU_CONTINUE = "d365.sync.skumaster.continue"
         const val WORK_SYNC_MASTERS_NOW = "d365.sync.skumaster.now"
         const val POSTING_FOLLOW_UP = "d365.posting.followup"
+        const val WORK_SYNC_DATA = "d365.sync.data"
+        const val WORK_SYNC_DATA_NOW = "d365.sync.data.now"
+        const val KIND_TAG = "kind:"
+        const val ALL_KINDS = "ALL"
     }
 }
 

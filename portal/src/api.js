@@ -130,6 +130,9 @@ export const api = {
   // The middleware's copies of D365FO's workers, warehouses, store names and locations: each synced on its own schedule.
   copies: (company) => call('GET', '/admin/copies', { company }),
   syncCopy: (company, set, full) => call('POST', `/admin/copies/${enc(set)}/${full ? 'full' : 'sync'}`, { company }),
+  // What the handhelds keep, how often each kind of data syncs, and the fleet's last and next times.
+  handheldData: (company) => call('GET', '/admin/handheld-data', { company }),
+  saveHandheldData: (company, settings) => call('POST', '/admin/handheld-data', { company, body: settings }),
   saveCopySchedule: (company, set, syncMinutes, fullHours) => call('POST', `/admin/copies/${enc(set)}/schedule`, { company, body: { syncMinutes, fullHours } }),
   status: (company) => call('GET', '/admin/status', { company }),
   setup: (company, fresh) => call('GET', '/admin/setup', { company, query: { fresh: fresh ? '1' : '' } }),

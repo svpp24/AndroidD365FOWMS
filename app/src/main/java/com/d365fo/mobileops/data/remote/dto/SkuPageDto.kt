@@ -70,6 +70,8 @@ data class DeviceHeartbeatBody(
     /** How long the oldest waiting posting has waited; 0 with none waiting. */
     @SerialName("OldestQueuedSeconds") val oldestQueuedSeconds: Int = 0,
     @SerialName("AppVersion") val appVersion: String = "",
+    /** Each kind of data's last and next sync on this device, as JSON (Data sync > Handheld data). */
+    @SerialName("SyncKindsJson") val syncKindsJson: String = "",
 )
 
 /**

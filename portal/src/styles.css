@@ -489,3 +489,5 @@ tr.nobins td{background:#fffbeb}
 /* Operations > Other D365FO lists */
 .numin{width:90px;min-height:32px;padding:0 8px;border:0;border-bottom:1px solid var(--line);background:var(--field,#f4f4f4);font:inherit}
 td.nowrap{white-space:nowrap}
+
+tr.off td{color:#8d8d8d}

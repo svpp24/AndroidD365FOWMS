@@ -70,4 +70,6 @@ data class DeviceWorkServiceResponse(
     @SerialName("DisabledModules") val disabledModules: List<ModuleSwitchDto> = emptyList(),
     /** Mobile item snapshot, Ask all devices to full re-sync: when (UTC); blank = never asked. */
     @SerialName("FullResyncAfterUtc") val fullResyncAfterUtc: String = "",
+    /** The portal's times per kind of data and whether the company's menus use it (Data sync > Handheld data). */
+    @SerialName("SyncPlan") val syncPlan: List<com.d365fo.mobileops.data.sync.SyncPlanDto> = emptyList(),
 )

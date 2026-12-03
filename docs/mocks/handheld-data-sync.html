@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Handheld data sync per type (v2)</title>
+<style>
+:root{--page:#f4f4f4;--surface:#fff;--ink:#161616;--muted:#525252;--caption:#6f6f6f;--line:#e0e0e0;--navy:#00203e;--navydim:#edf5ff;--teal:#00a5a4;--orange:#ea6a12;--blue:#0f62fe;--ok:#24a148;--greenbg:#a7f0ba;--greentext:#0e6027;--greybg:#e0e0e0;--warnbg:#fcf4d6;--warntext:#8e6a00}
+*{box-sizing:border-box}body{margin:0;font-family:"IBM Plex Sans","Segoe UI",sans-serif;background:#c6c6c6;color:var(--ink);padding:24px;display:flex;flex-wrap:wrap;gap:28px;justify-content:center;align-items:flex-start}
+.cap{width:100%;text-align:center;font-weight:600;margin:0}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:12px;white-space:nowrap}.ok{background:var(--greenbg);color:var(--greentext)}.grey{background:var(--greybg);color:#393939}.warn{background:var(--warnbg);color:var(--warntext)}
+/* portal */
+.portal{width:1180px;background:var(--page);padding:20px 24px;border:1px solid #8d8d8d}
+.portal h1{font-weight:300;font-size:30px;margin:4px 0 14px}.crumb{font-size:14px;color:var(--blue)}
+.card{background:var(--surface);margin-bottom:14px}.card header{display:flex;align-items:center;gap:12px;padding:14px 18px}.card h2{font-weight:400;font-size:20px;margin:0}.grow{flex:1}
+table{width:100%;border-collapse:collapse;font-size:14px}th{background:var(--greybg);text-align:left;padding:9px 10px;font-weight:600;white-space:nowrap}td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+.note{font-size:12px;color:var(--muted)}.dt{white-space:nowrap}
+input.n{width:62px;height:32px;border:0;border-bottom:1px solid #8d8d8d;background:#f4f4f4;padding:0 8px;font:inherit}
+select{height:32px;border:0;border-bottom:1px solid #8d8d8d;background:#f4f4f4;font:inherit;padding:0 6px}
+.btn{display:inline-block;height:40px;line-height:38px;padding:0 18px;background:var(--orange);color:#fff;font-size:14px}
+tr.off td{color:#8d8d8d}
+/* phone: the app's own Sync screen, extended */
+.ph{width:360px;background:var(--page);border:10px solid #161616;border-radius:32px;overflow:hidden;position:relative}
+.bar{background:var(--navy);color:#fff;height:56px;display:flex;align-items:center;gap:12px;padding:0 14px}.bar b{flex:1;font-weight:600;font-size:18px}
+.rc{margin:12px 16px;background:var(--surface);border:1px solid var(--line);padding:14px;display:flex;gap:16px;align-items:center}
+.ringv{width:92px;height:92px;border-radius:50%;background:conic-gradient(var(--navy) 0 30%,var(--navydim) 30% 100%);display:flex;align-items:center;justify-content:center}
+.ringv i{width:76px;height:76px;border-radius:50%;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;font-style:normal;font-weight:600;font-size:16px}
+.ringv i small{font-weight:400;font-size:11px;color:var(--muted)}
+.rc b{font-size:19px;font-weight:600;display:flex;gap:6px;align-items:center}
+.rc .d{font-size:13px;color:var(--muted);margin-top:6px;line-height:1.45}
+.sc{padding:16px 16px 6px;font-size:13px;letter-spacing:1.4px;color:var(--caption)}
+.r{background:var(--surface);display:flex;gap:12px;align-items:center;padding:10px 16px;min-height:64px;border-bottom:1px solid var(--line)}
+.r .ic{width:24px;text-align:center;color:var(--navy);font-size:18px}
+.r .m{flex:1;min-width:0}.r .t{font-size:17px;font-weight:600}.r .s{font-size:13px;color:var(--muted);line-height:1.4;margin-top:2px}
+.r .w{text-align:right;font-size:13px;color:var(--ink);white-space:nowrap}.r .w small{display:block;color:var(--muted)}
+.r .ch{color:#8d8d8d;font-size:18px}
+.r.off .t,.r.off .ic{color:#a8a8a8}
+.acts{display:flex;gap:12px;padding:16px}.acts span{flex:1;height:56px;line-height:56px;text-align:center;font-size:17px;border:1px solid var(--navy);color:var(--navy)}.acts span.p{background:var(--orange);border-color:var(--orange);color:#fff}
+/* bottom sheet on the second phone */
+.dim{position:absolute;inset:56px 0 0 0;background:rgba(22,22,22,.45)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;padding:18px 16px 16px}
+.sheet h3{margin:0;font-size:20px;font-weight:600}.sheet .s{font-size:13px;color:var(--muted);margin-top:4px}
+.sheet dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px;margin:14px 0}.sheet dt{color:var(--muted)}.sheet dd{margin:0}
+.notes{max-width:1180px;font-size:13px;line-height:1.55;background:#fff;padding:12px 16px;border-left:4px solid var(--blue)}
+</style></head><body>
+
+<p class="cap">v4 · portal: last and next sync per kind of data · handheld: today's Sync screen, one row per kind of data</p>
+
+<div class="portal">
+  <div class="crumb">Operations › Handheld data</div>
+  <h1>Handheld data</h1>
+  <div class="card">
+    <header><h2>What the handhelds keep, and how often</h2><span class="grow"></span><span class="note">Every handheld in BSP · times in your time zone</span></header>
+    <table>
+      <tr><th>Data</th><th>Used by menus</th><th>Sync every</th><th>Full sync every</th><th>Network</th><th>Last sync</th><th>Next sync</th><th>Handhelds</th></tr>
+      <tr><td><b>Items and barcodes</b><div class="note">names, units, barcodes, categories</div></td><td>Store count, Cycle count, Location enquiry, Price check</td>
+        <td><input class="n" value="120"> min</td><td><input class="n" value="24"> h</td><td><select><option>Full: Wi-Fi + charging</option></select></td>
+        <td class="dt">03 Dec 10:30<div class="note">full 02 Dec 23:10</div></td><td class="dt">03 Dec 12:30<div class="note">full 03 Dec 23:10</div></td><td><span class="tag ok">3 of 3 up to date</span></td></tr>
+      <tr><td><b>Store counts</b><div class="note">counts, bins, recounts</div></td><td>Store count, Cycle count</td>
+        <td><input class="n" value="15"> min</td><td class="note">always whole</td><td><select><option>Any</option></select></td>
+        <td class="dt">03 Dec 10:41</td><td class="dt">03 Dec 10:56</td><td><span class="tag ok">3 of 3</span></td></tr>
+      <tr><td><b>Locations</b><div class="note">the store's locations</div></td><td>Store count (All locations), Location enquiry</td>
+        <td><input class="n" value="60"> min</td><td><input class="n" value="24"> h</td><td><select><option>Any</option></select></td>
+        <td class="dt">03 Dec 10:05<div class="note">full 02 Dec 23:12</div></td><td class="dt">03 Dec 11:05<div class="note">full 03 Dec 23:12</div></td><td><span class="tag warn">1 of 3 behind</span><div class="note">HONOR DNY-NX9: 02 Dec 14:57</div></td></tr>
+      <tr class="off"><td><b>Vendors</b><div class="note">vendors, approved vendor rules, return reasons</div></td><td><span class="tag grey">No active menu</span><div class="note">Create PO, Purchase return</div></td>
+        <td><input class="n" value="360"> min</td><td><input class="n" value="24"> h</td><td><select><option>Any</option></select></td><td>—</td><td>Not sent</td><td>—</td></tr>
+      <tr class="off"><td><b>Open purchase orders</b><div class="note">for offline receiving</div></td><td><span class="tag grey">No active menu</span><div class="note">PO receiving, Purchase orders</div></td>
+        <td><input class="n" value="30"> min</td><td class="note">always whole</td><td><select><option>Any</option></select></td><td>—</td><td>Not sent</td><td>—</td></tr>
+      <tr class="off"><td><b>Open transfer orders</b><div class="note">for offline ship and receive</div></td><td><span class="tag grey">No active menu</span><div class="note">Ship, Receive, Transfer orders</div></td>
+        <td><input class="n" value="30"> min</td><td class="note">always whole</td><td><select><option>Any</option></select></td><td>—</td><td>Not sent</td><td>—</td></tr>
+    </table>
+    <div style="padding:12px 18px"><span class="btn">Save</span> <span class="note" style="margin-left:10px">Last sync: the oldest of the store's handhelds (hover a row for each). Next sync: when the next one is due. 0 = periodic sync off.</span></div>
+  </div>
+</div>
+
+<div class="ph">
+  <div class="bar"><span>←</span><b>Sync</b></div>
+  <div class="rc"><div class="ringv"><i>1h 48m<small>to next</small></i></div>
+    <div><b>All synced</b><div class="d">Last 03 Dec 10:41<br>Full sync 03 Dec 23:10</div></div></div>
+  <div class="sc">ON THIS DEVICE</div>
+  <div class="r"><span class="ic">▦</span><div class="m"><div class="t">Items and barcodes</div><div class="s">80 items · every 2 h</div></div><div class="w">10:30<small>next 12:30</small></div><span class="ch">›</span></div>
+  <div class="r"><span class="ic">☰</span><div class="m"><div class="t">Store counts</div><div class="s">2 counts · every 15 min</div></div><div class="w">10:41<small>next 10:56</small></div><span class="ch">›</span></div>
+  <div class="r"><span class="ic">⌖</span><div class="m"><div class="t">Locations</div><div class="s">3 locations · every hour</div></div><div class="w">10:05<small>next 11:05</small></div><span class="ch">›</span></div>
+  <div class="acts"><span>Sync changes</span><span class="p">Full sync</span></div>
+</div>
+
+<div class="ph">
+  <div class="bar"><span>←</span><b>Sync</b></div>
+  <div class="rc"><div class="ringv" style="background:conic-gradient(var(--teal) 0 66%,var(--navydim) 66% 100%)"><i>2 of 3<small>syncing</small></i></div>
+    <div><b style="color:var(--navy)">Syncing</b><div class="d">Locations…</div></div></div>
+  <div class="sc">ON THIS DEVICE</div>
+  <div class="r"><span class="ic">▦</span><div class="m"><div class="t">Items and barcodes</div><div class="s">80 items · every 2 h</div></div><div class="w">10:58<small>next 12:58</small></div><span class="ch">›</span></div>
+  <div class="r"><span class="ic">☰</span><div class="m"><div class="t">Store counts</div><div class="s">2 counts · every 15 min</div></div><div class="w">10:58<small>next 11:13</small></div><span class="ch">›</span></div>
+  <div class="r"><span class="ic">⌖</span><div class="m"><div class="t">Locations</div><div class="s">3 locations · every hour</div></div><div class="w"><span class="tag warn">Syncing</span></div><span class="ch">›</span></div>
+  <div class="acts"><span style="opacity:.45">Sync changes</span><span class="p" style="opacity:.45">Full sync</span></div>
+</div>
+
+<div class="ph">
+  <div class="bar"><span>←</span><b>Sync</b></div>
+  <div class="rc"><div class="ringv"><i>1h 48m<small>to next</small></i></div><div><b>All synced</b><div class="d">Last 03 Dec 10:41</div></div></div>
+  <div class="sc">ON THIS DEVICE</div>
+  <div class="r"><span class="ic">▦</span><div class="m"><div class="t">Items and barcodes</div><div class="s">80 items · every 2 h</div></div><div class="w">10:30<small>next 12:30</small></div><span class="ch">›</span></div>
+  <div class="r"><span class="ic">☰</span><div class="m"><div class="t">Store counts</div></div></div>
+  <div class="r"><span class="ic">⌖</span><div class="m"><div class="t">Locations</div></div></div>
+  <div class="dim"></div>
+  <div class="sheet">
+    <h3>Items and barcodes</h3><div class="s">80 items · 80 barcodes</div>
+    <dl><dt>Last sync</dt><dd>03 Dec 10:30</dd><dt>Next sync</dt><dd>03 Dec 12:30</dd><dt>Last full sync</dt><dd>02 Dec 23:10</dd><dt>Next full sync</dt><dd>03 Dec 23:10</dd></dl>
+    <div class="acts" style="padding:0"><span>Sync</span><span class="p">Full sync</span></div>
+  </div>
+</div>
+
+<div class="notes">
+  <b>v4</b><br>
+  · Sync screen: the ring, one row per kind of data your active menus use (last and next time), and the two buttons. Nothing else.<br>
+  · Middle phone: while syncing, the ring shows progress and the row being synced is tagged; buttons are disabled.<br>
+  · Right phone: tap a row for its last/next sync and full sync times, with Sync / Full sync for just that data.<br>
+  · Portal unchanged from v3: Last sync and Next sync per kind of data; data no active menu uses is greyed "Not sent".
+</div>
+</body></html>
