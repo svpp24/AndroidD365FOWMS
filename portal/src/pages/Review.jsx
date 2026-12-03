@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api.js'
-import { Chip, Confirm, LoadError, Loaded, LocTag, Pill, RecountsUsed, Round, roundName } from '../components.jsx'
+import { Chip, Confirm, LoadError, Loaded, LocTag, Pill, Round, roundName } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { REVIEW_BIN_STATE, typeLabel, money, downloadXlsx, sortRows } from '../labels.js'
 
@@ -62,9 +62,9 @@ export default function Review({ company, route, go, say, run }) {
         </th>
       )
       const exportBins = () => downloadXlsx(`${c.countId} bins`, 'Bins', [
-        ['Bin', 'Location', 'Round', 'Accepted round', 'Counted by', 'Lines', 'Qty', 'Empty', 'Lines with variance', 'Value', 'Variance value', 'Status'],
+        ['Bin', 'Location', 'Round', 'Accepted round', 'Counted by', 'Qty', 'Empty', 'Lines with variance', 'Value', 'Variance value', 'Status'],
         ...sorted.map((b) => { const v = latestOf(b); return [
-          b.binId, (v?.location || b.location || ''), v ? roundName(b.versions.length - 1) : '', b.acceptedVersion ? roundName(b.versions.findIndex((x) => x.number === b.acceptedVersion)) : '', cols.by(b) || '', v && !v.empty ? v.lineCount : '',
+          b.binId, (v?.location || b.location || ''), v ? roundName(b.versions.length - 1) : '', b.acceptedVersion ? roundName(b.versions.findIndex((x) => x.number === b.acceptedVersion)) : '', cols.by(b) || '',
           v ? (v.empty ? 0 : v.quantity) : '', v?.empty ? 'Yes' : '', v ? v.varianceLines ?? '' : '', v?.value ?? '', v?.varianceValue ?? '', stateText(b),
         ] }),
       ])
@@ -81,7 +81,7 @@ export default function Review({ company, route, go, say, run }) {
           <button className="btn o" disabled={busy || st !== 'Accepted'} onClick={journal}>Create journal</button>
           <button className="btn" disabled={!live.some((b) => latestOf(b))} onClick={() => go('locitems', { id: c.countId })}>Items by location</button>
           <button className="btn" disabled={!live.length} onClick={exportBins}>Export to Excel</button></header>
-          <div className="scroll"><table className="nowrap-h"><thead><tr><th /><Th col="bin">Bin</Th><Th col="version">Round</Th><th>Recounts</th><Th col="by">Counted by</Th><Th col="lines" className="num">Lines</Th><Th col="qty" className="num">Qty</Th><Th col="varLines" className="num">Lines with variance</Th><Th col="value" className="num">Value</Th><Th col="varValue" className="num">Variance value</Th><Th col="status">Status</Th><th /></tr></thead><tbody>
+          <div className="scroll"><table className="nowrap-h"><thead><tr><th /><Th col="bin">Bin</Th><Th col="version">Round</Th><Th col="by">Counted by</Th><Th col="qty" className="num">Qty</Th><Th col="varLines" className="num">Lines with variance</Th><Th col="value" className="num">Value</Th><Th col="varValue" className="num">Variance value</Th><Th col="status">Status</Th><th /></tr></thead><tbody>
             {sorted.map((b) => {
               const v = b.versions?.length ? b.versions[b.versions.length - 1] : null
               const can = CAN_PICK.includes(b.state)
@@ -90,9 +90,7 @@ export default function Review({ company, route, go, say, run }) {
                   <td><input type="checkbox" aria-label={`Select ${b.binId}`} disabled={!can} checked={can && sel.has(b.binId)} onChange={(e) => { const s = new Set(sel); if (e.target.checked) s.add(b.binId); else s.delete(b.binId); setSel(s) }} /></td>
                   <td><b>{b.binId}</b><div className="mt4"><LocTag loc={(v?.location || b.location || '').trim()} /></div></td>
                   <td>{v ? <Round i={b.versions.length - 1} /> : '—'}{b.acceptedVersion ? <div className="note">{roundName(b.versions.findIndex((x) => x.number === b.acceptedVersion))} accepted</div> : null}</td>
-                  <td>{v ? <RecountsUsed used={b.versions.length - 1} max={max} /> : ''}</td>
                   <td>{v?.countedBy || (b.state === 'Counting' && b.claimedBy) || '—'}</td>
-                  <td className="num">{v ? (v.empty ? '—' : v.lineCount) : '—'}</td>
                   <td className="num">{v ? (v.empty ? 'Empty' : v.quantity) : '—'}</td>
                   <td className="num">{v && v.varianceLines ? <span className="diff">{v.varianceLines}</span> : v ? '0' : ''}</td>
                   <td className="num">{v ? money(v.value) : ''}</td>
@@ -102,8 +100,8 @@ export default function Review({ company, route, go, say, run }) {
                 </tr>
               )
             })}
-            {bins.filter((b) => b.state === 'Deleted').map((b) => <tr key={b.binId} className="muted"><td /><td><s>{b.binId}</s></td><td colSpan="10">Deleted{b.deletedBy ? ` by ${b.deletedBy}` : ''}</td></tr>)}
-            {!bins.length && <tr><td colSpan="12" className="empty">No bins.</td></tr>}
+            {bins.filter((b) => b.state === 'Deleted').map((b) => <tr key={b.binId} className="muted"><td /><td><s>{b.binId}</s></td><td colSpan="8">Deleted{b.deletedBy ? ` by ${b.deletedBy}` : ''}</td></tr>)}
+            {!bins.length && <tr><td colSpan="10" className="empty">No bins.</td></tr>}
           </tbody></table></div></div>
         {!c.location && <LocationsCard company={company} c={c} live={live} />}
       </>)
