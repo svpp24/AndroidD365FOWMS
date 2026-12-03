@@ -265,6 +265,7 @@ export function ItemSyncPage({ company, run }) {
           {s.running && <SyncProgress r={s.running} />}
           {s.queued.map((x) => <p key={x.kind + x.store} className="note">Waiting: {x.kind} read for {x.store || 'all stores'} ({x.by})</p>)}
         </div>
+        <CopiesCard company={company} run={run} />
         <div className="card"><header><h2>What the middleware holds</h2></header><div className="scroll"><table><thead><tr><th>Data</th><th className="num">Lines</th><th className="num">Files</th><th className="num">Size</th></tr></thead><tbody>
           {lines.map((l) => <tr key={l.area}>
             <td><b>{kindName(l.area)}</b></td><td className="num">{l.rows.toLocaleString()}</td><td className="num">{l.files}</td><td className="num">{bytes(l.bytes)}</td>
@@ -293,6 +294,60 @@ export function ItemSyncPage({ company, run }) {
       </>)
     }}</Loaded>
   </>)
+}
+
+/**
+ * The middleware's own copies of D365FO's lists (user, 3 Dec 2026): the portal and handhelds are
+ * answered from them and never wait on D365FO. Each has its own sync and full sync, on demand and on
+ * its own schedule (0 = that periodic run off).
+ */
+function CopiesCard({ company, run }) {
+  const q = useLoad(() => api.copies(company).catch((e) => (e.status === 404 ? [] : Promise.reject(e))), [company], { refreshMs: 15000 })
+  const [edit, setEdit] = useState({})
+  const [busy, setBusy] = useState('')
+  const list = q.data || []
+  if (!list.length) return null
+  const sync = async (set, full) => {
+    setBusy(set + (full ? ':full' : ':sync'))
+    await run(() => api.syncCopy(company, set, full), (r) => (r?.lastError ? r.lastError : `${r?.label || set}: ${(r?.rows ?? 0).toLocaleString()} line(s) after ${full ? 'full sync' : 'sync'}.`))
+    setBusy(''); q.reload()
+  }
+  const val = (c, k) => (edit[c.set]?.[k] ?? String(c.schedule[k]))
+  const change = (c, k, v) => setEdit((e) => ({ ...e, [c.set]: { ...e[c.set], [k]: v } }))
+  const save = async (c) => {
+    const ok = await run(() => api.saveCopySchedule(company, c.set, Number(val(c, 'syncMinutes')), Number(val(c, 'fullHours'))), `${c.label}: schedule saved.`)
+    if (ok !== undefined) { setEdit((e) => { const n = { ...e }; delete n[c.set]; return n }); q.reload() }
+  }
+  const t = (s) => (s ? when(s) : '—')
+  const next = (s) => (!s ? 'Off' : new Date(s) <= new Date() ? 'Due now' : when(s))
+  return (
+    <div className="card"><header><h2>Other D365FO lists</h2><span className="note">kept in the middleware · times in your time zone</span></header>
+      <div className="scroll"><table><thead><tr>
+        <th>List</th><th className="num">Lines</th><th>Last sync</th><th>Last full sync</th><th>Next sync</th><th>Next full sync</th>
+        <th>Sync every (min)</th><th>Full sync every (h)</th><th /></tr></thead><tbody>
+        {list.map((c) => {
+          const dirty = !!edit[c.set]
+          return (
+            <tr key={c.set}>
+              <td><b>{c.label}</b>{c.company === 'ALL' && <div className="note">all companies</div>}
+                {c.lastError && <div className="warn">{c.lastError} ({t(c.lastErrorUtc)})</div>}</td>
+              <td className="num">{c.rows.toLocaleString()}</td>
+              <td>{c.running ? 'Running…' : t(c.lastSyncUtc)}</td><td>{t(c.lastFullUtc)}</td>
+              <td>{next(c.nextSyncUtc)}</td><td>{next(c.nextFullUtc)}</td>
+              <td><input className="numin" type="number" min="0" aria-label={`${c.label}: sync every minutes`} value={val(c, 'syncMinutes')} onChange={(e) => change(c, 'syncMinutes', e.target.value)} /></td>
+              <td><input className="numin" type="number" min="0" aria-label={`${c.label}: full sync every hours`} value={val(c, 'fullHours')} onChange={(e) => change(c, 'fullHours', e.target.value)} /></td>
+              <td className="nowrap">
+                {dirty && <button className="btn p sm" onClick={() => save(c)}>Save</button>}
+                <button className="btn sm" disabled={!!busy || c.running} onClick={() => sync(c.set, false)}>{busy === c.set + ':sync' ? 'Syncing…' : 'Sync'}</button>
+                <button className="btn sm" disabled={!!busy || c.running} onClick={() => sync(c.set, true)}>{busy === c.set + ':full' ? 'Syncing…' : 'Full sync'}</button>
+              </td>
+            </tr>
+          )
+        })}
+      </tbody></table></div>
+      <p className="note pad">Sync adds and updates; full sync also removes what D365FO no longer has. 0 switches that periodic run off; sync every is 15 minutes or more. The schedule is checked every 15 minutes.</p>
+    </div>
+  )
 }
 
 const STEP_NAMES = { lists: 'Store lists', scope: 'Store scope', plan: 'Planning', read: 'Reading from D365FO', merge: 'Merging', commit: 'Saving the copy', index: 'Lookups', cut: 'Snapshots' }

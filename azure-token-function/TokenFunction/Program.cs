@@ -29,8 +29,10 @@ builder.Services.AddSingleton(sp => new Lazy<TableNonces>(() =>
 // users, menus, switches, feedback, sign-in log, device work, worker sessions, check-ins.
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Hub.HubStores>(() => HsMobileOps.TokenFunction.Hub.HubStores.OnTables(
     TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable), HsMobileOps.TokenFunction.Hub.AzureBlobs.FromSettings(Environment.GetEnvironmentVariable))));
-builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Hub.ID365Hub>(() =>
-    new HsMobileOps.TokenFunction.Hub.D365Hub(() => sp.GetRequiredService<Lazy<TokenService>>().Value)));
+// The workers, warehouses, stores and locations are answered from the middleware's own copies (Hub/D365Copies.cs).
+builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Hub.ID365Hub>(() => new HsMobileOps.TokenFunction.Hub.D365Copies(
+    new HsMobileOps.TokenFunction.Hub.D365Hub(() => sp.GetRequiredService<Lazy<TokenService>>().Value),
+    sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.HubStores>>().Value.Blobs)));
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Hub.DeviceRegistry>(() => new HsMobileOps.TokenFunction.Hub.DeviceRegistry(
     sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.HubStores>>().Value, sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.ID365Hub>>().Value)));
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Hub.WorkBook>(() => new HsMobileOps.TokenFunction.Hub.WorkBook(

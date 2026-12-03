@@ -27,7 +27,8 @@ namespace HsMobileOps.TokenFunction;
 
 public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonces, Lazy<SessionTokens> sessions, Lazy<Gateway> gateway,
     Lazy<Counting.CountService> counts, Lazy<Portal.PortalApi> portal, ILogger<Functions> logger, Lazy<Sku.SkuBuilder> skuBuilder,
-    Lazy<Cleanup.CleanupService> cleanup, Lazy<Users.UserDirectory> users, Lazy<Counting.HazardApi> hazard, Lazy<HsMobileOps.TokenFunction.Backup.BackupService> backup)
+    Lazy<Cleanup.CleanupService> cleanup, Lazy<Users.UserDirectory> users, Lazy<Counting.HazardApi> hazard, Lazy<HsMobileOps.TokenFunction.Backup.BackupService> backup,
+    Lazy<Hub.ID365Hub> d365)
 {
     [Function("register")]
     public Task<HttpResponseData> Register(
@@ -176,6 +177,16 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
     {
         var steps = await skuBuilder.Value.RunAsync(service.Value.DefaultResource, TimeSpan.FromMinutes(4), ct);
         if (steps > 0) logger.LogInformation("item sync: {Steps} read step(s)", steps);
+    }
+
+    /// <summary>Every 15 minutes: the copies of D365FO's workers, warehouses, stores and locations whose sync or full sync is due, each by its own schedule (Hub/D365Copies.cs).</summary>
+    [Function("copySync")]
+    public async Task CopySync([TimerTrigger("0 7,22,37,52 * * * *")] TimerInfo timer, CancellationToken ct)
+    {
+        if (d365.Value is not Hub.D365Copies copies) return;
+        var companies = (await counts.Value.CompaniesAsync(ct)).Concat(await users.Value.CompaniesAsync(ct));
+        var n = await copies.RunScheduleAsync(companies, ct);
+        if (n > 0) logger.LogInformation("copy sync: {Copies} cop(ies) read", n);
     }
 
     /// <summary>Daily at 21:40 UTC (00:40 at UTC+3): each company's clean-up, D365FO's records and the middleware's.</summary>

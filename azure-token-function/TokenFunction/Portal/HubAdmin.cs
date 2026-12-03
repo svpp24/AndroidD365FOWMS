@@ -168,6 +168,11 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
                 // (warehouses, named by their store where one uses them).
                 ("workers", "GET") => Ok((await d365.WorkersAsync(ct)).Select(w => new { personnelNumber = w.PersonnelNumber, name = w.Name }).ToList()),
                 ("warehouses", "GET") => Ok((await d365.StoreChoicesAsync(c.Company, ct)).Select(s => new { id = s.Id, name = s.Name, isStore = s.IsStore }).ToList()),
+                // The copies of D365FO's lists, their times and schedules; sync, full sync or schedule one (Hub/D365Copies.cs).
+                ("copies", "GET") when d365 is D365Copies copies => Ok(await copies.StatusAsync(c.Company, ct)),
+                ("copies", "POST") when d365 is D365Copies copies && At(3) is "sync" or "full" && D365Copies.Sets.Contains(At(2)) =>
+                    Ok(await copies.SyncAsync(At(2), c.Company, full: At(3) == "full", ct)),
+                ("copies", "POST") when d365 is D365Copies copies && At(3) == "schedule" => await SaveCopyScheduleAsync(copies, c, At(2), Obj(body), ct),
                 _ => null,
             };
         }
@@ -183,6 +188,13 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
         {
             return Fail(409, "CHANGED", "Someone else changed this at the same time. Open it again and retry.");
         }
+    }
+
+    private static async Task<PortalAnswer> SaveCopyScheduleAsync(D365Copies copies, PortalCaller c, string set, JsonObject body, CancellationToken ct)
+    {
+        static int Int(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? i : int.TryParse(Str(n), out i) ? i : -1;
+        var problem = await copies.SaveScheduleAsync(set, c.Company, new CopySchedule(Int(body["syncMinutes"]), Int(body["fullHours"])), ct);
+        return problem is null ? Ok((await copies.StatusAsync(c.Company, ct)).First(s => s.Set == set)) : Fail(400, "BAD_SCHEDULE", problem);
     }
 
     // ---------- devices and licence ----------

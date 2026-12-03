@@ -24,6 +24,9 @@ public sealed record Worker(string PersonnelNumber, string Name);
 /// <summary>A warehouse as the portal lists it: its store's name when a store uses it, else the warehouse name.</summary>
 public sealed record StoreChoice(string Id, string Name, bool IsStore);
 
+/// <summary>A warehouse location (WMSLocation), as the copies keep it.</summary>
+public sealed record WarehouseLocation(string Warehouse, string Location);
+
 public interface ID365Hub
 {
     /// <summary>The licence, at most 5 minutes old. Throws UnavailableException when D365FO can't say and nothing recent is known.</summary>
@@ -160,26 +163,33 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
         return ids.Count == 0 ? null : ids;
     }
 
+    /// <summary>The company's Inventory hub warehouses, read now. Throws when D365FO can't answer.</summary>
+    public async Task<Dictionary<string, Warehouse>> ReadWarehousesAsync(string company, CancellationToken ct)
+    {
+        var found = new Dictionary<string, Warehouse>(StringComparer.OrdinalIgnoreCase);
+        var url = $"{T.DefaultResource}/data/Warehouses?cross-company=true&$filter=dataAreaId eq '{company.ToLowerInvariant().Replace("'", "''")}'" +
+                  "&$select=WarehouseId,WarehouseName,OperationalSiteId";
+        for (var page = 0; url.Length > 0 && page < 50; page++)
+        {
+            var a = await T.GetDataAsync(url, ct);
+            foreach (var r in (a["value"] as JsonArray ?? []).OfType<JsonObject>())
+                found[S(r, "WarehouseId")] = new Warehouse(S(r, "WarehouseId"), S(r, "WarehouseName"), S(r, "OperationalSiteId"));
+            url = S(a, "@odata.nextLink");
+        }
+        // Only the warehouses the Inventory hub uses: everything the portal and handhelds list
+        // comes through here.
+        if (await HubWarehousesAsync(company, ct) is { } hub)
+            foreach (var id in found.Keys.Where(k => !hub.Contains(k)).ToList()) found.Remove(id);
+        return found;
+    }
+
     public async Task<IReadOnlyDictionary<string, Warehouse>> WarehousesAsync(string company, CancellationToken ct)
     {
         var now = _clock();
         if (_warehouses.TryGetValue(company, out var c) && now - c.At < WarehouseListAge) return c.Value;
         try
         {
-            var found = new Dictionary<string, Warehouse>(StringComparer.OrdinalIgnoreCase);
-            var url = $"{T.DefaultResource}/data/Warehouses?cross-company=true&$filter=dataAreaId eq '{company.ToLowerInvariant().Replace("'", "''")}'" +
-                      "&$select=WarehouseId,WarehouseName,OperationalSiteId";
-            for (var page = 0; url.Length > 0 && page < 50; page++)
-            {
-                var a = await T.GetDataAsync(url, ct);
-                foreach (var r in (a["value"] as JsonArray ?? []).OfType<JsonObject>())
-                    found[S(r, "WarehouseId")] = new Warehouse(S(r, "WarehouseId"), S(r, "WarehouseName"), S(r, "OperationalSiteId"));
-                url = S(a, "@odata.nextLink");
-            }
-            // Only the warehouses the Inventory hub uses: everything the portal and handhelds list
-            // comes through here.
-            if (await HubWarehousesAsync(company, ct) is { } hub)
-                foreach (var id in found.Keys.Where(k => !hub.Contains(k)).ToList()) found.Remove(id);
+            var found = await ReadWarehousesAsync(company, ct);
             _warehouses[company] = (found, now);
             return found;
         }
@@ -216,11 +226,22 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
         }
     }
 
-    /// <summary>Every page of an OData query (at most 50).</summary>
-    private async Task<List<JsonObject>> AllAsync(string url, CancellationToken ct)
+    /// <summary>Every location of the company's warehouses, read now (warehouse, location). Throws when D365FO can't answer.</summary>
+    public async Task<List<WarehouseLocation>> ReadLocationsAsync(string company, CancellationToken ct)
+    {
+        var filter = $"dataAreaId eq '{company.ToLowerInvariant().Replace("'", "''")}'";
+        return (await AllAsync($"{T.DefaultResource}/data/WarehouseLocations?cross-company=true&$filter={Uri.EscapeDataString(filter)}&$select=WarehouseId,WarehouseLocationId", ct, pages: 400))
+            .Select(r => new WarehouseLocation(S(r, "WarehouseId"), S(r, "WarehouseLocationId")))
+            .Where(l => l.Warehouse.Length > 0 && l.Location.Length > 0)
+            .DistinctBy(l => (l.Warehouse.ToUpperInvariant(), l.Location.ToUpperInvariant()))
+            .OrderBy(l => l.Warehouse, StringComparer.OrdinalIgnoreCase).ThenBy(l => l.Location, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>Every page of an OData query (at most 50, or as many as asked).</summary>
+    private async Task<List<JsonObject>> AllAsync(string url, CancellationToken ct, int pages = 50)
     {
         var rows = new List<JsonObject>();
-        for (var page = 0; url.Length > 0 && page < 50; page++)
+        for (var page = 0; url.Length > 0 && page < pages; page++)
         {
             var a = await T.GetDataAsync(url, ct);
             rows.AddRange((a["value"] as JsonArray ?? []).OfType<JsonObject>());
@@ -229,15 +250,19 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
         return rows;
     }
 
+    /// <summary>D365FO's workers, read now. Throws when D365FO can't answer.</summary>
+    public async Task<List<Worker>> ReadWorkersAsync(CancellationToken ct) =>
+        (await AllAsync($"{T.DefaultResource}/data/Workers?$select=PersonnelNumber,Name", ct))
+            .Select(r => new Worker(S(r, "PersonnelNumber"), S(r, "Name"))).Where(w => w.PersonnelNumber.Length > 0)
+            .OrderBy(w => w.PersonnelNumber, StringComparer.OrdinalIgnoreCase).ToList();
+
     public async Task<IReadOnlyList<Worker>> WorkersAsync(CancellationToken ct)
     {
         var now = _clock();
         if (_workers is { } c && now - c.At < TimeSpan.FromHours(1)) return c.Value;
         try
         {
-            var list = (await AllAsync($"{T.DefaultResource}/data/Workers?$select=PersonnelNumber,Name", ct))
-                .Select(r => new Worker(S(r, "PersonnelNumber"), S(r, "Name"))).Where(w => w.PersonnelNumber.Length > 0)
-                .OrderBy(w => w.PersonnelNumber, StringComparer.OrdinalIgnoreCase).ToList();
+            var list = await ReadWorkersAsync(ct);
             _workers = (list, now);
             return list;
         }
@@ -247,6 +272,31 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
         }
     }
 
+    /// <summary>The warehouses named by their store where a store uses them, read now. Throws when D365FO can't answer.</summary>
+    public async Task<List<StoreChoice>> ReadStoreChoicesAsync(string company, IReadOnlyDictionary<string, Warehouse> warehouses, CancellationToken ct)
+    {
+        var co = company.ToLowerInvariant().Replace("'", "''");
+        // A store's warehouse may be in its legal entity: the store's own warehouse company decides.
+        var stores = await AllAsync($"{T.DefaultResource}/data/RetailStores?cross-company=true&$filter=WarehouseLegalEntity eq '{co}'" +
+            "&$select=WarehouseId,OperatingUnitPartyNumber,StoreNumber", ct);
+        var parties = stores.Select(r => S(r, "OperatingUnitPartyNumber")).Where(p => p.Length > 0).Distinct().ToList();
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var chunk in parties.Chunk(40))
+        {
+            var filter = string.Join(" or ", chunk.Select(p => $"PartyNumber eq '{p.Replace("'", "''")}'"));
+            foreach (var r in await AllAsync($"{T.DefaultResource}/data/OperatingUnits?$filter={Uri.EscapeDataString(filter)}&$select=PartyNumber,Name", ct))
+                names[S(r, "PartyNumber")] = S(r, "Name");
+        }
+        var storeName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in stores)
+            if (S(r, "WarehouseId").Length > 0 && names.TryGetValue(S(r, "OperatingUnitPartyNumber"), out var n) && n.Length > 0)
+                storeName.TryAdd(S(r, "WarehouseId"), n);
+        var list = warehouses.Values
+            .Select(w => storeName.TryGetValue(w.Id, out var n) ? new StoreChoice(w.Id, n, true) : new StoreChoice(w.Id, w.Name, false))
+            .OrderBy(s => s.Id, StringComparer.OrdinalIgnoreCase).ToList();
+        return list;
+    }
+
     public async Task<IReadOnlyList<StoreChoice>> StoreChoicesAsync(string company, CancellationToken ct)
     {
         var now = _clock();
@@ -254,25 +304,7 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
         var warehouses = await WarehousesAsync(company, ct);
         try
         {
-            var co = company.ToLowerInvariant().Replace("'", "''");
-            // A store's warehouse may be in its legal entity: the store's own warehouse company decides.
-            var stores = await AllAsync($"{T.DefaultResource}/data/RetailStores?cross-company=true&$filter=WarehouseLegalEntity eq '{co}'" +
-                "&$select=WarehouseId,OperatingUnitPartyNumber,StoreNumber", ct);
-            var parties = stores.Select(r => S(r, "OperatingUnitPartyNumber")).Where(p => p.Length > 0).Distinct().ToList();
-            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var chunk in parties.Chunk(40))
-            {
-                var filter = string.Join(" or ", chunk.Select(p => $"PartyNumber eq '{p.Replace("'", "''")}'"));
-                foreach (var r in await AllAsync($"{T.DefaultResource}/data/OperatingUnits?$filter={Uri.EscapeDataString(filter)}&$select=PartyNumber,Name", ct))
-                    names[S(r, "PartyNumber")] = S(r, "Name");
-            }
-            var storeName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var r in stores)
-                if (S(r, "WarehouseId").Length > 0 && names.TryGetValue(S(r, "OperatingUnitPartyNumber"), out var n) && n.Length > 0)
-                    storeName.TryAdd(S(r, "WarehouseId"), n);
-            var list = warehouses.Values
-                .Select(w => storeName.TryGetValue(w.Id, out var n) ? new StoreChoice(w.Id, n, true) : new StoreChoice(w.Id, w.Name, false))
-                .OrderBy(s => s.Id, StringComparer.OrdinalIgnoreCase).ToList();
+            var list = await ReadStoreChoicesAsync(company, warehouses, ct);
             _stores[company] = (list, now);
             return list;
         }

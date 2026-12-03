@@ -486,3 +486,6 @@ button.link:hover{text-decoration:underline}
 /* Review > Locations (All-locations counts) */
 .ltag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:12px;white-space:nowrap}.ltag.lok{background:#a7f0ba;color:#0e6027}.ltag.lwarn{background:#fcf4d6;color:#8e6a00}
 tr.nobins td{background:#fffbeb}
+/* Operations > Other D365FO lists */
+.numin{width:90px;min-height:32px;padding:0 8px;border:0;border-bottom:1px solid var(--line);background:var(--field,#f4f4f4);font:inherit}
+td.nowrap{white-space:nowrap}
