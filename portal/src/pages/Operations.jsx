@@ -371,7 +371,7 @@ function CopiesCard({ company, run, items }) {
   const t = (s) => (s ? when(s) : '—')
   const next = (s) => (!s ? 'Off' : new Date(s) <= new Date() ? 'Due now' : when(s))
   return (
-    <div className="card"><header><h2>Everything read from D365FO</h2><span className="note">kept in the middleware · times in your time zone</span></header>
+    <div className="card"><header><h2>Data kept in the middleware</h2><span className="note">kept in the middleware · times in your time zone</span></header>
       <div className="scroll"><table><thead><tr>
         <th>List</th><th className="num">Lines</th><th>Last sync</th><th>Last full sync</th><th>Next sync</th><th>Next full sync</th>
         <th>Sync every (min)</th><th>Full sync every (h)</th><th /></tr></thead><tbody>
@@ -430,13 +430,6 @@ function CopiesCard({ company, run, items }) {
             </tr>
           )
         })}
-        {[['On-hand stock', 'Location enquiry and other enquiries'], ['Prices', 'Price check'], ['Purchase orders and lines', 'PO receiving, Purchase orders'],
-          ['Transfer orders and lines', 'Ship, Receive, Transfer orders'], ['Licence', 'every sign-in and session check']].map(([label, by]) => (
-          <tr key={'live:' + label}>
-            <td><b>{label}</b><div className="note">read live: {by}</div></td>
-            <td className="num">—</td><td colSpan="4" className="note">Not kept in the middleware: read from D365FO each time a handheld asks</td><td>—</td><td>—</td><td />
-          </tr>
-        ))}
       </tbody></table></div>
       <p className="note pad">Sync adds and updates; full sync also removes what D365FO no longer has. 0 switches that periodic run off; sync every is 15 minutes or more. The schedule is checked every 15 minutes.</p>
     </div>
