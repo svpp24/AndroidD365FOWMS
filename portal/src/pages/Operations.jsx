@@ -291,12 +291,6 @@ export function ItemSyncPage({ company, run }) {
   </>)
 }
 
-const MODULE_NAMES = {
-  PO_RECEIVING: 'PO receiving', TRANSFER_SHIP: 'Ship', TRANSFER_RECEIVE: 'Receive', INVENTORY_COUNT: 'Store count', LOCATION_INQUIRY: 'Location enquiry',
-  PO_OF_TODAY: 'Purchase orders', TRANSFER_ORDERS: 'Transfer orders', PO_CREATE: 'Create PO', TO_CREATE: 'Create TO', PO_CONFIRM: 'PO confirmation',
-  PURCHASE_RETURN: 'Purchase return', ITEMS_BY_CATEGORY: 'Items by category', PRICE_CHECK: 'Price check',
-}
-
 /**
  * Handheld data (user, 3 Dec 2026): each kind of data the handhelds keep - how often it syncs, the
  * menus that use it, and the fleet's last and next sync. A kind no menu uses is not sent.
@@ -319,12 +313,10 @@ function HandheldDataCard({ company, run }) {
   return (
     <div className="card"><header><h2>Handheld data</h2><span className="note">what the handhelds keep, and how often · times in your time zone</span></header>
       <div className="scroll"><table><thead><tr>
-        <th>Data</th><th>Used by menus</th><th>Sync every (min)</th><th>Full sync every (h)</th><th>Last sync</th><th>Next sync</th><th>Handhelds</th></tr></thead><tbody>
+        <th>Data</th><th>Sync every (min)</th><th>Full sync every (h)</th><th>Last sync</th><th>Next sync</th><th>Handhelds</th></tr></thead><tbody>
         {list.map((r) => (
           <tr key={r.kind} className={r.used ? '' : 'off'}>
             <td><b>{r.label}</b><div className="note">{r.detail}</div></td>
-            <td>{r.used ? r.modules.map((m) => MODULE_NAMES[m] || m).join(', ')
-              : <><span className="ltag">No active menu</span><div className="note">{r.modules.map((m) => MODULE_NAMES[m] || m).join(', ')}</div></>}</td>
             <td><input className="numin" type="number" min="0" aria-label={`${r.label}: sync every minutes`} value={val(r, 'syncMinutes')} onChange={(e) => change(r, 'syncMinutes', e.target.value)} /></td>
             <td>{r.hasFull ? <>
               <input className="numin" type="number" min="0" aria-label={`${r.label}: full sync every hours`} value={val(r, 'fullHours')} onChange={(e) => change(r, 'fullHours', e.target.value)} />
