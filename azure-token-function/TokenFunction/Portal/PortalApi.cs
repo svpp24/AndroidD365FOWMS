@@ -25,6 +25,26 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
 {
     public const string CookieName = "hsmo_portal";
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(8);
+    /// <summary>How long opening a review waits for D365FO's on-hand and cost (3 Dec 2026: a review stayed on Loading while D365FO did not answer).</summary>
+    public static readonly TimeSpan OnHandWait = TimeSpan.FromSeconds(10);
+    /// <summary>After D365FO did not answer, reviews open without asking it for this long (the page refreshes every 20 s).</summary>
+    public static readonly TimeSpan OnHandRest = TimeSpan.FromMinutes(2);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> OnHandResting = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The review's on-hand read, given up after <see cref="OnHandWait"/>: the review opens without it and asks again later.</summary>
+    private async Task<int> OnHandForReviewAsync(string company, string countId, CancellationToken ct)
+    {
+        if (OnHandResting.TryGetValue(company, out var until) && DateTimeOffset.UtcNow < until) return 0;
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        wait.CancelAfter(OnHandWait);
+        try { return await counts.OnHandForReviewAsync(company, countId, wait.Token); }
+        catch (Exception e) when (e is OperationCanceledException or HttpRequestException && !ct.IsCancellationRequested)
+        {
+            OnHandResting[company] = DateTimeOffset.UtcNow + OnHandRest;
+            return 0;
+        }
+    }
+
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     private readonly Func<DateTimeOffset> _clock = clock ?? (() => DateTimeOffset.UtcNow);
 
@@ -149,7 +169,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             // one call; nothing is asked once they are read (user, 1 Dec 2026: fewer calls).
             if (view.State is CountStates.Review or CountStates.Recounts or CountStates.Accepted
                 && (op == "" && p.Length == 2 || op == "journal-lines" || op == "bins" && At(4) == "versions")
-                && await counts.OnHandForReviewAsync(c.Company, countId, ct) > 0)
+                && await OnHandForReviewAsync(c.Company, countId, ct) > 0)
                 view = (await counts.ViewAsync(c.Company, countId, ct))!;
             switch (op)
             {
