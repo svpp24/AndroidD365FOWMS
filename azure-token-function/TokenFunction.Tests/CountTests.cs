@@ -218,6 +218,8 @@ public class CountTests
         Assert.Equal(CountStates.Counting, (await svc.ViewAsync(Co, id, default))!.State);
         Assert.True((await svc.SubmitBinAsync(Co, id, "f03", "s3", false, [L("41020", 30)], "TC52-0193", Worker(), default)).Success);
         Assert.Equal(CountStates.Review, (await svc.ViewAsync(Co, id, default))!.State);
+        // Every bin counted: gone from the handhelds' Count list.
+        Assert.DoesNotContain(await svc.WorkAsync(Co, "S0104", default), v => v.Header.CountId == id);
         // On-hand and cost: not read bin by bin, but for the whole count when it is reviewed - one call.
         Assert.Equal(0, d365.OnHandCalls);
         Assert.Null((await store.GetLinesAsync(Co, id, "F01", 1, default))[0].OnHand);
@@ -234,6 +236,7 @@ public class CountTests
         // Recount F01: blind, saved as v2; v1 kept.
         Assert.True((await svc.RecountAsync(Co, id, ["F01"], Sup, default)).Success);
         Assert.Equal(CountStates.Recounts, (await svc.ViewAsync(Co, id, default))!.State);
+        Assert.Contains(await svc.WorkAsync(Co, "S0104", default), v => v.Header.CountId == id); // back for the recount
         Assert.Equal("NOT_ACCEPTED", (await svc.CreateJournalAsync(Co, id, Sup, default)).ErrorCode);
         var v2 = await svc.SubmitBinAsync(Co, id, "F01", "s4", false, [L("40115", 11), L("40388", 12)], "TC52-0207", Worker("Ravi"), default);
         Assert.Equal(2, (int)v2.Payload!.GetType().GetProperty("Version")!.GetValue(v2.Payload)!);

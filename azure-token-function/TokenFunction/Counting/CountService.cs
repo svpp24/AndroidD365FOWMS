@@ -216,9 +216,13 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
 
     // ---------- handheld ----------
 
-    /// <summary>Released counts of a store with bins to count or recount: the handheld's Count list.</summary>
+    /// <summary>
+    /// Released counts of a store with bins to count or recount: the handheld's Count list. A count
+    /// whose bins are all counted (To review) is not shown (user, 3 Dec 2026: "if counted do not show
+    /// that count in app"); it comes back if the supervisor asks for a recount.
+    /// </summary>
     public async Task<IReadOnlyList<CountView>> WorkAsync(string company, string storeId, CancellationToken ct) =>
-        (await ListAsync(company, storeId, ct)).Where(v => v.State is CountStates.Counting or CountStates.Recounts or CountStates.Review).ToList();
+        (await ListAsync(company, storeId, ct)).Where(v => v.State is CountStates.Counting or CountStates.Recounts).ToList();
 
     /// <summary>
     /// A worker opens a bin: it is theirs until they submit it, leave it untouched, or a supervisor
