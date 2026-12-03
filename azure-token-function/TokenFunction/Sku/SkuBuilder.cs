@@ -152,7 +152,21 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
     {
         var b = await store.ReadAsync<SkuBase>(BasePath(root), ct);
         var today = Now.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        if (b is not null && Now.Hour >= _o.ReadHourUtc && b.Scheduled != today)
+        if (b is not null && await store.ReadAsync<SkuSchedule>(SkuSchedule.PathOf(root), ct) is { } saved)
+        {
+            // A saved schedule: every SyncMinutes since the last read (or the last one queued), full every FullHours.
+            var last = new[] { SkuStore.ParseTime(b.LastIncrementalUtc), SkuStore.ParseTime(b.LastFullUtc), SkuStore.ParseTime(b.ScheduledUtc) }.Max();
+            var fullDue = saved.FullHours > 0 && Now - SkuStore.ParseTime(b.LastFullUtc) >= TimeSpan.FromHours(saved.FullHours)
+                && Now - SkuStore.ParseTime(b.ScheduledUtc) >= TimeSpan.FromMinutes(SkuSchedule.MinMinutes);
+            var syncDue = saved.SyncMinutes > 0 && Now - last >= TimeSpan.FromMinutes(saved.SyncMinutes);
+            if (fullDue || syncDue)
+            {
+                await store.EnqueueAsync(root, fullDue ? "full" : "incremental", "", "schedule", Now, ct);
+                b.ScheduledUtc = Now.ToString("o");
+                await store.WriteAsync(BasePath(root), b, ct);
+            }
+        }
+        else if (b is not null && Now.Hour >= _o.ReadHourUtc && b.Scheduled != today)
         {
             var full = _o.FullReadDays > 0 && Now - SkuStore.ParseTime(b.LastFullUtc) > TimeSpan.FromDays(_o.FullReadDays) - TimeSpan.FromHours(1);
             await store.EnqueueAsync(root, full ? "full" : "incremental", "", "nightly", Now, ct);
@@ -918,6 +932,34 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
             .OrderBy(l => Array.IndexOf(AreaOrder, l.Area) is var i && i >= 0 ? i : AreaOrder.Length).ThenBy(l => l.Area, StringComparer.Ordinal)
             .ToList();
 
+    /// <summary>Saves the company's item read schedule; answers the problem when out of range.</summary>
+    public async Task<string?> SaveScheduleAsync(string resource, string company, SkuSchedule schedule, CancellationToken ct)
+    {
+        if (schedule.Problem() is { } problem) return problem;
+        await store.WriteAsync(SkuSchedule.PathOf(SkuStore.Root(resource, company)), schedule, ct);
+        return null;
+    }
+
+    /// <summary>When the next read and the next full read are due (empty: off).</summary>
+    private object NextReads(SkuBase? b, SkuSchedule? saved)
+    {
+        if (b is null) return new { sync = "", full = "" };
+        static string O(DateTimeOffset t) => t.ToString("o");
+        var lastFull = SkuStore.ParseTime(b.LastFullUtc);
+        if (saved is null)
+        {
+            var at = new DateTimeOffset(Now.UtcDateTime.Date.AddHours(_o.ReadHourUtc), TimeSpan.Zero);
+            if (at <= Now) at = at.AddDays(1);
+            return new { sync = O(at), full = _o.FullReadDays > 0 && lastFull > DateTimeOffset.MinValue ? O(lastFull.AddDays(_o.FullReadDays)) : "" };
+        }
+        var last = new[] { SkuStore.ParseTime(b.LastIncrementalUtc), lastFull }.Max();
+        return new
+        {
+            sync = saved.SyncMinutes > 0 && last > DateTimeOffset.MinValue ? O(last.AddMinutes(saved.SyncMinutes)) : "",
+            full = saved.FullHours > 0 && lastFull > DateTimeOffset.MinValue ? O(lastFull.AddHours(saved.FullHours)) : "",
+        };
+    }
+
     public async Task<object> StatusAsync(string resource, string company, CancellationToken ct)
     {
         var root = SkuStore.Root(resource, company);
@@ -926,6 +968,7 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         var job = await store.ReadAsync<SkuJob>(JobPath(root), ct);
         // The small copies read hourly with the item reads (SkuLookups.RefreshMastersAsync): when, and how many vendors.
         var masters = await store.ReadJsonAsync($"{root}/lookup/masters.json", ct);
+        var saved = await store.ReadAsync<SkuSchedule>(SkuSchedule.PathOf(root), ct);
         var queued = new List<object>();
         foreach (var (path, _, _) in await Files.ListAsync($"{root}/queue/", ct))
             if (await store.ReadJsonAsync(path, ct) is { } q)
@@ -956,8 +999,11 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
                 variants = b.Parts.GetValueOrDefault("VARIANTS")?.Sum(p => p.Rows) ?? 0, units = b.Parts.GetValueOrDefault("UNITS")?.Sum(p => p.Rows) ?? 0,
                 bytes = b.Parts.Values.SelectMany(p => p).Sum(p => p.Bytes), lines = Lines(b.Parts.Values.SelectMany(p => p)),
             },
-            schedule = new { readHourUtc = _o.ReadHourUtc, fullReadDays = _o.FullReadDays },
-            masters = masters is null ? null : new { checkedUtc = masters["checked"]?.ToString() ?? "", vendors = SkuStore.Long(masters["vendors"]) ?? 0, everyMinutes = (int)SkuLookups.MastersEvery.TotalMinutes },
+            schedule = saved is null
+                ? new { saved = false, readHourUtc = _o.ReadHourUtc, fullReadDays = _o.FullReadDays, syncMinutes = 1440, fullHours = _o.FullReadDays * 24, mastersMinutes = (int)SkuLookups.MastersEvery.TotalMinutes }
+                : new { saved = true, readHourUtc = _o.ReadHourUtc, fullReadDays = _o.FullReadDays, syncMinutes = saved.SyncMinutes, fullHours = saved.FullHours, mastersMinutes = saved.MastersMinutes },
+            nextUtc = NextReads(b, saved),
+            masters = masters is null ? null : new { checkedUtc = masters["checked"]?.ToString() ?? "", vendors = SkuStore.Long(masters["vendors"]) ?? 0, everyMinutes = saved?.MastersMinutes ?? (int)SkuLookups.MastersEvery.TotalMinutes },
             stores = stores.Stores.Select(s => new { warehouse = s.Key, group = SkuStore.GroupOf(s.Value), assortments = s.Value,
                 items = stores.Groups.GetValueOrDefault(SkuStore.GroupOf(s.Value)) }).OrderBy(s => s.warehouse).ToList(),
             storesChecked = stores.Checked,

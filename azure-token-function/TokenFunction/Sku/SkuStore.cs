@@ -37,7 +37,29 @@ public sealed class SkuBase
     public string VariantAfter { get; set; } = "";
     /// <summary>The UTC day the nightly read was last queued.</summary>
     public string Scheduled { get; set; } = "";
+    /// <summary>When a read was last queued by a saved schedule (UTC, o).</summary>
+    public string ScheduledUtc { get; set; } = "";
     public Dictionary<string, List<PartFile>> Parts { get; set; } = [];
+}
+
+/// <summary>
+/// The company's own item read schedule (user, 3 Dec 2026: "do the same for data kept in middleware"):
+/// a read of the changes every SyncMinutes, a full read every FullHours, and the warehouses / vendors /
+/// approved vendors / return reasons every MastersMinutes. 0 switches that periodic run off. Not saved:
+/// the nightly read at SKU_READ_HOUR_UTC as before.
+/// </summary>
+public sealed record SkuSchedule(int SyncMinutes, int FullHours, int MastersMinutes)
+{
+    public const int MinMinutes = 15, MaxMinutes = 7 * 24 * 60, MaxFullHours = 30 * 24;
+
+    /// <summary>Null when fine, else why not.</summary>
+    public string? Problem() =>
+        SyncMinutes != 0 && (SyncMinutes < MinMinutes || SyncMinutes > MaxMinutes) ? $"Sync every: 0 (off) or {MinMinutes} to {MaxMinutes} minutes."
+        : FullHours < 0 || FullHours > MaxFullHours ? $"Full sync every: 0 (off) or 1 to {MaxFullHours} hours."
+        : MastersMinutes != 0 && (MastersMinutes < MinMinutes || MastersMinutes > MaxMinutes) ? $"Warehouses and vendors every: 0 (off) or {MinMinutes} to {MaxMinutes} minutes."
+        : null;
+
+    public static string PathOf(string root) => $"{root}/schedule.json";
 }
 
 /// <summary>The stores that sync by assortment, as D365FO answered STORES and ASSORTMENTS.</summary>

@@ -384,6 +384,15 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 await sku.AskAsync(defaultResource(), c.Company, kind, body?["store"]?.ToString() ?? "", "portal: " + c.User.UserId, ct, force);
                 return Ok(await sku.StatusAsync(defaultResource(), c.Company, ct));
             }
+            // The item read schedule (3 Dec 2026): sync every, full sync every, warehouses and vendors every.
+            case "item-sync" when m == "POST" && At(2) == "schedule" && sku is not null:
+            {
+                var body = JsonNode.Parse(req.Body.Length == 0 ? "{}" : req.Body) as JsonObject;
+                static int Int(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? i : int.TryParse(n?.ToString(), out i) ? i : -1;
+                var problem = await sku.SaveScheduleAsync(defaultResource(), c.Company,
+                    new Sku.SkuSchedule(Int(body?["syncMinutes"]), Int(body?["fullHours"]), Int(body?["mastersMinutes"])), ct);
+                return problem is null ? Ok(await sku.StatusAsync(defaultResource(), c.Company, ct)) : Fail(400, "BAD_SCHEDULE", problem);
+            }
             // Clear sync data (2 Dec 2026): the middleware's copies deleted; the next read starts afresh.
             case "item-sync" when m == "POST" && At(2) == "clear" && sku is not null:
             {

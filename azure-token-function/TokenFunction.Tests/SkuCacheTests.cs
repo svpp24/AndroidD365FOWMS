@@ -440,6 +440,35 @@ public class SkuCacheTests
         var now = SkuStore.FilesOf(await w.Cache.HandleAsync(D365, "getSkuSnapshot", Req("ZZZ"), default));
         Assert.All(now, f => Assert.True(w.Files.ExistsAsync(SkuStore.PartPath(Root, f.Id), default).Result));
     }
+
+    [Fact]
+    public async Task A_saved_schedule_reads_every_N_minutes_instead_of_nightly_and_can_switch_the_masters_off()
+    {
+        var w = New();
+        await w.Builder.AskAsync(D365, "BSP", "full", "", "test", default);
+        await RunAll(w);
+        Assert.Equal("Sync every: 0 (off) or 15 to 10080 minutes.", await w.Builder.SaveScheduleAsync(D365, "BSP", new SkuSchedule(10, 0, 60), default));
+        Assert.Null(await w.Builder.SaveScheduleAsync(D365, "BSP", new SkuSchedule(30, 0, 0), default));
+        await w.Lookups.RefreshMastersAsync(D365, "BSP", true, default);
+        var checkedAt = (await w.Store.ReadJsonAsync($"{Root}/lookup/masters.json", default))!["checked"]!.ToString();
+        // 20 minutes on (10:20, before the nightly hour): nothing due.
+        _now = _now.AddMinutes(20);
+        await w.Builder.RunAsync(D365, TimeSpan.FromMinutes(1), default);
+        Assert.DoesNotContain("\"by\":\"schedule\"", Status(await w.Builder.StatusAsync(D365, "BSP", default)));
+        // 31 minutes on: a read of the changes, queued by the schedule and run.
+        _now = _now.AddMinutes(11);
+        await w.Builder.RunAsync(D365, TimeSpan.FromMinutes(1), default);
+        var status = Status(await w.Builder.StatusAsync(D365, "BSP", default));
+        Assert.Contains("\"by\":\"schedule\"", status);
+        Assert.Contains("\"syncMinutes\":30", status);
+        Assert.Contains("\"saved\":true", status);
+        // Warehouses and vendors switched off: not read again however long it is.
+        _now = _now.AddHours(5);
+        await w.Builder.RunAsync(D365, TimeSpan.FromMinutes(1), default);
+        Assert.Equal(checkedAt, (await w.Store.ReadJsonAsync($"{Root}/lookup/masters.json", default))!["checked"]!.ToString());
+    }
+
+    private static string Status(object o) => System.Text.Json.JsonSerializer.Serialize(o, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
 }
 
 public class DataSyncLinesTests

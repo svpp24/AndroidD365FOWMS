@@ -127,6 +127,7 @@ export const api = {
   runItemSync: (company) => call('POST', '/admin/item-sync/run', { company }),
   deviceSyncs: (company) => call('GET', '/admin/item-sync/devices', { company }),
   clearItemSync: (company) => call('POST', '/admin/item-sync/clear', { company }),
+  saveItemSchedule: (company, syncMinutes, fullHours, mastersMinutes) => call('POST', '/admin/item-sync/schedule', { company, body: { syncMinutes, fullHours, mastersMinutes } }),
   // The middleware's copies of D365FO's workers, warehouses, store names and locations: each synced on its own schedule.
   copies: (company) => call('GET', '/admin/copies', { company }),
   syncCopy: (company, set, full) => call('POST', `/admin/copies/${enc(set)}/${full ? 'full' : 'sync'}`, { company }),
