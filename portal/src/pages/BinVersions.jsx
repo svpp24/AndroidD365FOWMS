@@ -6,12 +6,14 @@ import { when, money } from '../labels.js'
 
 const DIMS = ['configId', 'inventSizeId', 'inventColorId', 'inventStyleId', 'inventBatchId', 'inventSerialId', 'wmsLocationId']
 const keyOf = (l) => [l.itemId, ...DIMS.map((d) => l[d] || '')].join('|')
-const dimsText = (l) => DIMS.map((d) => l[d]).filter(Boolean).join(' · ')
+const dimsText = (l) => DIMS.map((d) => l[d]).filter(Boolean).join(' Â· ')
 
 export default function BinVersions({ company, route, go, run, say }) {
   const [busy, setBusy] = useState(false)
   // Grid sorting (user, 3 Dec 2026): any column, click again to reverse; blanks always last.
   const [sort, setSort] = useState({ col: 'item', dir: 1 })
+  // Only the lines where a version's count differs from on-hand (user, 3 Dec 2026).
+  const [onlyVariance, setOnlyVariance] = useState(false)
   // The bin and the lines of every version of it.
   const q = useLoad(async () => {
     const d = await api.count(company, route.id)
@@ -23,7 +25,7 @@ export default function BinVersions({ company, route, go, run, say }) {
   const log = useLoad(() => api.countLog(company, route.id), [company, route.id])
 
   return (<>
-    <div className="crumb"><a onClick={() => go('review', { id: route.id })}>Review {route.id}</a> › {route.bin}</div>
+    <div className="crumb"><a onClick={() => go('review', { id: route.id })}>Review {route.id}</a> â€º {route.bin}</div>
     <Loaded q={q}>{({ count: c, bin: b, lines }) => {
       if (!b) return <div className="warn">Bin {route.bin} is not in {route.id}.</div>
       const versions = b.versions || []
@@ -61,7 +63,7 @@ export default function BinVersions({ company, route, go, run, say }) {
         if (r) go('review', { id: c.countId })
       }
       return (<>
-        <h1>Bin {b.binId} · {c.countId}</h1>
+        <h1>Bin {b.binId} Â· {c.countId}</h1>
         {!versions.length && <div className="warn">Nobody has counted this bin yet.</div>}
         {versions.length > 0 && (() => {
           // One grid (user, 3 Dec 2026): a row per item, D365FO on-hand beside every version's count.
@@ -84,12 +86,14 @@ export default function BinVersions({ company, route, go, run, say }) {
               change: now === null && prev === null ? null : (now ?? 0) - (prev ?? 0),
               value: variance === null || cost === null ? null : variance * cost }
           })
+          const varied = (d) => d.oh !== null && versions.some((v) => d.qty[v.number] !== null && d.qty[v.number] !== d.oh)
+          const shown = onlyVariance ? data.filter(varied) : data
           const getter = {
             item: (d) => d.row.itemId + ' ' + dimsText(d.row), unit: (d) => d.row.unitId || null, onhand: (d) => d.oh,
             change: (d) => d.change, variance: (d) => d.variance, cost: (d) => d.cost, value: (d) => d.value,
           }
           const get = sort.col.startsWith('v:') ? (d) => d.qty[sort.col.slice(2)] : (getter[sort.col] || getter.item)
-          data.sort((a, b) => {
+          shown.sort((a, b) => {
             const x = get(a); const y = get(b)
             if (x === null || x === undefined) return y === null || y === undefined ? 0 : 1
             if (y === null || y === undefined) return -1
@@ -98,41 +102,44 @@ export default function BinVersions({ company, route, go, run, say }) {
           const Th = ({ col, className = '', children }) => (
             <th className={`sortable ${className}`} onClick={() => setSort((s0) => ({ col, dir: s0.col === col ? -s0.dir : 1 }))}
               aria-sort={sort.col === col ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none'}>
-              {children}{sort.col === col && <span className="sortmark">{sort.dir > 0 ? ' ▲' : ' ▼'}</span>}
+              {children}{sort.col === col && <span className="sortmark">{sort.dir > 0 ? ' â–²' : ' â–¼'}</span>}
             </th>
           )
           return (
-            <div className="card"><div className="scroll"><table className="vgrid"><thead>
+            <div className="card"><header><h2>Lines</h2><span className="grow" />
+              <label className="cb"><input type="checkbox" checked={onlyVariance} onChange={(e) => setOnlyVariance(e.target.checked)} /><span>Only lines with variance ({data.filter(varied).length} of {data.length})</span></label>
+            </header><div className="scroll"><table className="vgrid"><thead>
               <tr>
                 <Th col="item">Item</Th><Th col="unit">Unit</Th><Th col="onhand" className="num">On-hand</Th>
                 {versions.map((v) => (
                   <Th key={v.number} col={`v:${v.number}`} className={`num ${v.number === latest ? 'vcur' : ''}`}>
-                    v{v.number}{b.acceptedVersion === v.number ? ' ✓' : ''}
-                    <div className="note">{[v.countedBy, when(v.submitted)].filter(Boolean).join(' · ')}</div>
-                    <div className="note">{[v.number === latest ? 'latest' : '', b.acceptedVersion === v.number ? 'accepted' : '', v.isRecount ? 'recount' : '', v.empty ? 'marked empty' : ''].filter(Boolean).join(' · ')}</div>
+                    v{v.number}{b.acceptedVersion === v.number ? ' âœ“' : ''}
+                    <div className="note">{[v.countedBy, when(v.submitted)].filter(Boolean).join(' Â· ')}</div>
+                    <div className="note">{[v.number === latest ? 'latest' : '', b.acceptedVersion === v.number ? 'accepted' : '', v.isRecount ? 'recount' : '', v.empty ? 'marked empty' : ''].filter(Boolean).join(' Â· ')}</div>
                   </Th>
                 ))}
-                {versions.length > 1 && <Th col="change" className="num">Change v{versions[versions.length - 2].number}→v{latest}</Th>}
+                {versions.length > 1 && <Th col="change" className="num">Change v{versions[versions.length - 2].number}â†’v{latest}</Th>}
                 <Th col="variance" className="num">Variance v{latest}</Th><Th col="cost" className="num">Unit cost</Th><Th col="value" className="num">Variance value</Th>
               </tr>
             </thead><tbody>
-              {data.map(({ k, row, oh, cost, now, prev, variance }) => {
+              {shown.map(({ k, row, oh, cost, now, prev, variance }) => {
                 return (
                   <tr key={k}>
                     <td><span className="iid">{row.itemId}</span>{dimsText(row) && <div className="note">{dimsText(row)}</div>}</td>
-                    <td>{row.unitId || '—'}</td>
+                    <td>{row.unitId || 'â€”'}</td>
                     <td className="num">{oh === null ? <span className="note">not read yet</span> : oh}</td>
                     {versions.map((v) => {
                       const qn = qtyIn(v, k)
-                      return <td key={v.number} className={`num ${v.number === latest ? 'vcur' : ''} ${qn !== null && oh !== null && qn !== oh ? 'diff' : ''}`}>{qn === null ? '—' : qn}{qn !== null && oh !== null && qn !== oh && <div className="note">{signed(qn - oh)}</div>}</td>
+                      return <td key={v.number} className={`num ${v.number === latest ? 'vcur' : ''} ${qn !== null && oh !== null && qn !== oh ? 'diff' : ''}`}>{qn === null ? 'â€”' : qn}{qn !== null && oh !== null && qn !== oh && <div className="note">{signed(qn - oh)}</div>}</td>
                     })}
-                    {versions.length > 1 && <td className={`num ${cls((now ?? 0) - (prev ?? 0))}`}>{now === null && prev === null ? '—' : now === prev ? '0' : signed((now ?? 0) - (prev ?? 0))}</td>}
-                    <td className={`num ${cls(variance ?? 0)}`}>{variance === null ? '—' : variance === 0 ? '0' : signed(variance)}</td>
-                    <td className="num">{cost === null ? '—' : money(cost, true)}</td>
-                    <td className={`num ${cls(variance ?? 0)}`}>{variance === null || cost === null ? '—' : variance === 0 ? money(0) : signed(variance * cost, money)}</td>
+                    {versions.length > 1 && <td className={`num ${cls((now ?? 0) - (prev ?? 0))}`}>{now === null && prev === null ? 'â€”' : now === prev ? '0' : signed((now ?? 0) - (prev ?? 0))}</td>}
+                    <td className={`num ${cls(variance ?? 0)}`}>{variance === null ? 'â€”' : variance === 0 ? '0' : signed(variance)}</td>
+                    <td className="num">{cost === null ? 'â€”' : money(cost, true)}</td>
+                    <td className={`num ${cls(variance ?? 0)}`}>{variance === null || cost === null ? 'â€”' : variance === 0 ? money(0) : signed(variance * cost, money)}</td>
                   </tr>
                 )
               })}
+              {rows.size > 0 && !shown.length && <tr><td colSpan={versions.length + 7} className="empty">No line differs from on-hand.</td></tr>}
               {!rows.size && <tr><td colSpan={versions.length + 7} className="empty">{versions.every((v) => v.empty) ? 'Every version marked the bin empty.' : 'No lines.'}</td></tr>}
             </tbody>{rows.size > 0 && <tfoot><tr>
               <th>Total</th><th />
@@ -140,7 +147,7 @@ export default function BinVersions({ company, route, go, run, say }) {
               {versions.map((v) => <th key={v.number} className={`num ${v.number === latest ? 'vcur' : ''}`}>{total(v)}{v.value !== null && v.value !== undefined && <div className="note">{money(v.value)}</div>}</th>)}
               {versions.length > 1 && <th className="num">{signed(total(last) - total(versions[versions.length - 2]))}</th>}
               <th className={`num ${cls(total(last) - totalOnHand)}`}>{signed(total(last) - totalOnHand)}</th><th />
-              <th className={`num ${cls(last.varianceValue ?? 0)}`}>{last.varianceValue === null || last.varianceValue === undefined ? '—' : signed(last.varianceValue, money)}</th>
+              <th className={`num ${cls(last.varianceValue ?? 0)}`}>{last.varianceValue === null || last.varianceValue === undefined ? 'â€”' : signed(last.varianceValue, money)}</th>
             </tr></tfoot>}</table></div></div>
           )
         })()}
