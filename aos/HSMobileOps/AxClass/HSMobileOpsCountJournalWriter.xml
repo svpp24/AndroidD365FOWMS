@@ -156,36 +156,7 @@ class HSMobileOpsCountJournalWriter
         }
         else
         {
-            lineDim.clear();
-            lineDim.InventSiteId     = InventLocation::find(_store).InventSiteId;
-            lineDim.InventLocationId = _store;
-            lineDim.wMSLocationId    = _counted.WMSLocationId;
-            lineDim.inventBatchId    = _counted.InventBatchId;
-            lineDim.inventSerialId   = _counted.InventSerialId;
-            lineDim.configId         = _counted.ConfigId;
-            lineDim.InventSizeId     = _counted.InventSizeId;
-            lineDim.InventColorId    = _counted.InventColorId;
-            lineDim.InventStyleId    = _counted.InventStyleId;
-            if (lineDim.wMSLocationId
-             && InventDimGroupSetup::newItemId(_counted.ItemId).isDimensionActive(fieldNum(InventDim, InventStatusId)))
-            {
-                lineDim.InventStatusId = InventLocation::find(_store).DefaultStatusId;
-                if (!lineDim.InventStatusId)
-                {
-                    lineDim.InventStatusId = WHSParameters::find().DefaultStatusId;
-                }
-                if (!lineDim.InventStatusId)
-                {
-                    // Neither sets a default (test, 13 Oct: AAC is not WHS-enabled - the line had no
-                    // status): the status the item's own stock carries, at this store first.
-                    lineDim.InventStatusId = HSMobileOpsCountJournalWriter::itemStatus(_counted.ItemId, _store);
-                }
-                if (!lineDim.InventStatusId)
-                {
-                    lineDim.InventStatusId = HSMobileOpsCountJournalWriter::itemStatus(_counted.ItemId, '');
-                }
-            }
-            lineDim = InventDim::findOrCreate(lineDim);
+            lineDim = HSMobileOpsCountJournalWriter::newLineDim(_counted, _store);
         }
 
         journalTrans.clear();
@@ -252,11 +223,23 @@ class HSMobileOpsCountJournalWriter
     /// [lines written, last line number].
     /// </summary>
     public static container writeTotal(InventJournalTable _journal, HSMobileOpsCountStockTmp _key, InventLocationId _store,
-        InventQty _total, Set _ownBatches, LineNum _lineNum)
+        InventQty _total, Set _ownBatches, LineNum _lineNum, Map _cache = null)
     {
         List               spread;
         InventJournalTrans journalTrans;
         LineNum            lineNum = _lineNum;
+        boolean            handled;
+        int                written;
+
+        if (_cache != null)
+        {
+            [handled, written, lineNum] = HSMobileOpsCountJournalWriter::writeFast(_journal, _key, _store, _total, lineNum, _cache);
+            if (handled)
+            {
+                return [written, lineNum];
+            }
+            _cache.insert('SLOW', 1);
+        }
 
         spread = HSMobileOpsCountJournalWriter::spreadRecordsAt(_key, _store,
             _ownBatches != null ? _ownBatches : new Set(Types::String));
@@ -478,6 +461,186 @@ class HSMobileOpsCountJournalWriter
         return records;
     }
 ]]></Source>
-			</Method>		</Methods>
+			</Method>			<Method>
+				<Name>newLineDim</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The dimension of a counted stock D365FO holds none of: the store, its site, and what the count
+    /// names; the store's default inventory status where the item uses one.
+    /// </summary>
+    public static InventDim newLineDim(HSMobileOpsCountStockTmp _counted, InventLocationId _store)
+    {
+        InventDim lineDim;
+
+        lineDim.clear();
+        lineDim.InventSiteId     = InventLocation::find(_store).InventSiteId;
+        lineDim.InventLocationId = _store;
+        lineDim.wMSLocationId    = _counted.WMSLocationId;
+        lineDim.inventBatchId    = _counted.InventBatchId;
+        lineDim.inventSerialId   = _counted.InventSerialId;
+        lineDim.configId         = _counted.ConfigId;
+        lineDim.InventSizeId     = _counted.InventSizeId;
+        lineDim.InventColorId    = _counted.InventColorId;
+        lineDim.InventStyleId    = _counted.InventStyleId;
+        if (lineDim.wMSLocationId
+         && InventDimGroupSetup::newItemId(_counted.ItemId).isDimensionActive(fieldNum(InventDim, InventStatusId)))
+        {
+            lineDim.InventStatusId = InventLocation::find(_store).DefaultStatusId;
+            if (!lineDim.InventStatusId)
+            {
+                lineDim.InventStatusId = WHSParameters::find().DefaultStatusId;
+            }
+            if (!lineDim.InventStatusId)
+            {
+                // Neither sets a default (test, 13 Oct: AAC is not WHS-enabled - the line had no
+                // status): the status the item's own stock carries, at this store first.
+                lineDim.InventStatusId = HSMobileOpsCountJournalWriter::itemStatus(_counted.ItemId, _store);
+            }
+            if (!lineDim.InventStatusId)
+            {
+                lineDim.InventStatusId = HSMobileOpsCountJournalWriter::itemStatus(_counted.ItemId, '');
+            }
+        }
+        return InventDim::findOrCreate(lineDim);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeFast</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Fast path for large counts (4 Dec 2026: 500,000-line wall to wall counts in under an hour). A
+    /// stock D365FO holds exactly as counted (with on-hand), or an item tracked by nothing but its
+    /// location: one indexed read and one insert. Lines this call already wrote are remembered in
+    /// _cache (item|dimension -> RecId), so the journal is never searched. Answers [handled, lines,
+    /// last line number]; not handled (batches to spread, serials, product dimensions left blank):
+    /// writeTotal's own path.
+    /// </summary>
+    public static container writeFast(InventJournalTable _journal, HSMobileOpsCountStockTmp _key, InventLocationId _store,
+        InventQty _total, LineNum _lineNum, Map _cache)
+    {
+        InventSum          inventSum;
+        InventDim          inventDim;
+        InventJournalTrans journalTrans;
+        LineNum            lineNum = _lineNum;
+        str                lineKey;
+        boolean            plain = HSMobileOpsCountJournalWriter::plainItem(_key, _cache);
+
+        InventDimId        foundDimId;
+        InventQty          foundOnHand;
+        int                found;
+
+        // The stock records the count names exactly; two with on-hand (several inventory statuses
+        // at the location) are spread by writeTotal's own path.
+        while select InventDimId, PhysicalInvent from inventSum order by PhysicalInvent desc
+            where inventSum.ItemId == _key.ItemId
+               && inventSum.Closed == NoYes::No
+            exists join inventDim
+                where inventDim.inventDimId      == inventSum.InventDimId
+                   && inventDim.InventLocationId == _store
+                   && inventDim.wMSLocationId    == _key.WMSLocationId
+                   && inventDim.inventBatchId    == _key.InventBatchId
+                   && inventDim.inventSerialId   == _key.InventSerialId
+                   && inventDim.configId         == _key.ConfigId
+                   && inventDim.InventSizeId     == _key.InventSizeId
+                   && inventDim.InventColorId    == _key.InventColorId
+                   && inventDim.InventStyleId    == _key.InventStyleId
+        {
+            found++;
+            if (found == 1)
+            {
+                foundDimId  = inventSum.InventDimId;
+                foundOnHand = inventSum.PhysicalInvent;
+            }
+            else
+            {
+                if (inventSum.PhysicalInvent > 0)
+                {
+                    return [false, 0, lineNum];
+                }
+                break;
+            }
+        }
+        if (!plain && !(foundDimId && foundOnHand > 0))
+        {
+            return [false, 0, lineNum];
+        }
+        if (!foundDimId)
+        {
+            foundDimId = HSMobileOpsCountJournalWriter::newLineDim(_key, _store).inventDimId;
+        }
+        lineKey = 'L|' + strUpr(_key.ItemId) + '|' + foundDimId;
+        if (_cache.exists(lineKey))
+        {
+            select forUpdate firstonly journalTrans where journalTrans.RecId == _cache.lookup(lineKey);
+        }
+        else if (_cache.exists('SLOW'))
+        {
+            // writeTotal's own path wrote lines too: the journal may hold this stock already.
+            select forUpdate firstonly journalTrans
+                where journalTrans.JournalId   == _journal.JournalId
+                   && journalTrans.ItemId      == _key.ItemId
+                   && journalTrans.InventDimId == foundDimId;
+        }
+        if (journalTrans.RecId)
+        {
+            journalTrans.Counted = journalTrans.Counted + _total;
+            journalTrans.modifiedField(fieldNum(InventJournalTrans, Counted));
+            journalTrans.update();
+            _cache.insert(lineKey, journalTrans.RecId);
+            return [true, 1, lineNum];
+        }
+        lineNum++;
+        journalTrans.clear();
+        journalTrans.initValue();
+        journalTrans.initFromInventJournalTable(_journal);
+        journalTrans.LineNum      = lineNum;
+        journalTrans.TransDate    = DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
+        journalTrans.ItemId       = _key.ItemId;
+        journalTrans.initFromInventTable(InventTable::find(_key.ItemId));
+        journalTrans.InventDimId  = foundDimId;
+        journalTrans.InventOnHand = found ? foundOnHand : 0;
+        journalTrans.Counted      = _total;
+        journalTrans.Qty          = _total - journalTrans.InventOnHand;
+        journalTrans.insert();
+        _cache.insert(lineKey, journalTrans.RecId);
+        return [true, 1, lineNum];
+    }
+
+]]></Source>
+			</Method>
+			<Method>
+				<Name>plainItem</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Whether the stock names its location and the item is tracked by nothing else a count could
+    /// leave blank (batch, serial, configuration, size, colour, style) - kept per item in _cache.
+    /// </summary>
+    public static boolean plainItem(HSMobileOpsCountStockTmp _key, Map _cache)
+    {
+        InventDimGroupSetup setup;
+        str                 itemKey = 'P|' + strUpr(_key.ItemId);
+        int64               plain;
+
+        if (!_key.WMSLocationId)
+        {
+            return false;
+        }
+        if (!_cache.exists(itemKey))
+        {
+            setup = InventDimGroupSetup::newItemId(_key.ItemId);
+            plain = !setup.isDimensionActive(fieldNum(InventDim, inventBatchId))
+                 && !setup.isDimensionActive(fieldNum(InventDim, inventSerialId))
+                 && !setup.isDimensionActive(fieldNum(InventDim, configId))
+                 && !setup.isDimensionActive(fieldNum(InventDim, InventSizeId))
+                 && !setup.isDimensionActive(fieldNum(InventDim, InventColorId))
+                 && !setup.isDimensionActive(fieldNum(InventDim, InventStyleId)) ? 1 : 0;
+            _cache.insert(itemKey, plain);
+        }
+        return _cache.lookup(itemKey) == 1;
+    }
+]]></Source>
+			</Method>
+		</Methods>
 	</SourceCode>
 </AxClass>

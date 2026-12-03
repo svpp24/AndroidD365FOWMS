@@ -160,6 +160,8 @@ class HSMobileOpsCountJournalService
         List                            keyOrder = new List(Types::String);
         ListEnumerator                  keyEnumerator;
         Set                             ownBatches = new Set(Types::String);
+        Map                             writeCache = new Map(Types::String, Types::Int64);
+        Set                             knownLocations = new Set(Types::String);
         container                       values;
         InventLocationId                store;
         InventJournalId                 journalId;
@@ -223,7 +225,7 @@ class HSMobileOpsCountJournalService
                 batchId    = conPeek(values, 6);
                 locationId = conPeek(values, 8);
                 if (!itemId || !InventTable::exist(itemId)
-                    || (locationId && !WMSLocation::find(locationId, store).RecId))
+                    || (locationId && !knownLocations.in(strUpr(locationId)) && !WMSLocation::find(locationId, store).RecId))
                 {
                     unknownCount++;
                     if (unknownCount <= 10)
@@ -231,6 +233,10 @@ class HSMobileOpsCountJournalService
                         unknown += (unknown ? ', ' : '') + (itemId ? itemId : '(no ItemId)') + (locationId ? ' at ' + locationId : '');
                     }
                     continue;
+                }
+                if (locationId)
+                {
+                    knownLocations.add(strUpr(locationId));
                 }
                 countedText = HSMobileOpsCountJournalService::jsonStr(jLine, 'Counted');
                 [countedOk, counted] = HSMobileOpsCountJournalService::jsonNum(jLine, 'Counted');
@@ -339,7 +345,7 @@ class HSMobileOpsCountJournalService
                 {
                     stockKey = keyEnumerator.current();
                     [linesWritten, lineNum] = HSMobileOpsCountJournalWriter::writeTotal(journalTable,
-                        HSMobileOpsCountJournalService::keyOf(stocks.lookup(stockKey)), store, totals.lookup(stockKey), ownBatches, lineNum);
+                        HSMobileOpsCountJournalService::keyOf(stocks.lookup(stockKey)), store, totals.lookup(stockKey), ownBatches, lineNum, writeCache);
                 }
 
                 select count(RecId) from journalTrans where journalTrans.JournalId == journalTable.JournalId;
