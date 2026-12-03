@@ -2029,6 +2029,7 @@ class HSMobileOpsSkuPageService
         EcoResCategory            category;
         EcoResCategory            changedNode;
         InventTable               inventTable;
+        HSMobileOpsSyncAssortItem assortItem;
         Map                       paths = new Map(Types::Int64, Types::String);
         RefRecId                  hierarchy = HSMobileOpsSkuPageService::retailHierarchy();
         System.Text.StringBuilder json = new System.Text.StringBuilder();
@@ -2043,7 +2044,76 @@ class HSMobileOpsSkuPageService
         // A full sync gets the category with each item; nothing to add.
         if (_since != DateTimeUtil::minValue() && hierarchy)
         {
-            if (!underChanged)
+            if (!underChanged && _scope)
+            {
+                // A store that syncs by assortment: only its items, read in the select - skipping the
+                // others row by row read every changed category in the company (a timeout, 3 Dec 2026).
+                while select RecId, Category from productCategory
+                    order by productCategory.RecId
+                    where productCategory.RecId             > after
+                       && productCategory.CategoryHierarchy == hierarchy
+                       && productCategory.ModifiedDateTime  >= _since
+                    join ItemId from inventTable
+                        where inventTable.Product  == productCategory.Product
+                           && inventTable.ItemType != ItemType::Service
+                    exists join assortItem
+                        where assortItem.ItemId    == inventTable.ItemId
+                           && assortItem.Warehouse == _scope
+                {
+                    if (rows >= _pageSize)
+                    {
+                        more = true;
+                        break;
+                    }
+                    last = productCategory.RecId;
+                    HSMobileOpsSkuPageService::categoryRow(json, rows, inventTable.ItemId, productCategory.Category, paths);
+                    rows++;
+                }
+                nextKey = int642Str(last ? last : after);
+                if (!more)
+                {
+                    select firstonly RecId from changedNode
+                        where changedNode.CategoryHierarchy == hierarchy
+                           && changedNode.ModifiedDateTime  >= _since;
+                    if (changedNode.RecId)
+                    {
+                        more    = true;
+                        nextKey = 'T:0';
+                    }
+                }
+            }
+            else if (underChanged && _scope)
+            {
+                while select RecId, Category from productCategory
+                    order by productCategory.RecId
+                    where productCategory.RecId             > after
+                       && productCategory.CategoryHierarchy == hierarchy
+                    join ItemId from inventTable
+                        where inventTable.Product  == productCategory.Product
+                           && inventTable.ItemType != ItemType::Service
+                    join NestedSetLeft, NestedSetRight from category
+                        where category.RecId == productCategory.Category
+                    exists join assortItem
+                        where assortItem.ItemId    == inventTable.ItemId
+                           && assortItem.Warehouse == _scope
+                    exists join changedNode
+                        where changedNode.CategoryHierarchy == hierarchy
+                           && changedNode.ModifiedDateTime  >= _since
+                           && changedNode.NestedSetLeft     <= category.NestedSetLeft
+                           && changedNode.NestedSetRight    >= category.NestedSetRight
+                {
+                    if (rows >= _pageSize)
+                    {
+                        more = true;
+                        break;
+                    }
+                    last = productCategory.RecId;
+                    HSMobileOpsSkuPageService::categoryRow(json, rows, inventTable.ItemId, productCategory.Category, paths);
+                    rows++;
+                }
+                nextKey = 'T:' + int642Str(last ? last : after);
+            }
+            else if (!underChanged)
             {
                 while select RecId, Category from productCategory
                     order by productCategory.RecId

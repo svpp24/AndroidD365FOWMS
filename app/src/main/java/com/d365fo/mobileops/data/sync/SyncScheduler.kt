@@ -220,6 +220,14 @@ class SyncScheduler @Inject constructor(context: Context) {
                     ),
                 )
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
+                // Asked for by the worker, who watches the ring: run now. A plain job waited for the
+                // OS - on a HONOR phone it never started and the ring turned for ever (user, 3 Dec
+                // 2026). Android 12+ only: older ones would need a foreground service this app has not.
+                .apply {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                        setExpedited(androidx.work.OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                    }
+                }
                 .build(),
         )
     }
