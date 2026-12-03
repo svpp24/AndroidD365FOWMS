@@ -413,6 +413,8 @@ function CopiesCard({ company, run, items }) {
   const [edit, setEdit] = useState({})
   const [busy, setBusy] = useState('')
   const [copyBad, setCopyBad] = useState({})
+  // The item read's lists and the warehouses/vendors lists: a parent row each, its lists as children (closed at first).
+  const [open, setOpen] = useState({})
   const list = q.data || []
   if (!list.length) return null
   const sync = async (set, full) => {
@@ -446,6 +448,10 @@ function CopiesCard({ company, run, items }) {
   const next = (s) => (!s ? 'Off' : new Date(s) <= new Date() ? 'Due now' : when(s))
   return (
     <div className="card"><header><h2>Data kept in the middleware</h2><span className="note">kept in the middleware · times in your time zone</span></header>
+      {items && <div className="grptools">
+        <button type="button" className="linkbtn" onClick={() => setOpen({ items: true, masters: true })}>Expand all</button>
+        <button type="button" className="linkbtn" onClick={() => setOpen({})}>Collapse all</button>
+      </div>}
       <div className="scroll"><table className="hhdata"><thead><tr>
         <th>List</th><th className="num">Lines</th><th>Last sync</th><th>Next sync</th>
         <th>Sync every</th><th>Full sync every</th><th /></tr></thead><tbody>
@@ -462,41 +468,47 @@ function CopiesCard({ company, run, items }) {
           const msEvery = sc.mastersMinutes
           const msNext = ms?.checkedUtc && msEvery > 0 ? new Date(new Date(ms.checkedUtc).getTime() + msEvery * 60000).toISOString() : ''
           const saveBtn = igDirty && <button className="btn p sm" disabled={igBad} onClick={saveItems}>Save</button>
+          const masters = [['Item warehouses', null], ['Vendors', ms?.vendors ?? null], ['Approved vendor rules', null], ['Return reasons and actions', null]]
+          const lines = (n) => (n != null ? n.toLocaleString() : '—')
+          const sum = (rs) => (rs.some((r) => r != null) ? rs.reduce((a, r) => a + (r || 0), 0) : null)
+          const head = (id, name, note, count) => (
+            <td className="grp" onClick={() => setOpen((o) => ({ ...o, [id]: !o[id] }))}>
+              <button type="button" className={`tw${open[id] ? ' on' : ''}`} aria-expanded={!!open[id]} aria-label={`${open[id] ? 'Hide' : 'Show'} the lists of ${name}`}>▶</button>
+              <b>{name}</b><span className="pill">{count} lists</span><div className="note grpnote">{note}</div>
+            </td>)
+          const kids = (id, rows) => open[id] && rows.map(([name, n], i) => (
+            <tr key={id + ':' + name} className={`kid${i === rows.length - 1 ? ' last' : ''}`}>
+              <td>{name}</td><td className="num">{lines(n)}</td><td colSpan={5} />
+            </tr>))
           return (<>
-            {areas.map((l, i) => (
-              <tr key={'item:' + l.area}>
-                <td><b>{kindName(l.area)}</b><div className="note">item read</div></td>
-                <td className="num">{l.rows != null ? l.rows.toLocaleString() : '—'}</td>
-                <td>{items.running ? 'Running…' : t(ic?.lastIncremental || (ic?.builtAtUtc ? ic.builtAtUtc + 'Z' : ''))}<div className="note">full {t(ic?.lastFull)}</div></td>
-                <td>{next(nextRead)}<div className="note">full {next(nextFull)}</div></td>
-                {i === 0 && <>
-                  <td rowSpan={areas.length}><EveryPicker key={'im' + sc.syncMinutes} label="Item read: sync every" minutes off zeroText="Off" value={Number(val(ig, 'syncMinutes'))}
-                    onChange={(v) => change(ig, 'syncMinutes', String(v))} onBad={(b) => flagCopy(ig, 'm', b)} />
-                    {nightly && <div className="note nowrap">nightly at {String(sc.readHourUtc).padStart(2, '0')}:00 UTC until saved</div>}</td>
-                  <td rowSpan={areas.length}><EveryPicker key={'ih' + sc.fullHours} label="Item read: full sync every" zeroText="Off" value={Number(val(ig, 'fullHours'))}
-                    onChange={(v) => change(ig, 'fullHours', String(v))} onBad={(b) => flagCopy(ig, 'h', b)} /></td>
-                  <td rowSpan={areas.length} className="nowrap">
-                    {saveBtn}
-                    <button className="btn sm" disabled={items.running} onClick={() => items.syncNow('incremental')}>Sync</button>
-                    <button className="btn sm" disabled={items.running} onClick={() => items.syncNow('full')}>Full sync</button>
-                  </td>
-                </>}
-              </tr>
-            ))}
-            {[['Item warehouses', null], ['Vendors', ms?.vendors ?? null], ['Approved vendor rules', null], ['Return reasons and actions', null]].map(([label, rows], i) => (
-              <tr key={'m:' + label}>
-                <td><b>{label}</b><div className="note">read with the items</div></td>
-                <td className="num">{rows != null ? rows.toLocaleString() : '—'}</td>
-                <td>{t(ms?.checkedUtc)}<div className="note">always whole</div></td>
-                <td>{next(msNext)}</td>
-                {i === 0 && <>
-                  <td rowSpan={4}><EveryPicker key={'iw' + msEvery} label="Warehouses and vendors: sync every" minutes off zeroText="Off" value={Number(val(ig, 'mastersMinutes'))}
-                    onChange={(v) => change(ig, 'mastersMinutes', String(v))} onBad={(b) => flagCopy(ig, 'w', b)} /></td>
-                  <td rowSpan={4} className="note">always whole</td>
-                  <td rowSpan={4} className="nowrap">{saveBtn}</td>
-                </>}
-              </tr>
-            ))}
+            <tr className="parent">
+              {head('items', 'Items and barcodes', 'item read', areas.length)}
+              <td className="num">{lines(sum(areas.map((l) => l.rows)))}</td>
+              <td>{items.running ? 'Running…' : t(ic?.lastIncremental || (ic?.builtAtUtc ? ic.builtAtUtc + 'Z' : ''))}<div className="note">full {t(ic?.lastFull)}</div></td>
+              <td>{next(nextRead)}<div className="note">full {next(nextFull)}</div></td>
+              <td><EveryPicker key={'im' + sc.syncMinutes} label="Item read: sync every" minutes off zeroText="Off" value={Number(val(ig, 'syncMinutes'))}
+                onChange={(v) => change(ig, 'syncMinutes', String(v))} onBad={(b) => flagCopy(ig, 'm', b)} />
+                {nightly && <div className="note nowrap">nightly at {String(sc.readHourUtc).padStart(2, '0')}:00 UTC until saved</div>}</td>
+              <td><EveryPicker key={'ih' + sc.fullHours} label="Item read: full sync every" zeroText="Off" value={Number(val(ig, 'fullHours'))}
+                onChange={(v) => change(ig, 'fullHours', String(v))} onBad={(b) => flagCopy(ig, 'h', b)} /></td>
+              <td className="nowrap">
+                {saveBtn}
+                <button className="btn sm" disabled={items.running} onClick={() => items.syncNow('incremental')}>Sync</button>
+                <button className="btn sm" disabled={items.running} onClick={() => items.syncNow('full')}>Full sync</button>
+              </td>
+            </tr>
+            {kids('items', areas.map((l) => [kindName(l.area), l.rows]))}
+            <tr className="parent">
+              {head('masters', 'Warehouses and vendors', 'read with the items', masters.length)}
+              <td className="num">{lines(sum(masters.map((m) => m[1])))}</td>
+              <td>{t(ms?.checkedUtc)}<div className="note">always whole</div></td>
+              <td>{next(msNext)}</td>
+              <td><EveryPicker key={'iw' + msEvery} label="Warehouses and vendors: sync every" minutes off zeroText="Off" value={Number(val(ig, 'mastersMinutes'))}
+                onChange={(v) => change(ig, 'mastersMinutes', String(v))} onBad={(b) => flagCopy(ig, 'w', b)} /></td>
+              <td className="note">always whole</td>
+              <td className="nowrap">{saveBtn}</td>
+            </tr>
+            {kids('masters', masters)}
           </>)
         })()}
         {list.map((c) => {

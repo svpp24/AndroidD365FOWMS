@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Data kept in the middleware: expandable groups</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"IBM Plex Sans","Segoe UI",sans-serif;background:#f4f4f4;color:#161616;font-size:14px}
+.top{height:48px;background:#161616;color:#fff;display:flex;align-items:center;gap:14px;padding:0 16px}
+.logo{width:28px;height:28px;background:#00203e;border-bottom:4px solid #00a5a4}
+.top b{font-weight:600}.top .sp{flex:1}.top .co{font-size:13px;color:#c6c6c6}
+main{padding:20px 32px 40px;max-width:1500px}
+.cap{font-size:13px;color:#525252}h1{font-weight:300;font-size:32px;margin:4px 0 18px}
+.card{background:#fff;margin-bottom:16px}.card header{padding:14px 18px;display:flex;gap:12px;align-items:baseline}.card h2{margin:0;font-weight:400;font-size:20px}
+.note{font-size:12px;color:#525252}
+table{width:100%;border-collapse:collapse}
+th{background:#e0e0e0;text-align:left;padding:10px 12px;font-weight:600;white-space:nowrap}
+td{padding:12px;border-bottom:1px solid #e0e0e0;vertical-align:top;white-space:nowrap}
+.num{text-align:right}
+tr.parent td:first-child{cursor:pointer}
+.tw{display:inline-flex;width:22px;height:22px;align-items:center;justify-content:center;margin-right:6px;color:#0f62fe;transition:transform .15s;font-size:12px}
+tr.parent.open .tw{transform:rotate(90deg)}
+.count{display:inline-block;margin-left:8px;font-size:12px;background:#e0e0e0;padding:1px 8px;border-radius:10px;color:#393939}
+tr.child td{background:#fafafa;padding-top:8px;padding-bottom:8px;border-bottom:1px solid #eee}
+tr.child td:first-child{padding-left:52px;position:relative}
+tr.child td:first-child:before{content:"";position:absolute;left:23px;top:0;bottom:0;border-left:1px solid #c6c6c6}
+tr.child td:first-child:after{content:"";position:absolute;left:23px;top:50%;width:18px;border-top:1px solid #c6c6c6}
+tr.child.last td:first-child:before{bottom:50%}
+tr.child[hidden]{display:none}
+.chips{display:flex;border:1px solid #8d8d8d;width:max-content;background:#fff}
+.chips button{border:0;border-right:1px solid #8d8d8d;background:#fff;height:32px;padding:0 10px;font:inherit;font-size:13px;cursor:pointer;color:#161616}
+.chips button:last-child{border-right:0}.chips button.on{background:#00203e;color:#fff}
+.say{font-size:12px;color:#525252;margin-top:4px}.say b{color:#161616}
+.btn{height:32px;padding:0 14px;border:1px solid #8d8d8d;background:#fff;font:inherit;font-size:13px;cursor:pointer;margin-right:6px}
+.btn.p{background:#ea6a12;border-color:#ea6a12;color:#fff}
+.tools{padding:8px 18px;display:flex;gap:8px}
+.link{background:none;border:0;color:#0f62fe;font:inherit;font-size:13px;cursor:pointer;padding:4px 0}
+.pad{padding:10px 18px 14px}
+</style></head><body>
+<div class="top"><div class="logo"></div><b>Inventory hub</b><span class="sp"></span><span class="co">BSP · admin</span></div>
+<main>
+  <div class="cap">BSP · devices</div>
+  <h1>Data sync</h1>
+  <div class="card">
+    <header><h2>Data kept in the middleware</h2><span class="note">times in your time zone</span></header>
+    <div class="tools"><button class="link" id="all">Expand all</button><span class="note">·</span><button class="link" id="none">Collapse all</button></div>
+    <table>
+      <thead><tr><th>List</th><th class="num">Lines</th><th>Last sync</th><th>Next sync</th><th>Sync every</th><th>Full sync every</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p class="note pad">Click a group to see the lists it reads. Sync adds and updates; full sync also removes what D365FO no longer has.</p>
+  </div>
+</main>
+<script>
+const MIN = [0, 15, 30, 60, 120, 360, 1440], FULL = [0, 12, 24, 72, 168]
+const chip = (m) => (m === 0 ? 'Off' : m % 1440 === 0 ? m / 1440 + 'd' : m % 60 === 0 ? m / 60 + 'h' : m + 'm')
+const words = (m) => { const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mi = m % 60
+  return [d && `${d} day${d > 1 ? 's' : ''}`, h && `${h} hour${h > 1 ? 's' : ''}`, mi && `${mi} minute${mi > 1 ? 's' : ''}`].filter(Boolean).join(' ') }
+const picker = (list, v, hours) => `<div class="chips">${list.map((x) => `<button class="${x === v ? 'on' : ''}">${chip(hours ? x * 60 : x)}</button>`).join('')}<button>Custom</button></div>`
+  + `<div class="say">${v === 0 ? 'Off' : `Every <b>${words(hours ? v * 60 : v)}</b>`}</div>`
+const acts = '<button class="btn">Sync</button><button class="btn">Full sync</button>'
+const groups = [
+  { id: 'items', name: 'Items and barcodes', note: 'item read', last: '02/12 23:00', lastFull: '02/12 16:47', next: 'Today 23:00', nextFull: '09/12 16:47',
+    every: picker(MIN, 1440) + '<div class="note">nightly at 21:00 UTC until saved</div>', full: picker(FULL, 168, true), open: true,
+    kids: [['Items', 80], ['Variants', 0], ['Barcodes', 80], ['Units and conversions', 80], ['Blocked', 0], ['Iteminfo', 80]] },
+  { id: 'masters', name: 'Warehouses and vendors', note: 'read with the items', last: 'Today 13:25', lastFull: null, next: 'Today 14:25', nextFull: null,
+    every: picker(MIN, 60), full: '<span class="note">always whole</span>',
+    kids: [['Item warehouses', null], ['Vendors', 330], ['Approved vendor rules', null], ['Return reasons and actions', null]] },
+]
+const singles = [['Workers', 'all companies', 749, 'Today 13:52', 'Today 14:47', 60, 24], ['Warehouses', '', 41, 'Today 13:52', 'Today 14:52', 60, 24],
+  ['Store names', '', 41, 'Today 13:52', 'Today 14:52', 60, 24], ['Locations', '', 1204, 'Today 13:40', 'Today 14:40', 60, 24]]
+const fmt = (n) => (n == null ? '—' : n.toLocaleString())
+let html = ''
+for (const g of groups) {
+  const total = g.kids.reduce((s, k) => s + (k[1] || 0), 0)
+  html += `<tr class="parent${g.open ? ' open' : ''}" data-g="${g.id}"><td><span class="tw">▶</span><b>${g.name}</b><span class="count">${g.kids.length} lists</span><div class="note" style="margin-left:28px">${g.note}</div></td>
+    <td class="num">${fmt(total)}</td>
+    <td>${g.last}<div class="note">${g.lastFull ? 'full ' + g.lastFull : 'always whole'}</div></td>
+    <td>${g.next}${g.nextFull ? `<div class="note">full ${g.nextFull}</div>` : ''}</td>
+    <td>${g.every}</td><td>${g.full}</td><td>${acts}</td></tr>`
+  g.kids.forEach(([n, r], i) => {
+    html += `<tr class="child${i === g.kids.length - 1 ? ' last' : ''}" data-of="${g.id}"${g.open ? '' : ' hidden'}><td>${n}</td><td class="num">${fmt(r)}</td>
+      <td colspan="5"></td></tr>`
+  })
+}
+for (const [n, note, r, last, next, m, h] of singles)
+  html += `<tr><td><span class="tw"></span><b>${n}</b>${note ? `<div class="note" style="margin-left:28px">${note}</div>` : ''}</td><td class="num">${fmt(r)}</td>
+    <td>${last}<div class="note">full Today 09:10</div></td><td>${next}<div class="note">full 04/12 09:10</div></td>
+    <td>${picker(MIN, m)}</td><td>${picker(FULL, h, true)}</td><td>${acts}</td></tr>`
+document.getElementById('rows').innerHTML = html
+const set = (id, open) => {
+  document.querySelector(`tr.parent[data-g="${id}"]`).classList.toggle('open', open)
+  document.querySelectorAll(`tr.child[data-of="${id}"]`).forEach((r) => (r.hidden = !open))
+}
+document.querySelectorAll('tr.parent td:first-child').forEach((td) => (td.onclick = () => { const tr = td.parentElement; set(tr.dataset.g, !tr.classList.contains('open')) }))
+document.getElementById('all').onclick = () => groups.forEach((g) => set(g.id, true))
+document.getElementById('none').onclick = () => groups.forEach((g) => set(g.id, false))
+</script>
+</body></html>
