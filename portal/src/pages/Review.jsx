@@ -103,7 +103,67 @@ export default function Review({ company, route, go, say, run }) {
             {bins.filter((b) => b.state === 'Deleted').map((b) => <tr key={b.binId} className="muted"><td /><td><s>{b.binId}</s></td><td colSpan="9">Deleted{b.deletedBy ? ` by ${b.deletedBy}` : ''}</td></tr>)}
             {!bins.length && <tr><td colSpan="9" className="empty">No bins.</td></tr>}
           </tbody></table></div></div>
+        {!c.location && <LocationsCard company={company} c={c} live={live} />}
       </>)
     }}</Loaded>
   </>)
+}
+
+/**
+ * "All locations" counts (user, 3 Dec 2026): where each bin was counted, and the store's
+ * locations nothing was counted in - those keep their D365FO on-hand. Sortable, like the bins.
+ */
+function LocationsCard({ company, c, live }) {
+  const store = useLoad(() => api.locations(company, c.store).catch(() => []), [company, c.store])
+  const [sort, setSort] = useState({ col: 'loc', dir: 1 })
+  const latest = (b) => (b.versions?.length ? b.versions[b.versions.length - 1] : null)
+  const where = (b) => (latest(b)?.location || b.location || '').trim()
+  const byLoc = new Map()
+  for (const l of store.data || []) byLoc.set(l.toUpperCase(), { loc: l, bins: [] })
+  for (const b of live) {
+    const l = where(b)
+    if (!l || !latest(b)) continue
+    const k = l.toUpperCase()
+    if (!byLoc.has(k)) byLoc.set(k, { loc: l, bins: [] })
+    byLoc.get(k).bins.push(b)
+  }
+  const rows = [...byLoc.values()].map((r) => ({
+    ...r,
+    count: r.bins.length,
+    names: r.bins.map((b) => b.binId).sort((x, y) => x.localeCompare(y, undefined, { numeric: true })).join(', '),
+    lines: r.bins.reduce((n, b) => n + (latest(b).empty ? 0 : latest(b).lineCount), 0),
+    qty: r.bins.reduce((n, b) => n + (latest(b).empty ? 0 : latest(b).quantity), 0),
+  }))
+  if (!rows.length) return null
+  const cols = { loc: (r) => r.loc, count: (r) => r.count, names: (r) => r.names || null, lines: (r) => r.lines, qty: (r) => r.qty, status: (r) => (r.count ? 'Counted' : 'No bins counted') }
+  const sorted = sortRows(rows, cols[sort.col] || cols.loc, sort.dir)
+  const none = rows.filter((r) => !r.count)
+  const Th = ({ col, className = '', children }) => (
+    <th className={`sortable ${className}`} onClick={() => setSort((s0) => ({ col, dir: s0.col === col ? -s0.dir : 1 }))}
+      aria-sort={sort.col === col ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none'}>
+      {children}{sort.col === col && <span className="sortmark">{sort.dir > 0 ? ' ▲' : ' ▼'}</span>}
+    </th>
+  )
+  const exportLocs = () => downloadXlsx(`${c.countId} locations`, 'Locations', [
+    ['Location', 'Bins counted', 'Bins', 'Lines', 'Qty', 'Status'],
+    ...sorted.map((r) => [r.loc, r.count, r.names, r.lines, r.qty, cols.status(r)]),
+  ])
+  return (
+    <div className="card"><header><h2>Locations</h2><span className="grow" />
+      <button className="btn" onClick={exportLocs}>Export to Excel</button></header>
+      <div className="scroll"><table><thead><tr><Th col="loc">Location</Th><Th col="count" className="num">Bins counted</Th><Th col="names">Bins</Th><Th col="lines" className="num">Lines</Th><Th col="qty" className="num">Qty</Th><Th col="status">Status</Th></tr></thead><tbody>
+        {sorted.map((r) => (
+          <tr key={r.loc} className={r.count ? '' : 'nobins'}>
+            <td className="iid">{r.loc}</td>
+            <td className="num">{r.count}</td>
+            <td className="iid">{r.names || '—'}</td>
+            <td className="num">{r.lines}</td>
+            <td className="num">{r.qty}</td>
+            <td>{r.count ? <span className="ltag lok">Counted</span> : <span className="ltag lwarn">No bins counted</span>}</td>
+          </tr>
+        ))}
+      </tbody></table></div>
+      {none.length > 0 && <p className="note pad">{none.map((r) => r.loc).join(', ')}: nothing was counted there, so {none.length === 1 ? 'its' : 'their'} D365 on-hand is not changed by this count.</p>}
+    </div>
+  )
 }

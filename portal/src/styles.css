@@ -483,3 +483,6 @@ button.link:hover{text-decoration:underline}
 .syncsteps{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted,#525252)}
 .syncsteps .done{color:var(--ink)}
 .syncsteps .on{color:var(--ink);font-weight:600}
+/* Review > Locations (All-locations counts) */
+.ltag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:12px;white-space:nowrap}.ltag.lok{background:#a7f0ba;color:#0e6027}.ltag.lwarn{background:#fcf4d6;color:#8e6a00}
+tr.nobins td{background:#fffbeb}

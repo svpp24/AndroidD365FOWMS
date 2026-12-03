@@ -222,6 +222,8 @@ object DemoBackend {
         val cycleBins = linkedMapOf("F1" to ("NotStarted" to 0), "F2" to ("NotStarted" to 0))
         /** Lines submitted per count|bin, for myLines. */
         val binLines = mutableMapOf<String, JsonArray>()
+        /** count|bin -> the location it was counted in. */
+        val binWhere = mutableMapOf<String, String>()
         val queue = mutableListOf<JsonObject>()
         val documents = mutableMapOf<String, JsonObject>()
         val feedback = mutableListOf<JsonObject>()
@@ -577,7 +579,8 @@ object DemoBackend {
             "listCounts" -> payload(listOf(count, cycleCount()))
             "getCount" -> if (cycle) payload(obj("Count" to cycleCount(), "Items" to items.map { it.id }, "Locations" to locations,
                 "BinList" to bins.map { (b, v) ->
-                    obj("BinId" to b, "Location" to "", "Description" to "", "State" to v.first, "ClaimedBy" to "", "RecountAskedBy" to "", "Versions" to v.second)
+                    obj("BinId" to b, "Location" to "", "Description" to "", "State" to v.first, "ClaimedBy" to "", "RecountAskedBy" to "", "Versions" to v.second,
+                        "CountedIn" to state.binWhere["DEMO-C-0002|$b"].orEmpty())
                 }))
             else payload(obj("Count" to count, "BinList" to bins.map { (b, v) ->
                 obj("BinId" to b, "Location" to "MAIN", "Description" to "", "State" to v.first, "ClaimedBy" to "",
@@ -595,6 +598,7 @@ object DemoBackend {
                 val v = bins[b] ?: return ok(obj("Success" to false, "ErrorCode" to "BIN_DELETED", "Message" to "Bin $b was removed from this count.", "PayloadJson" to ""))
                 bins[b] = (if (r.b("Empty")) "Empty" else "Counted") to v.second + 1
                 state.binLines[r.s("CountId").uppercase() + "|" + b] = JsonArray(parseArray(r.s("LinesJson")))
+                state.binWhere[r.s("CountId").uppercase() + "|" + b] = r.s("Location")
                 payload(obj("BinId" to b, "Version" to v.second + 1))
             }
             else -> payload(null)

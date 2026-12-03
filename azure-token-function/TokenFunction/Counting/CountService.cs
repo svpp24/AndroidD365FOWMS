@@ -359,7 +359,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
     /// can be; if it can't, the version is kept without it.
     /// </summary>
     public async Task<CountResult> SubmitBinAsync(string company, string countId, string binId, string submissionId, bool empty,
-        IReadOnlyList<CountLine> lines, string deviceId, Actor who, CancellationToken ct, string claimId = "")
+        IReadOnlyList<CountLine> lines, string deviceId, Actor who, CancellationToken ct, string claimId = "", string location = "")
     {
         if (string.IsNullOrWhiteSpace(submissionId)) return CountResult.No("INVALID_REQUEST", "SubmissionId is required.");
         if (!empty && lines.Count == 0) return CountResult.No("NO_LINES", "Nothing was counted. Count the items, or mark the bin empty.");
@@ -399,6 +399,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             {
                 Number = number, CountedBy = who.User, DeviceId = deviceId, SubmissionId = submissionId, Submitted = Now, Empty = empty,
                 LineCount = keep.Count, Quantity = keep.Sum(l => l.Quantity), IsRecount = recount,
+                Location = lines.Select(l => l.WMSLocationId.Trim()).FirstOrDefault(l => l.Length > 0) ?? (location.Trim().Length > 0 ? location.Trim() : b.Location),
             });
             var late = b.State == BinStates.Accepted || v.Header.JournalRequested;
             if (!late) b.State = empty ? BinStates.Empty : BinStates.Counted;

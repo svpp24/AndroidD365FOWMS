@@ -258,6 +258,8 @@ data class BinCountState(
     val open: String? = null,
     /** The location scanned (location step, user 1 Dec 2026): only its bins show. Blank until one is. */
     val location: String = "",
+    /** Bins waiting to be sent -> the location they were counted in. */
+    val waitingIn: Map<String, String> = emptyMap(),
 ) {
     private val bins: List<CountBin> get() = detail?.bins.orEmpty()
     fun localDone(b: CountBin): Boolean = b.binId.uppercase() in waiting
@@ -279,6 +281,14 @@ data class BinCountState(
     fun toCountIn(loc: String): Int = toCount.count { inLocation(it, loc) }
     val toCountHere: List<CountBin> get() = toCount.filter { inLocation(it) }
     val doneHere: List<CountBin> get() = done.filter { inLocation(it) }
+    /** "All locations" with the store's locations to choose from (the bins have none of their own). */
+    val storeMode: Boolean get() = !binsHaveLocations && detail?.count?.location.isNullOrBlank() && detail?.storeLocations.orEmpty().isNotEmpty()
+    /** Where a counted bin was counted: this device's copy waiting to be sent, else the middleware's. */
+    fun countedIn(b: CountBin): String = waitingIn[b.binId.uppercase()]?.takeIf { it.isNotBlank() } ?: b.countedIn
+    /** Every bin counted on an "All locations" count: the bins per location, a location with none says so. */
+    val locationSummary: List<Pair<String, List<CountBin>>> get() =
+        if (!storeMode || toCount.isNotEmpty()) emptyList()
+        else locations.map { l -> l to done.filter { countedIn(it).trim().equals(l, ignoreCase = true) } }
     /** Scan a location first: none scanned yet, or the scanned one is counted and others are not. */
     val needsLocation: Boolean get() = locations.isNotEmpty() && toCount.isNotEmpty() && (location.isBlank() || toCountHere.isEmpty())
 }
@@ -303,7 +313,8 @@ class BinCountViewModel @Inject constructor(
         viewModelScope.launch {
             repository.outbox.collect { list ->
                 _state.update { s ->
-                    s.copy(waiting = list.filter { it.countId.equals(countId, true) && it.refused.isEmpty() }.map { it.binId.uppercase() }.toSet())
+                    val mine = list.filter { it.countId.equals(countId, true) && it.refused.isEmpty() }
+                    s.copy(waiting = mine.map { it.binId.uppercase() }.toSet(), waitingIn = mine.associate { it.binId.uppercase() to it.location })
                 }
             }
         }
@@ -482,7 +493,21 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
                     )
                 }
             }
-            val counted = if (state.needsLocation) emptyList() else if (inLocation) state.doneHere else state.done
+            val summary = state.locationSummary
+            if (summary.isNotEmpty()) {
+                item(key = "loc-sum") { ListTaskBox("Locations", TaskIcons.Place) }
+                items(summary, key = { "sum-" + it.first.uppercase() }) { (loc, bins) ->
+                    FocusListRow(
+                        title = loc,
+                        titleIsCode = true,
+                        state = if (bins.isEmpty()) RowState.Open else RowState.Done,
+                        subtitle = bins.map { it.binId }.sortedWith(NaturalOrder).joinToString(" · ").ifEmpty { null },
+                        tag = if (bins.isEmpty()) "No bins" to com.d365fo.mobileops.presentation.common.focus.TagKind.Neutral
+                        else binsText(bins.size) to com.d365fo.mobileops.presentation.common.focus.TagKind.Ok,
+                    )
+                }
+            }
+            val counted = if (state.needsLocation || summary.isNotEmpty()) emptyList() else if (inLocation) state.doneHere else state.done
             if (counted.isNotEmpty()) {
                 item(key = "done-caption") { FocusCaption("Counted", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)) }
                 items(counted, key = { "done-" + it.binId }) { b ->

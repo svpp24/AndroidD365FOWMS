@@ -116,6 +116,8 @@ public sealed class BinVersion
     public int LineCount { get; set; }
     public decimal Quantity { get; set; }
     public bool IsRecount { get; set; }
+    /// <summary>Where the bin was counted: its lines' location (an "All locations" count: the one the worker chose).</summary>
+    public string Location { get; set; } = "";
     /// <summary>Lines whose quantity differs from D365FO on-hand (lines without on-hand not counted).</summary>
     public int VarianceLines { get; set; }
     /// <summary>On-hand and cost read from D365FO for every line (at review, all versions of a count in one call).</summary>

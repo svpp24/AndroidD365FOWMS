@@ -48,7 +48,7 @@ public sealed class CountBinApi(CountService counts, Push.PushService? push = nu
                 })).ToList()),
             "claimBin" => await counts.ClaimBinAsync(company, S("CountId"), S("BinId"), who, ct),
             "submitBin" => await Submit(company, S("CountId"), S("BinId"), S("SubmissionId"), S("Empty").Equals("true", StringComparison.OrdinalIgnoreCase),
-                S("LinesJson"), session.DeviceId, who, ct, S("ClaimId")),
+                S("LinesJson"), session.DeviceId, who, ct, S("ClaimId"), S("Location")),
             "saveProgress" => Lines(S("LinesJson"), out var progress) is { } bad ? bad
                 : await counts.SaveProgressAsync(company, S("CountId"), S("BinId"), S("ClaimId"), progress, session.DeviceId, who, ct),
             "releaseClaim" => await counts.ReleaseClaimAsync(company, S("CountId"), S("BinId"), S("ClaimId"), who, ct),
@@ -95,15 +95,16 @@ public sealed class CountBinApi(CountService counts, Push.PushService? push = nu
             BinList = v.Bins.Where(b => !b.IsDeleted).Select(b => new
             {
                 b.BinId, b.Location, b.Description, b.State, b.ClaimedBy, b.RecountAskedBy, Versions = b.Versions.Count,
+                CountedIn = b.Latest?.Location ?? "",
             }).ToList(),
         });
     }
 
     private async Task<CountResult> Submit(string company, string countId, string binId, string submissionId, bool empty, string linesJson,
-        string deviceId, Actor who, CancellationToken ct, string claimId)
+        string deviceId, Actor who, CancellationToken ct, string claimId, string location)
     {
         if (Lines(linesJson, out var lines) is { } bad) return bad;
-        return await counts.SubmitBinAsync(company, countId, binId, submissionId, empty, lines, deviceId, who, ct, claimId);
+        return await counts.SubmitBinAsync(company, countId, binId, submissionId, empty, lines, deviceId, who, ct, claimId, location);
     }
 
     /// <summary>LinesJson read; an answer only when it can't be.</summary>

@@ -552,7 +552,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         versions = b.Versions.Select(v => new
         {
             number = v.Number, countedBy = v.CountedBy, deviceId = v.DeviceId, submitted = v.Submitted, empty = v.Empty, lineCount = v.LineCount,
-            quantity = v.Quantity, isRecount = v.IsRecount, varianceLines = v.VarianceLines, value = v.Value, varianceValue = v.VarianceValue,
+            quantity = v.Quantity, isRecount = v.IsRecount, location = v.Location, varianceLines = v.VarianceLines, value = v.Value, varianceValue = v.VarianceValue,
         }).ToList(),
     };
 

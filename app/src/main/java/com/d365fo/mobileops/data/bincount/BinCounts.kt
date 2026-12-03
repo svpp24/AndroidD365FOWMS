@@ -104,6 +104,8 @@ data class BinCountRequestBody(
     @SerialName("FcmToken") val fcmToken: String = "",
     /** The app's package: the middleware picks the matching Firebase app id. */
     @SerialName("Package") val packageName: String = "",
+    /** Where the bin was counted (the location chosen on an "All locations" count); empty bins have no lines to say it. */
+    @SerialName("Location") val location: String = "",
 )
 
 /** pushConfig's answer. */
@@ -170,6 +172,8 @@ data class CountBin(
     @SerialName("ClaimedBy") val claimedBy: String = "",
     @SerialName("RecountAskedBy") val recountAskedBy: String = "",
     @SerialName("Versions") val versions: Int = 0,
+    /** The location its latest count was made in (blank before it is counted). */
+    @SerialName("CountedIn") val countedIn: String = "",
 ) {
     /** A bin the handheld may count now. */
     val open: Boolean get() = state == NOT_STARTED || state == COUNTING || state == RECOUNT
@@ -466,6 +470,7 @@ class BinCountRepository @Inject constructor(
                     binId = sub.binId, submissionId = sub.submissionId, empty = sub.empty,
                     linesJson = if (sub.empty) "" else json.encodeToString(ListSerializer(BinLineDto.serializer()), lines),
                     claimId = sub.claimId,
+                    location = sub.location,
                 ),
             )
             when (val r = errorMapper.safeCall { api.submitBin(request) }.payload<Unit>(null)) {
