@@ -37,10 +37,15 @@ export default function Journal({ company, route, go, run }) {
       // Counts written before the split (4 Dec 2026) have no parts: their one journal is shown as one.
       const parts = c.journals?.length ? c.journals : c.journalId ? [{ part: 1, journalId: c.journalId, posted: c.posted || null }] : []
       const many = parts.length > 1
+      // Deleted in D365FO (user, 4 Dec 2026: "add the journal not found message").
+      const lost = parts.filter((p) => p.missing && !p.posted)
       return (<>
         {q.error && <LoadError error={q.error} />}
         {posting?.reachable === false && <div className="err mb">D365FO is not reachable right now, so nothing can be posted from here. Journals still to write are tried again every minute. Reload to check again.</div>}
-        {c.state === 'JournalCreated' && <div className="ok mb">{many ? `${parts.length} journals created in D365FO.` : `Journal ${c.journalId} created in D365FO.`}</div>}
+        {lost.length > 0 && <div className="err mb"><b>{lost.length === 1 ? `Journal ${lost[0].journalId} is not in D365FO any more.` : `${lost.length} journals are not in D365FO any more: ${lost.map((p) => p.journalId).join(', ')}.`}</b> {lost.length === 1 ? "It was" : "They were"} deleted there, so nothing was posted from {lost.length === 1 ? "it" : "them"} and the on-hand did not change by {lost.length === 1 ? "it" : "them"}.
+          {' '}Write again makes a new journal from the counted lines; it is not posted until someone posts it.
+          {' '}<button className="btn" disabled={busy} onClick={() => setAsk({ title: 'Write the journal again?', text: `A new counting journal is made in D365FO from this count's lines, in place of ${lost.map((p) => p.journalId).join(', ')}. Nothing is posted.`, yes: 'Write again', no: 'Not now', danger: false, run: () => act(() => api.rewriteJournal(company, c.countId), 'Journal written again.') })}>Write again</button></div>}
+        {c.state === 'JournalCreated' && !lost.length && <div className="ok mb">{many ? `${parts.length} journals created in D365FO.` : `Journal ${c.journalId} created in D365FO.`}</div>}
         {c.state === 'JournalWaiting' && <div className="warn mb">{many ? `Writing to D365FO: ${parts.filter((p) => p.journalId).length} of ${parts.length} journals written. The rest follow in the background.` : 'Not in D365FO yet.'}{c.journalError ? ` D365FO said: ${c.journalError}` : ''}</div>}
         {c.postRequested && !posted && <div className="info mb">Posting: {parts.filter((p) => p.posted).length} of {parts.length} journals posted. The rest are posted in the background.</div>}
         {c.state !== 'JournalWaiting' && c.journalError && <div className="err mb">D365FO said: {c.journalError}</div>}
@@ -52,7 +57,7 @@ export default function Journal({ company, route, go, run }) {
           <span className="grow" />
           {!posted && written && <>
             <button className="btn" disabled={busy} onClick={() => act(() => api.hold(company, c.countId, !c.hold), c.hold ? 'Released for posting.' : 'On hold.')}>{c.hold ? 'Release' : 'Hold'}</button>
-            {canPost && <button className="btn p" disabled={busy || !allowed || c.hold} onClick={() => setAsk({ title: many ? `Post ${parts.length} journals?` : `Post journal ${c.journalId}?`, text: `D365FO posts ${many ? 'them' : 'it'} now and the on-hand changes by the variance.${many ? ' Large counts finish in the background.' : ''} This cannot be undone.`, yes: 'Post now', no: 'Not now', danger: false, run: () => act(() => api.post(company, c.countId), many ? 'Posted.' : `${c.journalId} posted.`) })}>Post now</button>}
+            {canPost && <button className="btn p" disabled={busy || !allowed || c.hold || lost.length > 0} onClick={() => setAsk({ title: many ? `Post ${parts.length} journals?` : `Post journal ${c.journalId}?`, text: `D365FO posts ${many ? 'them' : 'it'} now and the on-hand changes by the variance.${many ? ' Large counts finish in the background.' : ''} This cannot be undone.`, yes: 'Post now', no: 'Not now', danger: false, run: () => act(() => api.post(company, c.countId), many ? 'Posted.' : `${c.journalId} posted.`) })}>Post now</button>}
           </>}</header>
           {!posted && written && canPost && posting?.allowed === false && <div className="warn mb">Posting {posting.typeText} journals from the portal is off in D365FO (Inventory hub parameters). Post {c.journalId} in D365FO.</div>}
           {!posted && written && canPost && posting?.reachable !== false && (posting?.allowed === null || posting?.allowed === undefined) && <div className="warn mb">D365FO's Inventory hub parameters could not be read, so posting is not offered. Reload to try again.</div>}
@@ -115,6 +120,7 @@ function Journals({ c, parts }) {
   const written = parts.filter((p) => p.journalId).length
   const posted = parts.filter((p) => p.posted).length
   const failed = parts.filter((p) => !p.journalId && p.error).length
+  const gone = parts.filter((p) => p.missing && !p.posted).length
   const known = parts.some((p) => p.lines != null)
   const sent = parts.reduce((t, p) => t + (p.lines || 0), 0)
   const inD365 = parts.reduce((t, p) => t + (p.journalLines ?? 0), 0)
@@ -123,15 +129,15 @@ function Journals({ c, parts }) {
   const allPosted = posted === n
   // The latest time of a kind across the journals.
   const last = (k) => parts.map((p) => p[k]).filter(Boolean).sort().at(-1)
-  const state = (p) => p.posted ? ['Posted', 'green'] : p.journalId ? ['Written', 'teal'] : p.error ? ['Not written', 'red'] : c.journalWorking ? ['Writing', 'navy'] : ['Waiting', 'grey']
+  const state = (p) => p.posted ? ['Posted', 'green'] : p.missing ? ['Not in D365FO', 'red'] : p.journalId ? ['Written', 'teal'] : p.error ? ['Not written', 'red'] : c.journalWorking ? ['Writing', 'navy'] : ['Waiting', 'grey']
   return (<div className="card"><header><h2>Journals in D365FO</h2>
     <span className="note">{known ? `${sent.toLocaleString()} counted lines in ` : ''}{parts.length} journal{parts.length === 1 ? '' : 's'}{c.differencesOnly ? ', only lines with a difference sent' : ''}</span></header>
     <div className="pad">
       <div className="jsteps">
         <Step state="done" label="Accepted" note={known ? `${sent.toLocaleString()} counted lines` : '—'} />
-        <Step state={failed ? 'bad' : allWritten ? 'done' : 'now'} pct={(written / n) * 100}
+        <Step state={failed || gone ? 'bad' : allWritten ? 'done' : 'now'} pct={(written / n) * 100}
           label={allWritten ? `Written ${n} of ${n}` : `Writing ${written} of ${n}`}
-          note={allWritten ? [parts.some((p) => p.journalLines != null) && `${inD365.toLocaleString()} line${inD365 === 1 ? '' : 's'} in D365FO`, last('written') && when(last('written'))].filter(Boolean).join(' · ') || '—' : failed ? `${failed} not written yet` : `${n - written} journal${n - written === 1 ? '' : 's'} to go`} />
+          note={gone ? `${gone} not in D365FO any more` : allWritten ? [parts.some((p) => p.journalLines != null) && `${inD365.toLocaleString()} line${inD365 === 1 ? '' : 's'} in D365FO`, last('written') && when(last('written'))].filter(Boolean).join(' · ') || '—' : failed ? `${failed} not written yet` : `${n - written} journal${n - written === 1 ? '' : 's'} to go`} />
         <Step state={allPosted ? 'done' : c.postRequested ? 'now' : 'todo'} pct={(posted / n) * 100}
           label={allPosted ? `Posted ${n} of ${n}` : 'Posting'}
           note={allPosted ? (last('posted') ? when(last('posted')) : when(c.posted)) : c.postRequested ? `${posted} of ${n} posted` : c.hold ? 'On hold' : allWritten ? 'Not asked yet' : '—'} />

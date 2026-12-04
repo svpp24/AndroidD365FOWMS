@@ -874,6 +874,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             catch (Exception e) when (e is UnavailableException or ThrottledException) { error = "D365FO could not be reached."; }
             if (error.Length > 0)
             {
+                if (error.StartsWith(JournalNotFound, StringComparison.Ordinal)) p.Missing = true;
                 logger.LogWarning("{Event} count {Company}/{CountId}: journal {JournalId} not posted: {Error}", AlertEvents.PostingFailed, company, countId, p.JournalId, error);
                 await Log(company, countId, who, $"Posting {p.JournalId} failed: {error}", ct);
                 break;
@@ -891,6 +892,41 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         }, ct);
         if (error.Length > 0) return CountResult.No("POST_FAILED", error);
         return all ? CountResult.Ok() : CountResult.No("POSTING", $"{journals.Count(p => p.Posted is not null)} of {journals.Count} journals posted; the rest are posted in the background.");
+    }
+
+    /// <summary>D365FO's answer when a journal number is not a counting journal there (HSMobileOpsCountJournalService).</summary>
+    public const string JournalNotFound = "JOURNAL_NOT_FOUND";
+
+    /// <summary>
+    /// Write again (user, 4 Dec 2026): the count's journals D365FO no longer has get new ones from the counted lines;
+    /// journals still there or posted are kept. Nothing is posted here.
+    /// </summary>
+    public async Task<CountResult> RewriteMissingAsync(string company, string countId, Actor who, CancellationToken ct)
+    {
+        var h = await TakeAsync(company, countId, TimeSpan.FromMinutes(1), ct);
+        if (h is null)
+            return await store.GetCountAsync(company, StoreOf(countId), countId, ct) is null ? NotFound(countId)
+                : CountResult.No("JOURNAL_WRITING", "The journals are being written or posted. Try again in a minute.");
+        var missing = h.Journals.Where(p => p.Missing && p.Posted is null).ToList();
+        if (h.Posted is not null || h.Cancelled || missing.Count == 0)
+        {
+            await ReleaseAsync(h, _ => { }, ct);
+            return CountResult.No("NOTHING_MISSING", "D365FO has every journal of this count.");
+        }
+        var ids = string.Join(", ", missing.Select(p => p.JournalId));
+        var legacy = h.JournalPartSize <= 0;
+        await ReleaseAsync(h, x =>
+        {
+            if (legacy) x.Journals = [];   // a count written before parts: split again with today's settings
+            else foreach (var p in x.Journals.Where(p => p.Missing && p.Posted is null))
+                { p.JournalId = ""; p.Written = null; p.JournalLines = null; p.Error = ""; p.Missing = false; }
+            x.JournalId = "";
+            x.JournalError = "";
+            x.JournalRequested = true;
+            x.PostRequested = false;
+        }, ct);
+        await Log(company, countId, who, $"Write again asked: {ids} not in D365FO", ct);
+        return await WriteJournalAsync(company, countId, new Actor(who.User, who.Where), ct, RequestBudget);
     }
 
     public Task<CountResult> HoldAsync(string company, string countId, bool hold, Actor who, CancellationToken ct) =>
@@ -927,11 +963,26 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             try { status = await d365.StatusAsync(g.Key, company, ids, ct); }
             catch (Exception e) when (e is UnavailableException or ThrottledException) { continue; }
             var posted = status.Where(s => s.Posted).ToDictionary(s => s.JournalId, s => s.PostedAt ?? Now);
+            // Journals D365FO answered for and does not have: deleted there (user, 4 Dec 2026).
+            var gone = status.Where(s => !s.Exists).Select(s => s.JournalId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var there = status.Where(s => s.Exists).Select(s => s.JournalId).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var h in g)
             {
                 if (h.Journals.Count == 0) h.Journals = [new JournalPart { Part = 1, JournalId = h.JournalId }];
+                var lost = h.Journals.Where(p => p.Posted is null && !p.Missing && gone.Contains(p.JournalId)).ToList();
+                var back = h.Journals.Where(p => p.Missing && there.Contains(p.JournalId)).ToList();
+                foreach (var p in lost) p.Missing = true;
+                foreach (var p in back) p.Missing = false;
                 var seen = h.Journals.Where(p => p.Posted is null && posted.ContainsKey(p.JournalId)).ToList();
-                if (seen.Count == 0) continue;
+                if (seen.Count == 0)
+                {
+                    if (lost.Count + back.Count == 0) continue;
+                    try { await store.SaveCountAsync(h, ct); }
+                    catch (ConcurrencyException) { continue; }
+                    if (lost.Count > 0) await Log(company, h.CountId, timer, $"Not in D365FO any more: {string.Join(", ", lost.Select(p => p.JournalId))}", ct);
+                    done++;
+                    continue;
+                }
                 foreach (var p in seen) p.Posted = posted[p.JournalId];
                 if (h.Journals.All(p => p.Posted is not null)) { h.Posted = h.Journals.Max(p => p.Posted); h.PostRequested = false; }
                 try { await store.SaveCountAsync(h, ct); }

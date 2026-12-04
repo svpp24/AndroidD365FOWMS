@@ -310,6 +310,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 // Only users given "Can post journals" (Users page); D365FO's parameters decide the rest (CountService.PostAsync).
                 if (!c.Access.CanPost) return Fail(403, "NO_POST_RIGHT", "You can't post journals. Ask an admin for \"Can post journals\".");
                 return Result(await counts.PostAsync(c.Company, countId, c.Actor, ct), conflict: true);
+            case "rewrite-journal":
+                return Result(await counts.RewriteMissingAsync(c.Company, countId, c.Actor, ct), conflict: true);
             case "hold":
                 return Result(await counts.HoldAsync(c.Company, countId, Body()["hold"]?.GetValue<bool>() == true, c.Actor, ct));
         }
@@ -622,7 +624,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             countId = v.Header.CountId, company = v.Header.Company, store = v.Header.Store, type = v.Header.Type, description = v.Header.Description,
             location = v.Header.Location, due = v.Header.Due, created = v.Header.Created, createdBy = v.Header.CreatedBy, state = v.State,
             released = v.Header.Released, hold = v.Header.Hold, externalRef = v.Header.ExternalRef, requested = v.Header.Requested, itemCount = v.Header.ItemCount, categories = v.Header.Categories, journalId = v.Header.JournalId, journalError = v.Header.JournalError, posted = v.Header.Posted, postRequested = v.Header.PostRequested,
-            journals = v.Header.Journals.Select(j => new { part = j.Part, journalId = j.JournalId, lines = j.Lines, journalLines = j.JournalLines, error = j.Error, written = j.Written, posted = j.Posted }).ToList(),
+            journals = v.Header.Journals.Select(j => new { part = j.Part, journalId = j.JournalId, lines = j.Lines, journalLines = j.JournalLines, error = j.Error, written = j.Written, posted = j.Posted, missing = j.Missing }).ToList(),
             // Progress (user, 4 Dec 2026): someone is writing or posting the journals now, and whether only differences go to D365FO.
             journalWorking = v.Header.WorkingUntil is { } wu && wu > DateTimeOffset.UtcNow, differencesOnly = v.Header.JournalDifferencesOnly,
             binCounts = new

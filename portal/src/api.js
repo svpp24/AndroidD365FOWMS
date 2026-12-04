@@ -79,6 +79,7 @@ export const api = {
   // Items by location one page at a time (4 Dec 2026): page, size, filter, q, loc ('~' = no location), sort, dir; all=1 for Excel.
   locationItems: (company, id, query) => call('GET', `${cp(id)}/location-items`, { company, query }),
   post: (company, id) => call('POST', `${cp(id)}/post`, { company }),
+  rewriteJournal: (company, id) => call('POST', `${cp(id)}/rewrite-journal`, { company }),
   hold: (company, id, hold) => call('POST', `${cp(id)}/hold`, { company, body: { hold } }),
   log: (company) => call('GET', '/log', { company }),
 

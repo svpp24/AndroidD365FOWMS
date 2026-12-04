@@ -54,11 +54,15 @@ internal sealed class FakeD365Counting : ID365Counting
     }
     public string? FailReference { get; set; }
     public int Calls;
+    /// <summary>Journals deleted in D365FO.</summary>
+    public HashSet<string> Deleted { get; } = [];
+    public void Delete(string journalId) { lock (Written) Written.RemoveAll(w => w.JournalId == journalId); Deleted.Add(journalId); }
 
 
     public Task<string> PostAsync(string resource, string company, string journalId, CancellationToken ct, string countType = "")
     {
         if (Down) throw new UnavailableException("down");
+        if (Deleted.Contains(journalId)) return Task.FromResult($"JOURNAL_NOT_FOUND: {journalId} is not a counting journal in {company}.");
         // D365FO checks Allow posting itself too.
         if (Parameters.FirstOrDefault(p => p.CountType == countType) is { AllowPosting: false }) return Task.FromResult("POSTING_NOT_ALLOWED: off in Inventory hub parameters");
         Posted.Add(journalId);
@@ -66,7 +70,7 @@ internal sealed class FakeD365Counting : ID365Counting
     }
 
     public Task<IReadOnlyList<JournalStatus>> StatusAsync(string resource, string company, IReadOnlyList<string> ids, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<JournalStatus>>(ids.Select(i => new JournalStatus(i, true, Posted.Contains(i), null, 1)).ToList());
+        Task.FromResult<IReadOnlyList<JournalStatus>>(ids.Select(i => new JournalStatus(i, !Deleted.Contains(i), Posted.Contains(i), null, 1)).ToList());
 }
 
 public class CountTests
@@ -503,5 +507,42 @@ public class CountTests
         Assert.True(cached.Reached && cached.Row!.AllowPosting);
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3));
         Assert.True((await svc.ParametersAsync(D365, Co, default))![0].AllowPosting);                      // cached rows still served
+    }
+
+    [Fact]
+    public async Task A_journal_deleted_in_D365FO_is_marked_missing_and_written_again()
+    {
+        var (svc, d365, store) = New();
+        var id = await Released(svc, "F01");
+        await svc.SubmitBinAsync(Co, id, "F01", "s1", false, [L("40115", 3)], "d1", Worker(), default);
+        await svc.AcceptAllAsync(Co, id, Sup, default);
+        await svc.CreateJournalAsync(Co, id, Sup, default);
+        var first = (await svc.ViewAsync(Co, id, default))!.Header.JournalId;
+        d365.Delete(first);
+        Assert.Equal("NOTHING_MISSING", (await svc.RewriteMissingAsync(Co, id, Sup, default)).ErrorCode);   // not known missing yet
+        await svc.SweepAsync(Co, default);                                                                   // the timer notices
+        Assert.True((await svc.ViewAsync(Co, id, default))!.Header.Journals.Single().Missing);
+        Assert.Equal("POST_FAILED", (await svc.PostAsync(Co, id, Sup, default)).ErrorCode);
+        Assert.Empty(d365.Posted);
+        Assert.True((await svc.RewriteMissingAsync(Co, id, Sup, default)).Success);
+        var h = (await svc.ViewAsync(Co, id, default))!.Header;
+        Assert.NotEqual(first, h.JournalId);
+        Assert.False(h.Journals.Single().Missing);
+        Assert.Empty(d365.Posted);                                                                           // writing again never posts
+        Assert.True((await svc.PostAsync(Co, id, Sup, default)).Success);
+        Assert.Equal(h.JournalId, d365.Posted.Single());
+    }
+
+    [Fact]
+    public async Task Posting_a_deleted_journal_marks_it_missing()
+    {
+        var (svc, d365, _) = New();
+        var id = await Released(svc, "F01");
+        await svc.SubmitBinAsync(Co, id, "F01", "s1", false, [L("40115", 3)], "d1", Worker(), default);
+        await svc.AcceptAllAsync(Co, id, Sup, default);
+        await svc.CreateJournalAsync(Co, id, Sup, default);
+        d365.Delete((await svc.ViewAsync(Co, id, default))!.Header.JournalId);
+        Assert.Equal("POST_FAILED", (await svc.PostAsync(Co, id, Sup, default)).ErrorCode);
+        Assert.True((await svc.ViewAsync(Co, id, default))!.Header.Journals.Single().Missing);
     }
 }

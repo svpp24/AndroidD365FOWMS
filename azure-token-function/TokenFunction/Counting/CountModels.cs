@@ -88,6 +88,8 @@ public sealed class JournalPart
     public string Error { get; set; } = "";
     public DateTimeOffset? Written { get; set; }
     public DateTimeOffset? Posted { get; set; }
+    /// <summary>D365FO says the journal is not there (deleted in D365FO; user, 4 Dec 2026: "add the journal not found message").</summary>
+    public bool Missing { get; set; }
 }
 
 public sealed class OverlapDecision
