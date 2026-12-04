@@ -1,7 +1,6 @@
 import { PageHead } from '../components.jsx'
 import { CleanupPage, CountingSettings, PageSize } from './Admin.jsx'
 import { HandheldDataCard, MiddlewareScheduleCard } from './Operations.jsx'
-import { MenusPage } from './Menus.jsx'
 import { WebhooksPage } from './Webhooks.jsx'
 
 /**
@@ -14,12 +13,11 @@ const TABS = [
   ['middleware', 'Middleware sync', 'How often the middleware reads each list from D365FO'],
   ['handheld', 'Handheld data', 'What the handhelds keep, and how often they sync'],
   ['cleanup', 'Clean-up', 'How long each kind of record is kept'],
-  ['menus', 'Menus and switches', 'Handheld menus and module switches'],
   ['webhooks', 'Webhooks', ''],
 ]
 
 /** The pages that were in the menu before Settings: their old links open the tab. */
-export const LEGACY_SETTINGS = { setup: 'counting', cleanup: 'cleanup', menus: 'menus', webhooks: 'webhooks' }
+export const LEGACY_SETTINGS = { setup: 'counting', cleanup: 'cleanup', webhooks: 'webhooks' }
 
 export function SettingsPage(ctx) {
   const { company, route, go } = ctx
@@ -39,7 +37,6 @@ export function SettingsPage(ctx) {
       {tab === 'middleware' && <MiddlewareScheduleCard {...ctx} />}
       {tab === 'handheld' && <HandheldDataCard {...ctx} emptyText="The middleware has no handheld data settings for this company yet." />}
       {tab === 'cleanup' && <CleanupPage {...ctx} embedded />}
-      {tab === 'menus' && <MenusPage {...ctx} embedded />}
       {tab === 'webhooks' && <WebhooksPage {...ctx} embedded />}
     </div>
   </>)

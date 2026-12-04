@@ -10,11 +10,11 @@ const order = (m) => { const i = Object.keys(MODULES).indexOf(m); return i < 0 ?
 const inAppOrder = (list) => [...list].sort((a, b) => order(a.module) - order(b.module))
 const renumber = (lines) => lines.map((l, i) => ({ ...l, lineNum: i + 1 }))
 
-export function MenusPage({ company, run, embedded }) {
+export function MenusPage({ company, run }) {
   const menus = useLoad(() => api.menus(company), [company])
   const switches = useLoad(() => api.switches(company), [company])
   return (<>
-    {!embedded && <PageHead caption={`${company} · people`} title="Menus and switches" />}
+    <PageHead caption={`${company} · people`} title="Menus and switches" />
     <div className="split even">
       <Loaded q={switches}>{(list) => <SwitchesCard key={JSON.stringify(list)} company={company} run={run} initial={inAppOrder(list)} reload={switches.reload} />}</Loaded>
       <Loaded q={menus}>{(list) => <MenusCard company={company} run={run} menus={list} reload={menus.reload} />}</Loaded>
