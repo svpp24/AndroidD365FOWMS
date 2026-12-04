@@ -170,7 +170,7 @@ class HSMobileOpsCountJournalWriter
         journalTrans.InventOnHand = inventSum.RecId ? inventSum.PhysicalInvent : 0;
         journalTrans.Counted      = _qty;
         journalTrans.Qty          = _qty - journalTrans.InventOnHand;
-        journalTrans.insert();
+        HSMobileOpsCountJournalWriter::insertLine(journalTrans, null);
     }
 ]]></Source>
 			</Method>
@@ -223,7 +223,7 @@ class HSMobileOpsCountJournalWriter
     /// [lines written, last line number].
     /// </summary>
     public static container writeTotal(InventJournalTable _journal, HSMobileOpsCountStockTmp _key, InventLocationId _store,
-        InventQty _total, Set _ownBatches, LineNum _lineNum, Map _cache = null)
+        InventQty _total, Set _ownBatches, LineNum _lineNum, Map _cache = null, Map _templates = null)
     {
         List               spread;
         InventJournalTrans journalTrans;
@@ -233,7 +233,7 @@ class HSMobileOpsCountJournalWriter
 
         if (_cache != null)
         {
-            [handled, written, lineNum] = HSMobileOpsCountJournalWriter::writeFast(_journal, _key, _store, _total, lineNum, _cache);
+            [handled, written, lineNum] = HSMobileOpsCountJournalWriter::writeFast(_journal, _key, _store, _total, lineNum, _cache, _templates);
             if (handled)
             {
                 return [written, lineNum];
@@ -375,7 +375,7 @@ class HSMobileOpsCountJournalWriter
                 journalTrans.InventOnHand = onHand;
                 journalTrans.Counted      = share;
                 journalTrans.Qty          = share - onHand;
-                journalTrans.insert();
+                HSMobileOpsCountJournalWriter::insertLine(journalTrans, null);
             }
             written++;
         }
@@ -517,13 +517,14 @@ class HSMobileOpsCountJournalWriter
     /// writeTotal's own path.
     /// </summary>
     public static container writeFast(InventJournalTable _journal, HSMobileOpsCountStockTmp _key, InventLocationId _store,
-        InventQty _total, LineNum _lineNum, Map _cache)
+        InventQty _total, LineNum _lineNum, Map _cache, Map _templates = null)
     {
         InventSum          inventSum;
         InventDim          inventDim;
         InventJournalTrans journalTrans;
         LineNum            lineNum = _lineNum;
         str                lineKey;
+        int64              t0 = System.Diagnostics.Stopwatch::GetTimestamp();
         boolean            plain = HSMobileOpsCountJournalWriter::plainItem(_key, _cache);
 
         InventDimId        foundDimId;
@@ -561,6 +562,7 @@ class HSMobileOpsCountJournalWriter
                 break;
             }
         }
+        t0 = HSMobileOpsCountJournalWriter::lap(_cache, 'read', t0);
         if (!plain && !(foundDimId && foundOnHand > 0))
         {
             return [false, 0, lineNum];
@@ -568,6 +570,12 @@ class HSMobileOpsCountJournalWriter
         if (!foundDimId)
         {
             foundDimId = HSMobileOpsCountJournalWriter::newLineDim(_key, _store).inventDimId;
+        }
+        if (_cache.exists('DIFF') && !_cache.exists('SLOW') && _total == (found ? foundOnHand : 0)
+            && !_cache.exists('L|' + strUpr(_key.ItemId) + '|' + foundDimId))
+        {
+            // Differences only (portal Count setup): counted as D365FO holds it - no line.
+            return [true, 0, lineNum];
         }
         lineKey = 'L|' + strUpr(_key.ItemId) + '|' + foundDimId;
         if (_cache.exists(lineKey))
@@ -591,22 +599,133 @@ class HSMobileOpsCountJournalWriter
             return [true, 1, lineNum];
         }
         lineNum++;
-        journalTrans.clear();
-        journalTrans.initValue();
-        journalTrans.initFromInventJournalTable(_journal);
+        journalTrans.data(HSMobileOpsCountJournalWriter::lineTemplate(_journal, _key.ItemId, _templates));
         journalTrans.LineNum      = lineNum;
         journalTrans.TransDate    = DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
-        journalTrans.ItemId       = _key.ItemId;
-        journalTrans.initFromInventTable(InventTable::find(_key.ItemId));
         journalTrans.InventDimId  = foundDimId;
         journalTrans.InventOnHand = found ? foundOnHand : 0;
         journalTrans.Counted      = _total;
         journalTrans.Qty          = _total - journalTrans.InventOnHand;
-        journalTrans.insert();
+        t0 = HSMobileOpsCountJournalWriter::lap(_cache, 'init', t0);
+        HSMobileOpsCountJournalWriter::insertLine(journalTrans, _cache);
         _cache.insert(lineKey, journalTrans.RecId);
         return [true, 1, lineNum];
     }
 
+]]></Source>
+			</Method>
+			<Method>
+				<Name>insertLine</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Inserts a counting journal line with D365FO's own insert, after the counting check
+    /// (checkNotCounted). Keeps the expected inventory transaction insert makes: without it (insert(true),
+    /// tested 4 Dec 2026) posting refuses - "Cannot receive quantity 2.00 because inventory transactions
+    /// with status Ordered, Arrived or Registered are insufficient".
+    /// </summary>
+    public static void insertLine(InventJournalTrans _journalTrans, Map _cache)
+    {
+        int64 t0 = System.Diagnostics.Stopwatch::GetTimestamp();
+        HSMobileOpsCountJournalWriter::checkNotCounted(_journalTrans, _cache);
+        t0 = HSMobileOpsCountJournalWriter::lap(_cache, 'check', t0);
+        _journalTrans.insert();
+        HSMobileOpsCountJournalWriter::lap(_cache, 'insert', t0);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>lap</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// Profiling (4 Dec 2026; a writeJournal Reference starting 'profile-' switches it on): adds the time since _from to _cache's 'T|' + _name when
+    /// _cache holds 'PROF'; answers now.
+    /// </summary>
+    public static int64 lap(Map _cache, str _name, int64 _from)
+    {
+        int64 now = System.Diagnostics.Stopwatch::GetTimestamp();
+        str   key = 'T|' + _name;
+
+        if (_cache != null && _cache.exists('PROF'))
+        {
+            _cache.insert(key, (_cache.exists(key) ? _cache.lookup(key) : 0) + (now - _from));
+        }
+        return now;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkNotCounted</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// D365FO's counting check (InventJournalTrans.validateWrite, which insert skips): stock already
+    /// being counted in another open counting journal can't be counted again - throws, naming that
+    /// journal (4 Dec 2026: the hub had written the same items into many open journals). Checked once
+    /// per item and counting dimension when _cache is given.
+    /// </summary>
+    public static void checkNotCounted(InventJournalTrans _journalTrans, Map _cache)
+    {
+        InventItemLocation               itemLocation = InventItemLocation::find(_journalTrans.ItemId, _journalTrans.InventDimId);
+        InventItemLocationCountingStatus status;
+        str                              key;
+
+        if (!itemLocation.RecId)
+        {
+            return;
+        }
+        key = 'C|' + strUpr(_journalTrans.ItemId) + '|' + itemLocation.InventDimId;
+        if (_cache != null && _cache.exists(key))
+        {
+            return;
+        }
+        select firstonly CountingJournalId from status
+            where status.ItemId            == _journalTrans.ItemId
+               && status.InventDimId       == itemLocation.InventDimId
+               && status.CountingStarted   == NoYes::Yes
+               && status.CountingJournalId != _journalTrans.JournalId;
+        if (status.CountingJournalId)
+        {
+            throw error(strFmt('Item %1 is already being counted in counting journal %2. Post or delete that journal first, then create this journal again.',
+                _journalTrans.ItemId, status.CountingJournalId));
+        }
+        if (_cache != null)
+        {
+            _cache.insert(key, 1);
+        }
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>lineTemplate</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// A new line of _journal for _itemId as D365FO sets it up (initValue, initFromInventJournalTable,
+    /// initFromInventTable) - made once per item and kept in _templates (item -> line), 4 Dec 2026: the
+    /// set-up took 19 ms of each line's 71. initFromInventTable reads nothing of the line but its item
+    /// and journal (the cost price is read before the line has its dimension), so a copy is the same line.
+    /// </summary>
+    public static InventJournalTrans lineTemplate(InventJournalTable _journal, ItemId _itemId, Map _templates)
+    {
+        InventJournalTrans template;
+        InventJournalTrans copy;
+        str                key = strUpr(_itemId);
+
+        if (_templates != null && _templates.exists(key))
+        {
+            copy.data(_templates.lookup(key));
+            return copy;
+        }
+        template.clear();
+        template.initValue();
+        template.initFromInventJournalTable(_journal);
+        template.ItemId = _itemId;
+        template.initFromInventTable(InventTable::find(_itemId));
+        if (_templates != null)
+        {
+            copy.data(template);
+            _templates.insert(key, copy);
+        }
+        return template;
+    }
 ]]></Source>
 			</Method>
 			<Method>

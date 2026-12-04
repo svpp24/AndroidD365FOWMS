@@ -142,7 +142,8 @@ class HSMobileOpsCountJournalService
     /// an unposted counting journal of the store (JOURNAL_NOT_FOUND, JOURNAL_POSTED) - with all its
     /// lines replaced, so a retry is safe. LinesJson: [{ItemId, ConfigId, InventSizeId,
     /// InventColorId, InventStyleId, InventBatchId, InventSerialId, WMSLocationId, Counted}]; the
-    /// same stock twice is added together. Every item must exist, and every location in the store
+    /// same stock twice is added together. DifferencesOnly: stock counted exactly as D365FO holds it
+    /// gets no line. Stock already counted in another open counting journal: WRITE_FAILED naming it. Every item must exist, and every location in the store
     /// (UNKNOWN_ITEMS, nothing written). One transaction: all lines or none. Answers JournalId and
     /// LineCount (the journal's lines).
     /// </summary>
@@ -161,7 +162,10 @@ class HSMobileOpsCountJournalService
         ListEnumerator                  keyEnumerator;
         Set                             ownBatches = new Set(Types::String);
         Map                             writeCache = new Map(Types::String, Types::Int64);
+        Map                             lineTemplates = new Map(Types::String, Types::Record);
         Set                             knownLocations = new Set(Types::String);
+        int64                           profileFrom;
+        str                             profile;
         container                       values;
         InventLocationId                store;
         InventJournalId                 journalId;
@@ -340,12 +344,22 @@ class HSMobileOpsCountJournalService
                     journalTable = HSMobileOpsCountJournalService::newJournal(store, reference, journalNameId);
                 }
 
+                if (_request.parmDifferencesOnly())
+                {
+                    writeCache.insert('DIFF', 1);
+                }
+                if (strStartsWith(reference, 'profile-'))
+                {
+                    writeCache.insert('PROF', 1);
+                    writeCache.insert('T|all', 0);
+                    profileFrom = System.Diagnostics.Stopwatch::GetTimestamp();
+                }
                 keyEnumerator = keyOrder.getEnumerator();
                 while (keyEnumerator.moveNext())
                 {
                     stockKey = keyEnumerator.current();
                     [linesWritten, lineNum] = HSMobileOpsCountJournalWriter::writeTotal(journalTable,
-                        HSMobileOpsCountJournalService::keyOf(stocks.lookup(stockKey)), store, totals.lookup(stockKey), ownBatches, lineNum, writeCache);
+                        HSMobileOpsCountJournalService::keyOf(stocks.lookup(stockKey)), store, totals.lookup(stockKey), ownBatches, lineNum, writeCache, lineTemplates);
                 }
 
                 select count(RecId) from journalTrans where journalTrans.JournalId == journalTable.JournalId;
@@ -354,6 +368,11 @@ class HSMobileOpsCountJournalService
                 journalTable.NumOfLines = int642int(journalTrans.RecId);
                 journalTable.update();
                 ttscommit;
+                if (writeCache.exists('PROF'))
+                {
+                    HSMobileOpsCountJournalWriter::lap(writeCache, 'all', profileFrom);
+                    profile = HSMobileOpsCountJournalService::profileText(writeCache);
+                }
             }
             catch (Exception::Error)
             {
@@ -367,7 +386,7 @@ class HSMobileOpsCountJournalService
             }
             response.parmJournalId(journalTable.JournalId);
             response.parmLineCount(journalTable.NumOfLines);
-            response.parmMessage(strFmt('%1 line(s) in counting journal %2.', journalTable.NumOfLines, journalTable.JournalId));
+            response.parmMessage(strFmt('%1 line(s) in counting journal %2.%3', journalTable.NumOfLines, journalTable.JournalId, profile));
         }
         response.parmSuccess(true);
         return response;
@@ -614,6 +633,27 @@ class HSMobileOpsCountJournalService
         journalTable.Description      = HSMobileOpsCountJournalService::description(_reference);
         journalTable.insert();
         return journalTable;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>profileText</Name>
+				<Source><![CDATA[
+    /// <summary>Profiling (4 Dec 2026; Reference 'profile-...'): the 'T|' timings of _cache as " name ms" pairs.</summary>
+    private static str profileText(Map _cache)
+    {
+        MapEnumerator e = _cache.getEnumerator();
+        real          perMs = System.Diagnostics.Stopwatch::Frequency / 1000;
+        str           text;
+
+        while (e.moveNext())
+        {
+            if (strStartsWith(e.currentKey(), 'T|'))
+            {
+                text += strFmt(' %1=%2ms', subStr(e.currentKey(), 3, 50), round(e.currentValue() / perMs, 1));
+            }
+        }
+        return text;
     }
 ]]></Source>
 			</Method>

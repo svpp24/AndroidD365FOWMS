@@ -8,7 +8,8 @@
 /// the store (InventLocationId) and StockKeysJson; writeJournal: InventLocationId, JournalId (blank
 /// = a new journal), Reference (the inventory hub's count) and LinesJson; postJournal: JournalId;
 /// journalStatus: JournalIdsJson. CountType (Hazard, WallToWall, Cycle; blank = Hazard) picks writeJournal's
-/// journal name and postJournal's Allow posting in HSMobileOpsCountParameters.
+/// journal name and postJournal's Allow posting in HSMobileOpsCountParameters. DifferencesOnly (writeJournal):
+/// only stock whose count differs from D365FO's on-hand gets a line (portal Count setup, 4 Dec 2026).
 /// </summary>
 [DataContractAttribute]
 class HSMobileOpsCountJournalRequest
@@ -22,6 +23,7 @@ class HSMobileOpsCountJournalRequest
     str journalIdsJson;
     str callerJson;
     str countType;
+    boolean differencesOnly;
 }
 ]]></Declaration>
 		<Methods>
@@ -118,6 +120,18 @@ class HSMobileOpsCountJournalRequest
     {
         countType = _value;
         return countType;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmDifferencesOnly</Name>
+				<Source><![CDATA[
+
+    [DataMemberAttribute('DifferencesOnly')]
+    public boolean parmDifferencesOnly(boolean _value = differencesOnly)
+    {
+        differencesOnly = _value;
+        return differencesOnly;
     }
 ]]></Source>
 			</Method>
