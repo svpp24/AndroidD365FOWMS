@@ -169,7 +169,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             // one call; nothing is asked once they are read (user, 1 Dec 2026: fewer calls).
             var onHandRead = false;
             if (view.State is CountStates.Review or CountStates.Recounts or CountStates.Accepted
-                && (op == "" && p.Length == 2 || op is "journal-lines" or "latest-lines" || op == "bins" && At(4) == "versions")
+                && (op == "" && p.Length == 2 || op is "journal-lines" or "latest-lines" or "location-items" || op == "bins" && At(4) == "versions")
                 && await OnHandForReviewAsync(c.Company, countId, ct) > 0)
             {
                 view = (await counts.ViewAsync(c.Company, countId, ct))!;
@@ -186,6 +186,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                     {
                         count = Summary(view), bins = view.Bins.Select(BinJson).ToList(),
                         maxRecounts = await counts.MaxRecountsAsync(c.Company, ct),
+                        // Lines per page (Settings › General): the bin page and Items by location start with it.
+                        pageSize = await counts.PageSizeAsync(c.Company, ct),
                         posting = new
                         {
                             canPost = c.Access.CanPost, allowed = parameter?.AllowPosting, journalNameId = parameter?.JournalNameId ?? "",
@@ -208,6 +210,20 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                     var got = new System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<CountLine>>();
                     await CountService.Each(want, async (k, t) => got[k.BinId] = await store.GetLinesAsync(c.Company, countId, k.BinId, k.Number, t), ct);
                     return Ok(want.ToDictionary(k => k.BinId, k => got[k.BinId]));
+                }
+                case "location-items":
+                {
+                    // Items by location one page at a time (user, 4 Dec 2026): ?page, size, filter (all/over/short/multi), q,
+                    // loc (one location's items; "~" = no location), sort, dir. ?all=1: every row that passes, for Excel.
+                    var rows = await LocationRowsAsync(c.Company, countId, view, onHandRead, ct);
+                    var live = LocationItems.LiveBins(view.Bins);
+                    var defaultSize = await counts.PageSizeAsync(c.Company, ct);
+                    var all = req.Query.GetValueOrDefault("all") == "1";
+                    var size = all ? Math.Max(1, rows.Count) : JournalLines.ClampSize(int.TryParse(req.Query.GetValueOrDefault("size"), out var sz) ? sz : null, defaultSize);
+                    return Ok(LocationItems.Page(rows, live, req.Query.GetValueOrDefault("filter"), req.Query.GetValueOrDefault("q"),
+                        req.Query.GetValueOrDefault("loc") is { Length: > 0 } loc ? (loc == "~" ? "" : loc) : null, req.Query.GetValueOrDefault("sort"),
+                        req.Query.GetValueOrDefault("dir") == "-1" ? -1 : 1, all ? 1 : int.TryParse(req.Query.GetValueOrDefault("page"), out var pg) ? pg : 1,
+                        size, defaultSize));
                 }
                 case "item-names":
                 {
@@ -654,6 +670,30 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
     }
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Sig, DateTimeOffset At, List<JournalLineRow> Rows)> RowCache = new();
+
+    /// <summary>Items by location's rows - the latest round of every live bin, with item names - kept a minute per count and bin state.</summary>
+    private async Task<List<LocationItemRow>> LocationRowsAsync(string company, string countId, CountView view, bool fresh, CancellationToken ct)
+    {
+        var key = $"{company}|{countId}";
+        var sig = string.Join(",", view.Bins.Select(b => b.BinId + ":" + b.ETag));
+        if (!fresh && LocCache.TryGetValue(key, out var hit) && hit.Sig == sig && DateTimeOffset.UtcNow - hit.At < RowCacheFor) return hit.Rows;
+        var live = LocationItems.LiveBins(view.Bins);
+        var want = live.Where(b => b.Latest is { Empty: false }).ToList();
+        var got = new System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<CountLine>>();
+        await CountService.Each(want, async (b, t) => got[b.BinId] = await store.GetLinesAsync(company, countId, b.BinId, b.Latest!.Number, t), ct);
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (catalog is not null && !got.IsEmpty)
+        {
+            var ids = got.Values.SelectMany(l => l).Select(l => l.ItemId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var i in await catalog.ItemsAsync(view.Header.Resource, company, view.Header.Store, ct) ?? [])
+                if (ids.Contains(i.ItemId) && !names.ContainsKey(i.ItemId)) names[i.ItemId] = i.Name ?? "";
+        }
+        var rows = LocationItems.Build(want.Select(b => (b, got[b.BinId])), names);
+        LocCache[key] = (sig, DateTimeOffset.UtcNow, rows);
+        return rows;
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Sig, DateTimeOffset At, List<LocationItemRow> Rows)> LocCache = new();
     private static readonly TimeSpan RowCacheFor = TimeSpan.FromMinutes(1);
 
     private static PortalAnswer Ok(object payload) =>

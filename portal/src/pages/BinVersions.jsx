@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api.js'
-import { Loaded, LocTag, LogTable, Pill, RecountsUsed, Round, VarianceTag, roundName } from '../components.jsx'
+import { Loaded, LocTag, LogTable, Pager, Pill, RecountsUsed, Round, VarianceTag, roundName } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { REVIEW_BIN_STATE, when, money, downloadXlsx } from '../labels.js'
 
@@ -16,21 +16,24 @@ export default function BinVersions({ company, route, go, run }) {
   // Grid sorting (user, 3 Dec 2026): any column, click again to reverse; blanks always last.
   const [sort, setSort] = useState({ col: 'item', dir: 1 })
   const [onlyVariance, setOnlyVariance] = useState(false)
+  // Lines per page (user, 4 Dec 2026): one bin's rounds are loaded whole; the grid shows a page at a time.
+  const [page, setPage] = useState(1)
+  const [size, setSize] = useState(null)
   const q = useLoad(async () => {
     const d = await api.count(company, route.id)
     const bin = d.bins.find((b) => b.binId === route.bin)
-    if (!bin) return { count: d.count, bin: null, lines: {}, max: d.maxRecounts, names: {} }
+    if (!bin) return { count: d.count, bin: null, lines: {}, max: d.maxRecounts, names: {}, pageSize: d.pageSize || 100 }
     const [all, names] = await Promise.all([
       Promise.all((bin.versions || []).map((v) => api.version(company, route.id, route.bin, v.number).then((ls) => [v.number, ls || []]))),
       api.itemNames(company, route.id).catch(() => ({})),
     ])
-    return { count: d.count, bin, lines: Object.fromEntries(all), max: d.maxRecounts, names: names || {} }
+    return { count: d.count, bin, lines: Object.fromEntries(all), max: d.maxRecounts, names: names || {}, pageSize: d.pageSize || 100 }
   }, [company, route.id, route.bin])
   const log = useLoad(() => api.countLog(company, route.id), [company, route.id])
 
   return (<>
     <div className="crumb"><a onClick={() => go('review', { id: route.id })}>Review {route.id}</a> › {route.bin}</div>
-    <Loaded q={q}>{({ count: c, bin: b, lines, max, names }) => {
+    <Loaded q={q}>{({ count: c, bin: b, lines, max, names, pageSize }) => {
       if (!b) return <div className="warn">Bin {route.bin} is not in {route.id}.</div>
       const versions = b.versions || []
       const last = versions.length - 1
@@ -90,11 +93,16 @@ export default function BinVersions({ company, route, go, run }) {
       const signed = (n, f = (x) => x) => (n > 0 ? '+' : n < 0 ? '−' : '') + f(Math.abs(n))
       const cls = (n) => (n < 0 ? 'diff' : n > 0 ? 'pos' : '')
       const Th = ({ col, className = '', children }) => (
-        <th className={`sortable ${className}`} onClick={() => setSort((s0) => ({ col, dir: s0.col === col ? -s0.dir : 1 }))}
+        <th className={`sortable ${className}`} onClick={() => { setSort((s0) => ({ col, dir: s0.col === col ? -s0.dir : 1 })); setPage(1) }}
           aria-sort={sort.col === col ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none'}>
           {children}{sort.col === col && <span className="sortmark">{sort.dir > 0 ? ' ▲' : ' ▼'}</span>}
         </th>
       )
+      const per = size || pageSize
+      const pages = Math.max(1, Math.ceil(shown.length / per))
+      const at = Math.min(page, pages)
+      const onPage = shown.slice((at - 1) * per, at * per)
+      const pager = shown.length > Math.min(per, 50) && <Pager page={at} pages={pages} total={shown.length} size={per} onPage={setPage} onSize={(n) => { setSize(n); setPage(1) }} />
       const totOh = sum(data.map((d) => d.oh ?? 0))
       const totVar = sum(data.map((d) => d.variance ?? 0))
       const totVal = sum(data.map((d) => d.value ?? 0))
@@ -114,9 +122,9 @@ export default function BinVersions({ company, route, go, run }) {
         {!versions.length && <div className="warn">Nobody has counted this bin yet.</div>}
         {versions.length > 0 && (
           <div className="card"><header><h2>Lines</h2><span className="note">{data.length} item(s)</span><span className="grow" />
-            <label className="cb"><input type="checkbox" checked={onlyVariance} onChange={(e) => setOnlyVariance(e.target.checked)} /><span>Only lines with variance ({data.filter(varied).length} of {data.length})</span></label>
+            <label className="cb"><input type="checkbox" checked={onlyVariance} onChange={(e) => { setOnlyVariance(e.target.checked); setPage(1) }} /><span>Only lines with variance ({data.filter(varied).length} of {data.length})</span></label>
             <button className="btn" onClick={exportLines}>Export to Excel</button>
-          </header><div className="scroll"><table className="vgrid"><thead>
+          </header>{pager && <div className="pager-top">{pager}</div>}<div className="scroll"><table className="vgrid"><thead>
             <tr>
               <Th col="item">Item</Th><Th col="unit">Unit</Th><Th col="onhand" className="num">On-hand</Th>
               {versions.map((v, i) => (
@@ -128,7 +136,7 @@ export default function BinVersions({ company, route, go, run }) {
               <Th col="variance" className="num">Variance</Th><Th col="cost" className="num">Unit cost</Th><Th col="value" className="num">Variance value</Th><th>Status</th>
             </tr>
           </thead><tbody>
-            {shown.map((d) => (
+            {onPage.map((d) => (
               <tr key={d.k}>
                 <td><span className="iid">{d.row.itemId}</span>{names[d.row.itemId] && <div className="note">{names[d.row.itemId]}</div>}{dimsText(d.row) && <div className="note">{dimsText(d.row)}</div>}</td>
                 <td>{d.row.unitId || '—'}</td>
@@ -152,7 +160,7 @@ export default function BinVersions({ company, route, go, run }) {
             {versions.map((v, i) => <th key={v.number} className={`num ${i === last ? 'vcur' : ''}`}>{sum(data.map((d) => d.per[i] ?? 0))}</th>)}
             <th className={`num ${cls(totVar)}`}>{signed(totVar)}</th><th />
             <th className={`num ${cls(totVal)}`}>{signed(totVal, money)}</th><th />
-          </tr></tfoot>}</table></div></div>
+          </tr></tfoot>}</table></div>{pager}</div>
         )}
         {!closed && versions.length > 0 && (
           <div className="acts mt">
