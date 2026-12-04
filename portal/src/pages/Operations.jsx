@@ -260,7 +260,7 @@ export function ItemSyncPage({ company, run, go }) {
           {s.running && <SyncProgress r={s.running} />}
           {s.queued.map((x) => <p key={x.kind + x.store} className="note">Waiting: {x.kind} read for {x.store || 'all stores'} ({x.by})</p>)}
         </div>
-        <div className="info mb">How often handhelds sync their data is set in <button className="link" onClick={() => go('settings', { tab: 'handheld' })}>Settings › Handheld data</button>.</div>
+        <div className="info mb">How often the middleware and the handhelds sync is set in Settings: <button className="link" onClick={() => go('settings', { tab: 'middleware' })}>Middleware sync</button> · <button className="link" onClick={() => go('settings', { tab: 'handheld' })}>Handheld data</button>.</div>
         <CopiesCard company={company} run={run} items={{ c, total, schedule: s.schedule, nextUtc: s.nextUtc, masters: s.masters, running: busy, syncNow, reload: q.reload }} />
         <div className="card"><header><h2>What the middleware holds</h2></header><div className="scroll"><table><thead><tr><th>Data</th><th className="num">Lines</th><th className="num">Files</th><th className="num">Size</th></tr></thead><tbody>
           {lines.map((l) => <tr key={l.area}>
@@ -296,6 +296,16 @@ export function ItemSyncPage({ company, run, go }) {
  * Handheld data (user, 3 Dec 2026): each kind of data the handhelds keep - how often it syncs, the
  * menus that use it, and the fleet's last and next sync. A kind no menu uses is not sent.
  */
+/** Settings › Middleware sync (user, 4 Dec 2026): the schedules of the middleware's copies of D365FO data. */
+export function MiddlewareScheduleCard({ company, run }) {
+  const q = useLoad(() => api.itemSync(company).catch((e) => (e.status === 404 ? null : Promise.reject(e))), [company])
+  return (<Loaded q={q}>{(s) => {
+    if (!s) return <div className="card pad"><p className="note">The middleware has no sync data for this company yet.</p></div>
+    const busy = !!(s.running || s.queued?.length)
+    return <CopiesCard company={company} run={run} mode="schedule" items={{ c: s.copy, schedule: s.schedule, nextUtc: s.nextUtc, masters: s.masters, running: busy, reload: q.reload }} />
+  }}</Loaded>)
+}
+
 export function HandheldDataCard({ company, run, emptyText }) {
   const q = useLoad(() => api.handheldData(company).catch((e) => (e.status === 404 ? [] : Promise.reject(e))), [company], { refreshMs: 30000 })
   const [edit, setEdit] = useState({})
@@ -408,7 +418,12 @@ function EveryPicker({ value, minutes = false, off = false, zeroText, onChange, 
  * answered from them and never wait on D365FO. Each has its own sync and full sync, on demand and on
  * its own schedule (0 = that periodic run off).
  */
-function CopiesCard({ company, run, items }) {
+/**
+ * The middleware's copies of D365FO data. mode 'status' (Data sync): lines, last/next sync and Sync buttons.
+ * mode 'schedule' (Settings, 4 Dec 2026): how often each list syncs, with Save.
+ */
+function CopiesCard({ company, run, items, mode = 'status' }) {
+  const sched = mode === 'schedule'
   const q = useLoad(() => api.copies(company).catch((e) => (e.status === 404 ? [] : Promise.reject(e))), [company], { refreshMs: 15000 })
   const [edit, setEdit] = useState({})
   const [busy, setBusy] = useState('')
@@ -447,14 +462,14 @@ function CopiesCard({ company, run, items }) {
   const t = (s) => (s ? when(s) : '—')
   const next = (s) => (!s ? 'Off' : new Date(s) <= new Date() ? 'Due now' : when(s))
   return (
-    <div className="card"><header><h2>Data kept in the middleware</h2><span className="note">times in your time zone</span>
+    <div className="card"><header><h2>{sched ? 'Middleware sync schedule' : 'Data kept in the middleware'}</h2><span className="note">times in your time zone</span>
         {items && <span className="hdrend acts">
           <button type="button" className="btn sm" onClick={() => setOpen({ items: true, masters: true })}>Expand all</button>
           <button type="button" className="btn sm" onClick={() => setOpen({})}>Collapse all</button>
         </span>}</header>
       <div className="scroll"><table className="hhdata"><thead><tr>
         <th>List</th><th className="num">Lines</th><th>Last sync</th><th>Next sync</th>
-        <th>Sync every</th><th>Full sync every</th><th /></tr></thead><tbody>
+        {sched && <><th>Sync every</th><th>Full sync every</th></>}<th /></tr></thead><tbody>
         {items && (() => {
           // Every list the item read takes from D365FO, one row each (user, 3 Dec 2026): read together -
           // changes nightly at the read hour, a full read every N days - so they share times and buttons.
@@ -479,7 +494,7 @@ function CopiesCard({ company, run, items }) {
             </div></td>)
           const kids = (id, rows) => open[id] && rows.map(([name, n], i) => (
             <tr key={id + ':' + name} className={`kid${i === rows.length - 1 ? ' last' : ''}`}>
-              <td>{name}</td><td className="num">{lines(n)}</td><td colSpan={5} />
+              <td>{name}</td><td className="num">{lines(n)}</td><td colSpan={sched ? 5 : 3} />
             </tr>))
           return (<>
             <tr className="parent">
@@ -487,15 +502,15 @@ function CopiesCard({ company, run, items }) {
               <td className="num">{lines(sum(areas.map((l) => l.rows)))}</td>
               <td>{items.running ? 'Running…' : t(ic?.lastIncremental || (ic?.builtAtUtc ? ic.builtAtUtc + 'Z' : ''))}<div className="note">full {t(ic?.lastFull)}</div></td>
               <td>{next(nextRead)}<div className="note">full {next(nextFull)}</div></td>
-              <td><EveryPicker key={'im' + sc.syncMinutes} label="Item read: sync every" minutes off zeroText="Off" value={Number(val(ig, 'syncMinutes'))}
+              {sched && <><td><EveryPicker key={'im' + sc.syncMinutes} label="Item read: sync every" minutes off zeroText="Off" value={Number(val(ig, 'syncMinutes'))}
                 onChange={(v) => change(ig, 'syncMinutes', String(v))} onBad={(b) => flagCopy(ig, 'm', b)} />
                 {nightly && <div className="note nowrap">nightly at {String(sc.readHourUtc).padStart(2, '0')}:00 UTC until saved</div>}</td>
               <td><EveryPicker key={'ih' + sc.fullHours} label="Item read: full sync every" zeroText="Off" value={Number(val(ig, 'fullHours'))}
-                onChange={(v) => change(ig, 'fullHours', String(v))} onBad={(b) => flagCopy(ig, 'h', b)} /></td>
+                onChange={(v) => change(ig, 'fullHours', String(v))} onBad={(b) => flagCopy(ig, 'h', b)} /></td></>}
               <td className="nowrap">
-                {saveBtn}
-                <button className="btn sm" disabled={items.running} onClick={() => items.syncNow('incremental')}>Sync</button>
-                <button className="btn sm" disabled={items.running} onClick={() => items.syncNow('full')}>Full sync</button>
+                {sched ? saveBtn : <>
+                  <button className="btn sm" disabled={items.running} onClick={() => items.syncNow('incremental')}>Sync</button>
+                  <button className="btn sm" disabled={items.running} onClick={() => items.syncNow('full')}>Full sync</button></>}
               </td>
             </tr>
             {kids('items', areas.map((l) => [kindName(l.area), l.rows]))}
@@ -504,10 +519,10 @@ function CopiesCard({ company, run, items }) {
               <td className="num">{lines(sum(masters.map((m) => m[1])))}</td>
               <td>{t(ms?.checkedUtc)}<div className="note">always whole</div></td>
               <td>{next(msNext)}</td>
-              <td><EveryPicker key={'iw' + msEvery} label="Warehouses and vendors: sync every" minutes off zeroText="Off" value={Number(val(ig, 'mastersMinutes'))}
+              {sched && <><td><EveryPicker key={'iw' + msEvery} label="Warehouses and vendors: sync every" minutes off zeroText="Off" value={Number(val(ig, 'mastersMinutes'))}
                 onChange={(v) => change(ig, 'mastersMinutes', String(v))} onBad={(b) => flagCopy(ig, 'w', b)} /></td>
-              <td className="note">always whole</td>
-              <td className="nowrap">{saveBtn}</td>
+              <td className="note">always whole</td></>}
+              <td className="nowrap">{sched && saveBtn}</td>
             </tr>
             {kids('masters', masters)}
           </>)
@@ -521,20 +536,20 @@ function CopiesCard({ company, run, items }) {
               <td className="num">{c.rows.toLocaleString()}</td>
               <td>{c.running ? 'Running…' : t(c.lastSyncUtc)}<div className="note">full {t(c.lastFullUtc)}</div></td>
               <td>{next(c.nextSyncUtc)}<div className="note">full {next(c.nextFullUtc)}</div></td>
-              <td><EveryPicker key={'m' + c.schedule.syncMinutes} label={`${c.label}: sync every`} minutes off zeroText="Off" value={Number(val(c, 'syncMinutes'))}
+              {sched && <><td><EveryPicker key={'m' + c.schedule.syncMinutes} label={`${c.label}: sync every`} minutes off zeroText="Off" value={Number(val(c, 'syncMinutes'))}
                 onChange={(v) => change(c, 'syncMinutes', String(v))} onBad={(b) => flagCopy(c, 'm', b)} /></td>
               <td><EveryPicker key={'h' + c.schedule.fullHours} label={`${c.label}: full sync every`} zeroText="Off" value={Number(val(c, 'fullHours'))}
-                onChange={(v) => change(c, 'fullHours', String(v))} onBad={(b) => flagCopy(c, 'h', b)} /></td>
+                onChange={(v) => change(c, 'fullHours', String(v))} onBad={(b) => flagCopy(c, 'h', b)} /></td></>}
               <td className="nowrap">
-                {dirty && <button className="btn p sm" disabled={!!copyBad[c.set + 'm'] || !!copyBad[c.set + 'h']} onClick={() => save(c)}>Save</button>}
-                <button className="btn sm" disabled={!!busy || c.running} onClick={() => sync(c.set, false)}>{busy === c.set + ':sync' ? 'Syncing…' : 'Sync'}</button>
-                <button className="btn sm" disabled={!!busy || c.running} onClick={() => sync(c.set, true)}>{busy === c.set + ':full' ? 'Syncing…' : 'Full sync'}</button>
+                {sched ? dirty && <button className="btn p sm" disabled={!!copyBad[c.set + 'm'] || !!copyBad[c.set + 'h']} onClick={() => save(c)}>Save</button> : <>
+                  <button className="btn sm" disabled={!!busy || c.running} onClick={() => sync(c.set, false)}>{busy === c.set + ':sync' ? 'Syncing…' : 'Sync'}</button>
+                  <button className="btn sm" disabled={!!busy || c.running} onClick={() => sync(c.set, true)}>{busy === c.set + ':full' ? 'Syncing…' : 'Full sync'}</button></>}
               </td>
             </tr>
           )
         })}
       </tbody></table></div>
-      <p className="note pad">Sync adds and updates; full sync also removes what D365FO no longer has. The schedule is checked every 15 minutes.</p>
+      <p className="note pad">{sched ? 'Sync adds and updates; full sync also removes what D365FO no longer has. The schedule is checked every 15 minutes. Sync now is on Data sync.' : 'Sync adds and updates; full sync also removes what D365FO no longer has.'}</p>
     </div>
   )
 }

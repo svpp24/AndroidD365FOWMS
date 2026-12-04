@@ -1,6 +1,6 @@
 import { PageHead } from '../components.jsx'
 import { CleanupPage, CountingSettings, PageSize } from './Admin.jsx'
-import { HandheldDataCard } from './Operations.jsx'
+import { HandheldDataCard, MiddlewareScheduleCard } from './Operations.jsx'
 import { MenusPage } from './Menus.jsx'
 import { WebhooksPage } from './Webhooks.jsx'
 
@@ -11,6 +11,7 @@ import { WebhooksPage } from './Webhooks.jsx'
 const TABS = [
   ['general', 'General', 'Lines per page'],
   ['counting', 'Counting', 'Count journals, recounts and large counts'],
+  ['middleware', 'Middleware sync', 'How often the middleware reads each list from D365FO'],
   ['handheld', 'Handheld data', 'What the handhelds keep, and how often they sync'],
   ['cleanup', 'Clean-up', 'How long each kind of record is kept'],
   ['menus', 'Menus and switches', 'Handheld menus and module switches'],
@@ -35,6 +36,7 @@ export function SettingsPage(ctx) {
     <div role="tabpanel" key={tab}>
       {tab === 'general' && <PageSize {...ctx} />}
       {tab === 'counting' && <CountingSettings {...ctx} />}
+      {tab === 'middleware' && <MiddlewareScheduleCard {...ctx} />}
       {tab === 'handheld' && <HandheldDataCard {...ctx} emptyText="The middleware has no handheld data settings for this company yet." />}
       {tab === 'cleanup' && <CleanupPage {...ctx} embedded />}
       {tab === 'menus' && <MenusPage {...ctx} embedded />}
