@@ -13,27 +13,26 @@ import LocationItems from './pages/LocationItems.jsx'
 import Journal from './pages/Journal.jsx'
 import Counters from './pages/Counters.jsx'
 import LogPage from './pages/LogPage.jsx'
-import { CleanupPage, Setup, StoresPage, StatusPage } from './pages/Admin.jsx'
+import { StoresPage, StatusPage } from './pages/Admin.jsx'
+import { SettingsPage, LEGACY_SETTINGS } from './pages/Settings.jsx'
 import { DevicesPage, DevicePage, SetupCodesPage, LicencePage } from './pages/Devices.jsx'
 import { HubUsersPage } from './pages/HubUsers.jsx'
-import { MenusPage } from './pages/Menus.jsx'
-import { WebhooksPage } from './pages/Webhooks.jsx'
 import { FeedbackPage, FailedPostingsPage, DeviceHealthPage, ItemSyncPage, DataInquiryPage } from './pages/Operations.jsx'
 
 const PAGES = {
   overview: Overview, counts: CountsPage, new: NewCount, count: CountPage, queue: Queue, review: Review, bin: BinVersions, locitems: LocationItems,
-  journal: Journal, counters: Counters, log: LogPage, setup: Setup, cleanup: CleanupPage, stores: StoresPage, users: HubUsersPage, status: StatusPage,
-  devices: DevicesPage, device: DevicePage, codes: SetupCodesPage, licence: LicencePage, menus: MenusPage,
-  feedback: FeedbackPage, failed: FailedPostingsPage, health: DeviceHealthPage, itemsync: ItemSyncPage, data: DataInquiryPage, webhooks: WebhooksPage,
+  journal: Journal, counters: Counters, log: LogPage, settings: SettingsPage, stores: StoresPage, users: HubUsersPage, status: StatusPage,
+  devices: DevicesPage, device: DevicePage, codes: SetupCodesPage, licence: LicencePage,
+  feedback: FeedbackPage, failed: FailedPostingsPage, health: DeviceHealthPage, itemsync: ItemSyncPage, data: DataInquiryPage,
 }
-const ADMIN_PAGES = ['setup', 'cleanup', 'stores', 'users', 'status', 'devices', 'device', 'codes', 'licence', 'menus', 'failed', 'health', 'itemsync', 'data', 'webhooks']
+const ADMIN_PAGES = ['settings', 'stores', 'users', 'status', 'devices', 'device', 'codes', 'licence', 'failed', 'health', 'itemsync', 'data']
 // Home-row menu, grouped as in the portal mock: [caption, [[page, label, icon, badge key, admin only]]].
 const NAV = [
   ['Counting', [['overview', 'Overview', 'home'], ['counts', 'Counts', 'count', 'open'], ['queue', 'To review', 'review', 'toReview'], ['counters', 'Counters', 'badge'], ['log', 'Count log', 'log']]],
   ['Operations', [['failed', 'Failed postings', 'alert', 'failed', true], ['feedback', 'Feedback', 'msg', 'feedback']]],
   ['Devices', [['devices', 'Devices', 'phone', 'devices', true], ['codes', 'Setup codes', 'qr', 'codes', true], ['health', 'Device health', 'pulse', null, true], ['itemsync', 'Data sync', 'sync', null, true], ['data', 'Data inquiry', 'data', null, true]]],
-  ['People', [['users', 'Users', 'users', 'users', true], ['menus', 'Menus and switches', 'sliders', null, true]]],
-  ['Admin', [['setup', 'Count setup', 'gear', null, true], ['cleanup', 'Clean-up', 'trash', null, true], ['stores', 'Stores', 'store', null, true], ['webhooks', 'Webhooks', 'link', null, true], ['licence', 'Licence', 'key', null, true], ['status', 'System status', 'server', null, true]]],
+  ['People', [['users', 'Users', 'users', 'users', true]]],
+  ['Admin', [['settings', 'Settings', 'gear', null, true], ['stores', 'Stores', 'store', null, true], ['licence', 'Licence', 'key', null, true], ['status', 'System status', 'server', null, true]]],
 ]
 const count = (p, f) => p.then((r) => (Array.isArray(r) ? r.filter(f).length : undefined)).catch(() => undefined)
 const COMPANY_KEY = 'countControl.company'
@@ -43,6 +42,8 @@ function readHash() {
   const h = window.location.hash.replace(/^#\/?/, '')
   const [page, qs] = h.split('?')
   const p = Object.fromEntries(new URLSearchParams(qs || ''))
+  // Old links to the setup pages now in Settings (4 Dec 2026) open that tab.
+  if (LEGACY_SETTINGS[page]) return { page: 'settings', ...p, tab: LEGACY_SETTINGS[page] }
   return { page: PAGES[page] ? page : 'overview', ...p }
 }
 function writeHash(route) {

@@ -174,7 +174,7 @@ export function DeviceHealthPage({ company, go, store }) {
 const DATA_KINDS = { ITEMS: 'Items', VARIANTS: 'Variants', BARCODES: 'Barcodes', UNITS: 'Units and conversions', CATEGORIES: 'Categories' }
 const kindName = (area) => DATA_KINDS[area] || area.charAt(0) + area.slice(1).toLowerCase()
 
-export function ItemSyncPage({ company, run }) {
+export function ItemSyncPage({ company, run, go }) {
   const q = useLoad(() => api.itemSync(company).catch((e) => (e.status === 404 ? null : Promise.reject(e))), [company])
   const stores = useLoad(() => api.warehouses(company).catch(() => []), [company])
   const [store, setStore] = useState('')
@@ -260,7 +260,7 @@ export function ItemSyncPage({ company, run }) {
           {s.running && <SyncProgress r={s.running} />}
           {s.queued.map((x) => <p key={x.kind + x.store} className="note">Waiting: {x.kind} read for {x.store || 'all stores'} ({x.by})</p>)}
         </div>
-        <HandheldDataCard company={company} run={run} />
+        <div className="info mb">How often handhelds sync their data is set in <button className="link" onClick={() => go('settings', { tab: 'handheld' })}>Settings › Handheld data</button>.</div>
         <CopiesCard company={company} run={run} items={{ c, total, schedule: s.schedule, nextUtc: s.nextUtc, masters: s.masters, running: busy, syncNow, reload: q.reload }} />
         <div className="card"><header><h2>What the middleware holds</h2></header><div className="scroll"><table><thead><tr><th>Data</th><th className="num">Lines</th><th className="num">Files</th><th className="num">Size</th></tr></thead><tbody>
           {lines.map((l) => <tr key={l.area}>
@@ -296,12 +296,12 @@ export function ItemSyncPage({ company, run }) {
  * Handheld data (user, 3 Dec 2026): each kind of data the handhelds keep - how often it syncs, the
  * menus that use it, and the fleet's last and next sync. A kind no menu uses is not sent.
  */
-function HandheldDataCard({ company, run }) {
+export function HandheldDataCard({ company, run, emptyText }) {
   const q = useLoad(() => api.handheldData(company).catch((e) => (e.status === 404 ? [] : Promise.reject(e))), [company], { refreshMs: 30000 })
   const [edit, setEdit] = useState({})
   const [bad, setBad] = useState({})
   const list = q.data || []
-  if (!list.length) return null
+  if (!list.length) return emptyText && q.data ? <div className="card pad"><p className="note">{emptyText}</p></div> : null
   const val = (r, k) => (edit[r.kind]?.[k] ?? r.setting[k])
   const change = (r, k, v) => setEdit((e) => {
     const row = { ...e[r.kind], [k]: v }

@@ -542,3 +542,8 @@ tr.off td{color:#8d8d8d}
 .pager .pgno{white-space:nowrap}
 .pager-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .pager-top .search{flex:1;min-width:220px}
+/* Settings tabs (4 Dec 2026): Carbon-style line tabs; they wrap on a narrow screen, never cut. */
+.tabs{display:flex;flex-wrap:wrap;gap:0;border-bottom:1px solid #c6c6c6;margin:0 0 12px}
+.tabs button{border:0;border-bottom:3px solid transparent;background:none;padding:10px 16px;font:inherit;font-size:14px;color:#525252;cursor:pointer;white-space:normal;margin-bottom:-1px}
+.tabs button:hover{color:#161616;background:#e8e8e8}
+.tabs button.on{border-bottom-color:#00203e;color:#161616;font-weight:600}

@@ -11,7 +11,7 @@ const STATE = { Queued: ['Queued', 'amber'], Created: ['Created', 'green'], Fail
 const DELIVERY = { None: ['No webhook', 'grey'], Waiting: ['Waiting', 'amber'], Delivered: ['Delivered', 'green'], Failed: ['Not delivered', 'red'] }
 const tag = ([text, colour]) => <span className={`st ${colour === 'red' ? 'amber' : colour}`}>{text}</span>
 
-export function WebhooksPage({ company, run, go }) {
+export function WebhooksPage({ company, run, go, embedded }) {
   const q = useLoad(() => api.webhooks(company), [company], { refreshMs: 30000 })
   const [edit, setEdit] = useState(null)
   const [secret, setSecret] = useState(null)
@@ -20,7 +20,7 @@ export function WebhooksPage({ company, run, go }) {
   const act = async (fn, ok) => { setBusy(true); const r = await run(fn, ok); setBusy(false); q.reload(); return r }
 
   return (<>
-    <h1>Webhooks</h1>
+    {!embedded && <h1>Webhooks</h1>}
     <p className="sub">Hazard counts from other systems: where each system is told that its count was made</p>
     <Confirm ask={ask} onClose={() => setAsk(null)} />
     {edit && <EditHook company={company} hook={edit} free={edit.free} busy={busy} onClose={() => setEdit(null)}
