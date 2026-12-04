@@ -39,6 +39,7 @@ export default function Journal({ company, route, go, run }) {
       const many = parts.length > 1
       return (<>
         {q.error && <LoadError error={q.error} />}
+        {posting?.reachable === false && <div className="err mb">D365FO is not reachable right now, so nothing can be posted from here. Journals still to write are tried again every minute. Reload to check again.</div>}
         {c.state === 'JournalCreated' && <div className="ok mb">{many ? `${parts.length} journals created in D365FO.` : `Journal ${c.journalId} created in D365FO.`}</div>}
         {c.state === 'JournalWaiting' && <div className="warn mb">{many ? `Writing to D365FO: ${parts.filter((p) => p.journalId).length} of ${parts.length} journals written. The rest follow in the background.` : 'Not in D365FO yet.'}{c.journalError ? ` D365FO said: ${c.journalError}` : ''}</div>}
         {c.postRequested && !posted && <div className="info mb">Posting: {parts.filter((p) => p.posted).length} of {parts.length} journals posted. The rest are posted in the background.</div>}
@@ -54,7 +55,7 @@ export default function Journal({ company, route, go, run }) {
             {canPost && <button className="btn p" disabled={busy || !allowed || c.hold} onClick={() => setAsk({ title: many ? `Post ${parts.length} journals?` : `Post journal ${c.journalId}?`, text: `D365FO posts ${many ? 'them' : 'it'} now and the on-hand changes by the variance.${many ? ' Large counts finish in the background.' : ''} This cannot be undone.`, yes: 'Post now', no: 'Not now', danger: false, run: () => act(() => api.post(company, c.countId), many ? 'Posted.' : `${c.journalId} posted.`) })}>Post now</button>}
           </>}</header>
           {!posted && written && canPost && posting?.allowed === false && <div className="warn mb">Posting {posting.typeText} journals from the portal is off in D365FO (Inventory hub parameters). Post {c.journalId} in D365FO.</div>}
-          {!posted && written && canPost && (posting?.allowed === null || posting?.allowed === undefined) && <div className="warn mb">D365FO's Inventory hub parameters could not be read, so posting is not offered. Reload to try again.</div>}
+          {!posted && written && canPost && posting?.reachable !== false && (posting?.allowed === null || posting?.allowed === undefined) && <div className="warn mb">D365FO's Inventory hub parameters could not be read, so posting is not offered. Reload to try again.</div>}
           {!posted && written && !canPost && <div className="info mb">A user who can post journals, or D365FO, posts {c.journalId}.</div>}
           <div className="pad pager-top"><input className="search" type="search" placeholder="Search item, location, batch or serial" value={search}
             onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { setQuery(search.trim()); setPage(1) } }} aria-label="Search journal lines" />
@@ -97,11 +98,13 @@ export default function Journal({ company, route, go, run }) {
   </>)
 }
 
-/** Progress bar line: label, "x of n", and the bar. */
-function Progress({ label, done, total, red }) {
-  const pct = total ? Math.min(100, (done / total) * 100) : 0
-  return (<div className={`jprog ${red ? 'red' : ''}`}><span>{label}</span><b>{done.toLocaleString()} of {total.toLocaleString()}</b>
-    <span className="bar"><i style={{ width: `${pct}%` }} /></span></div>)
+/**
+ * One step of the journal stepper (user, 4 Dec 2026: "use B · Stepper"): a dot on a line, the step's name and a
+ * note. A running step fills its line as far as it has got.
+ */
+function Step({ state, label, note, pct }) {
+  return (<div className={`jstep ${state}`} style={state === 'now' ? { '--fill': `${pct || 0}%` } : undefined}>
+    <span className="dot" /><b>{label}</b><small>{note}</small></div>)
 }
 
 /**
@@ -115,12 +118,25 @@ function Journals({ c, parts }) {
   const known = parts.some((p) => p.lines != null)
   const sent = parts.reduce((t, p) => t + (p.lines || 0), 0)
   const inD365 = parts.reduce((t, p) => t + (p.journalLines ?? 0), 0)
+  const n = parts.length
+  const allWritten = written === n
+  const allPosted = posted === n
+  // The latest time of a kind across the journals.
+  const last = (k) => parts.map((p) => p[k]).filter(Boolean).sort().at(-1)
   const state = (p) => p.posted ? ['Posted', 'green'] : p.journalId ? ['Written', 'teal'] : p.error ? ['Not written', 'red'] : c.journalWorking ? ['Writing', 'navy'] : ['Waiting', 'grey']
   return (<div className="card"><header><h2>Journals in D365FO</h2>
     <span className="note">{known ? `${sent.toLocaleString()} counted lines in ` : ''}{parts.length} journal{parts.length === 1 ? '' : 's'}{c.differencesOnly ? ', only lines with a difference sent' : ''}</span></header>
     <div className="pad">
-      <Progress label="Written" done={written} total={parts.length} red={failed > 0} />
-      {(posted > 0 || c.postRequested) && <Progress label="Posted" done={posted} total={parts.length} />}
+      <div className="jsteps">
+        <Step state="done" label="Accepted" note={known ? `${sent.toLocaleString()} counted lines` : '—'} />
+        <Step state={failed ? 'bad' : allWritten ? 'done' : 'now'} pct={(written / n) * 100}
+          label={allWritten ? `Written ${n} of ${n}` : `Writing ${written} of ${n}`}
+          note={allWritten ? [parts.some((p) => p.journalLines != null) && `${inD365.toLocaleString()} line${inD365 === 1 ? '' : 's'} in D365FO`, last('written') && when(last('written'))].filter(Boolean).join(' · ') || '—' : failed ? `${failed} not written yet` : `${n - written} journal${n - written === 1 ? '' : 's'} to go`} />
+        <Step state={allPosted ? 'done' : c.postRequested ? 'now' : 'todo'} pct={(posted / n) * 100}
+          label={allPosted ? `Posted ${n} of ${n}` : 'Posting'}
+          note={allPosted ? (last('posted') ? when(last('posted')) : when(c.posted)) : c.postRequested ? `${posted} of ${n} posted` : c.hold ? 'On hold' : allWritten ? 'Not asked yet' : '—'} />
+        <Step state={allPosted ? 'done' : 'todo'} label={allPosted ? 'Done' : 'Posted'} note={allPosted ? 'On-hand updated in D365FO' : '—'} />
+      </div>
       {failed > 0 && <p className="note diff">{failed} journal{failed === 1 ? '' : 's'} not written yet: D365FO is asked again every minute.</p>}
     </div>
     <div className="scroll"><table><thead><tr><th>Part</th><th>Journal</th><th>State</th><th className="num">Counted lines</th><th className="num">Lines in D365FO</th><th>Written</th><th>Posted</th></tr></thead><tbody>

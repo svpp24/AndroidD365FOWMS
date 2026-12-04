@@ -181,7 +181,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 {
                     // Posting (user, 2 Dec 2026): the Post button shows for users who can post and is enabled when
                     // D365FO's Inventory hub parameters allow posting this count type.
-                    var parameter = view.Header.JournalId.Length > 0 && view.Header.Posted is null ? await counts.ParameterForAsync(view.Header, ct) : null;
+                    var (parameter, reached) = view.Header.JournalId.Length > 0 && view.Header.Posted is null
+                        ? await counts.ParameterForAsync(view.Header, TimeSpan.FromSeconds(5), ct) : (null, true);
                     return Ok(new
                     {
                         count = Summary(view), bins = view.Bins.Select(BinJson).ToList(),
@@ -192,6 +193,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                         {
                             canPost = c.Access.CanPost, allowed = parameter?.AllowPosting, journalNameId = parameter?.JournalNameId ?? "",
                             typeText = CountService.TypeText(view.Header.Type),
+                            // False when D365FO did not answer in 5 s (user, 4 Dec 2026: "if D365FO is not reachable give the message").
+                            reachable = reached,
                         },
                     });
                 }

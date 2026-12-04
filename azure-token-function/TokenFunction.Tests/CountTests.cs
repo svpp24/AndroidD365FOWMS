@@ -8,6 +8,8 @@ namespace HsMobileOps.TokenFunction.Tests;
 internal sealed class FakeD365Counting : ID365Counting
 {
     public bool Down { get; set; }
+    /// <summary>D365FO takes the call and never answers.</summary>
+    public bool Hang { get; set; }
     public List<(string JournalId, string Reference, List<(CountLine Key, decimal Counted)> Lines)> Written { get; } = [];
     public HashSet<string> Posted { get; } = [];
     private int _next = 610300;
@@ -29,6 +31,7 @@ internal sealed class FakeD365Counting : ID365Counting
     public Task<IReadOnlyList<CountParameter>?> ParametersAsync(string resource, string company, CancellationToken ct)
     {
         ParameterCalls++;
+        if (Hang) return new TaskCompletionSource<IReadOnlyList<CountParameter>?>().Task;
         return Task.FromResult<IReadOnlyList<CountParameter>?>(Down ? null : Parameters.ToList());
     }
 
@@ -480,5 +483,25 @@ public class CountTests
         Assert.True((await svc.ParametersAsync("https://contoso.operations.dynamics.com", Co, default, fresh: true))![0].AllowPosting);
         Assert.True((await svc.PostAsync(Co, id, Sup, default)).Success);
         Assert.Single(d365.Posted);
+    }
+
+    [Fact]
+    public async Task Posting_parameter_wait_is_capped_when_D365FO_does_not_answer()
+    {
+        var (svc, d365, _) = New();
+        var h = new CountHeader { Resource = D365, Company = Co, Type = "Cycle", JournalId = "JN-1" };
+        var read = await svc.ParameterForAsync(h, TimeSpan.FromSeconds(5), default);   // answers: read
+        Assert.True(read.Reached && read.Row!.AllowPosting);
+        d365.Hang = true;
+        var fresh = New();
+        fresh.D365.Hang = true;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var none = await fresh.Svc.ParameterForAsync(h, TimeSpan.FromMilliseconds(200), default);       // never read: not reached
+        Assert.False(none.Reached);
+        Assert.Null(none.Row);
+        var cached = await svc.ParameterForAsync(h, TimeSpan.FromMilliseconds(200), default);           // read before: the rows kept
+        Assert.True(cached.Reached && cached.Row!.AllowPosting);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3));
+        Assert.True((await svc.ParametersAsync(D365, Co, default))![0].AllowPosting);                      // cached rows still served
     }
 }

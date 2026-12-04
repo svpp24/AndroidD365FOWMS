@@ -207,6 +207,20 @@ button.tile:hover{background:var(--hover)}
 .tile .bar i{display:block;height:100%;background:var(--accent)}
 .tile.red .bar i{background:var(--red)}
 /* Journal progress (4 Dec 2026): label, x of n, bar */
+/* Journal stepper (user, 4 Dec 2026: "use B · Stepper") */
+.jsteps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:4px 0 8px}
+.jstep{position:relative;padding:20px 12px 0 0;min-width:0}
+.jstep::before{content:"";position:absolute;top:6px;left:0;right:0;height:3px;background:var(--line)}
+.jstep.done::before{background:var(--accent)}
+.jstep.now::before{background:linear-gradient(90deg,var(--accent) var(--fill),var(--line) var(--fill))}
+.jstep.bad::before{background:var(--red)}
+.jstep .dot{position:absolute;top:0;left:0;width:15px;height:15px;border-radius:50%;background:var(--page);border:3px solid var(--line3)}
+.jstep.done .dot{background:var(--accent);border-color:var(--accent)}
+.jstep.now .dot{border-color:var(--accent)}
+.jstep.bad .dot{border-color:var(--red)}
+.jstep b{display:block;font-weight:600;margin-top:4px}
+.jstep small{display:block;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+@media (max-width:640px){.jsteps{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:16px}}
 .jprog{display:grid;grid-template-columns:auto auto 1fr;gap:4px 12px;align-items:center;margin-bottom:8px}
 .jprog b{font-weight:600;white-space:nowrap}
 .jprog .bar{display:block;height:8px;background:var(--line);min-width:120px}

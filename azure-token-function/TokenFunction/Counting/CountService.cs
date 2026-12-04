@@ -984,7 +984,23 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
 
     /// <summary>The count's type in D365FO's parameters (blind counts made before use the hazard row).</summary>
     public async Task<CountParameter?> ParameterForAsync(CountHeader h, CancellationToken ct) =>
-        (await ParametersAsync(h.Resource, h.Company, ct))?.FirstOrDefault(p => p.CountType.Equals(CountTypes.AutoPostType(h.Type), StringComparison.OrdinalIgnoreCase));
+        Pick(await ParametersAsync(h.Resource, h.Company, ct), h);
+
+    /// <summary>
+    /// The count's parameter row, waiting at most <paramref name="wait"/> for D365FO (user, 4 Dec 2026: a journal page
+    /// stayed loading while D365FO did not answer). Past it, the last rows read, else null ("could not be read").
+    /// </summary>
+    public async Task<(CountParameter? Row, bool Reached)> ParameterForAsync(CountHeader h, TimeSpan wait, CancellationToken ct)
+    {
+        var read = ParametersAsync(h.Resource, h.Company, ct);
+        if (await Task.WhenAny(read, Task.Delay(wait, ct)) == read) { var rows = await read; return (Pick(rows, h), rows is not null); }
+        _ = read.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+        var key = (h.Resource + "|" + h.Company).ToUpperInvariant();
+        lock (_parameters) return _parameters.TryGetValue(key, out var old) ? (Pick(old.Rows, h), true) : (null, false);
+    }
+
+    private static CountParameter? Pick(IReadOnlyList<CountParameter>? rows, CountHeader h) =>
+        rows?.FirstOrDefault(p => p.CountType.Equals(CountTypes.AutoPostType(h.Type), StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Null when D365FO allows posting this count's journals; otherwise the refusal.</summary>
     private async Task<CountResult?> PostingAllowedAsync(CountHeader h, CancellationToken ct)
