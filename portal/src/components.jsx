@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { COUNT_STATE, binProgress, typeLabel, when } from './labels.js'
+import { COUNT_STATE, typeLabel, when } from './labels.js'
 
 export function Pill({ s, map = COUNT_STATE }) {
   const [label, cls] = map[s] || [s, 'grey']
@@ -89,16 +89,41 @@ export function Loaded({ q, children }) {
   return children(q.data)
 }
 
+/**
+ * Bins on the counts grid (user, 4 Dec 2026: "D8 · Ring in a pill"): a small ring split by bin state, done of all
+ * in one pill, and a badge only for bins being counted now or sent back for a recount.
+ */
+const RING = [['done', 'var(--green)'], ['empty', 'var(--accent)'], ['recount', '#8a3ffc'], ['counting', '#0f62fe']]
+export function BinRing({ c }) {
+  const b = c.binCounts || {}
+  const total = b.total || 0
+  const n = { done: (b.counted || 0) + (b.accepted || 0), empty: b.empty || 0, recount: b.recount || 0, counting: b.counting || 0 }
+  const done = n.done + n.empty
+  const r = 5.5, len = 2 * Math.PI * r
+  let at = 0
+  const arcs = total ? RING.filter(([k]) => n[k]).map(([k, col]) => {
+    const l = (len * n[k]) / total
+    const el = <circle key={k} r={r} cx="7" cy="7" fill="none" stroke={col} strokeWidth="3" strokeDasharray={`${l} ${len - l}`} strokeDashoffset={-at} />
+    at += l
+    return el
+  }) : []
+  const say = [`${done} of ${total} bins counted`, n.counting && `${n.counting} being counted now`, n.recount && `${n.recount} sent back for a recount`, b.deleted && `${b.deleted} deleted`].filter(Boolean).join(', ')
+  return (<span className="binring" title={say} aria-label={say}>
+    <span className="pill"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle r={r} cx="7" cy="7" fill="none" stroke="var(--line)" strokeWidth="3" />{arcs}</svg><b>{done}/{total}</b></span>
+    {n.counting > 0 && <span className="bdg counting">{n.counting}</span>}
+    {n.recount > 0 && <span className="bdg recount">{n.recount}</span>}
+  </span>)
+}
+
 export function CountTable({ counts, go }) {
   if (!counts.length) return <div className="empty">No counts.</div>
   return (
     <div className="scroll"><table><thead><tr><th>Count</th><th>Store</th><th>Type</th><th>Bins</th><th>Due</th><th>Status</th></tr></thead><tbody>
       {counts.map((c) => {
-        const p = binProgress(c)
         return (
           <tr key={c.countId} className="click" onClick={() => go('count', { id: c.countId })}>
             <td><b className="code cid">{c.countId}</b><div className="note">{c.description}</div></td>
-            <td><Chip>{c.store}</Chip></td><td>{typeLabel(c.type)}</td><td className="progcell"><div className="prog"><i style={{ width: `${p.live ? (p.done / p.live) * 100 : 0}%` }} /></div><span className="note">{p.done} of {p.live}</span></td>
+            <td><Chip>{c.store}</Chip></td><td>{typeLabel(c.type)}</td><td><BinRing c={c} /></td>
             <td>{when(c.due) || '—'}</td><td><Pill s={c.state} />{c.hold && <> <span className="st grey">On hold</span></>}</td>
           </tr>
         )
