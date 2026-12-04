@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import com.d365fo.mobileops.presentation.common.components.SquareButton as Button
 import androidx.compose.material3.MaterialTheme
@@ -176,20 +178,27 @@ private fun cameraConfirms(context: android.content.Context, field: com.d365fo.m
  */
 @Composable
 private fun ConfirmCamera(task: String, onUse: (String) -> Unit, onDismiss: () -> Unit) {
-    var reads by remember { mutableStateOf<List<CameraRead>>(emptyList()) }
+    // Every barcode seen lately, by value: its latest read, when it was last seen, and its number (first seen = 1).
+    var seen by remember { mutableStateOf<Map<String, Seen>>(emptyMap()) }
     var picture by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-    var seenAt by remember { mutableStateOf(0L) }
     var picked by remember { mutableStateOf<CameraRead?>(null) }
+    var next by remember { mutableStateOf(1) }
     val main = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val onFrame: (List<CameraRead>, Int, Int) -> Unit = { found, w, h ->
         main.post {
             val now = System.currentTimeMillis()
             picture = androidx.compose.ui.unit.IntSize(w, h)
-            // A frame without the label (a shaky hand) keeps the frames for a moment instead of blinking.
-            if (found.isNotEmpty()) { reads = found; seenAt = now } else if (now - seenAt > HOLD_MS) reads = emptyList()
+            // A barcode missing from a frame or two (a shaky hand) keeps its frame and row for a moment instead of blinking.
+            val kept = seen.filterValues { now - it.at <= HOLD_MS }.toMutableMap()
+            if (kept.isEmpty()) next = 1
+            found.distinctBy { it.value }.forEach { r -> kept[r.value] = Seen(r, now, kept[r.value]?.number ?: next++) }
+            seen = kept
             if (picked == null && found.isNotEmpty()) picked = nearestCentre(found, w, h)
         }
     }
+    // Several barcodes in view (user, 4 Dec 2026: "build A"): numbered on the picture and listed under it.
+    val inView = seen.values.sortedBy { it.number }
+    val many = inView.size > 1
     Column(Modifier.fillMaxSize()) {
         var view by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
         Box(
@@ -205,7 +214,8 @@ private fun ConfirmCamera(task: String, onUse: (String) -> Unit, onDismiss: () -
                 val scale = maxOf(view.width / picture.width.toFloat(), view.height / picture.height.toFloat())
                 val dx = (view.width - picture.width * scale) / 2f
                 val dy = (view.height - picture.height * scale) / 2f
-                reads.forEach { r ->
+                inView.forEach { s ->
+                    val r = s.read
                     val b = r.box ?: return@forEach
                     val on = r.value == picked?.value
                     val edge = if (on) Color(0xFFF1C21B) else Color.White
@@ -217,16 +227,27 @@ private fun ConfirmCamera(task: String, onUse: (String) -> Unit, onDismiss: () -
                                 .border(3.dp, edge)
                                 .clickable { picked = r },
                         )
-                        Text(
-                            text = if (on) r.value else "${r.value} · tap to use",
-                            color = edge,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
-                            modifier = Modifier
-                                .offset((b.left * scale + dx).toDp(), (b.bottom * scale + dy).toDp() + 4.dp)
-                                .background(Color(0xFF161616))
-                                .clickable { picked = r }
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
+                        if (many) {
+                            // The barcode's number, on its frame's top-right corner, as in the list below.
+                            Box(
+                                Modifier
+                                    .offset((b.right * scale + dx).toDp() - 13.dp, (b.top * scale + dy).toDp() - 13.dp)
+                                    .size(26.dp)
+                                    .background(edge, androidx.compose.foundation.shape.CircleShape)
+                                    .clickable { picked = r },
+                                contentAlignment = Alignment.Center,
+                            ) { Text("${s.number}", color = Color(0xFF161616), style = MaterialTheme.typography.labelLarge) }
+                        } else {
+                            Text(
+                                text = r.value,
+                                color = edge,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                                modifier = Modifier
+                                    .offset((b.left * scale + dx).toDp(), (b.bottom * scale + dy).toDp() + 4.dp)
+                                    .background(Color(0xFF161616))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -242,33 +263,83 @@ private fun ConfirmCamera(task: String, onUse: (String) -> Unit, onDismiss: () -
             Modifier
                 .fillMaxWidth()
                 .background(Color.White)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(vertical = 14.dp),
         ) {
             val p = picked
-            Text(
-                if (p == null) "POINT THE CAMERA AT THE BARCODE" else "CAMERA READ",
-                style = MaterialTheme.typography.labelMedium,
-                color = Color(0xFF6F6F6F),
-            )
-            if (p != null) {
-                Text(
-                    p.value,
-                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
-                    color = Color(0xFF161616),
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                Text("${p.format} · ${p.value.length} characters", style = MaterialTheme.typography.bodyMedium, color = Color(0xFF525252))
-                if (reads.size > 1) Text("${reads.size} barcodes in view - tap a frame to pick another.", style = MaterialTheme.typography.bodyMedium, color = Color(0xFF525252))
+            if (many) {
+                androidx.compose.foundation.layout.Row(
+                    Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("${inView.size} barcodes in view", style = MaterialTheme.typography.titleSmall, color = Color(0xFF161616))
+                    Text("Tap the one you want", style = MaterialTheme.typography.bodySmall, color = Color(0xFF525252))
+                }
+                // The picked barcode stays listed even when it has just left the picture.
+                val rows = inView.map { it.number to it.read } +
+                    (if (p != null && inView.none { it.read.value == p.value }) listOf(0 to p) else emptyList())
+                Column(
+                    Modifier
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    rows.forEach { (n, r) ->
+                        val on = r.value == p?.value
+                        androidx.compose.foundation.layout.Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(if (on) Color(0xFFFCF4D6) else Color.White)
+                                .border(androidx.compose.foundation.BorderStroke(0.5.dp, Color(0xFFE0E0E0)))
+                                .clickable { picked = r }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(26.dp)
+                                    .background(if (on) Color(0xFFF1C21B) else Color(0xFFE0E0E0), androidx.compose.foundation.shape.CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) { Text(if (n > 0) "$n" else "-", color = Color(0xFF161616), style = MaterialTheme.typography.labelLarge) }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    r.value,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                                    color = Color(0xFF161616),
+                                )
+                                Text("${r.format} · ${r.value.length} characters", style = MaterialTheme.typography.bodySmall, color = Color(0xFF525252))
+                            }
+                        }
+                    }
+                }
+            } else {
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    Text(
+                        if (p == null) "POINT THE CAMERA AT THE BARCODE" else "CAMERA READ",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFF6F6F6F),
+                    )
+                    if (p != null) {
+                        Text(
+                            p.value,
+                            style = MaterialTheme.typography.titleLarge.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                            color = Color(0xFF161616),
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                        Text("${p.format} · ${p.value.length} characters", style = MaterialTheme.typography.bodyMedium, color = Color(0xFF525252))
+                    }
+                }
             }
             androidx.compose.foundation.layout.Row(
                 Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
                     .padding(top = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 com.d365fo.mobileops.presentation.common.focus.FocusButton("Cancel", onClick = onDismiss, modifier = Modifier.weight(1f), compact = true)
                 com.d365fo.mobileops.presentation.common.focus.FocusButton(
-                    "Rescan", onClick = { picked = null; reads = emptyList() }, modifier = Modifier.weight(1f), enabled = p != null, compact = true,
+                    "Rescan", onClick = { picked = null; seen = emptyMap(); next = 1 }, modifier = Modifier.weight(1f), enabled = p != null, compact = true,
                 )
                 com.d365fo.mobileops.presentation.common.focus.FocusButton(
                     "Use", onClick = { p?.let { onUse(it.value) } }, modifier = Modifier.weight(1f), primary = true, enabled = p != null, compact = true,
@@ -277,6 +348,9 @@ private fun ConfirmCamera(task: String, onUse: (String) -> Unit, onDismiss: () -
         }
     }
 }
+
+/** A barcode seen by the confirm camera: its latest read, when it was last in the picture, and its number in the list. */
+private data class Seen(val read: CameraRead, val at: Long, val number: Int)
 
 /** The barcode nearest the middle of the picture: the one the worker is aiming at. */
 private fun nearestCentre(reads: List<CameraRead>, w: Int, h: Int): CameraRead = reads.minBy { r ->

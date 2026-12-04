@@ -1,0 +1,92 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Camera scan: several barcodes (mock)</title><style>
+:root{--page:#f4f4f4;--surface:#fff;--ink:#161616;--muted:#525252;--caption:#6f6f6f;--line:#e0e0e0;--navy:#00203e;--navydim:#edf5ff;--teal:#00a5a4;--orange:#ea6a12;--ok:#24a148;--greenbg:#a7f0ba;--greentext:#0e6027;--yellow:#f1c21b}
+*{box-sizing:border-box}
+body{margin:0;font-family:"IBM Plex Sans","Segoe UI",sans-serif;background:#c6c6c6;color:var(--ink);padding:24px}
+h1{font-weight:300;font-size:28px;margin:0 0 4px;text-align:center}
+.lead{text-align:center;color:var(--muted);margin:0 0 24px}
+.row{display:flex;flex-wrap:wrap;gap:28px;justify-content:center;align-items:flex-start}
+.col{width:360px}
+.cap{font-weight:600;margin:0 0 4px}.capn{font-size:13px;color:var(--muted);margin:0 0 10px;min-height:54px;line-height:1.4}
+.ph{width:360px;height:740px;background:var(--page);border:10px solid #161616;border-radius:32px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.bar{background:var(--navy);color:#fff;height:56px;display:flex;align-items:center;gap:12px;padding:0 14px;flex:none}.bar b{flex:1;font-weight:600;font-size:18px}
+.bar .i{width:24px;text-align:center;font-size:18px}
+/* settings */
+.sc{padding:16px 16px 6px;font-size:13px;letter-spacing:1.4px;color:var(--caption)}
+.r{background:var(--surface);display:flex;gap:12px;align-items:center;padding:12px 16px;min-height:64px;border-bottom:1px solid var(--line)}
+.r .m{flex:1;min-width:0}.r .t{font-size:17px;font-weight:600}.r .s{font-size:13px;color:var(--muted);line-height:1.4;margin-top:2px}
+.sw{width:48px;height:24px;border-radius:12px;background:#8d8d8d;position:relative;flex:none}.sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff}
+.sw.on{background:var(--ok)}.sw.on::after{left:27px}
+.seg{display:flex;border:1px solid #8d8d8d;margin-top:10px}.seg span{flex:1;text-align:center;padding:8px 4px;font-size:13px;border-right:1px solid #8d8d8d}.seg span:last-child{border-right:0}.seg .on{background:var(--navy);color:#fff}
+.r.sub{padding-left:16px;display:block}
+/* camera */
+.cam{flex:1;position:relative;background:linear-gradient(160deg,#3a3a3a,#1c1c1c 60%,#2a2a2a);overflow:hidden}
+.task{position:absolute;top:16px;left:16px;right:16px;background:#fff;border-left:4px solid var(--teal);padding:12px 14px;display:flex;gap:10px;align-items:center;font-weight:600;font-size:16px}
+.task.done{border-left-color:var(--ok)}
+.task i{font-style:normal;color:var(--orange);font-size:18px}
+.label{position:absolute;left:40px;right:40px;top:200px;height:230px;background:#f2f2f2;border-radius:4px;padding:16px;font-size:11px;color:#6f6f6f}
+.label .bc{height:46px;margin:6px 0 2px;background:repeating-linear-gradient(90deg,#161616 0 2px,transparent 2px 4px,#161616 4px 5px,transparent 5px 8px,#161616 8px 11px,transparent 11px 12px)}
+.label .bc.s{height:32px;width:60%}
+.label .n{font-family:Consolas,monospace;font-size:11px;color:#161616}
+.reticle{position:absolute;left:36px;right:36px;top:210px;height:90px;border:2px solid rgba(255,255,255,.85);border-radius:6px}
+.hit{position:absolute;border:3px solid var(--yellow);border-radius:4px}
+.chip{position:absolute;background:#161616;color:var(--yellow);font-family:Consolas,monospace;font-size:13px;padding:3px 8px;white-space:nowrap}
+.hit.pick{border-color:#fff;border-style:dashed}
+.dock{flex:none;background:var(--surface);padding:14px 16px 18px;border-top:1px solid var(--line)}
+.found{font-size:12px;letter-spacing:1.2px;color:var(--caption)}
+.val{font-family:Consolas,monospace;font-size:20px;font-weight:600;margin:4px 0 2px;word-break:break-all}
+.fmt{font-size:13px;color:var(--muted)}
+.btns{display:flex;gap:12px;margin-top:14px}
+.b{flex:1;height:52px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:16px;font-weight:600;border:1px solid #8d8d8d;background:#fff}
+.b.p{background:var(--orange);border-color:var(--orange);color:#fff}
+.cancel{position:absolute;left:16px;right:16px;bottom:24px;height:52px;background:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:16px}
+.flash{position:absolute;left:16px;right:16px;bottom:96px;background:var(--greenbg);color:var(--greentext);padding:10px 12px;font-size:14px;font-weight:600}
+/* flow screen */
+.body{flex:1;padding:16px}
+.fld{background:#fff;border:1px solid var(--line);padding:12px 14px;margin-bottom:12px}
+.fld small{display:block;font-size:12px;letter-spacing:1.2px;color:var(--caption)}
+.fld b{display:block;font-family:Consolas,monospace;font-size:19px;margin-top:4px;word-break:break-all}
+.fld.next{border:2px solid var(--teal)}
+.fld.next b{color:#8d8d8d;font-family:inherit;font-weight:400;font-size:16px}
+.note{font-size:12px;color:var(--muted)}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:12px;background:var(--greenbg);color:var(--greentext);margin-left:6px}
+.pill{position:absolute;bottom:18px;left:16px;right:16px;height:52px;border-radius:26px;background:var(--navy);color:#fff;display:flex;align-items:center;justify-content:center;gap:10px;font-weight:600}
+.legend{max-width:1180px;margin:28px auto 0;background:#fff;padding:16px 20px;font-size:14px;line-height:1.55}
+.legend b{font-weight:600}
+
+.num{position:absolute;width:22px;height:22px;border-radius:50%;background:var(--yellow);color:#161616;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center}
+.num.w{background:#fff}
+.hit.w{border-color:#fff}
+.label3{position:absolute;left:28px;right:28px;top:150px;height:330px;background:#f2f2f2;border-radius:4px;padding:14px;font-size:11px;color:#6f6f6f}
+.label3 .bc{height:38px;margin:4px 0 2px;background:repeating-linear-gradient(90deg,#161616 0 2px,transparent 2px 4px,#161616 4px 5px,transparent 5px 8px,#161616 8px 11px,transparent 11px 12px)}
+.label3 .bc.s{width:62%}.label3 .bc.q{width:70px;height:70px;background:conic-gradient(#161616 25%,#fff 0 50%,#161616 0 75%,#fff 0);background-size:14px 14px}
+.label3 .n{font-family:Consolas,monospace;color:#161616}
+.sheet{flex:none;background:var(--surface);border-top:1px solid var(--line);padding:12px 0 14px}
+.sheet .h{padding:0 16px 8px;display:flex;align-items:baseline;gap:8px}.sheet .h b{font-size:15px}.sheet .h span{font-size:12px;color:var(--muted)}
+.opt{display:flex;gap:12px;align-items:center;padding:10px 16px;border-top:1px solid var(--line)}
+.opt .k{width:24px;height:24px;border-radius:50%;background:#e0e0e0;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;flex:none}
+.opt.on{background:#fcf4d6}.opt.on .k{background:var(--yellow)}
+.opt .m{flex:1;min-width:0}.opt .v{font-family:Consolas,monospace;font-size:15px;font-weight:600;word-break:break-all}.opt .f{font-size:12px;color:var(--muted)}
+.rad{width:20px;height:20px;border-radius:50%;border:2px solid #8d8d8d;flex:none}.opt.on .rad{border:6px solid var(--navy)}
+.sheet .btns{padding:0 16px}
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.55)}
+.dlg{position:absolute;left:18px;right:18px;top:110px;background:#fff;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.dlg .t{padding:16px 16px 4px;font-size:18px;font-weight:600}.dlg .s{padding:0 16px 10px;font-size:13px;color:var(--muted)}
+.dlg .btns{padding:12px 16px 16px;margin:0}
+.frozen{position:absolute;top:70px;left:50%;transform:translateX(-50%);background:#161616;color:#fff;font-size:12px;padding:4px 10px;border-radius:12px;white-space:nowrap;z-index:2}
+.chips{display:flex;gap:8px;padding:0 16px 4px;flex-wrap:wrap}
+.chipb{border:1px solid #8d8d8d;padding:8px 10px;font-family:Consolas,monospace;font-size:13px;display:flex;gap:6px;align-items:center}
+.chipb i{font-style:normal;width:18px;height:18px;border-radius:50%;background:#e0e0e0;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.chipb.on{border:2px solid var(--navy);background:#fcf4d6}.chipb.on i{background:var(--yellow)}
+</style></head><body>
+<h1>Camera scan: several barcodes in view</h1>
+<p class="lead">Mock, 4 Dec 2026, Confirm camera scans on. A label with a license plate, an item barcode and a batch QR code.</p>
+<div class="row"><div class="col"><p class="cap">A · List under the live camera</p><p class="capn">Each barcode gets a number on the camera and a row in the list. Tap a row or a frame; the picked one turns yellow. ✓ Use takes it.</p><div class="ph"><div class="bar"><span class="i">←</span><b>Purchase put-away</b></div><div class="cam"><div class="task"><i>▣</i>Scan work ID or license plate</div><div class="label3">LICENSE PLATE<div class="bc"></div><div class="n">00010001000-0000000312</div>
+<div style="margin-top:12px">ITEM</div><div class="bc s"></div><div class="n">6291041500213</div>
+<div style="display:flex;gap:14px;margin-top:12px;align-items:flex-end"><div class="bc q"></div><div>BATCH<div class="n">B-24-1107</div><div style="margin-top:4px">EXP 2027-11</div></div></div></div><div class="hit " style="left:38px;top:168px;width:284px;height:50px"></div><div class="num " style="left:311px;top:157px">1</div><div class="hit w" style="left:38px;top:236px;width:190px;height:40px"></div><div class="num w" style="left:217px;top:225px">2</div><div class="hit w" style="left:38px;top:302px;width:82px;height:82px"></div><div class="num w" style="left:109px;top:291px">3</div></div><div class="sheet"><div class="h"><b>3 barcodes in view</b><span>Tap the one you want</span></div><div class="opt on"><span class="k">1</span><div class="m"><div class="v">00010001000-0000000312</div><div class="f">Code 128 · 22 characters</div></div></div><div class="opt "><span class="k">2</span><div class="m"><div class="v">6291041500213</div><div class="f">EAN-13 · 13 characters</div></div></div><div class="opt "><span class="k">3</span><div class="m"><div class="v">B-24-1107</div><div class="f">QR code · 9 characters</div></div></div><div class="btns"><div class="b">↺ Rescan</div><div class="b p">✓ Use</div></div></div></div></div><div class="col"><p class="cap">B · Pop-up over a held picture</p><p class="capn">Like the standard app: the picture holds still and a pop-up lists every barcode. Nothing is picked until the worker chooses one.</p><div class="ph"><div class="bar"><span class="i">←</span><b>Purchase put-away</b></div><div class="cam"><div class="task"><i>▣</i>Scan work ID or license plate</div><div class="label3">LICENSE PLATE<div class="bc"></div><div class="n">00010001000-0000000312</div>
+<div style="margin-top:12px">ITEM</div><div class="bc s"></div><div class="n">6291041500213</div>
+<div style="display:flex;gap:14px;margin-top:12px;align-items:flex-end"><div class="bc q"></div><div>BATCH<div class="n">B-24-1107</div><div style="margin-top:4px">EXP 2027-11</div></div></div></div><div class="hit w" style="left:38px;top:168px;width:284px;height:50px"></div><div class="num w" style="left:311px;top:157px">1</div><div class="hit w" style="left:38px;top:236px;width:190px;height:40px"></div><div class="num w" style="left:217px;top:225px">2</div><div class="hit w" style="left:38px;top:302px;width:82px;height:82px"></div><div class="num w" style="left:109px;top:291px">3</div><div class="dim"></div><div class="frozen">❚❚ Picture held</div><div class="dlg"><div class="t">Choose a barcode</div><div class="s">The camera read 3 barcodes.</div><div class="opt "><span class="rad"></span><div class="m"><div class="v">00010001000-0000000312</div><div class="f">Code 128 · 22 characters</div></div></div><div class="opt on"><span class="rad"></span><div class="m"><div class="v">6291041500213</div><div class="f">EAN-13 · 13 characters</div></div></div><div class="opt "><span class="rad"></span><div class="m"><div class="v">B-24-1107</div><div class="f">QR code · 9 characters</div></div></div><div class="btns"><div class="b">Cancel</div><div class="b p">✓ Use</div></div></div></div></div></div><div class="col"><p class="cap">C · Compact chips</p><p class="capn">Same as A in less room: a chip per barcode; the picked one is shown in full below.</p><div class="ph"><div class="bar"><span class="i">←</span><b>Purchase put-away</b></div><div class="cam"><div class="task"><i>▣</i>Scan work ID or license plate</div><div class="label3">LICENSE PLATE<div class="bc"></div><div class="n">00010001000-0000000312</div>
+<div style="margin-top:12px">ITEM</div><div class="bc s"></div><div class="n">6291041500213</div>
+<div style="display:flex;gap:14px;margin-top:12px;align-items:flex-end"><div class="bc q"></div><div>BATCH<div class="n">B-24-1107</div><div style="margin-top:4px">EXP 2027-11</div></div></div></div><div class="hit w" style="left:38px;top:168px;width:284px;height:50px"></div><div class="num w" style="left:311px;top:157px">1</div><div class="hit " style="left:38px;top:236px;width:190px;height:40px"></div><div class="num " style="left:217px;top:225px">2</div><div class="hit w" style="left:38px;top:302px;width:82px;height:82px"></div><div class="num w" style="left:109px;top:291px">3</div></div><div class="dock" style="padding-left:0;padding-right:0"><div class="found" style="padding:0 16px 8px">3 BARCODES IN VIEW · TAP ONE</div><div class="chips"><span class="chipb"><i>1</i>00010001000-0000000312</span><span class="chipb on"><i>2</i>6291041500213</span><span class="chipb"><i>3</i>B-24-1107</span></div><div style="padding:6px 16px 0"><div class="val">6291041500213</div><div class="fmt">EAN-13 · 13 characters</div><div class="btns"><div class="b">↺ Rescan</div><div class="b p">✓ Use</div></div></div></div></div></div><div class="col"><p class="cap">D · After ✓ Use</p><p class="capn">The chosen value goes into the field as if it had been scanned. With one barcode in view, the confirm screen stays as it is now.</p><div class="ph"><div class="bar"><span class="i">←</span><b>Purchase put-away</b></div><div class="body"><div class="fld"><small>WORK ID OR LICENSE PLATE</small><b>00010001000-0000000312</b><span class="tag">camera, chosen 1 of 3</span></div><div class="fld next"><small>LOCATION</small><b>Scan the put location</b></div></div><div class="pill">▣ Scan or tap 📷</div></div></div></div>
+<div class="legend"><b>Same rules as the confirm screen now:</b> camera only; laser scans are never asked. One barcode in view: the confirm screen as it is. Two or more: the list (A, B or C). A and C pick the one nearest the centre first; B picks nothing until the worker chooses.
+<br><b>Choice for you:</b> A (list under the live camera), B (pop-up over a held picture, like the standard app) or C (chips, least room).</div>
+</body></html>
