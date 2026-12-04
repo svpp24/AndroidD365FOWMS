@@ -15,8 +15,8 @@ public interface ID365Counting
     /// <summary>Physical on-hand and unit cost per line's stock key, in the same order; null when D365FO can't be asked.</summary>
     Task<IReadOnlyList<(decimal OnHand, decimal? UnitCost)>?> OnHandAsync(string resource, string company, string store, IReadOnlyList<CountLine> lines, CancellationToken ct);
     /// <summary>Creates (journalId blank) or replaces the lines of the counting journal. Answers the journal id.</summary>
-    Task<(string JournalId, string Error)> WriteJournalAsync(string resource, string company, string store, string journalId, string reference,
-        IReadOnlyList<(CountLine Key, decimal Counted)> lines, CancellationToken ct, string countType = "");
+    Task<(string JournalId, string Error, int Lines)> WriteJournalAsync(string resource, string company, string store, string journalId, string reference,
+        IReadOnlyList<(CountLine Key, decimal Counted)> lines, CancellationToken ct, string countType = "", bool differencesOnly = false);
     /// <summary>Posts the journal; D365FO refuses POSTING_NOT_ALLOWED when its parameters don't allow it for the count type.</summary>
     Task<string> PostAsync(string resource, string company, string journalId, CancellationToken ct, string countType = "");
     /// <summary>Inventory hub parameters per count type (Hazard, WallToWall, Cycle); null when D365FO can't be asked.</summary>
@@ -63,16 +63,17 @@ public sealed class D365Counting(TokenService tokens) : ID365Counting
         }
     }
 
-    public async Task<(string JournalId, string Error)> WriteJournalAsync(string resource, string company, string store, string journalId, string reference,
-        IReadOnlyList<(CountLine Key, decimal Counted)> lines, CancellationToken ct, string countType = "")
+    public async Task<(string JournalId, string Error, int Lines)> WriteJournalAsync(string resource, string company, string store, string journalId, string reference,
+        IReadOnlyList<(CountLine Key, decimal Counted)> lines, CancellationToken ct, string countType = "", bool differencesOnly = false)
     {
         var a = await Call(resource, "writeJournal", new JsonObject
         {
             ["DataAreaId"] = company, ["InventLocationId"] = store, ["JournalId"] = journalId, ["Reference"] = reference, ["CountType"] = countType,
+            ["DifferencesOnly"] = differencesOnly,
             ["LinesJson"] = new JsonArray(lines.Select(l => { var o = Key(l.Key); o["Counted"] = l.Counted; return (JsonNode)o; }).ToArray()).ToJsonString(),
         }, ct);
         var err = Fail(a);
-        return err.Length > 0 ? ("", err) : (a["JournalId"]?.ToString() ?? "", "");
+        return err.Length > 0 ? ("", err, 0) : (a["JournalId"]?.ToString() ?? "", "", int.TryParse(a["LineCount"]?.ToString(), out var n) ? n : 0);
     }
 
     public async Task<string> PostAsync(string resource, string company, string journalId, CancellationToken ct, string countType = "") =>

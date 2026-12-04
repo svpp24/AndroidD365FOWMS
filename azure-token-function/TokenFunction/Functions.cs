@@ -168,6 +168,17 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
         }
     }
 
+    /// <summary>Every minute: a large count's journal parts still to write, and posting asked for but not finished (up to 20 minutes a run).</summary>
+    [Function("journalWork")]
+    public async Task JournalWork([TimerTrigger("0 */1 * * * *")] TimerInfo timer, CancellationToken ct)
+    {
+        foreach (var company in await counts.Value.CompaniesAsync(ct))
+        {
+            var done = await counts.Value.JournalWorkAsync(company, ct);
+            if (done > 0) logger.LogInformation("journal work {Company}: {Done} count(s) finished", company, done);
+        }
+    }
+
     // No nightly auto-post (user, 2 Dec 2026): posting control is D365FO's - a portal user who can post
     // posts when D365FO's Inventory hub parameters allow it; otherwise the journal is posted in D365FO.
 

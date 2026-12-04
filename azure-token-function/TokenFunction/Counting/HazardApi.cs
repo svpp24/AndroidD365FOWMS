@@ -182,7 +182,7 @@ public sealed class HazardApi(CountService counts, EntraTokenCheck? tokens, Func
         {
             success = true, countId = v.Header.CountId, store = v.Header.Store, state = v.State, released = v.Header.Released,
             bins = live.Count, binsDone = live.Count(x => x.State is BinStates.Counted or BinStates.Empty or BinStates.Accepted),
-            journalId = v.Header.JournalId, posted = v.Header.Posted, cancelled = v.Header.Cancelled,
+            journalId = v.Header.JournalId, journalIds = v.Header.Journals.Select(j => j.JournalId).Where(j => j.Length > 0).ToList(), posted = v.Header.Posted, cancelled = v.Header.Cancelled,
         });
     }
 }

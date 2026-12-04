@@ -164,8 +164,9 @@ public sealed class TokenService(
             form["client_assertion_type"] = Protocol.AssertionType;
             form["client_assertion"] = await identity.GetAssertionAsync(ct);
         }
+        using var wait = Within(ct, CallSeconds);
         using var response = await http.PostAsync(
-            $"https://login.microsoftonline.com/{config.TenantId}/oauth2/v2.0/token", new FormUrlEncodedContent(form), ct);
+            $"https://login.microsoftonline.com/{config.TenantId}/oauth2/v2.0/token", new FormUrlEncodedContent(form), wait.Token);
         var raw = await response.Content.ReadAsStringAsync(ct);
         if (response.StatusCode == HttpStatusCode.TooManyRequests) throw new ThrottledException(RetryAfter(response));
         if (response.StatusCode != HttpStatusCode.OK)
@@ -210,14 +211,16 @@ public sealed class TokenService(
         };
         message.Headers.Authorization = new("Bearer", token);
         HttpResponseMessage sent;
-        try { sent = await http.SendAsync(message, ct); }
+        // A journal part of thousands of lines takes D365FO minutes; every other call gets a minute (3 Dec 2026).
+        using var wait = Within(ct, LongOperations.Contains(operation) ? LongCallSeconds : CallSeconds);
+        try { sent = await http.SendAsync(message, wait.Token); }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
             logger.LogError("{Event} D365FO {Operation} not reached: {Error}", AlertEvents.D365Unreachable, operation, e.Message);
             throw new UnavailableException("D365FO could not be reached: " + e.Message);
         }
         using var response = sent;
-        var raw = await response.Content.ReadAsStringAsync(ct);
+        var raw = await response.Content.ReadAsStringAsync(wait.Token);
         if (response.StatusCode == HttpStatusCode.TooManyRequests) throw new ThrottledException(RetryAfter(response));
         if (response.StatusCode != HttpStatusCode.OK)
         {
@@ -341,11 +344,24 @@ public sealed class TokenService(
         var (token, _) = await TokenForAsync("middleware", DefaultResource, ct);
         using var message = new HttpRequestMessage(HttpMethod.Get, url);
         message.Headers.Authorization = new("Bearer", token);
-        using var response = await http.SendAsync(message, ct);
-        var raw = await response.Content.ReadAsStringAsync(ct);
+        using var wait = Within(ct, CallSeconds);
+        using var response = await http.SendAsync(message, wait.Token);
+        var raw = await response.Content.ReadAsStringAsync(wait.Token);
         if (response.StatusCode == HttpStatusCode.TooManyRequests) throw new ThrottledException(RetryAfter(response));
         if (response.StatusCode != HttpStatusCode.OK) throw new UnavailableException($"D365FO answered {(int)response.StatusCode}");
         return JsonNode.Parse(raw)!.AsObject();
+    }
+
+    /// <summary>Seconds a D365FO call may take; the HTTP client itself waits up to <see cref="LongCallSeconds"/>.</summary>
+    public const int CallSeconds = 60, LongCallSeconds = 900;
+    /// <summary>Calls that write or post a journal part, or read a store's whole on-hand page.</summary>
+    private static readonly HashSet<string> LongOperations = new(StringComparer.OrdinalIgnoreCase) { "writeJournal", "postJournal", "getOnHand", "getStoreOnHand" };
+
+    private static CancellationTokenSource Within(CancellationToken ct, int seconds)
+    {
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(seconds));
+        return cts;
     }
 
     /// <summary>The first D365FO environment this middleware serves: where portal-made counts go.</summary>

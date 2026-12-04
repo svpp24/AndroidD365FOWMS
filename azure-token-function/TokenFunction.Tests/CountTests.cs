@@ -23,6 +23,7 @@ internal sealed class FakeD365Counting : ID365Counting
     public List<CountParameter> Parameters { get; } =
         [new("Hazard", "CNT-HAZ", "Hazard counts", true), new("WallToWall", "CNT-W2W", "Wall to wall", true), new("Cycle", "CYC", "Cycle counting", true)];
     public List<string> TypesWritten { get; } = [];
+    public List<bool> DifferencesOnlyWritten { get; } = [];
     public int ParameterCalls;
 
     public Task<IReadOnlyList<CountParameter>?> ParametersAsync(string resource, string company, CancellationToken ct)
@@ -31,16 +32,26 @@ internal sealed class FakeD365Counting : ID365Counting
         return Task.FromResult<IReadOnlyList<CountParameter>?>(Down ? null : Parameters.ToList());
     }
 
-    public Task<(string JournalId, string Error)> WriteJournalAsync(string resource, string company, string store, string journalId, string reference,
-        IReadOnlyList<(CountLine Key, decimal Counted)> lines, CancellationToken ct, string countType = "")
+    public Task<(string JournalId, string Error, int Lines)> WriteJournalAsync(string resource, string company, string store, string journalId, string reference,
+        IReadOnlyList<(CountLine Key, decimal Counted)> lines, CancellationToken ct, string countType = "", bool differencesOnly = false)
     {
-        TypesWritten.Add(countType);
+        lock (TypesWritten) TypesWritten.Add(countType);
+        lock (DifferencesOnlyWritten) DifferencesOnlyWritten.Add(differencesOnly);
         if (Down) throw new UnavailableException("down");
-        var id = journalId.Length > 0 ? journalId : $"JN-{++_next}";
-        Written.RemoveAll(w => w.JournalId == id);
-        Written.Add((id, reference, lines.ToList()));
-        return Task.FromResult((id, ""));
+        if (FailReference is { } fail && reference == fail) return Task.FromResult(("", "UNKNOWN_ITEMS: X", 0));
+        lock (Written)
+        {
+            var id = journalId.Length > 0 ? journalId
+                : Written.FirstOrDefault(w => w.Reference == reference && !Posted.Contains(w.JournalId)).JournalId ?? $"JN-{++_next}";
+            Written.RemoveAll(w => w.JournalId == id);
+            Written.Add((id, reference, lines.ToList()));
+            Calls++;
+            return Task.FromResult((id, "", lines.Count));
+        }
     }
+    public string? FailReference { get; set; }
+    public int Calls;
+
 
     public Task<string> PostAsync(string resource, string company, string journalId, CancellationToken ct, string countType = "")
     {
@@ -372,6 +383,64 @@ public class CountTests
     }
 
     [Fact]
+    public async Task A_large_count_goes_to_D365FO_as_several_journals_written_at_once_and_posted_together()
+    {
+        // User, 4 Dec 2026: 500,000-item wall to wall counts, split into journals, under an hour.
+        var (svc, d365, store) = New();
+        await svc.SaveJournalSettingsAsync(Co, 100, 4, default);
+        var id = await Released(svc, "F01", "F02", "F03");
+        foreach (var (bin, n) in new[] { ("F01", 120), ("F02", 120), ("F03", 15) })
+            await svc.SubmitBinAsync(Co, id, bin, "s" + bin, false, Enumerable.Range(0, n).Select(i => L($"{bin}-{i:000}", i + 1)).ToList(), "d1", Worker(), default);
+        await svc.AcceptAllAsync(Co, id, Sup, default);
+        d365.FailReference = $"{id}-002";                                                       // D365FO refuses one part
+        var first = await svc.CreateJournalAsync(Co, id, Sup, default);
+        Assert.Equal("JOURNAL_WRITING", first.ErrorCode);
+        var h = (await store.GetCountAsync(Co, "S0104", id, default))!;
+        Assert.Equal([100, 100, 55], h.Journals.Select(p => p.Lines));
+        Assert.Equal(CountStates.JournalWaiting, (await svc.ViewAsync(Co, id, default))!.State);
+        Assert.Equal(2, d365.Written.Count);
+        d365.FailReference = null;
+        Assert.Equal(1, await svc.JournalWorkAsync(Co, default));                             // the timer writes the rest
+        h = (await store.GetCountAsync(Co, "S0104", id, default))!;
+        Assert.Equal(3, d365.Written.Count);
+        Assert.Equal(255, d365.Written.Sum(w => w.Lines.Count));
+        Assert.Equal(d365.Written.Select(w => w.Lines.Count).OrderBy(x => x), new[] { 55, 100, 100 });
+        Assert.Equal(h.Journals[0].JournalId, h.JournalId);
+        Assert.Equal([100, 100, 55], h.Journals.Select(p => p.JournalLines ?? -1));               // the lines each D365FO journal holds
+        Assert.Equal(CountStates.JournalCreated, (await svc.ViewAsync(Co, id, default))!.State);
+        var calls = d365.Calls;
+        Assert.True((await svc.CreateJournalAsync(Co, id, Sup, default)).Success);             // nothing written twice
+        Assert.Equal(calls, d365.Calls);
+
+        Assert.True((await svc.PostAsync(Co, id, Sup, default)).Success);
+        Assert.Equal(3, d365.Posted.Count);
+        Assert.Equal(CountStates.Posted, (await svc.ViewAsync(Co, id, default))!.State);
+    }
+
+    [Fact]
+    public void An_items_lines_stay_in_one_journal_part()
+    {
+        // D365FO counts an item in one open counting journal at a time (4 Dec 2026): a part runs over rather than split an item.
+        static (CountLine, decimal) At(string item, string loc) => (new CountLine { ItemId = item, WMSLocationId = loc }, 1m);
+        var parts = CountService.SplitByItem([At("A", "L1"), At("A", "L2"), At("A", "L3"), At("B", "L1"), At("B", "L2"), At("C", "L1")], 2);
+        Assert.Equal(["AAA", "BB", "C"], parts.Select(p => string.Concat(p.Select(l => l.Key.ItemId))));
+    }
+
+    [Fact]
+    public async Task Differences_only_goes_to_D365FO_with_the_journal()
+    {
+        var (svc, d365, store) = New();
+        await svc.SaveJournalSettingsAsync(Co, 100, 4, default, differencesOnly: true);
+        Assert.True((await svc.JournalSettingsAsync(Co, default)).DifferencesOnly);
+        var id = await Released(svc, "F01");
+        await svc.SubmitBinAsync(Co, id, "F01", "s1", false, [L("40115", 3)], "d1", Worker(), default);
+        await svc.AcceptAllAsync(Co, id, Sup, default);
+        Assert.True((await svc.CreateJournalAsync(Co, id, Sup, default)).Success);
+        Assert.Equal([true], d365.DifferencesOnlyWritten);
+        Assert.True((await store.GetCountAsync(Co, "S0104", id, default))!.JournalDifferencesOnly);
+    }
+
+    [Fact]
     public async Task A_journal_D365FO_could_not_take_waits_and_the_sweep_sends_it()
     {
         var (svc, d365, _) = New();
@@ -382,7 +451,7 @@ public class CountTests
         Assert.Equal("JOURNAL_NOT_WRITTEN", (await svc.CreateJournalAsync(Co, id, Sup, default)).ErrorCode);
         Assert.Equal(CountStates.JournalWaiting, (await svc.ViewAsync(Co, id, default))!.State);
         d365.Down = false;
-        Assert.Equal(1, await svc.SweepAsync(Co, default));
+        Assert.Equal(1, await svc.JournalWorkAsync(Co, default));                              // the journal timer
         Assert.Equal(CountStates.JournalCreated, (await svc.ViewAsync(Co, id, default))!.State);
         d365.Posted.Add(d365.Written.Single().JournalId);                                       // posted in D365FO
         await svc.SweepAsync(Co, default);

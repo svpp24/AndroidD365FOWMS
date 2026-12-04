@@ -60,9 +60,34 @@ public sealed class CountHeader
     public string JournalError { get; set; } = "";
     public bool Hold { get; set; }
     public DateTimeOffset? Posted { get; set; }
+    /// <summary>
+    /// A large count's journal goes to D365FO in parts of at most <see cref="JournalPartSize"/> lines,
+    /// each its own counting journal (user, 4 Dec 2026: "split into journals"). JournalId is the first
+    /// one, set once every part is written. Counts made before have none: JournalId is their one journal.
+    /// </summary>
+    public List<JournalPart> Journals { get; set; } = [];
+    public int JournalPartSize { get; set; }
+    /// <summary>Only stock counted differently from D365FO's on-hand gets a journal line (Count setup, kept from the first part written).</summary>
+    public bool JournalDifferencesOnly { get; set; }
+    /// <summary>Someone (the portal or the timer) is writing or posting the parts until then: no one else starts.</summary>
+    public DateTimeOffset? WorkingUntil { get; set; }
+    /// <summary>Post was asked: the timer posts the parts not posted yet.</summary>
+    public bool PostRequested { get; set; }
     /// <summary>Decisions for items also counted in another open count of the store (CountRules.Overlaps).</summary>
     public List<OverlapDecision> Overlaps { get; set; } = [];
     public string ETag { get; set; } = "";
+}
+
+public sealed class JournalPart
+{
+    public int Part { get; set; }
+    public int Lines { get; set; }
+    /// <summary>The lines D365FO's journal holds - fewer than <see cref="Lines"/> when only differences are sent.</summary>
+    public int? JournalLines { get; set; }
+    public string JournalId { get; set; } = "";
+    public string Error { get; set; } = "";
+    public DateTimeOffset? Written { get; set; }
+    public DateTimeOffset? Posted { get; set; }
 }
 
 public sealed class OverlapDecision

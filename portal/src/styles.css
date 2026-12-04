@@ -206,6 +206,12 @@ button.tile:hover{background:var(--hover)}
 .tile .bar{display:block;height:8px;background:var(--line);margin-top:8px}
 .tile .bar i{display:block;height:100%;background:var(--accent)}
 .tile.red .bar i{background:var(--red)}
+/* Journal progress (4 Dec 2026): label, x of n, bar */
+.jprog{display:grid;grid-template-columns:auto auto 1fr;gap:4px 12px;align-items:center;margin-bottom:8px}
+.jprog b{font-weight:600;white-space:nowrap}
+.jprog .bar{display:block;height:8px;background:var(--line);min-width:120px}
+.jprog .bar i{display:block;height:100%;background:var(--accent)}
+.jprog.red .bar i{background:var(--red)}
 .tile .note{margin-top:8px}
 
 /* ---------- Cards and tables ---------- */

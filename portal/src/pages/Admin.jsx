@@ -23,10 +23,35 @@ export function Setup({ company, run }) {
       </tbody></table></div>
       <div className="pad"><div className="info">Set in D365FO: <b>Inventory hub › Setup › General › Inventory hub parameters</b>. Who may post from the portal: <b>Can post journals</b> on the Users page.</div></div>
     </div>)}</Loaded>
-    <RecountLimit company={company} run={run} /></>)
+    <RecountLimit company={company} run={run} />
+    <JournalSize company={company} run={run} /></>)
 }
 
 /** Max recounts per bin (user, 3 Dec 2026): 5 unless changed; a bin at the limit can't be sent back again. */
+/** Large counts (user, 4 Dec 2026): a count's journal goes to D365FO in journals of at most this many lines, several written at once. */
+function JournalSize({ company, run }) {
+  const q = useLoad(() => api.countSettings(company), [company])
+  const [val, setVal] = useState({})
+  const [busy, setBusy] = useState(false)
+  return (<Loaded q={q}>{(s) => {
+    const lines = val.lines ?? s.journalLines
+    const par = val.par ?? s.journalParallel
+    const diff = val.diff ?? !!s.journalDifferencesOnly
+    const ok = Number.isInteger(lines) && lines >= s.journalLinesMin && lines <= s.journalLinesMax && Number.isInteger(par) && par >= 1 && par <= s.parallelMax
+    const save = async () => { setBusy(true); const r = await run(() => api.saveCountSettings(company, { journalLines: lines, journalParallel: par, journalDifferencesOnly: diff }), `Journals of up to ${lines.toLocaleString()} lines, ${par} at once, ${diff ? 'only lines with a difference' : 'every counted line'}, for ${company}.`); setBusy(false); if (r) { setVal({}); q.reload() } }
+    return (<div className="card"><header><h2>Large counts</h2></header>
+      <div className="pad"><label className="field"><span>Lines per journal</span>
+        <input type="number" min={s.journalLinesMin} max={s.journalLinesMax} value={Number.isNaN(lines) ? '' : lines} onChange={(e) => setVal({ ...val, lines: parseInt(e.target.value, 10) })} style={{ width: 120, textAlign: 'right' }} aria-label="Lines per journal" /></label>
+        <label className="field"><span>Journals written at once</span>
+        <input type="number" min="1" max={s.parallelMax} value={Number.isNaN(par) ? '' : par} onChange={(e) => setVal({ ...val, par: parseInt(e.target.value, 10) })} style={{ width: 96, textAlign: 'right' }} aria-label="Journals written at once" /></label>
+        <p className="note">A count with more lines than this is split into several counting journals. {s.journalLinesMin.toLocaleString()} to {s.journalLinesMax.toLocaleString()} lines, default {s.defaultJournalLines.toLocaleString()}; 1 to {s.parallelMax} at once, default {s.defaultParallel}. A count keeps the size it started with.</p>
+        <Switch on={diff} onChange={(v) => setVal({ ...val, diff: v })} label="Only send lines with a difference"
+          note="Stock counted exactly as D365FO holds it gets no journal line, so large journals are written faster. A count keeps the setting it started with." />
+        <div className="acts mt"><button className="btn p" disabled={busy || !ok || (lines === s.journalLines && par === s.journalParallel && diff === !!s.journalDifferencesOnly)} onClick={save}>Save</button></div></div>
+    </div>)
+  }}</Loaded>)
+}
+
 function RecountLimit({ company, run }) {
   const q = useLoad(() => api.countSettings(company), [company])
   const [val, setVal] = useState(null)

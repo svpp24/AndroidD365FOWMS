@@ -472,14 +472,27 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             // Allow posting per count type. ?fresh=1 asks D365FO again. No auto-post settings any more.
             // Count settings (user, 3 Dec 2026): the most recounts a bin may have, 5 unless changed.
             case "count-settings" when m == "GET":
-                return Ok(new { maxRecounts = await counts.MaxRecountsAsync(c.Company, ct), limit = CountService.MaxRecountsLimit, defaultMaxRecounts = CountService.DefaultMaxRecounts });
+            {
+                var (jl, jp, jd) = await counts.JournalSettingsAsync(c.Company, ct);
+                return Ok(new { maxRecounts = await counts.MaxRecountsAsync(c.Company, ct), limit = CountService.MaxRecountsLimit, defaultMaxRecounts = CountService.DefaultMaxRecounts,
+                    journalLines = jl, journalParallel = jp, journalDifferencesOnly = jd, journalLinesMin = CountService.MinJournalLines, journalLinesMax = CountService.MaxJournalLines,
+                    defaultJournalLines = CountService.DefaultJournalLines, parallelMax = CountService.MaxParallelParts, defaultParallel = CountService.DefaultParallelParts });
+            }
             case "count-settings" when m == "POST":
             {
                 var body = JsonNode.Parse(req.Body.Length == 0 ? "{}" : req.Body) as JsonObject;
-                var max = body?["maxRecounts"] is JsonValue jv && jv.TryGetValue<int>(out var mi) ? mi : int.TryParse(body?["maxRecounts"]?.ToString(), out mi) ? mi : -1;
-                var problem = await counts.SaveMaxRecountsAsync(c.Company, max, ct);
-                if (problem is not null) return Fail(400, "BAD_SETTING", problem);
-                return Ok(new { maxRecounts = max, limit = CountService.MaxRecountsLimit, defaultMaxRecounts = CountService.DefaultMaxRecounts });
+                static int Int(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? i : int.TryParse(n?.ToString(), out i) ? i : -1;
+                // Any of: max recounts per bin; lines per journal, journals written at once and differences only (4 Dec 2026).
+                if (body?["maxRecounts"] is not null && await counts.SaveMaxRecountsAsync(c.Company, Int(body["maxRecounts"]), ct) is { } p1) return Fail(400, "BAD_SETTING", p1);
+                if (body?["journalLines"] is not null || body?["journalParallel"] is not null || body?["journalDifferencesOnly"] is not null)
+                {
+                    var (jl, jp, jd) = await counts.JournalSettingsAsync(c.Company, ct);
+                    var diff = body?["journalDifferencesOnly"] is JsonValue dv && dv.TryGetValue<bool>(out var db) ? db : jd;
+                    if (await counts.SaveJournalSettingsAsync(c.Company, body?["journalLines"] is null ? jl : Int(body["journalLines"]),
+                            body?["journalParallel"] is null ? jp : Int(body["journalParallel"]), ct, diff) is { } p2) return Fail(400, "BAD_SETTING", p2);
+                }
+                var (l2, p3, d2) = await counts.JournalSettingsAsync(c.Company, ct);
+                return Ok(new { maxRecounts = await counts.MaxRecountsAsync(c.Company, ct), limit = CountService.MaxRecountsLimit, defaultMaxRecounts = CountService.DefaultMaxRecounts, journalLines = l2, journalParallel = p3, journalDifferencesOnly = d2 });
             }
             case "setup" when m == "GET":
             {
@@ -595,7 +608,10 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         {
             countId = v.Header.CountId, company = v.Header.Company, store = v.Header.Store, type = v.Header.Type, description = v.Header.Description,
             location = v.Header.Location, due = v.Header.Due, created = v.Header.Created, createdBy = v.Header.CreatedBy, state = v.State,
-            released = v.Header.Released, hold = v.Header.Hold, externalRef = v.Header.ExternalRef, requested = v.Header.Requested, itemCount = v.Header.ItemCount, categories = v.Header.Categories, journalId = v.Header.JournalId, journalError = v.Header.JournalError, posted = v.Header.Posted,
+            released = v.Header.Released, hold = v.Header.Hold, externalRef = v.Header.ExternalRef, requested = v.Header.Requested, itemCount = v.Header.ItemCount, categories = v.Header.Categories, journalId = v.Header.JournalId, journalError = v.Header.JournalError, posted = v.Header.Posted, postRequested = v.Header.PostRequested,
+            journals = v.Header.Journals.Select(j => new { part = j.Part, journalId = j.JournalId, lines = j.Lines, journalLines = j.JournalLines, error = j.Error, written = j.Written, posted = j.Posted }).ToList(),
+            // Progress (user, 4 Dec 2026): someone is writing or posting the journals now, and whether only differences go to D365FO.
+            journalWorking = v.Header.WorkingUntil is { } wu && wu > DateTimeOffset.UtcNow, differencesOnly = v.Header.JournalDifferencesOnly,
             binCounts = new
             {
                 total = live.Count, notStarted = N(BinStates.NotStarted), counting = N(BinStates.Counting), counted = N(BinStates.Counted), empty = N(BinStates.Empty),

@@ -98,7 +98,8 @@ export default function App() {
       if (ok) say(typeof ok === 'function' ? ok(r) : ok)
       return r ?? {}
     } catch (e) {
-      if (e.status !== 401) say(e.message, true)
+      // Still going in the background (large counts: journals written or posted in parts) is news, not an error.
+      if (e.status !== 401) say(e.message, !['POSTING', 'JOURNAL_WRITING'].includes(e.errorCode))
       return undefined
     }
   }, [say])

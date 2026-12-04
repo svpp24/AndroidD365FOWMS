@@ -8,12 +8,13 @@ import { REVIEW_BIN_STATE, typeLabel, money, downloadXlsx, sortRows } from '../l
 export async function createJournal({ company, id, go, say }) {
   try {
     const r = await api.journal(company, id)
-    say(`Journal ${r?.journalId || ''} created in D365FO${r?.lines != null ? `: ${r.lines} lines` : ''}.`)
+    say(r?.journals > 1 ? `${r.journals} journals created in D365FO${r?.lines != null ? `: ${r.lines.toLocaleString()} lines` : ''}.` : `Journal ${r?.journalId || ''} created in D365FO${r?.lines != null ? `: ${r.lines} lines` : ''}.`)
     go('journal', { id })
     return true
   } catch (e) {
     if (e.status === 401) return false
     if (e.errorCode === 'JOURNAL_NOT_WRITTEN') { say(e.message, true); go('journal', { id }); return false }
+    if (e.errorCode === 'JOURNAL_WRITING') { say(e.message); go('journal', { id }); return true }
     say(e.message, true)
     return false
   }

@@ -628,47 +628,181 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
     }
 
     /// <summary>
-    /// Create journal: every bin accepted, then this count's own totals go to D365FO. If D365FO can't
-    /// be reached it is marked waiting and the timer sends it.
+    /// Create journal: every bin accepted, then this count's own totals go to D365FO - in parts of at
+    /// most the company's journal size, several at once. What the portal's request can't write in
+    /// <see cref="RequestBudget"/> the journal timer finishes; so does a part D365FO couldn't take.
     /// </summary>
     public async Task<CountResult> CreateJournalAsync(string company, string countId, Actor who, CancellationToken ct)
     {
-        var (v, totals) = await JournalTotalsAsync(company, countId, ct);
+        var v = await ViewAsync(company, countId, ct);
         if (v is null) return NotFound(countId);
-        if (v.Header.JournalId.Length > 0) return CountResult.Ok(new { JournalId = v.Header.JournalId, Lines = (int?)null });
+        if (v.Header.JournalId.Length > 0) return CountResult.Ok(new { JournalId = v.Header.JournalId, Journals = Math.Max(1, v.Header.Journals.Count), Lines = (int?)null });
         if (v.State is not (CountStates.Accepted or CountStates.JournalWaiting)) return CountResult.No("NOT_ACCEPTED", "Every bin must have an accepted version first.");
-        var h = v.Header;
-        h.JournalRequested = true;
-        await store.SaveCountAsync(h, ct);
-        await Log(company, countId, who, "Create journal asked", ct);
-        return await WriteJournalAsync(company, countId, new Actor(who.User, who.Where), ct, totals);
+        if (!v.Header.JournalRequested)
+        {
+            v.Header.JournalRequested = true;
+            await store.SaveCountAsync(v.Header, ct);
+            await Log(company, countId, who, "Create journal asked", ct);
+        }
+        return await WriteJournalAsync(company, countId, new Actor(who.User, who.Where), ct, RequestBudget);
     }
 
-    private async Task<CountResult> WriteJournalAsync(string company, string countId, Actor who, CancellationToken ct,
-        Dictionary<string, (CountLine Key, decimal Quantity, List<string> Bins)>? totals = null)
+    /// <summary>How long the portal's Create journal writes parts before leaving the rest to the timer.</summary>
+    public static readonly TimeSpan RequestBudget = TimeSpan.FromSeconds(25), TimerBudget = TimeSpan.FromMinutes(20);
+
+    /// <summary>Journal size and how many parts go to D365FO at once (Count setup; user, 4 Dec 2026: 500,000 items under an hour).</summary>
+    public const int DefaultJournalLines = 5000, MinJournalLines = 100, MaxJournalLines = 50000, DefaultParallelParts = 4, MaxParallelParts = 16;
+    private const string JournalSetting = "journals";
+
+    public async Task<(int Lines, int Parallel, bool DifferencesOnly)> JournalSettingsAsync(string company, CancellationToken ct)
     {
-        if (totals is null) (_, totals) = await JournalTotalsAsync(company, countId, ct);
-        var h = await store.GetCountAsync(company, StoreOf(countId), countId, ct);
-        if (h is null) return NotFound(countId);
+        int lines = DefaultJournalLines, parallel = DefaultParallelParts;
+        var differencesOnly = false;
+        if (await store.GetSettingAsync(company, JournalSetting, ct) is { } json && System.Text.Json.Nodes.JsonNode.Parse(json) is System.Text.Json.Nodes.JsonObject o)
+        {
+            if (o["lines"] is System.Text.Json.Nodes.JsonValue l && l.TryGetValue<int>(out var li) && li is >= MinJournalLines and <= MaxJournalLines) lines = li;
+            if (o["parallel"] is System.Text.Json.Nodes.JsonValue q && q.TryGetValue<int>(out var pi) && pi is >= 1 and <= MaxParallelParts) parallel = pi;
+            if (o["differencesOnly"] is System.Text.Json.Nodes.JsonValue d && d.TryGetValue<bool>(out var di)) differencesOnly = di;
+        }
+        return (lines, parallel, differencesOnly);
+    }
+
+    /// <summary>Saves the journal settings; differencesOnly (user, 4 Dec 2026): only stock counted differently from D365FO's on-hand gets a line.</summary>
+    public async Task<string?> SaveJournalSettingsAsync(string company, int lines, int parallel, CancellationToken ct, bool differencesOnly = false)
+    {
+        if (lines is < MinJournalLines or > MaxJournalLines) return $"Lines per journal: {MinJournalLines:N0} to {MaxJournalLines:N0}.";
+        if (parallel is < 1 or > MaxParallelParts) return $"Journals written at once: 1 to {MaxParallelParts}.";
+        await store.SaveSettingAsync(company, JournalSetting, new System.Text.Json.Nodes.JsonObject { ["lines"] = lines, ["parallel"] = parallel, ["differencesOnly"] = differencesOnly }.ToJsonString(), ct);
+        return null;
+    }
+
+    /// <summary>The journal's lines in a fixed order (item, location, dimensions), so a part always holds the same lines.</summary>
+    private async Task<List<(CountLine Key, decimal Counted)>> JournalLinesAsync(CountHeader h, CancellationToken ct)
+    {
+        var (_, totals) = await JournalTotalsAsync(h.Company, h.CountId, ct);
         var lines = totals.Select(t => (t.Value.Key, t.Value.Quantity)).ToList();
-        if (h.Type == CountTypes.Cycle) lines.AddRange(ZeroLines(h, await store.GetItemsAsync(company, countId, ct), lines.Select(l => l.Key)));
-        string journalId, error;
-        try
+        if (h.Type == CountTypes.Cycle) lines.AddRange(ZeroLines(h, await store.GetItemsAsync(h.Company, h.CountId, ct), lines.Select(l => l.Key)));
+        return lines.OrderBy(l => l.Key.ItemId.Trim(), StringComparer.OrdinalIgnoreCase).ThenBy(l => l.Key.WMSLocationId.Trim(), StringComparer.OrdinalIgnoreCase)
+            .ThenBy(l => l.Key.StockKey, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>
+    /// Parts of <paramref name="size"/> lines, an item's lines never split over two: D365FO counts an item in one open
+    /// counting journal at a time (its counting lock is per item, 4 Dec 2026), so a part may run over by one item's lines.
+    /// </summary>
+    public static List<List<(CountLine Key, decimal Counted)>> SplitByItem(List<(CountLine Key, decimal Counted)> lines, int size)
+    {
+        var parts = new List<List<(CountLine Key, decimal Counted)>>();
+        List<(CountLine Key, decimal Counted)>? part = null;
+        string? item = null;
+        foreach (var l in lines)
         {
-            (journalId, error) = await d365.WriteJournalAsync(h.Resource, company, h.Store, h.JournalId, countId, lines, ct, CountTypes.AutoPostType(h.Type));
+            var it = l.Key.ItemId.Trim().ToUpperInvariant();
+            if (part is null || part.Count >= size && it != item) parts.Add(part = []);
+            part.Add(l);
+            item = it;
         }
-        catch (Exception e) when (e is UnavailableException or ThrottledException)
+        return parts;
+    }
+
+    /// <summary>Takes the count for writing or posting until <paramref name="until"/>; false when someone else has it.</summary>
+    private async Task<CountHeader?> TakeAsync(string company, string countId, TimeSpan budget, CancellationToken ct)
+    {
+        var h = await store.GetCountAsync(company, StoreOf(countId), countId, ct);
+        if (h is null || h.WorkingUntil is { } until && until > Now) return null;
+        h.WorkingUntil = Now + budget + TimeSpan.FromMinutes(5);
+        try { await store.SaveCountAsync(h, ct); }
+        catch (ConcurrencyException) { return null; }
+        return h;
+    }
+
+    /// <summary>Saves what writing or posting changed, and lets the count go - again on a fresh copy if the header changed meanwhile (Hold).</summary>
+    private async Task ReleaseAsync(CountHeader h, Action<CountHeader> apply, CancellationToken ct)
+    {
+        for (var attempt = 0; ; attempt++)
         {
-            (journalId, error) = ("", "D365FO could not be reached; the journal is sent again in a few minutes.");
+            apply(h);
+            h.WorkingUntil = null;
+            try { await store.SaveCountAsync(h, ct); return; }
+            catch (ConcurrencyException) when (attempt < 4)
+            {
+                var fresh = await store.GetCountAsync(h.Company, StoreOf(h.CountId), h.CountId, ct);
+                if (fresh is null) return;
+                h = fresh;
+            }
         }
-        h.JournalError = error;
-        if (journalId.Length > 0) h.JournalId = journalId;
-        else logger.LogWarning("{Event} count {Company}/{CountId}: journal not written: {Error}", AlertEvents.PostingFailed, company, countId, error);
-        await store.SaveCountAsync(h, ct);
-        await Log(company, countId, who, journalId.Length > 0 ? $"Journal {journalId} written to D365FO ({lines.Count} lines)" : $"Journal not written: {error}", ct);
-        return journalId.Length > 0
-            ? CountResult.Ok(new { JournalId = journalId, Lines = (int?)lines.Count })
-            : CountResult.No("JOURNAL_NOT_WRITTEN", error);
+    }
+
+    private static string Progress(CountHeader h) =>
+        $"{h.Journals.Count(p => p.JournalId.Length > 0)} of {h.Journals.Count} journals written";
+
+    private async Task<CountResult> WriteJournalAsync(string company, string countId, Actor who, CancellationToken ct, TimeSpan budget)
+    {
+        var h = await TakeAsync(company, countId, budget, ct);
+        if (h is null)
+        {
+            var busy = await store.GetCountAsync(company, StoreOf(countId), countId, ct);
+            if (busy is null) return NotFound(countId);
+            if (busy.JournalId.Length > 0) return CountResult.Ok(new { busy.JournalId, Journals = Math.Max(1, busy.Journals.Count), Lines = (int?)null });
+            return CountResult.No("JOURNAL_WRITING", busy.Journals.Count > 1 ? $"The journals are being written: {Progress(busy)}." : "The journal is being written.");
+        }
+        var started = Now;
+        var lines = await JournalLinesAsync(h, ct);
+        var (size, parallel, differencesOnly) = await JournalSettingsAsync(company, ct);
+        if (h.Journals.Count == 0 || h.JournalPartSize <= 0)
+        {
+            h.JournalPartSize = size;
+            h.JournalDifferencesOnly = differencesOnly;
+            h.Journals = SplitByItem(lines, size).Select((c, i) => new JournalPart { Part = i + 1, Lines = c.Count }).ToList();
+            if (h.Journals.Count == 0) h.Journals = [new JournalPart { Part = 1 }];
+        }
+        var parts = SplitByItem(lines, h.JournalPartSize);
+        var deadline = started + budget;
+        var errors = new System.Collections.Concurrent.ConcurrentBag<string>();
+        var type = CountTypes.AutoPostType(h.Type);
+        var many = h.Journals.Count > 1;
+        await Parallel.ForEachAsync(h.Journals.Where(p => p.JournalId.Length == 0).ToList(),
+            new ParallelOptions { MaxDegreeOfParallelism = parallel, CancellationToken = ct }, async (p, c) =>
+        {
+            if (Now > deadline) return;
+            var chunk = p.Part - 1 < parts.Count ? parts[p.Part - 1].ToList() : [];
+            string journalId, error;
+            var written = 0;
+            try
+            {
+                // Blank journal id: D365FO finds the part's unposted journal by its reference if an earlier try made it.
+                (journalId, error, written) = await d365.WriteJournalAsync(h.Resource, company, h.Store, "", many ? $"{countId}-{p.Part:000}" : countId, chunk, c, type, h.JournalDifferencesOnly);
+            }
+            catch (Exception e) when (e is UnavailableException or ThrottledException)
+            {
+                (journalId, error) = ("", "D365FO could not be reached; the journal is sent again in a minute.");
+            }
+            p.Lines = chunk.Count;
+            p.Error = error;
+            if (journalId.Length > 0) { p.JournalId = journalId; p.Written = Now; p.JournalLines = written; }
+            else errors.Add(error);
+        });
+        var done = h.Journals.All(p => p.JournalId.Length > 0);
+        var error = errors.FirstOrDefault() ?? "";
+        var journals = h.Journals;
+        await ReleaseAsync(h, x =>
+        {
+            x.Journals = journals;
+            x.JournalPartSize = h.JournalPartSize;
+            x.JournalDifferencesOnly = h.JournalDifferencesOnly;
+            x.JournalRequested = true;
+            x.JournalError = done ? "" : error;
+            if (done) x.JournalId = journals[0].JournalId;
+        }, ct);
+        if (error.Length > 0) logger.LogWarning("{Event} count {Company}/{CountId}: journal not written: {Error}", AlertEvents.PostingFailed, company, countId, error);
+        var took = (Now - started).TotalSeconds;
+        await Log(company, countId, who, many
+            ? $"{Progress(h)} ({lines.Count:N0} lines, {h.JournalPartSize:N0} per journal, {took:0} s){(error.Length > 0 ? $"; not written: {error}" : "")}"
+            : done ? $"Journal {journals[0].JournalId} written to D365FO ({lines.Count} lines)" : $"Journal not written: {error}", ct);
+        if (done) return CountResult.Ok(new { JournalId = journals[0].JournalId, Journals = journals.Count, Lines = (int?)lines.Count });
+        return error.Length > 0 && !many
+            ? CountResult.No("JOURNAL_NOT_WRITTEN", error)
+            : CountResult.No("JOURNAL_WRITING", $"{Progress(h)}; the rest are written in the background.{(error.Length > 0 ? " " + error : "")}");
     }
 
     /// <summary>A cycle count's lines of its own items, and the item numbers left out; any other count's lines as they are.</summary>
@@ -696,34 +830,51 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             yield return (new CountLine { ItemId = id, WMSLocationId = location }, 0m);
     }
 
-    public async Task<CountResult> PostAsync(string company, string countId, Actor who, CancellationToken ct)
+    /// <summary>
+    /// Post: every journal of the count not posted yet, one after another, for <see cref="RequestBudget"/>
+    /// in the portal's request; the journal timer posts the rest (PostRequested).
+    /// </summary>
+    public async Task<CountResult> PostAsync(string company, string countId, Actor who, CancellationToken ct) =>
+        await PostPartsAsync(company, countId, who, ct, RequestBudget, asked: true);
+
+    private async Task<CountResult> PostPartsAsync(string company, string countId, Actor who, CancellationToken ct, TimeSpan budget, bool asked)
     {
-        var h = await store.GetCountAsync(company, StoreOf(countId), countId, ct);
-        if (h is null) return NotFound(countId);
-        if (h.JournalId.Length == 0) return CountResult.No("NO_JOURNAL", "There is no journal yet.");
-        if (h.Posted is not null) return CountResult.Ok();
-        if (h.Hold) return CountResult.No("ON_HOLD", "The journal is on hold. Release it first.");
+        var peek = await store.GetCountAsync(company, StoreOf(countId), countId, ct);
+        if (peek is null) return NotFound(countId);
+        if (peek.JournalId.Length == 0) return CountResult.No("NO_JOURNAL", "There is no journal yet.");
+        if (peek.Posted is not null) return CountResult.Ok();
+        if (peek.Hold) return CountResult.No("ON_HOLD", "The journal is on hold. Release it first.");
         // Posting control is D365FO's (user, 2 Dec 2026): Inventory hub parameters, Allow posting per count type.
-        if (await PostingAllowedAsync(h, ct) is { } refused) return refused;
-        string error;
-        try
+        if (await PostingAllowedAsync(peek, ct) is { } refused) return refused;
+        var h = await TakeAsync(company, countId, budget, ct);
+        if (h is null) return CountResult.No("JOURNAL_WRITING", "The journals are being written or posted. Try again in a minute.");
+        if (h.Journals.Count == 0) h.Journals = [new JournalPart { Part = 1, JournalId = h.JournalId, Posted = h.Posted }];
+        var deadline = Now + budget;
+        var error = "";
+        foreach (var p in h.Journals.Where(p => p.Posted is null && p.JournalId.Length > 0))
         {
-            error = await d365.PostAsync(h.Resource, company, h.JournalId, ct, CountTypes.AutoPostType(h.Type));
+            if (Now > deadline) break;
+            try { error = await d365.PostAsync(h.Resource, company, p.JournalId, ct, CountTypes.AutoPostType(h.Type)); }
+            catch (Exception e) when (e is UnavailableException or ThrottledException) { error = "D365FO could not be reached."; }
+            if (error.Length > 0)
+            {
+                logger.LogWarning("{Event} count {Company}/{CountId}: journal {JournalId} not posted: {Error}", AlertEvents.PostingFailed, company, countId, p.JournalId, error);
+                await Log(company, countId, who, $"Posting {p.JournalId} failed: {error}", ct);
+                break;
+            }
+            p.Posted = Now;
+            await Log(company, countId, who, $"Journal {p.JournalId} posted", ct);
         }
-        catch (Exception e) when (e is UnavailableException or ThrottledException)
+        var journals = h.Journals;
+        var all = journals.All(p => p.Posted is not null);
+        await ReleaseAsync(h, x =>
         {
-            error = "D365FO could not be reached.";
-        }
-        if (error.Length > 0)
-        {
-            logger.LogWarning("{Event} count {Company}/{CountId}: journal {JournalId} not posted: {Error}", AlertEvents.PostingFailed, company, countId, h.JournalId, error);
-            await Log(company, countId, who, $"Posting {h.JournalId} failed: {error}", ct);
-            return CountResult.No("POST_FAILED", error);
-        }
-        h.Posted = Now;
-        await store.SaveCountAsync(h, ct);
-        await Log(company, countId, who, $"Journal {h.JournalId} posted", ct);
-        return CountResult.Ok();
+            x.Journals = journals;
+            if (all) x.Posted = Now;
+            x.PostRequested = !all && error.Length == 0 && (asked || x.PostRequested);
+        }, ct);
+        if (error.Length > 0) return CountResult.No("POST_FAILED", error);
+        return all ? CountResult.Ok() : CountResult.No("POSTING", $"{journals.Count(p => p.Posted is not null)} of {journals.Count} journals posted; the rest are posted in the background.");
     }
 
     public Task<CountResult> HoldAsync(string company, string countId, bool hold, Actor who, CancellationToken ct) =>
@@ -752,23 +903,43 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
                 done++;
             }
         }
-        foreach (var v in await ListAsync(company, null, ct))
+        // Journals posted in D365FO itself: each count's parts not posted yet.
+        foreach (var g in (await store.ListCountsAsync(company, null, ct)).Where(h => h.JournalId.Length > 0 && h.Posted is null && !h.Cancelled).GroupBy(h => h.Resource))
         {
-            if (v.State == CountStates.JournalWaiting) { if ((await WriteJournalAsync(company, v.Header.CountId, timer, ct)).Success) done++; }
-        }
-        foreach (var g in (await ListAsync(company, null, ct)).Where(v => v.State == CountStates.JournalCreated).GroupBy(v => v.Header.Resource))
-        {
+            var ids = g.SelectMany(h => h.Journals.Count == 0 ? [h.JournalId] : h.Journals.Where(p => p.Posted is null).Select(p => p.JournalId)).Where(i => i.Length > 0).ToList();
             IReadOnlyList<JournalStatus> status;
-            try { status = await d365.StatusAsync(g.Key, company, g.Select(v => v.Header.JournalId).ToList(), ct); }
+            try { status = await d365.StatusAsync(g.Key, company, ids, ct); }
             catch (Exception e) when (e is UnavailableException or ThrottledException) { continue; }
-            foreach (var s in status.Where(s => s.Posted))
+            var posted = status.Where(s => s.Posted).ToDictionary(s => s.JournalId, s => s.PostedAt ?? Now);
+            foreach (var h in g)
             {
-                var v = g.First(x => x.Header.JournalId == s.JournalId);
-                v.Header.Posted = s.PostedAt ?? Now;
-                await store.SaveCountAsync(v.Header, ct);
-                await Log(company, v.Header.CountId, timer, $"Journal {s.JournalId} posted in D365FO", ct);
+                if (h.Journals.Count == 0) h.Journals = [new JournalPart { Part = 1, JournalId = h.JournalId }];
+                var seen = h.Journals.Where(p => p.Posted is null && posted.ContainsKey(p.JournalId)).ToList();
+                if (seen.Count == 0) continue;
+                foreach (var p in seen) p.Posted = posted[p.JournalId];
+                if (h.Journals.All(p => p.Posted is not null)) { h.Posted = h.Journals.Max(p => p.Posted); h.PostRequested = false; }
+                try { await store.SaveCountAsync(h, ct); }
+                catch (ConcurrencyException) { continue; } // seen again next time
+                await Log(company, h.CountId, timer, seen.Count == 1 ? $"Journal {seen[0].JournalId} posted in D365FO" : $"{seen.Count} journals posted in D365FO", ct);
                 done++;
             }
+        }
+        return done;
+    }
+
+    /// <summary>
+    /// Every minute (journal timer): journals still to write - a large count's remaining parts, or
+    /// ones D365FO couldn't take - and posting asked for but not finished.
+    /// </summary>
+    public async Task<int> JournalWorkAsync(string company, CancellationToken ct)
+    {
+        var done = 0;
+        var timer = new Actor("Middleware", "Journal timer");
+        foreach (var h in await store.ListCountsAsync(company, null, ct))
+        {
+            if (h.Cancelled || h.WorkingUntil is { } until && until > Now) continue;
+            if (h.JournalRequested && h.JournalId.Length == 0) { if ((await WriteJournalAsync(company, h.CountId, timer, ct, TimerBudget)).Success) done++; }
+            else if (h.PostRequested && h.Posted is null && !h.Hold) { if ((await PostPartsAsync(company, h.CountId, timer, ct, TimerBudget, asked: false)).Success) done++; }
         }
         return done;
     }
