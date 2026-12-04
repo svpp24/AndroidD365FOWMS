@@ -29,6 +29,11 @@ import timber.log.Timber
  */
 class BarcodeAnalyzer(
     private val onDecoded: (String) -> Unit,
+    /**
+     * Confirm camera scans (4 Dec 2026): every barcode in the frame, with where it is in the upright
+     * picture of [width] x [height], instead of [onDecoded] - the worker picks and taps Use.
+     */
+    private val onFrame: ((reads: List<CameraRead>, width: Int, height: Int) -> Unit)? = null,
 ) : ImageAnalysis.Analyzer {
 
     private val scanner: BarcodeScanner = BarcodeScanning.getClient(
@@ -61,6 +66,14 @@ class BarcodeAnalyzer(
 
         scanner.process(InputImage.fromMediaImage(media, image.imageInfo.rotationDegrees))
             .addOnSuccessListener { codes ->
+                onFrame?.let { report ->
+                    val turned = image.imageInfo.rotationDegrees % 180 != 0
+                    val reads = codes.mapNotNull { c ->
+                        c.rawValue?.takeIf { it.isNotBlank() }?.let { CameraRead(it, formatName(c.format), c.boundingBox) }
+                    }.distinctBy { it.value }
+                    report(reads, if (turned) image.height else image.width, if (turned) image.width else image.height)
+                    return@addOnSuccessListener
+                }
                 val value = codes.firstNotNullOfOrNull { it.rawValue }?.takeIf { it.isNotBlank() }
                 if (value != null && accept(value)) onDecoded(value)
             }
@@ -79,4 +92,21 @@ class BarcodeAnalyzer(
     }
 
     fun release() = scanner.close()
+
+    private fun formatName(format: Int): String = when (format) {
+        Barcode.FORMAT_EAN_13 -> "EAN-13"
+        Barcode.FORMAT_EAN_8 -> "EAN-8"
+        Barcode.FORMAT_UPC_A -> "UPC-A"
+        Barcode.FORMAT_UPC_E -> "UPC-E"
+        Barcode.FORMAT_CODE_128 -> "Code 128"
+        Barcode.FORMAT_CODE_39 -> "Code 39"
+        Barcode.FORMAT_CODE_93 -> "Code 93"
+        Barcode.FORMAT_ITF -> "ITF"
+        Barcode.FORMAT_DATA_MATRIX -> "Data Matrix"
+        Barcode.FORMAT_QR_CODE -> "QR code"
+        else -> "Barcode"
+    }
 }
+
+/** A barcode the camera read: its value, its kind, and where it is in the upright picture. */
+data class CameraRead(val value: String, val format: String, val box: android.graphics.Rect?)

@@ -51,6 +51,7 @@ fun LicenseActivationScreen(viewModel: LicenseViewModel = hiltViewModel()) {
                 viewModel.onCertificateScanned(it)
             },
             onDismiss = { showScanner = false },
+            field = com.d365fo.mobileops.data.sync.CameraField.SETUP,
         )
     }
 

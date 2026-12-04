@@ -148,6 +148,7 @@ fun ConnectionQrSetup(
             onDecoded = viewModel::onScanned,
             onDismiss = viewModel::dismiss,
             task = "Scan the device setup code",
+            field = com.d365fo.mobileops.data.sync.CameraField.SETUP,
         )
         is ConnectionQrState.UnsentDeviceSetup -> com.d365fo.mobileops.presentation.common.components.UnsentWorkDialog(
             description = s.description,

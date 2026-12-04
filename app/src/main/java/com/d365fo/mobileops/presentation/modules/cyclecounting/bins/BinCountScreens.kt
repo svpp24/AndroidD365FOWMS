@@ -400,6 +400,7 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
         com.d365fo.mobileops.presentation.common.scan.CameraScannerSheet(
             onDecoded = { viewModel.onCameraDecoded(it); showCamera = false },
             onDismiss = { showCamera = false },
+            field = com.d365fo.mobileops.data.sync.CameraField.OTHER,
         )
     }
     val detail = state.detail
@@ -792,6 +793,7 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
         com.d365fo.mobileops.presentation.common.scan.CameraScannerSheet(
             onDecoded = { viewModel.onCameraDecoded(it); showCamera = false },
             onDismiss = { showCamera = false },
+            field = com.d365fo.mobileops.data.sync.CameraField.ITEM,
         )
     }
     val pending = state.pending

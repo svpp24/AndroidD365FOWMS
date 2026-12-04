@@ -370,6 +370,7 @@ fun ReceivingFlowScreen(
                 showCamera = false
             },
             onDismiss = { showCamera = false },
+            field = if (state.step == com.d365fo.mobileops.domain.model.ReceivingStep.ITEM) com.d365fo.mobileops.data.sync.CameraField.ITEM else com.d365fo.mobileops.data.sync.CameraField.OTHER,
         )
     }
 

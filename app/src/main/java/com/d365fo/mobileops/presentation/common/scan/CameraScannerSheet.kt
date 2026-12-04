@@ -13,6 +13,11 @@ import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,8 +69,11 @@ fun CameraScannerSheet(
     onDismiss: () -> Unit,
     /** The task box over the camera (user, 18 Nov 2026). */
     task: String = "Scan the barcode",
+    /** What is being scanned: with Confirm camera scans on, it decides whether the worker taps Use (4 Dec 2026). */
+    field: com.d365fo.mobileops.data.sync.CameraField = com.d365fo.mobileops.data.sync.CameraField.OTHER,
 ) {
     val context = LocalContext.current
+    val confirm = remember(field) { cameraConfirms(context, field) }
     var hasPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
@@ -98,7 +106,9 @@ fun CameraScannerSheet(
                 .fillMaxSize()
                 .background(Color.Black),
         ) {
-            if (hasPermission) {
+            if (hasPermission && confirm) {
+                ConfirmCamera(task = task, onUse = onDecoded, onDismiss = onDismiss)
+            } else if (hasPermission) {
                 CameraPreview(onDecoded = onDecoded)
                 ScanReticle()
             } else {
@@ -125,6 +135,7 @@ fun CameraScannerSheet(
                 }
             }
 
+            if (!(hasPermission && confirm)) {
             com.d365fo.mobileops.presentation.common.focus.FocusTaskBox(
                 com.d365fo.mobileops.presentation.common.focus.FocusTask(task, icon = com.d365fo.mobileops.presentation.common.focus.TaskIcons.Scan),
                 Modifier
@@ -140,19 +151,158 @@ fun CameraScannerSheet(
                     .padding(horizontal = 16.dp, vertical = 32.dp)
                     .fillMaxWidth(),
             )
+            }
         }
         }
     }
 }
 
+@dagger.hilt.EntryPoint
+@dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
+interface CameraScanEntryPoint {
+    fun cameraScanSettings(): com.d365fo.mobileops.data.sync.CameraScanSettings
+}
+
+/** Whether this company asks for a tap on [field]; never in previews and tests without Hilt. */
+private fun cameraConfirms(context: android.content.Context, field: com.d365fo.mobileops.data.sync.CameraField): Boolean = runCatching {
+    dagger.hilt.android.EntryPointAccessors.fromApplication(context.applicationContext, CameraScanEntryPoint::class.java)
+        .cameraScanSettings().confirms(field)
+}.getOrDefault(false)
+
+/**
+ * Confirm camera scans (user, 4 Dec 2026, as Microsoft's warehouse app): the camera keeps running and
+ * frames every barcode it reads - the chosen one yellow, the others white to tap - and the dock shows
+ * the chosen value in full. Nothing goes to the field until the worker taps Use; Rescan starts again.
+ */
 @Composable
-private fun CameraPreview(onDecoded: (String) -> Unit) {
+private fun ConfirmCamera(task: String, onUse: (String) -> Unit, onDismiss: () -> Unit) {
+    var reads by remember { mutableStateOf<List<CameraRead>>(emptyList()) }
+    var picture by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    var seenAt by remember { mutableStateOf(0L) }
+    var picked by remember { mutableStateOf<CameraRead?>(null) }
+    val main = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    val onFrame: (List<CameraRead>, Int, Int) -> Unit = { found, w, h ->
+        main.post {
+            val now = System.currentTimeMillis()
+            picture = androidx.compose.ui.unit.IntSize(w, h)
+            // A frame without the label (a shaky hand) keeps the frames for a moment instead of blinking.
+            if (found.isNotEmpty()) { reads = found; seenAt = now } else if (now - seenAt > HOLD_MS) reads = emptyList()
+            if (picked == null && found.isNotEmpty()) picked = nearestCentre(found, w, h)
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        var view by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .onSizeChanged { view = it },
+        ) {
+            CameraPreview(onDecoded = {}, onFrame = onFrame)
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            if (picture.width > 0 && view.width > 0) {
+                // The preview fills the view (FILL_CENTER) from the same 16:9 picture the analyser reads.
+                val scale = maxOf(view.width / picture.width.toFloat(), view.height / picture.height.toFloat())
+                val dx = (view.width - picture.width * scale) / 2f
+                val dy = (view.height - picture.height * scale) / 2f
+                reads.forEach { r ->
+                    val b = r.box ?: return@forEach
+                    val on = r.value == picked?.value
+                    val edge = if (on) Color(0xFFF1C21B) else Color.White
+                    with(density) {
+                        Box(
+                            Modifier
+                                .offset((b.left * scale + dx).toDp(), (b.top * scale + dy).toDp())
+                                .size((b.width() * scale).toDp(), (b.height() * scale).toDp())
+                                .border(3.dp, edge)
+                                .clickable { picked = r },
+                        )
+                        Text(
+                            text = if (on) r.value else "${r.value} · tap to use",
+                            color = edge,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                            modifier = Modifier
+                                .offset((b.left * scale + dx).toDp(), (b.bottom * scale + dy).toDp() + 4.dp)
+                                .background(Color(0xFF161616))
+                                .clickable { picked = r }
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+            }
+            com.d365fo.mobileops.presentation.common.focus.FocusTaskBox(
+                com.d365fo.mobileops.presentation.common.focus.FocusTask(task, icon = com.d365fo.mobileops.presentation.common.focus.TaskIcons.Scan),
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(horizontal = 16.dp, vertical = 24.dp),
+            )
+        }
+        // The dock: what was read, in full (never cut), and the worker's choice.
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            val p = picked
+            Text(
+                if (p == null) "POINT THE CAMERA AT THE BARCODE" else "CAMERA READ",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color(0xFF6F6F6F),
+            )
+            if (p != null) {
+                Text(
+                    p.value,
+                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                    color = Color(0xFF161616),
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                Text("${p.format} · ${p.value.length} characters", style = MaterialTheme.typography.bodyMedium, color = Color(0xFF525252))
+                if (reads.size > 1) Text("${reads.size} barcodes in view - tap a frame to pick another.", style = MaterialTheme.typography.bodyMedium, color = Color(0xFF525252))
+            }
+            androidx.compose.foundation.layout.Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                com.d365fo.mobileops.presentation.common.focus.FocusButton("Cancel", onClick = onDismiss, modifier = Modifier.weight(1f), compact = true)
+                com.d365fo.mobileops.presentation.common.focus.FocusButton(
+                    "Rescan", onClick = { picked = null; reads = emptyList() }, modifier = Modifier.weight(1f), enabled = p != null, compact = true,
+                )
+                com.d365fo.mobileops.presentation.common.focus.FocusButton(
+                    "Use", onClick = { p?.let { onUse(it.value) } }, modifier = Modifier.weight(1f), primary = true, enabled = p != null, compact = true,
+                )
+            }
+        }
+    }
+}
+
+/** The barcode nearest the middle of the picture: the one the worker is aiming at. */
+private fun nearestCentre(reads: List<CameraRead>, w: Int, h: Int): CameraRead = reads.minBy { r ->
+    val b = r.box ?: return@minBy Float.MAX_VALUE
+    val x = b.exactCenterX() - w / 2f
+    val y = b.exactCenterY() - h / 2f
+    x * x + y * y
+}
+
+/** How long frames stay after the label leaves the picture. */
+private const val HOLD_MS = 800L
+
+@Composable
+private fun CameraPreview(onDecoded: (String) -> Unit, onFrame: ((List<CameraRead>, Int, Int) -> Unit)? = null) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentOnDecoded by rememberUpdatedState(onDecoded)
 
     val executor: ExecutorService = remember { Executors.newSingleThreadExecutor() }
-    val analyzer = remember { BarcodeAnalyzer { currentOnDecoded(it) } }
+    val currentOnFrame by rememberUpdatedState(onFrame)
+    val analyzer = remember {
+        BarcodeAnalyzer(
+            onDecoded = { currentOnDecoded(it) },
+            onFrame = if (onFrame == null) null else { reads, w, h -> currentOnFrame?.invoke(reads, w, h) },
+        )
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -173,7 +323,14 @@ private fun CameraPreview(onDecoded: (String) -> Unit) {
                 runCatching {
                     val provider = providerFuture.get()
 
-                    val preview = Preview.Builder().build().also {
+                    // Preview and analysis both 16:9, so a barcode's frame lands where the worker sees it.
+                    val preview = Preview.Builder()
+                        .setResolutionSelector(
+                            ResolutionSelector.Builder()
+                                .setAspectRatioStrategy(androidx.camera.core.resolutionselector.AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
+                                .build(),
+                        )
+                        .build().also {
                         it.setSurfaceProvider(previewView.surfaceProvider)
                     }
 
@@ -188,6 +345,7 @@ private fun CameraPreview(onDecoded: (String) -> Unit) {
                         // same QR image fine at full resolution).
                         .setResolutionSelector(
                             ResolutionSelector.Builder()
+                                .setAspectRatioStrategy(androidx.camera.core.resolutionselector.AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
                                 .setResolutionStrategy(
                                     ResolutionStrategy(
                                         Size(1920, 1080),

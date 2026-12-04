@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Camera scan: instant or confirm (mock)</title>
+<style>
+:root{--page:#f4f4f4;--surface:#fff;--ink:#161616;--muted:#525252;--caption:#6f6f6f;--line:#e0e0e0;--navy:#00203e;--navydim:#edf5ff;--teal:#00a5a4;--orange:#ea6a12;--ok:#24a148;--greenbg:#a7f0ba;--greentext:#0e6027;--yellow:#f1c21b}
+*{box-sizing:border-box}
+body{margin:0;font-family:"IBM Plex Sans","Segoe UI",sans-serif;background:#c6c6c6;color:var(--ink);padding:24px}
+h1{font-weight:300;font-size:28px;margin:0 0 4px;text-align:center}
+.lead{text-align:center;color:var(--muted);margin:0 0 24px}
+.row{display:flex;flex-wrap:wrap;gap:28px;justify-content:center;align-items:flex-start}
+.col{width:360px}
+.cap{font-weight:600;margin:0 0 4px}.capn{font-size:13px;color:var(--muted);margin:0 0 10px;min-height:54px;line-height:1.4}
+.ph{width:360px;height:740px;background:var(--page);border:10px solid #161616;border-radius:32px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.bar{background:var(--navy);color:#fff;height:56px;display:flex;align-items:center;gap:12px;padding:0 14px;flex:none}.bar b{flex:1;font-weight:600;font-size:18px}
+.bar .i{width:24px;text-align:center;font-size:18px}
+/* settings */
+.sc{padding:16px 16px 6px;font-size:13px;letter-spacing:1.4px;color:var(--caption)}
+.r{background:var(--surface);display:flex;gap:12px;align-items:center;padding:12px 16px;min-height:64px;border-bottom:1px solid var(--line)}
+.r .m{flex:1;min-width:0}.r .t{font-size:17px;font-weight:600}.r .s{font-size:13px;color:var(--muted);line-height:1.4;margin-top:2px}
+.sw{width:48px;height:24px;border-radius:12px;background:#8d8d8d;position:relative;flex:none}.sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff}
+.sw.on{background:var(--ok)}.sw.on::after{left:27px}
+.seg{display:flex;border:1px solid #8d8d8d;margin-top:10px}.seg span{flex:1;text-align:center;padding:8px 4px;font-size:13px;border-right:1px solid #8d8d8d}.seg span:last-child{border-right:0}.seg .on{background:var(--navy);color:#fff}
+.r.sub{padding-left:16px;display:block}
+/* camera */
+.cam{flex:1;position:relative;background:linear-gradient(160deg,#3a3a3a,#1c1c1c 60%,#2a2a2a);overflow:hidden}
+.task{position:absolute;top:16px;left:16px;right:16px;background:#fff;border-left:4px solid var(--teal);padding:12px 14px;display:flex;gap:10px;align-items:center;font-weight:600;font-size:16px}
+.task.done{border-left-color:var(--ok)}
+.task i{font-style:normal;color:var(--orange);font-size:18px}
+.label{position:absolute;left:40px;right:40px;top:200px;height:230px;background:#f2f2f2;border-radius:4px;padding:16px;font-size:11px;color:#6f6f6f}
+.label .bc{height:46px;margin:6px 0 2px;background:repeating-linear-gradient(90deg,#161616 0 2px,transparent 2px 4px,#161616 4px 5px,transparent 5px 8px,#161616 8px 11px,transparent 11px 12px)}
+.label .bc.s{height:32px;width:60%}
+.label .n{font-family:Consolas,monospace;font-size:11px;color:#161616}
+.reticle{position:absolute;left:36px;right:36px;top:210px;height:90px;border:2px solid rgba(255,255,255,.85);border-radius:6px}
+.hit{position:absolute;border:3px solid var(--yellow);border-radius:4px}
+.chip{position:absolute;background:#161616;color:var(--yellow);font-family:Consolas,monospace;font-size:13px;padding:3px 8px;white-space:nowrap}
+.hit.pick{border-color:#fff;border-style:dashed}
+.dock{flex:none;background:var(--surface);padding:14px 16px 18px;border-top:1px solid var(--line)}
+.found{font-size:12px;letter-spacing:1.2px;color:var(--caption)}
+.val{font-family:Consolas,monospace;font-size:20px;font-weight:600;margin:4px 0 2px;word-break:break-all}
+.fmt{font-size:13px;color:var(--muted)}
+.btns{display:flex;gap:12px;margin-top:14px}
+.b{flex:1;height:52px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:16px;font-weight:600;border:1px solid #8d8d8d;background:#fff}
+.b.p{background:var(--orange);border-color:var(--orange);color:#fff}
+.cancel{position:absolute;left:16px;right:16px;bottom:24px;height:52px;background:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:16px}
+.flash{position:absolute;left:16px;right:16px;bottom:96px;background:var(--greenbg);color:var(--greentext);padding:10px 12px;font-size:14px;font-weight:600}
+/* flow screen */
+.body{flex:1;padding:16px}
+.fld{background:#fff;border:1px solid var(--line);padding:12px 14px;margin-bottom:12px}
+.fld small{display:block;font-size:12px;letter-spacing:1.2px;color:var(--caption)}
+.fld b{display:block;font-family:Consolas,monospace;font-size:19px;margin-top:4px;word-break:break-all}
+.fld.next{border:2px solid var(--teal)}
+.fld.next b{color:#8d8d8d;font-family:inherit;font-weight:400;font-size:16px}
+.note{font-size:12px;color:var(--muted)}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:12px;background:var(--greenbg);color:var(--greentext);margin-left:6px}
+.pill{position:absolute;bottom:18px;left:16px;right:16px;height:52px;border-radius:26px;background:var(--navy);color:#fff;display:flex;align-items:center;justify-content:center;gap:10px;font-weight:600}
+.legend{max-width:1180px;margin:28px auto 0;background:#fff;padding:16px 20px;font-size:14px;line-height:1.55}
+.legend b{font-weight:600}
+</style></head><body>
+<h1>Camera scan: instant or confirm</h1>
+<p class="lead">Mock, 4 Dec 2026. Nothing built yet. Phone with no laser scanner, Settings › Scanning.</p>
+
+<div class="row">
+  <!-- 1 Settings -->
+  <div class="col">
+    <p class="cap">1 · Settings › Scanning</p>
+    <p class="capn">New switch. Off = today's behaviour. When on, the worker picks which fields ask for a tap.</p>
+    <div class="ph">
+      <div class="bar"><span class="i">←</span><b>Settings</b></div>
+      <div class="sc">SCANNING</div>
+      <div class="r"><div class="m"><div class="t">Camera scanning</div><div class="s">Phones and tablets without a laser scanner</div></div><span class="sw on"></span></div>
+      <div class="r"><div class="m"><div class="t">Confirm camera scans</div><div class="s">Show what the camera read and wait for ✓. Use it when labels carry more than one barcode.</div></div><span class="sw on"></span></div>
+      <div class="r sub"><div class="s">Ask on</div>
+        <div class="seg"><span>Every field</span><span class="on">Documents and plates</span></div>
+        <div class="s" style="margin-top:8px">Documents and plates: orders, work IDs, license plates, locations. Item barcodes are still taken at once.</div></div>
+      <div class="sc">LASER SCANNER</div>
+      <div class="r"><div class="m"><div class="t">Scanner beep</div><div class="s">Unchanged</div></div><span class="sw on"></span></div>
+    </div>
+  </div>
+
+  <!-- 2 Instant (today) -->
+  <div class="col">
+    <p class="cap">2 · Confirm off: instant (today)</p>
+    <p class="capn">The first barcode the camera reads goes straight into the field and the camera closes. Fast, but it can take the wrong one.</p>
+    <div class="ph">
+      <div class="bar"><span class="i">←</span><b>Purchase put-away</b></div>
+      <div class="cam">
+        <div class="task"><i>▣</i>Scan work ID or license plate</div>
+        <div class="label">LICENSE PLATE<div class="bc"></div><div class="n">00010001000-0000000312</div><div style="margin-top:14px">ITEM</div><div class="bc s"></div><div class="n">6291041500213</div></div>
+        <div class="reticle"></div>
+        <div class="flash">✓ Read 00010001000-0000000312</div>
+        <div class="cancel">Cancel</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3 Confirm -->
+  <div class="col">
+    <p class="cap">3 · Confirm on: show and accept</p>
+    <p class="capn">The camera keeps running and frames what it read (yellow) with the value. The worker taps ✓ Use, or ↺ Rescan. Two barcodes in view: both are framed, tap the one you want.</p>
+    <div class="ph">
+      <div class="bar"><span class="i">←</span><b>Purchase put-away</b></div>
+      <div class="cam">
+        <div class="task"><i>▣</i>Scan work ID or license plate</div>
+        <div class="label">LICENSE PLATE<div class="bc"></div><div class="n">00010001000-0000000312</div><div style="margin-top:14px">ITEM</div><div class="bc s"></div><div class="n">6291041500213</div></div>
+        <div class="hit" style="left:50px;right:50px;top:232px;height:58px"></div>
+        <div class="chip" style="left:50px;top:294px">00010001000-0000000312</div>
+        <div class="hit pick" style="left:50px;width:172px;top:342px;height:44px"></div>
+        <div class="chip" style="left:50px;top:390px;color:#fff">6291041500213 · tap to use</div>
+      </div>
+      <div class="dock">
+        <div class="found">CAMERA READ</div>
+        <div class="val">00010001000-0000000312</div>
+        <div class="fmt">Code 128 · 22 characters</div>
+        <div class="btns"><div class="b">↺ Rescan</div><div class="b p">✓ Use</div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4 After Use -->
+  <div class="col">
+    <p class="cap">4 · After ✓ Use</p>
+    <p class="capn">The value is in the field as if it had been scanned, and the flow goes on. Cancel or ← leaves the field empty.</p>
+    <div class="ph">
+      <div class="bar"><span class="i">←</span><b>Purchase put-away</b><span class="i">📷</span></div>
+      <div class="body">
+        <div class="fld"><small>WORK ID OR LICENSE PLATE</small><b>00010001000-0000000312</b><span class="tag">camera, confirmed</span></div>
+        <div class="fld next"><small>LOCATION</small><b>Scan the put location</b></div>
+        <p class="note">Item barcodes on the next steps are taken at once ("Documents and plates").</p>
+      </div>
+      <div class="pill">▣ Scan or tap 📷</div>
+    </div>
+  </div>
+</div>
+
+<div class="legend">
+  <b>What changes:</b> one setting, <b>Confirm camera scans</b> (off by default, so nothing changes for anyone today), with <b>Ask on</b>: Every field, or Documents and plates.
+  Only the camera path changes; laser and keyboard-wedge scans are never asked to confirm.
+  <br><b>Open choices for you:</b> (a) where the setting lives: on the handheld (each device) or in the portal's Menus and switches (one setting for every device of the company);
+  (b) whether "Documents and plates" is the right split, or you want to pick fields per menu.
+</div>
+</body></html>

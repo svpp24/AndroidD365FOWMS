@@ -10,6 +10,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.material.icons.filled.PhotoCamera
 import com.d365fo.mobileops.presentation.common.components.bleed
 import com.d365fo.mobileops.presentation.common.components.LineIcons
 import android.content.Intent
@@ -304,6 +305,9 @@ fun SettingsScreen(
                     IdleTimeoutSlider(selected = idleTimeout, onSelect = viewModel::setIdleTimeout)
                 }
 
+                // Signed in or not: a worker can turn it on mid-shift.
+                SettingsMenuItem.Camera -> CameraScanSection()
+
                 SettingsMenuItem.Session -> if (onSignOut != null) {
                     // Read-only - a worker works the warehouse D365FO assigned them.
                     val switcher: WarehouseSwitcherViewModel = hiltViewModel()
@@ -448,6 +452,7 @@ internal enum class SettingsMenuItem(val title: String, val icon: androidx.compo
     Appearance("Appearance", LineIcons.Palette),
     Session("My warehouse & sign-in", LineIcons.User),
     Lockout("Lockout settings", LineIcons.Lock),
+    Camera("Camera scanning", androidx.compose.material.icons.Icons.Filled.PhotoCamera),
     Logs("Logs", LineIcons.About),
     Feedback("Send feedback", LineIcons.Feedback),
     UnsentWork("Unsent work", LineIcons.Upload),
@@ -484,6 +489,7 @@ private fun SettingsMenu(
             else listOfNotNull(tenant.label.ifBlank { null }, tenant.company.ifBlank { null }).joinToString(" · "),
         SettingsMenuItem.Appearance to "Text size ${displayScale.label}",
         SettingsMenuItem.Lockout to "After ${idleTimeout.label}",
+        SettingsMenuItem.Camera to cameraSummary(rememberCameraScan().current.collectAsStateWithLifecycle().value),
         SettingsMenuItem.Session to listOfNotNull(session?.selected?.warehouseId, "offline use").joinToString(" · "),
         SettingsMenuItem.UnsentWork to (workState.unsent ?: "Nothing unsent"),
         SettingsMenuItem.Sync to "Last and next sync of item data, orders and postings",
@@ -491,9 +497,9 @@ private fun SettingsMenu(
     val items = buildList {
         if (showConnectionProfile) addAll(listOf(SettingsMenuItem.ConnectionProfile, SettingsMenuItem.Appearance, SettingsMenuItem.Lockout))
         if (showSignedInSections) {
-            addAll(listOf(SettingsMenuItem.Session, SettingsMenuItem.Sync, SettingsMenuItem.UnsentWork, SettingsMenuItem.Feedback, SettingsMenuItem.Logs))
+            addAll(listOf(SettingsMenuItem.Session, SettingsMenuItem.Camera, SettingsMenuItem.Sync, SettingsMenuItem.UnsentWork, SettingsMenuItem.Feedback, SettingsMenuItem.Logs))
         } else {
-            addAll(listOf(SettingsMenuItem.UnsentWork, SettingsMenuItem.Logs))
+            addAll(listOf(SettingsMenuItem.Camera, SettingsMenuItem.UnsentWork, SettingsMenuItem.Logs))
         }
     }
     // Who and where - only when someone is signed in.
@@ -1220,6 +1226,67 @@ private fun SettingsSection(
             content = content,
         )
     }
+}
+
+/** This handheld's camera-scan setting (user, 4 Dec 2026: "camera settings has to live in app"). */
+@Composable
+private fun rememberCameraScan(): com.d365fo.mobileops.data.sync.CameraScanSettings {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return remember {
+        dagger.hilt.android.EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            com.d365fo.mobileops.presentation.common.scan.CameraScanEntryPoint::class.java,
+        ).cameraScanSettings()
+    }
+}
+
+private fun cameraSummary(s: com.d365fo.mobileops.data.sync.CameraScanDto): String = when {
+    !s.confirm -> "Scans are taken at once"
+    s.askOn == com.d365fo.mobileops.data.sync.CameraScanDto.ASK_EVERY -> "Confirm every scan"
+    else -> "Confirm documents and plates"
+}
+
+/**
+ * Settings › Camera scanning: Confirm camera scans, and on which fields. Only the camera is asked -
+ * a laser or keyboard-wedge scan is always taken at once.
+ */
+@Composable
+private fun CameraScanSection() {
+    val settings = rememberCameraScan()
+    val s by settings.current.collectAsStateWithLifecycle()
+    Caption("Camera")
+    ToggleRow(
+        title = "Confirm camera scans",
+        detail = "Show what the camera read and wait for Use. Helps when a label carries more than one barcode. Off: the first barcode read is taken at once.",
+        checked = s.confirm,
+        onToggle = { settings.set(!s.confirm) },
+    )
+    if (s.confirm) {
+        Caption("Ask on")
+        listOf(
+            com.d365fo.mobileops.data.sync.CameraScanDto.ASK_DOCUMENTS to ("Documents and plates" to "Orders, work IDs, license plates, locations and batches. Item barcodes are still taken at once."),
+            com.d365fo.mobileops.data.sync.CameraScanDto.ASK_EVERY to ("Every field" to "Every camera scan asks, item barcodes too."),
+        ).forEach { (key, text) ->
+            val on = s.askOn == key
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectable(selected = on, role = Role.RadioButton, onClick = { settings.set(true, key) })
+                    .heightIn(min = com.d365fo.mobileops.presentation.common.focus.FocusDimens.listRow)
+                    .padding(horizontal = SIDE, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(WarehouseDimens.ItemSpacing),
+            ) {
+                androidx.compose.material3.RadioButton(selected = on, onClick = null)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text.first, style = com.d365fo.mobileops.presentation.common.theme.FocusType.rowTitle, color = com.d365fo.mobileops.presentation.common.theme.FocusColors.ink)
+                    Text(text.second, style = com.d365fo.mobileops.presentation.common.theme.FocusType.rowDetail, color = com.d365fo.mobileops.presentation.common.theme.FocusColors.muted)
+                }
+            }
+            androidx.compose.material3.HorizontalDivider(color = com.d365fo.mobileops.presentation.common.theme.FocusColors.divider)
+        }
+    }
+    Note("For this handheld. Laser scans are never asked.")
 }
 
 @Composable

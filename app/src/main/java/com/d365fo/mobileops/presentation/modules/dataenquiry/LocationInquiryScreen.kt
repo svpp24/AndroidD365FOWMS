@@ -122,6 +122,7 @@ fun LocationInquiryScreen(
                 showCamera = false
             },
             onDismiss = { showCamera = false },
+            field = com.d365fo.mobileops.data.sync.CameraField.OTHER,
         )
     }
 }
