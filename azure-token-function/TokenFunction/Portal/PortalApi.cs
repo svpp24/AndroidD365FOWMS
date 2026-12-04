@@ -167,10 +167,14 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         {
             // Under review: D365FO on-hand and cost for the lines not read yet, the whole count in
             // one call; nothing is asked once they are read (user, 1 Dec 2026: fewer calls).
+            var onHandRead = false;
             if (view.State is CountStates.Review or CountStates.Recounts or CountStates.Accepted
                 && (op == "" && p.Length == 2 || op is "journal-lines" or "latest-lines" || op == "bins" && At(4) == "versions")
                 && await OnHandForReviewAsync(c.Company, countId, ct) > 0)
+            {
                 view = (await counts.ViewAsync(c.Company, countId, ct))!;
+                onHandRead = true;
+            }
             switch (op)
             {
                 case "" when p.Length == 2:
@@ -226,26 +230,14 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 {
                     // What the journal holds (or will hold): this count's accepted totals per stock key,
                     // with D365FO on-hand as read when the counts arrived. Other counts are not compared.
-                    var (_, totals) = await counts.JournalTotalsAsync(c.Company, countId, ct);
-                    var rows = totals.Select(t =>
-                    {
-                        var k = t.Value.Key;
-                        return new
-                        {
-                            itemId = k.ItemId, configId = k.ConfigId, inventSizeId = k.InventSizeId, inventColorId = k.InventColorId, inventStyleId = k.InventStyleId,
-                            inventBatchId = k.InventBatchId, inventSerialId = k.InventSerialId, wmsLocationId = k.WMSLocationId,
-                            counted = t.Value.Quantity, onHand = k.OnHand, unitCost = k.UnitCost,
-                            bins = t.Value.Bins.Distinct().ToList(), notFound = false,
-                        };
-                    }).ToList();
-                    // A cycle count: its items nobody found go to the journal as 0 (CountService.ZeroLines).
-                    if (view.Header.Type == CountTypes.Cycle)
-                        rows.AddRange(CountService.ZeroLines(view.Header, await store.GetItemsAsync(c.Company, countId, ct), totals.Values.Select(t => t.Key)).Select(z => new
-                        {
-                            itemId = z.Key.ItemId, configId = "", inventSizeId = "", inventColorId = "", inventStyleId = "", inventBatchId = "", inventSerialId = "",
-                            wmsLocationId = z.Key.WMSLocationId, counted = 0m, onHand = (decimal?)null, unitCost = (decimal?)null, bins = new List<string>(), notFound = true,
-                        }));
-                    return Ok(rows.OrderBy(x => x.itemId, StringComparer.Ordinal).ToList());
+                    var rows = await JournalRowsAsync(c.Company, countId, view, onHandRead, ct);
+                    // Paged (user, 4 Dec 2026: large counts took long to load): ?page= answers one page, the filters and the
+                    // summary over every line. Without page: every line, as before.
+                    if (req.Query.GetValueOrDefault("page") is not { } pageText) return Ok(rows);
+                    var defaultSize = await counts.PageSizeAsync(c.Company, ct);
+                    var size = JournalLines.ClampSize(int.TryParse(req.Query.GetValueOrDefault("size"), out var sz) ? sz : null, defaultSize);
+                    return Ok(JournalLines.Page(rows, int.TryParse(pageText, out var pg) ? pg : 1, size, defaultSize,
+                        req.Query.GetValueOrDefault("variance") == "1", req.Query.GetValueOrDefault("q")));
                 }
                 case "bins" when At(4) == "versions" && int.TryParse(At(5), out var n):
                     return Ok(await store.GetLinesAsync(c.Company, countId, At(3).ToUpperInvariant(), n, ct));
@@ -475,6 +467,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             {
                 var (jl, jp, jd) = await counts.JournalSettingsAsync(c.Company, ct);
                 return Ok(new { maxRecounts = await counts.MaxRecountsAsync(c.Company, ct), limit = CountService.MaxRecountsLimit, defaultMaxRecounts = CountService.DefaultMaxRecounts,
+                    pageSize = await counts.PageSizeAsync(c.Company, ct), pageSizeMin = JournalLines.MinPageSize, pageSizeMax = JournalLines.MaxPageSize, defaultPageSize = JournalLines.DefaultPageSize,
                     journalLines = jl, journalParallel = jp, journalDifferencesOnly = jd, journalLinesMin = CountService.MinJournalLines, journalLinesMax = CountService.MaxJournalLines,
                     defaultJournalLines = CountService.DefaultJournalLines, parallelMax = CountService.MaxParallelParts, defaultParallel = CountService.DefaultParallelParts });
             }
@@ -484,6 +477,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 static int Int(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? i : int.TryParse(n?.ToString(), out i) ? i : -1;
                 // Any of: max recounts per bin; lines per journal, journals written at once and differences only (4 Dec 2026).
                 if (body?["maxRecounts"] is not null && await counts.SaveMaxRecountsAsync(c.Company, Int(body["maxRecounts"]), ct) is { } p1) return Fail(400, "BAD_SETTING", p1);
+                if (body?["pageSize"] is not null && await counts.SavePageSizeAsync(c.Company, Int(body["pageSize"]), ct) is { } p0) return Fail(400, "BAD_SETTING", p0);
                 if (body?["journalLines"] is not null || body?["journalParallel"] is not null || body?["journalDifferencesOnly"] is not null)
                 {
                     var (jl, jp, jd) = await counts.JournalSettingsAsync(c.Company, ct);
@@ -492,7 +486,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                             body?["journalParallel"] is null ? jp : Int(body["journalParallel"]), ct, diff) is { } p2) return Fail(400, "BAD_SETTING", p2);
                 }
                 var (l2, p3, d2) = await counts.JournalSettingsAsync(c.Company, ct);
-                return Ok(new { maxRecounts = await counts.MaxRecountsAsync(c.Company, ct), limit = CountService.MaxRecountsLimit, defaultMaxRecounts = CountService.DefaultMaxRecounts, journalLines = l2, journalParallel = p3, journalDifferencesOnly = d2 });
+                return Ok(new { maxRecounts = await counts.MaxRecountsAsync(c.Company, ct), limit = CountService.MaxRecountsLimit, defaultMaxRecounts = CountService.DefaultMaxRecounts, journalLines = l2, journalParallel = p3, journalDifferencesOnly = d2, pageSize = await counts.PageSizeAsync(c.Company, ct) });
             }
             case "setup" when m == "GET":
             {
@@ -633,6 +627,34 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             quantity = v.Quantity, isRecount = v.IsRecount, location = v.Location, varianceLines = v.VarianceLines, value = v.Value, varianceValue = v.VarianceValue,
         }).ToList(),
     };
+
+    /// <summary>
+    /// A count's journal lines - its accepted totals per stock key with D365FO on-hand, plus a cycle count's items
+    /// nobody found as 0 - kept a minute per count and bin state, so paging through a large count reads them once.
+    /// </summary>
+    private async Task<List<JournalLineRow>> JournalRowsAsync(string company, string countId, CountView view, bool fresh, CancellationToken ct)
+    {
+        var key = $"{company}|{countId}";
+        var sig = string.Join(",", view.Bins.Select(b => b.BinId + ":" + b.ETag + ":" + b.AcceptedVersion));
+        if (!fresh && RowCache.TryGetValue(key, out var hit) && hit.Sig == sig && DateTimeOffset.UtcNow - hit.At < RowCacheFor) return hit.Rows;
+        var (_, totals) = await counts.JournalTotalsAsync(company, countId, ct);
+        var rows = totals.Select(t =>
+        {
+            var k = t.Value.Key;
+            return new JournalLineRow(k.ItemId, k.ConfigId, k.InventSizeId, k.InventColorId, k.InventStyleId, k.InventBatchId, k.InventSerialId, k.WMSLocationId,
+                t.Value.Quantity, k.OnHand, k.UnitCost, t.Value.Bins.Distinct().ToList(), false);
+        }).ToList();
+        // A cycle count: its items nobody found go to the journal as 0 (CountService.ZeroLines).
+        if (view.Header.Type == CountTypes.Cycle)
+            rows.AddRange(CountService.ZeroLines(view.Header, await store.GetItemsAsync(company, countId, ct), totals.Values.Select(t => t.Key))
+                .Select(z => new JournalLineRow(z.Key.ItemId, "", "", "", "", "", "", z.Key.WMSLocationId, 0m, null, null, [], true)));
+        rows = rows.OrderBy(x => x.ItemId, StringComparer.Ordinal).ThenBy(x => x.WMSLocationId, StringComparer.Ordinal).ToList();
+        RowCache[key] = (sig, DateTimeOffset.UtcNow, rows);
+        return rows;
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Sig, DateTimeOffset At, List<JournalLineRow> Rows)> RowCache = new();
+    private static readonly TimeSpan RowCacheFor = TimeSpan.FromMinutes(1);
 
     private static PortalAnswer Ok(object payload) =>
         new(200, new Dictionary<string, string> { ["Content-Type"] = "application/json" }, JsonSerializer.SerializeToUtf8Bytes(payload, Json));

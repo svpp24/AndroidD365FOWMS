@@ -535,3 +535,10 @@ tr.off td{color:#8d8d8d}
 .locitems td{vertical-align:top}
 .mt4{margin-top:4px}
 .nowrap-h th{white-space:nowrap}
+/* Pager (4 Dec 2026): one page of a long list */
+.pager{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 16px;border-top:1px solid var(--line)}
+.pager .grow{flex:1}
+.pager .pgsize{display:flex;align-items:center;gap:6px}
+.pager .pgno{white-space:nowrap}
+.pager-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pager-top .search{flex:1;min-width:220px}

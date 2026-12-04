@@ -500,6 +500,22 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         return null;
     }
 
+    private const string PageSetting = "pages";
+
+    /// <summary>Lines per page of the portal's line lists (Count setup; user, 4 Dec 2026), 100 unless changed.</summary>
+    public async Task<int> PageSizeAsync(string company, CancellationToken ct) =>
+        await store.GetSettingAsync(company, PageSetting, ct) is { } json
+        && System.Text.Json.Nodes.JsonNode.Parse(json)?["size"] is System.Text.Json.Nodes.JsonValue n && n.TryGetValue<int>(out var size)
+            ? JournalLines.ClampSize(size, JournalLines.DefaultPageSize) : JournalLines.DefaultPageSize;
+
+    /// <summary>Saves the lines per page; answers the problem when out of range.</summary>
+    public async Task<string?> SavePageSizeAsync(string company, int size, CancellationToken ct)
+    {
+        if (size is < JournalLines.MinPageSize or > JournalLines.MaxPageSize) return $"Lines per page: {JournalLines.MinPageSize} to {JournalLines.MaxPageSize}.";
+        await store.SaveSettingAsync(company, PageSetting, new System.Text.Json.Nodes.JsonObject { ["size"] = size }.ToJsonString(), ct);
+        return null;
+    }
+
     /// <summary>Recounts a bin has had: every count after its first.</summary>
     public static int RecountsOf(CountBin b) => Math.Max(0, b.Versions.Count - 1);
 

@@ -24,7 +24,8 @@ export function Setup({ company, run }) {
       <div className="pad"><div className="info">Set in D365FO: <b>Inventory hub › Setup › General › Inventory hub parameters</b>. Who may post from the portal: <b>Can post journals</b> on the Users page.</div></div>
     </div>)}</Loaded>
     <RecountLimit company={company} run={run} />
-    <JournalSize company={company} run={run} /></>)
+    <JournalSize company={company} run={run} />
+    <PageSize company={company} run={run} /></>)
 }
 
 /** Max recounts per bin (user, 3 Dec 2026): 5 unless changed; a bin at the limit can't be sent back again. */
@@ -65,6 +66,24 @@ function RecountLimit({ company, run }) {
         <input type="number" min="1" max={s.limit} value={Number.isNaN(v) ? '' : v} onChange={(e) => setVal(parseInt(e.target.value, 10))} style={{ width: 96, textAlign: 'right' }} aria-label="Max recounts per bin" /></label>
         <p className="note">1 to {s.limit}. Default {s.defaultMaxRecounts}. A bin that has had this many recounts is accepted or left as it is.</p>
         <div className="acts mt"><button className="btn p" disabled={busy || !ok || v === s.maxRecounts} onClick={save}>Save</button></div></div>
+    </div>)
+  }}</Loaded>)
+}
+
+/** Lines per page (user, 4 Dec 2026): long line lists load one page at a time; each page can also pick its own. */
+function PageSize({ company, run }) {
+  const q = useLoad(() => api.countSettings(company), [company])
+  const [val, setVal] = useState(null)
+  const [busy, setBusy] = useState(false)
+  return (<Loaded q={q}>{(s) => {
+    const v = val ?? s.pageSize
+    const ok = Number.isInteger(v) && v >= s.pageSizeMin && v <= s.pageSizeMax
+    const save = async () => { setBusy(true); const r = await run(() => api.saveCountSettings(company, { pageSize: v }), `${v} lines per page for ${company}.`); setBusy(false); if (r) { setVal(null); q.reload() } }
+    return (<div className="card"><header><h2>Pages</h2></header>
+      <div className="pad"><label className="field"><span>Lines per page</span>
+        <input type="number" min={s.pageSizeMin} max={s.pageSizeMax} value={Number.isNaN(v) ? '' : v} onChange={(e) => setVal(parseInt(e.target.value, 10))} style={{ width: 96, textAlign: 'right' }} aria-label="Lines per page" /></label>
+        <p className="note">How many journal lines a page loads at once. {s.pageSizeMin} to {s.pageSizeMax.toLocaleString()}, default {s.defaultPageSize}. Fewer lines load faster; anyone can show more on the page itself.</p>
+        <div className="acts mt"><button className="btn p" disabled={busy || !ok || v === s.pageSize} onClick={save}>Save</button></div></div>
     </div>)
   }}</Loaded>)
 }
