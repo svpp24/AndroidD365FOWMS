@@ -115,6 +115,7 @@ export const api = {
   saveSwitches: (company, list) => call('POST', '/admin/switches', { company, body: list }),
 
   // feedback (any portal user, their stores)
+  badges: (company) => call('GET', '/badges', { company }),
   feedback: (company) => call('GET', '/feedback', { company }),
   answerFeedback: (company, id, status, response) => call('POST', `/feedback/${enc(id)}`, { company, body: { status, response } }),
 

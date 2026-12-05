@@ -118,7 +118,15 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
         var response = req.CreateResponse((HttpStatusCode)answer.Status);
         foreach (var (name, value) in answer.Headers) response.Headers.TryAddWithoutValidation(name, value);
         response.Headers.TryAddWithoutValidation("Cache-Control", "no-store");
-        await response.Body.WriteAsync(answer.Body, ct);
+        // Large answers go gzipped (user, 5 Dec 2026: "why is the portal taking long to load").
+        var body = answer.Body;
+        if (body.Length > 1024 && AcceptsGzip(req) && !answer.Headers.Any(h => h.Key.Equals("Content-Encoding", StringComparison.OrdinalIgnoreCase)))
+        {
+            body = Gzip(body, System.IO.Compression.CompressionLevel.Fastest);
+            response.Headers.TryAddWithoutValidation("Content-Encoding", "gzip");
+            response.Headers.TryAddWithoutValidation("Vary", "Accept-Encoding");
+        }
+        await response.Body.WriteAsync(body, ct);
         return response;
     }
 
@@ -144,9 +152,33 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
         response.Headers.Add("Cache-Control", isFile && rel.StartsWith("assets/", StringComparison.Ordinal) ? "public, max-age=31536000, immutable" : "no-cache");
         response.Headers.Add("X-Content-Type-Options", "nosniff");
         response.Headers.Add("Referrer-Policy", "no-referrer");
+        // Text files go gzipped, compressed once per file and kept: the portal's script is ~380 KB, ~110 KB gzipped.
+        var ext = Path.GetExtension(file).ToLowerInvariant();
+        if (ext is ".js" or ".css" or ".html" or ".svg" or ".json" && AcceptsGzip(req))
+        {
+            var stamp = File.GetLastWriteTimeUtc(file).Ticks;
+            var packed = Packed.TryGetValue(file, out var hit) && hit.Stamp == stamp ? hit.Bytes
+                : (Packed[file] = (stamp, Gzip(await File.ReadAllBytesAsync(file, ct), System.IO.Compression.CompressionLevel.SmallestSize))).Bytes;
+            response.Headers.Add("Content-Encoding", "gzip");
+            response.Headers.Add("Vary", "Accept-Encoding");
+            await response.Body.WriteAsync(packed, ct);
+            return response;
+        }
         await using var stream = File.OpenRead(file);
         await stream.CopyToAsync(response.Body, ct);
         return response;
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (long Stamp, byte[] Bytes)> Packed = new(StringComparer.OrdinalIgnoreCase);
+
+    private static bool AcceptsGzip(HttpRequestData req) =>
+        req.Headers.TryGetValues("Accept-Encoding", out var e) && e.Any(v => v.Contains("gzip", StringComparison.OrdinalIgnoreCase));
+
+    private static byte[] Gzip(ReadOnlySpan<byte> data, System.IO.Compression.CompressionLevel level)
+    {
+        using var ms = new MemoryStream();
+        using (var gz = new System.IO.Compression.GZipStream(ms, level, leaveOpen: true)) gz.Write(data);
+        return ms.ToArray();
     }
 
     /// <summary>Every minute: queued hazard requests made into counts, their webhooks called (Counting/HazardHooks.cs).</summary>

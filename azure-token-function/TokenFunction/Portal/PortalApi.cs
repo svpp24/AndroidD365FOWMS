@@ -82,7 +82,10 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         // Everything else needs a signed-in user.
         var userId = SignedIn(req.Cookie);
         if (userId is null) return Fail(401, "NOT_SIGNED_IN", "Sign in again.");
+        // Server-Timing (user, 5 Dec 2026): the browser's network panel shows the user check and the page's own work apart.
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         var user = await users.CurrentAsync(userId, ct);
+        var userMs = watch.Elapsed.TotalMilliseconds;
         if (user is null) return Fail(401, "NOT_SIGNED_IN", "You no longer have portal access. Sign in again.", clearCookie: true);
         var renewed = Cookie(sessions.Issue("portal:" + user.UserId, "portal", _clock(), Lifetime).Token, Lifetime);
 
@@ -96,8 +99,46 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             var ctx = new Ctx(user, company, access, new Actor(user.UserId, "Portal"));
             answer = await Company(ctx, m, p.Select(Uri.UnescapeDataString).ToArray(), req, ct);
         }
-        var headers = new Dictionary<string, string>(answer.Headers) { ["Set-Cookie"] = renewed };
+        var headers = new Dictionary<string, string>(answer.Headers)
+        {
+            ["Set-Cookie"] = renewed,
+            ["Server-Timing"] = FormattableString.Invariant($"user;dur={userMs:0.0}, work;dur={watch.Elapsed.TotalMilliseconds - userMs:0.0}"),
+        };
         return answer with { Headers = headers };
+    }
+
+    /// <summary>
+    /// The menu's badge numbers in one call (user, 5 Dec 2026), counted as the portal did from five lists:
+    /// new feedback for everyone; failed postings, active devices, open setup codes and active users for admins.
+    /// </summary>
+    public static readonly TimeSpan BadgeWait = TimeSpan.FromSeconds(3);
+
+    private async Task<Dictionary<string, int?>> BadgesAsync(Ctx c, PortalRequest req, CancellationToken ct)
+    {
+        async Task<int?> Count(string[] path, Func<JsonNode, bool> keep)
+        {
+            // Failed postings come from D365FO: a badge it does not answer for in time is left out (asked again on the next refresh).
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            wait.CancelAfter(BadgeWait);
+            try
+            {
+                var call = Company(c, "GET", path, req with { Body = "" }, wait.Token);
+                if (await Task.WhenAny(call, Task.Delay(BadgeWait, ct)) != call) { _ = call.ContinueWith(t => _ = t.Exception, TaskScheduler.Default); return null; }
+                var a = await call;
+                return a.Status == 200 && JsonNode.Parse(a.Body) is JsonArray rows ? rows.Count(r => r is not null && keep(r)) : null;
+            }
+            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { return null; }
+        }
+        static string? S(JsonNode r, string k) => r[k] is JsonValue v && v.TryGetValue<string>(out var x) ? x : null;
+        static bool? B(JsonNode r, string k) => r[k] is JsonValue v && v.TryGetValue<bool>(out var x) ? x : null;
+        var admin = c.Access.Admin;
+        var feedback = Count(["feedback"], r => S(r, "status") == "New");
+        var failed = admin ? Count(["admin", "failed-postings"], _ => true) : Task.FromResult<int?>(null);
+        var devices = admin ? Count(["admin", "devices"], r => B(r, "active") == true) : Task.FromResult<int?>(null);
+        var codes = admin ? Count(["admin", "setup-codes"], r => S(r, "state") == "Open") : Task.FromResult<int?>(null);
+        var people = admin ? Count(["admin", "users"], r => B(r, "active") != false) : Task.FromResult<int?>(null);
+        await Task.WhenAll(feedback, failed, devices, codes, people);
+        return new() { ["feedback"] = feedback.Result, ["failed"] = failed.Result, ["devices"] = devices.Result, ["codes"] = codes.Result, ["users"] = people.Result };
     }
 
     private async Task<PortalAnswer> Company(Ctx c, string m, string[] p, PortalRequest req, CancellationToken ct)
@@ -124,6 +165,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             }
             case "admin":
                 return await Admin(c, m, p, req, ct);
+            case "badges" when m == "GET":
+                return Ok(await BadgesAsync(c, req, ct));
             case "feedback" when hub is not null:
                 return await hub.FeedbackAsync(Caller(c, req), m, p, req.Body, req.Query, ct) ?? Fail(404, "NOT_FOUND", "No such call.");
             case "item-categories" when m == "GET":

@@ -219,8 +219,27 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
     /// </summary>
     public async Task<PortalUser?> CurrentAsync(string userId, CancellationToken ct)
     {
-        if (IsGlobalAdmin(userId.Trim())) return await GlobalAdminAsync(ct);
-        var portal = (await store.FindAsync(userId.Trim(), ct)).Where(u => u.Active && u.HasPortal && !u.MustChangePassword).ToList();
+        var key = userId.Trim().ToUpperInvariant();
+        if (_current.TryGetValue(key, out var hit) && _clock() - hit.At < CurrentFor) return hit.User;
+        var user = await ReadCurrentAsync(userId.Trim(), ct);
+        _current[key] = (_clock(), user);
+        return user;
+    }
+
+    /// <summary>
+    /// How long a portal user's access is remembered between calls (user, 5 Dec 2026: "do all four" - the portal was
+    /// slow). A change saved here clears it at once; one made by another instance shows within this time.
+    /// </summary>
+    public static readonly TimeSpan CurrentFor = TimeSpan.FromSeconds(15);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTimeOffset At, PortalUser? User)> _current = new();
+    private (DateTimeOffset At, IReadOnlyList<string> Rows)? _companies;
+
+    private void Forget() { _current.Clear(); _companies = null; }
+
+    private async Task<PortalUser?> ReadCurrentAsync(string userId, CancellationToken ct)
+    {
+        if (IsGlobalAdmin(userId)) return await GlobalAdminAsync(ct);
+        var portal = (await store.FindAsync(userId, ct)).Where(u => u.Active && u.HasPortal && !u.MustChangePassword).ToList();
         if (portal.Count == 0) return null;
         return new PortalUser(portal[0].UserId, portal[0].Name, portal[0].Company, portal.ToDictionary(u => u.Company, Access));
     }
@@ -263,6 +282,7 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
 
     public async Task UnlockAsync(string userId, CancellationToken ct)
     {
+        Forget();
         var s = await store.GetStateAsync(userId.Trim(), ct);
         s.FailedAttempts = 0;
         s.LockedUntil = null;
@@ -275,6 +295,7 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
 
     public Task SaveAsync(HubUser user, CancellationToken ct)
     {
+        Forget();
         user.Company = user.Company.Trim().ToUpperInvariant();
         user.UserId = user.UserId.Trim();
         return store.UpsertAsync([user], ct);
@@ -312,8 +333,13 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
     public Task<IReadOnlyList<HubUser>> ListAsync(string company, CancellationToken ct) => store.ListAsync(company.ToUpperInvariant(), ct);
 
     /// <summary>Every company that has users (the daily clean-up runs for each).</summary>
-    public async Task<IReadOnlyList<string>> CompaniesAsync(CancellationToken ct) =>
-        (await store.ListAsync("*", ct)).Select(u => u.Company.ToUpperInvariant()).Distinct().ToList();
+    public async Task<IReadOnlyList<string>> CompaniesAsync(CancellationToken ct)
+    {
+        if (_companies is { } c && _clock() - c.At < CurrentFor) return c.Rows;
+        var rows = (await store.ListAsync("*", ct)).Select(u => u.Company.ToUpperInvariant()).Distinct().ToList();
+        _companies = (_clock(), rows);
+        return rows;
+    }
     public Task<SignInState> StateAsync(string userId, CancellationToken ct) => store.GetStateAsync(userId.Trim(), ct);
 }
 

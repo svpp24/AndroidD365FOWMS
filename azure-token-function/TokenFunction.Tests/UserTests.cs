@@ -129,4 +129,24 @@ public class UserTests
         Assert.True(legacy.CountSupervisor);
         Assert.DoesNotContain("PortalAccess", System.Text.Json.JsonSerializer.Serialize(legacy));
     }
+
+    [Fact]
+    public async Task Portal_access_is_remembered_15_seconds_and_a_change_saved_here_ends_it_at_once()
+    {
+        var store = new MemoryUserStore();
+        var t = DateTimeOffset.FromUnixTimeSeconds(1_900_000_000);
+        var dir = new UserDirectory(store, () => t);
+        await Seed(dir, "BSP", User("SAHMED", "1234"));
+        Assert.NotNull(await dir.CurrentAsync("SAHMED", default));
+        await store.UpsertAsync([In("BSP", User("SAHMED", "1234", active: false))], default);   // another instance's change
+        Assert.NotNull(await dir.CurrentAsync("sahmed", default));                                             // remembered
+        t = t.AddSeconds(16);
+        Assert.Null(await dir.CurrentAsync("SAHMED", default));                                                // read again
+        await dir.SaveAsync(In("BSP", User("SAHMED", "1234")), default);
+        Assert.NotNull(await dir.CurrentAsync("SAHMED", default));
+        await dir.SaveAsync(In("BSP", User("SAHMED", "1234", active: false)), default);         // saved here: at once
+        Assert.Null(await dir.CurrentAsync("SAHMED", default));
+    }
+
+    private static HubUser In(string company, HubUser u) { u.Company = company; return u; }
 }

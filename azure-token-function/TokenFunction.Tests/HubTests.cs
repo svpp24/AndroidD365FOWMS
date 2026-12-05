@@ -526,6 +526,20 @@ public class HubTests
     // ---------- the portal ----------
 
     [Fact]
+    public async Task Portal_badges_count_in_one_call()
+    {
+        var w = new World();
+        await w.User("ADMIN", admin: true);
+        await w.SignInPortal("ADMIN");
+        await w.Device("dev-1");
+        var call = w.Portal_("GET", "badges");
+        Assert.Same(call, await Task.WhenAny(call, Task.Delay(10000)));
+        var b = (await call).Body!;
+        Assert.Equal(1, b["devices"]!.GetValue<int>());
+        Assert.Equal(1, b["users"]!.GetValue<int>());
+    }
+
+    [Fact]
     public async Task Portal_devices_licence_and_setup_codes()
     {
         var w = new World();

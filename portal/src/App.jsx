@@ -35,7 +35,6 @@ const NAV = [
   ['People', [['users', 'Users', 'users', 'users', true], ['menus', 'Menus and switches', 'sliders', null, true]]],
   ['Admin', [['settings', 'Settings', 'gear', null, true], ['stores', 'Stores', 'store', null, true], ['licence', 'Licence', 'key', null, true], ['status', 'System status', 'server', null, true]]],
 ]
-const count = (p, f) => p.then((r) => (Array.isArray(r) ? r.filter(f).length : undefined)).catch(() => undefined)
 const COMPANY_KEY = 'countControl.company'
 
 // Route lives in the hash (#count?id=S0104-C-0008) so reload and the back button work.
@@ -111,14 +110,9 @@ export default function App() {
   // Menu badges for the admin areas (and new feedback for everyone). Each call may fail on its own.
   const badges = useLoad(async () => {
     if (!user || !company) return {}
-    const [feedback, failed, devices, codes, users] = await Promise.all([
-      count(api.feedback(company), (f) => f.status === 'New'),
-      adminHere ? count(api.failedPostings(company), () => true) : undefined,
-      adminHere ? count(api.devices(company), (d) => d.active) : undefined,
-      adminHere ? count(api.setupCodes(company), (c) => c.state === 'Open') : undefined,
-      adminHere ? count(api.users(company), (u) => u.active !== false) : undefined,
-    ])
-    return { feedback, failed, devices, codes, users }
+    // One call for every badge (user, 5 Dec 2026); a number the middleware could not count is left out.
+    const b = await api.badges(company).catch(() => ({}))
+    return { feedback: b.feedback ?? undefined, failed: b.failed ?? undefined, devices: b.devices ?? undefined, codes: b.codes ?? undefined, users: b.users ?? undefined }
   }, [user?.userId, company, adminHere], { refreshMs: 120000 })
   // The company's counts: the nav badge, overview and queue. Refreshed every 20 s while visible.
   const counts = useLoad(() => (user && company ? api.counts(company) : Promise.resolve([])), [user?.userId, company], { refreshMs: 20000 })

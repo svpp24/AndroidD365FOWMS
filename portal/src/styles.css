@@ -214,6 +214,7 @@ button.tile:hover{background:var(--hover)}
 .jstep.done::before{background:var(--accent)}
 .jstep.now::before{background:linear-gradient(90deg,var(--accent) var(--fill),var(--line) var(--fill))}
 .jstep.bad::before{background:var(--red)}
+.jstep:last-child::before{display:none}
 .jstep .dot{position:absolute;top:0;left:0;width:15px;height:15px;border-radius:50%;background:var(--page);border:3px solid var(--line3)}
 .jstep.done .dot{background:var(--accent);border-color:var(--accent)}
 .jstep.now .dot{border-color:var(--accent)}
