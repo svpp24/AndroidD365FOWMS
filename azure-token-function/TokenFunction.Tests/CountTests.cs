@@ -545,4 +545,17 @@ public class CountTests
         Assert.Equal("POST_FAILED", (await svc.PostAsync(Co, id, Sup, default)).ErrorCode);
         Assert.True((await svc.ViewAsync(Co, id, default))!.Header.Journals.Single().Missing);
     }
+
+    [Fact]
+    public async Task The_company_log_is_read_in_one_call_with_each_line_s_count()
+    {
+        var (svc, _, store) = New();
+        var a = await Released(svc, "F01");
+        var b = await Released(svc, "F02");
+        var log = await store.GetCompanyLogAsync(Co, default);
+        Assert.Contains(log, r => r.CountId == a);
+        Assert.Contains(log, r => r.CountId == b);
+        Assert.Equal((await store.GetLogAsync(Co, a, default)).Count + (await store.GetLogAsync(Co, b, default)).Count, log.Count);
+        Assert.Empty(await store.GetCompanyLogAsync("other", default));
+    }
 }

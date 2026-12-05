@@ -97,7 +97,7 @@ public class PortalTests
         Assert.Equal(404, (await w.Call("GET", "counts/S0117-C-0001")).Status);
         // Not an admin (user, 1 Dec 2026): only their own store anywhere - the store list and the count log too.
         Assert.Equal(["S0104"], (await w.Call("GET", "stores")).Body!.AsArray().Select(x => x!["id"]!.GetValue<string>()));
-        Assert.All((await w.Call("GET", "log")).Body!.AsArray(), e => Assert.StartsWith("S0104-", e!["countId"]!.GetValue<string>()));
+        Assert.All((await w.Call("GET", "log")).Body!["rows"]!.AsArray(), e => Assert.StartsWith("S0104-", e!["countId"]!.GetValue<string>()));
         // Portal access taken away: the next call is refused.
         var u = (await w.Users.GetAsync("BSP", "SAHMED", default))!;
         u.CountSupervisor = false;
@@ -146,7 +146,7 @@ public class PortalTests
         await w.Call("POST", "signin", new { userId = "HOADMIN", pin = "1234" });
         Assert.True((await w.Call("GET", "me")).Body!["user"]!["companies"]!["BSP"]!["canPost"]!.GetValue<bool>());
         Assert.Equal(200, (await w.Call("POST", $"counts/{id}/post")).Status);
-        Assert.Contains((await w.Call("GET", "log")).Body!.AsArray(), r => r!["what"]!.GetValue<string>().Contains("posted"));
+        Assert.Contains((await w.Call("GET", "log")).Body!["rows"]!.AsArray(), r => r!["what"]!.GetValue<string>().Contains("posted"));
         Assert.Contains("Bin,Location", (await w.Call("GET", "bins-template")).Body!.GetValue<string>());
     }
 

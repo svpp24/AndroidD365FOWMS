@@ -31,6 +31,8 @@ public interface ICountStore
 
     Task AddLogAsync(string company, string countId, LogEntry entry, CancellationToken ct);
     Task<IReadOnlyList<LogEntry>> GetLogAsync(string company, string countId, CancellationToken ct);
+    /// <summary>Every count's log lines of the company in one read (the portal's Count log; user, 5 Dec 2026).</summary>
+    Task<IReadOnlyList<(string CountId, LogEntry Entry)>> GetCompanyLogAsync(string company, CancellationToken ct);
 
     /// <summary>A company's named setting (JSON), e.g. CLEANUP; null when never saved.</summary>
     Task<string?> GetSettingAsync(string company, string name, CancellationToken ct);
@@ -198,5 +200,12 @@ public sealed class MemoryCountStore : ICountStore
     public Task<IReadOnlyList<LogEntry>> GetLogAsync(string company, string countId, CancellationToken ct)
     {
         lock (_gate) return Task.FromResult<IReadOnlyList<LogEntry>>((_log.GetValueOrDefault($"{company}|{countId}") ?? []).ToList());
+    }
+
+    public Task<IReadOnlyList<(string CountId, LogEntry Entry)>> GetCompanyLogAsync(string company, CancellationToken ct)
+    {
+        lock (_gate)
+            return Task.FromResult<IReadOnlyList<(string, LogEntry)>>(_log.Where(kv => kv.Key.StartsWith(company + "|", StringComparison.Ordinal))
+                .SelectMany(kv => kv.Value.Select(e => (kv.Key[(company.Length + 1)..], e))).ToList());
     }
 }

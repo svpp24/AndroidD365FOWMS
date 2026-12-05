@@ -81,7 +81,7 @@ export const api = {
   post: (company, id) => call('POST', `${cp(id)}/post`, { company }),
   rewriteJournal: (company, id) => call('POST', `${cp(id)}/rewrite-journal`, { company }),
   hold: (company, id, hold) => call('POST', `${cp(id)}/hold`, { company, body: { hold } }),
-  log: (company) => call('GET', '/log', { company }),
+  log: (company, query) => call('GET', '/log', { company, query }),
 
   // admin: Hub users (the middleware is the master; docs/middleware-v2.md section 3)
   webhooks: (company) => call('GET', '/admin/webhooks', { company }),

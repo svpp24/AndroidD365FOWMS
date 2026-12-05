@@ -82,7 +82,7 @@ export function PageSize({ company, run }) {
     return (<div className="card"><header><h2>Pages</h2></header>
       <div className="pad"><label className="field"><span>Lines per page</span>
         <input type="number" min={s.pageSizeMin} max={s.pageSizeMax} value={Number.isNaN(v) ? '' : v} onChange={(e) => setVal(parseInt(e.target.value, 10))} style={{ width: 96, textAlign: 'right' }} aria-label="Lines per page" /></label>
-        <p className="note">How many lines the journal, bin and Items by location pages show at once. {s.pageSizeMin} to {s.pageSizeMax.toLocaleString()}, default {s.defaultPageSize}. Fewer lines load faster; anyone can show more on the page itself.</p>
+        <p className="note">How many lines the journal, bin, Items by location and Count log pages show at once. {s.pageSizeMin} to {s.pageSizeMax.toLocaleString()}, default {s.defaultPageSize}. Fewer lines load faster; anyone can show more on the page itself.</p>
         <div className="acts mt"><button className="btn p" disabled={busy || !ok || v === s.pageSize} onClick={save}>Save</button></div></div>
     </div>)
   }}</Loaded>)

@@ -1,10 +1,33 @@
+import { useState } from 'react'
 import { api } from '../api.js'
-import { Loaded, LogTable } from '../components.jsx'
+import { Loaded, LogTable, Pager } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 
+/**
+ * Count log: every count's log of the company, newest first, one page at a time from the middleware
+ * (user, 5 Dec 2026: "check the log screen loading time and paging is not there"). Size blank = Lines per page.
+ */
 export default function LogPage({ company, store }) {
-  const q = useLoad(() => api.log(company), [company])
+  const [page, setPage] = useState(1)
+  const [size, setSize] = useState(null)
+  const [search, setSearch] = useState('')
+  const [query, setQuery] = useState('')
+  const q = useLoad(() => api.log(company, { page, size, q: query, store: store || '' }), [company, store, page, size, query])
+  const find = () => { setQuery(search.trim()); setPage(1) }
   return (<><h1>Count log</h1>
-    <div className="acts mb"><button className="btn" onClick={q.reload}>Refresh</button></div>
-    <div className="card"><Loaded q={q}>{(rows) => <LogTable rows={rows.filter((r) => !store || String(r.countId || '').startsWith(`${store}-C-`))} showCount />}</Loaded></div></>)
+    <div className="card">
+      <div className="pad pager-top">
+        <input className="search" type="search" placeholder="Search count, user or what happened" value={search} aria-label="Search the count log"
+          onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') find() }} />
+        <button className="btn" onClick={find}>Search</button>
+        {query && <button className="btn" onClick={() => { setSearch(''); setQuery(''); setPage(1) }}>Clear</button>}
+        <span className="grow" />
+        <button className="btn" onClick={q.reload}>Refresh</button>
+      </div>
+      <Loaded q={q}>{(pg) => (<>
+        <Pager page={pg.page} pages={pg.pages} total={pg.total} size={pg.size} onPage={setPage} onSize={(n) => { setSize(n); setPage(1) }} />
+        <LogTable rows={pg.rows} showCount empty={query ? 'No log line matches the search.' : 'Nothing yet.'} />
+        <Pager page={pg.page} pages={pg.pages} total={pg.total} size={pg.size} onPage={setPage} onSize={(n) => { setSize(n); setPage(1) }} />
+      </>)}</Loaded>
+    </div></>)
 }

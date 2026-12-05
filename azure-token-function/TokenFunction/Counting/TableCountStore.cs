@@ -187,6 +187,18 @@ public sealed class TableCountStore : ICountStore
         return list;
     }
 
+    public async Task<IReadOnlyList<(string CountId, LogEntry Entry)>> GetCompanyLogAsync(string company, CancellationToken ct)
+    {
+        // Every partition "COMPANY|..." in one range query: '}' sorts right after '|'.
+        var from = Key(company) + "|";
+        var to = Key(company) + "}";
+        var list = new List<(string, LogEntry)>();
+        await foreach (var e in _log.QueryAsync<TableEntity>(TableClient.CreateQueryFilter($"PartitionKey ge {from} and PartitionKey lt {to}"),
+            select: ["PartitionKey", "Json"], cancellationToken: ct))
+            list.Add((e.PartitionKey[from.Length..], Read<LogEntry>(e)));
+        return list;
+    }
+
     // ---------- named settings (HsmoCountNumbers, RowKey ~NAME) and deleting a count ----------
 
     public async Task<string?> GetSettingAsync(string company, string name, CancellationToken ct)

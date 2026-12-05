@@ -132,11 +132,11 @@ export function CountTable({ counts, go }) {
   )
 }
 
-export function LogTable({ rows, showCount }) {
+export function LogTable({ rows, showCount, empty = 'Nothing yet.' }) {
   return (
     <div className="scroll"><table><thead><tr><th>When</th>{showCount && <th>Count</th>}<th>Who</th><th>Where</th><th>What</th></tr></thead><tbody>
       {rows.map((r, i) => <tr key={i}><td>{when(r.at)}</td>{showCount && <td>{r.countId}</td>}<td>{r.who}</td><td>{r.where}</td><td>{r.what}</td></tr>)}
-      {!rows.length && <tr><td colSpan={showCount ? 5 : 4} className="empty">Nothing yet.</td></tr>}
+      {!rows.length && <tr><td colSpan={showCount ? 5 : 4} className="empty">{empty}</td></tr>}
     </tbody></table></div>
   )
 }

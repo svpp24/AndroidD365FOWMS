@@ -157,11 +157,26 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 return await hub.LocationsAsync(Caller(c, req), req.Query.GetValueOrDefault("store") ?? "", ct);
             case "log" when m == "GET":
             {
-                var rows = new List<(string CountId, LogEntry Entry)>();
-                foreach (var v in await Visible(c, null, ct))
-                    rows.AddRange((await store.GetLogAsync(c.Company, v.Header.CountId, ct)).Select(e => (v.Header.CountId, e)));
-                return Ok(rows.OrderByDescending(r => r.Entry.At).Take(200)
-                    .Select(r => new { countId = r.CountId, at = r.Entry.At, who = r.Entry.Who, where = r.Entry.Where, what = r.Entry.What }).ToList());
+                // One read of the company's log and one page of it (user, 5 Dec 2026: "check the log screen loading time and
+                // paging"): before, every count with its bins was read, then each count's log one by one, and only 200 lines shown.
+                var allowed = (await store.ListCountsAsync(c.Company, null, ct)).Where(h => MayUse(c, h.Store))
+                    .Select(h => h.CountId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var shop = (req.Query.GetValueOrDefault("store") ?? "").Trim();
+                var find = (req.Query.GetValueOrDefault("q") ?? "").Trim();
+                var rows = (await store.GetCompanyLogAsync(c.Company, ct))
+                    .Where(r => allowed.Contains(r.CountId)
+                        && (shop.Length == 0 || r.CountId.StartsWith(shop + "-C-", StringComparison.OrdinalIgnoreCase))
+                        && (find.Length == 0 || $"{r.CountId} {r.Entry.Who} {r.Entry.Where} {r.Entry.What}".Contains(find, StringComparison.OrdinalIgnoreCase)))
+                    .OrderByDescending(r => r.Entry.At).ToList();
+                var size = JournalLines.ClampSize(int.TryParse(req.Query.GetValueOrDefault("size"), out var z) ? z : null, await counts.PageSizeAsync(c.Company, ct));
+                var pages = Math.Max(1, (rows.Count + size - 1) / size);
+                var page = Math.Clamp(int.TryParse(req.Query.GetValueOrDefault("page"), out var pg) ? pg : 1, 1, pages);
+                return Ok(new
+                {
+                    rows = rows.Skip((page - 1) * size).Take(size)
+                        .Select(r => new { countId = r.CountId, at = r.Entry.At, who = r.Entry.Who, where = r.Entry.Where, what = r.Entry.What }).ToList(),
+                    total = rows.Count, page, size, pages,
+                });
             }
             case "admin":
                 return await Admin(c, m, p, req, ct);
