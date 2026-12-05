@@ -183,22 +183,29 @@ private fun ConfirmCamera(task: String, onUse: (String) -> Unit, onDismiss: () -
     var picture by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     var picked by remember { mutableStateOf<CameraRead?>(null) }
     var next by remember { mutableStateOf(1) }
+    // Once two or more barcodes were seen, every one stays listed until Rescan, even after the camera moves away (user, 5 Dec 2026).
+    var listed by remember { mutableStateOf(false) }
+    var frameAt by remember { mutableStateOf(0L) }
     val main = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val onFrame: (List<CameraRead>, Int, Int) -> Unit = { found, w, h ->
         main.post {
             val now = System.currentTimeMillis()
             picture = androidx.compose.ui.unit.IntSize(w, h)
             // A barcode missing from a frame or two (a shaky hand) keeps its frame and row for a moment instead of blinking.
-            val kept = seen.filterValues { now - it.at <= HOLD_MS }.toMutableMap()
+            frameAt = now
+            val kept = (if (listed) seen else seen.filterValues { now - it.at <= HOLD_MS }).toMutableMap()
             if (kept.isEmpty()) next = 1
             found.distinctBy { it.value }.forEach { r -> kept[r.value] = Seen(r, now, kept[r.value]?.number ?: next++) }
             seen = kept
+            if (kept.size > 1) listed = true
             if (picked == null && found.isNotEmpty()) picked = nearestCentre(found, w, h)
         }
     }
     // Several barcodes in view (user, 4 Dec 2026: "build A"): numbered on the picture and listed under it.
-    val inView = seen.values.sortedBy { it.number }
-    val many = inView.size > 1
+    // Frames only for barcodes in the picture now; the list keeps every one seen.
+    val all = seen.values.sortedBy { it.number }
+    val inView = all.filter { frameAt - it.at <= HOLD_MS }
+    val many = listed
     Column(Modifier.fillMaxSize()) {
         var view by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
         Box(
@@ -272,12 +279,12 @@ private fun ConfirmCamera(task: String, onUse: (String) -> Unit, onDismiss: () -
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("${inView.size} barcodes in view", style = MaterialTheme.typography.titleSmall, color = Color(0xFF161616))
+                    Text(if (inView.size == all.size) "${all.size} barcodes in view" else "${all.size} barcodes read", style = MaterialTheme.typography.titleSmall, color = Color(0xFF161616))
                     Text("Tap the one you want", style = MaterialTheme.typography.bodySmall, color = Color(0xFF525252))
                 }
                 // The picked barcode stays listed even when it has just left the picture.
-                val rows = inView.map { it.number to it.read } +
-                    (if (p != null && inView.none { it.read.value == p.value }) listOf(0 to p) else emptyList())
+                val rows = all.map { it.number to it.read } +
+                    (if (p != null && all.none { it.read.value == p.value }) listOf(0 to p) else emptyList())
                 Column(
                     Modifier
                         .heightIn(max = 260.dp)
@@ -339,7 +346,7 @@ private fun ConfirmCamera(task: String, onUse: (String) -> Unit, onDismiss: () -
             ) {
                 com.d365fo.mobileops.presentation.common.focus.FocusButton("Cancel", onClick = onDismiss, modifier = Modifier.weight(1f), compact = true)
                 com.d365fo.mobileops.presentation.common.focus.FocusButton(
-                    "Rescan", onClick = { picked = null; seen = emptyMap(); next = 1 }, modifier = Modifier.weight(1f), enabled = p != null, compact = true,
+                    "Rescan", onClick = { picked = null; seen = emptyMap(); next = 1; listed = false }, modifier = Modifier.weight(1f), enabled = p != null, compact = true,
                 )
                 com.d365fo.mobileops.presentation.common.focus.FocusButton(
                     "Use", onClick = { p?.let { onUse(it.value) } }, modifier = Modifier.weight(1f), primary = true, enabled = p != null, compact = true,
