@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, feedbackPictureUrl } from '../api.js'
 import { Chip, Confirm, Filters, Icon, Loaded, PageHead, Pager, Pill, Tiles, usePages } from '../components.jsx'
-import { useLoad } from '../hooks.js'
+import { prefetch, useLoad } from '../hooks.js'
 import { FEEDBACK_STATUS, FEEDBACK_TYPE, ago, bytes, compareVersions, duration, when } from '../labels.js'
 
 // ---------------- Feedback (any portal user) ----------------
@@ -176,12 +176,18 @@ export function DeviceHealthPage({ company, go, store }) {
 const DATA_KINDS = { ITEMS: 'Items', VARIANTS: 'Variants', BARCODES: 'Barcodes', UNITS: 'Units and conversions', CATEGORIES: 'Categories' }
 const kindName = (area) => DATA_KINDS[area] || area.charAt(0) + area.slice(1).toLowerCase()
 
+const readCopies = (company) => api.copies(company).catch((e) => (e.status === 404 ? [] : Promise.reject(e)))
+
 export function ItemSyncPage({ company, run, go }) {
-  const q = useLoad(() => api.itemSync(company).catch((e) => (e.status === 404 ? null : Promise.reject(e))), [company])
-  const stores = useLoad(() => api.warehouses(company).catch(() => []), [company])
+  // Shown at once from the last visit, then read again; the lists card's read starts with the page's (6 Dec 2026).
+  // Started while the page draws (an effect would run after the card's own).
+  useMemo(() => prefetch(`copies|${company}`, () => readCopies(company)), [company])
+  const q = useLoad(() => api.itemSync(company).catch((e) => (e.status === 404 ? null : Promise.reject(e))), [company], { cache: `itemsync|${company}` })
+  const stores = useLoad(() => api.warehouses(company).catch(() => []), [company], { cache: `warehouses|${company}` })
   const [store, setStore] = useState('')
   const [ask, setAsk] = useState(null)
-  const busy = !!(q.data?.running || q.data?.queued?.length)
+  // Only a fresh answer starts following a read (the last visit's copy shows while it is read again).
+  const busy = !q.loading && !!(q.data?.running || q.data?.queued?.length)
   // Sync now (user, 2 Dec 2026): the page drives the read itself, a step about every 20 s, and shows
   // its progress live; without it, the timer picks the read up within 5 minutes.
   const [live, setLive] = useState(null)
@@ -426,7 +432,7 @@ function EveryPicker({ value, minutes = false, off = false, zeroText, onChange, 
  */
 function CopiesCard({ company, run, items, mode = 'status' }) {
   const sched = mode === 'schedule'
-  const q = useLoad(() => api.copies(company).catch((e) => (e.status === 404 ? [] : Promise.reject(e))), [company], { refreshMs: 15000 })
+  const q = useLoad(() => readCopies(company), [company], { refreshMs: 15000, cache: `copies|${company}` })
   const [edit, setEdit] = useState({})
   const [busy, setBusy] = useState('')
   const [copyBad, setCopyBad] = useState({})

@@ -8,6 +8,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 // keep: a change of deps keeps showing the last answer until the new one comes (pages read a page at a time, 6 Dec 2026).
 // cache: a key; the last answer under it (this tab, this visit) shows at once and is then read again (6 Dec 2026).
 const lastAnswers = new Map()
+const pending = new Map()
+/** Starts reading what a card further down will show, so it does not wait for the page above it; that card's useLoad uses this read. */
+export function prefetch(key, loader) {
+  if (pending.has(key) || lastAnswers.has(key)) return // a card with a last answer reads again itself
+  const p = loader().then((d) => { lastAnswers.set(key, d); return d }).finally(() => pending.delete(key))
+  p.catch(() => { /* the card's own read shows the error */ })
+  pending.set(key, p)
+}
 export function useLoad(loader, deps, { refreshMs = 0, keep = false, cache = '' } = {}) {
   const [state, setState] = useState(() => (cache && lastAnswers.has(cache) ? { data: lastAnswers.get(cache), error: null, loading: true } : { data: undefined, error: null, loading: true }))
   const seq = useRef(0)
@@ -20,7 +28,7 @@ export function useLoad(loader, deps, { refreshMs = 0, keep = false, cache = '' 
     const n = ++seq.current
     if (!quiet) setState((s) => ({ ...s, loading: true, error: null }))
     try {
-      const data = await loaderRef.current()
+      const data = await (cacheRef.current && pending.has(cacheRef.current) ? pending.get(cacheRef.current) : loaderRef.current())
       if (n === seq.current) { if (cacheRef.current) lastAnswers.set(cacheRef.current, data); setState({ data, error: null, loading: false }) }
     } catch (error) {
       if (n === seq.current) setState((s) => (quiet && s.data !== undefined ? { ...s, loading: false } : { data: undefined, error, loading: false }))

@@ -963,23 +963,39 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
     public async Task<object> StatusAsync(string resource, string company, CancellationToken ct)
     {
         var root = SkuStore.Root(resource, company);
-        var b = await store.ReadAsync<SkuBase>(BasePath(root), ct);
-        var stores = await store.ReadAsync<SkuStores>(StoresPath(root), ct) ?? new SkuStores();
-        var job = await store.ReadAsync<SkuJob>(JobPath(root), ct);
+        // Every file read at once (6 Dec 2026: about 20 small reads one after the other made the Data sync page wait).
+        var readBase = store.ReadAsync<SkuBase>(BasePath(root), ct);
+        var readStores = store.ReadAsync<SkuStores>(StoresPath(root), ct);
+        var readJob = store.ReadAsync<SkuJob>(JobPath(root), ct);
         // The small copies read hourly with the item reads (SkuLookups.RefreshMastersAsync): when, and how many vendors.
-        var masters = await store.ReadJsonAsync($"{root}/lookup/masters.json", ct);
-        var saved = await store.ReadAsync<SkuSchedule>(SkuSchedule.PathOf(root), ct);
-        var queued = new List<object>();
-        foreach (var (path, _, _) in await Files.ListAsync($"{root}/queue/", ct))
-            if (await store.ReadJsonAsync(path, ct) is { } q)
-                queued.Add(new { kind = q["kind"]?.ToString(), store = q["store"]?.ToString(), by = q["by"]?.ToString(), asked = q["asked"]?.ToString() });
-        var history = new List<SkuJob>();
-        foreach (var (path, _, _) in (await Files.ListAsync($"{root}/job/history/", ct)).OrderByDescending(h => h.Path, StringComparer.Ordinal).Take(10))
-            if (await store.ReadAsync<SkuJob>(path, ct) is { } h) history.Add(h);
-        var snapshots = new List<object>();
-        foreach (var (path, _, _) in await Files.ListAsync($"{root}/manifest/", ct))
+        var readMasters = store.ReadJsonAsync($"{root}/lookup/masters.json", ct);
+        var readSaved = store.ReadAsync<SkuSchedule>(SkuSchedule.PathOf(root), ct);
+        var readQueued = Task.Run(async () =>
         {
-            if (await store.ReadJsonAsync(path, ct) is not { } m) continue;
+            var files = await Files.ListAsync($"{root}/queue/", ct);
+            return (await Task.WhenAll(files.Select(f => store.ReadJsonAsync(f.Path, ct)))).OfType<JsonNode>()
+                .Select(q => (object)new { kind = q["kind"]?.ToString(), store = q["store"]?.ToString(), by = q["by"]?.ToString(), asked = q["asked"]?.ToString() }).ToList();
+        }, ct);
+        var readHistory = Task.Run(async () =>
+        {
+            var files = (await Files.ListAsync($"{root}/job/history/", ct)).OrderByDescending(h => h.Path, StringComparer.Ordinal).Take(10);
+            return (await Task.WhenAll(files.Select(f => store.ReadAsync<SkuJob>(f.Path, ct)))).OfType<SkuJob>().ToList();
+        }, ct);
+        var readManifests = Task.Run(async () =>
+        {
+            var files = await Files.ListAsync($"{root}/manifest/", ct);
+            return (await Task.WhenAll(files.Select(f => store.ReadJsonAsync(f.Path, ct)))).OfType<JsonNode>().ToList();
+        }, ct);
+        var b = await readBase;
+        var stores = await readStores ?? new SkuStores();
+        var job = await readJob;
+        var masters = await readMasters;
+        var saved = await readSaved;
+        var queued = await readQueued;
+        var history = await readHistory;
+        var snapshots = new List<object>();
+        foreach (var m in await readManifests)
+        {
             var parts = SkuStore.FilesOf(m["answer"] as JsonObject);
             var group = m["group"]?.ToString() ?? "";
             var built = (JsonNode.Parse(m["answer"]?["RowsJson"]?.ToString() ?? "{}") as JsonObject)?["builtAtUtc"]?.ToString() ?? "";
