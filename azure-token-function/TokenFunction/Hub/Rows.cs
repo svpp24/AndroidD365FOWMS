@@ -26,6 +26,10 @@ public interface IRows<T> where T : class
     /// </summary>
     Task<string> SaveAsync(string pk, string rk, T value, CancellationToken ct, string? etag = null);
     Task DeleteAsync(string pk, string rk, CancellationToken ct);
+    /// <summary>Up to take rows of one partition in key order, after a row key (null: from the start): a big partition a page at a time.</summary>
+    Task<IReadOnlyList<Row<T>>> PageAsync(string pk, string? afterRk, int take, CancellationToken ct);
+    /// <summary>The order PageAsync gives row keys in (Table Storage: the escaped key's).</summary>
+    int CompareKeys(string a, string b);
 }
 
 public static class HubJson
@@ -81,6 +85,16 @@ public sealed class MemoryRows<T>(Func<T, IReadOnlyDictionary<string, string>>? 
         lock (_gate) _rows.Remove((pk, rk));
         return Task.CompletedTask;
     }
+
+    public Task<IReadOnlyList<Row<T>>> PageAsync(string pk, string? afterRk, int take, CancellationToken ct)
+    {
+        lock (_gate)
+            return Task.FromResult<IReadOnlyList<Row<T>>>(_rows.Where(kv => kv.Key.Item1 == pk && (afterRk is null || CompareKeys(kv.Key.Item2, afterRk) > 0))
+                .OrderBy(kv => kv.Key.Item2, StringComparer.Ordinal).Take(take)
+                .Select(kv => new Row<T>(pk, kv.Key.Item2, HubJson.Read<T>(kv.Value.Json), kv.Value.ETag)).ToList());
+    }
+
+    public int CompareKeys(string a, string b) => string.CompareOrdinal(a, b);
 }
 
 /// <summary>
@@ -154,6 +168,21 @@ public sealed class TableRows<T> : IRows<T> where T : class
         try { await _table.DeleteEntityAsync(Escape(pk), Escape(rk), ETag.All, ct); }
         catch (RequestFailedException e) when (e.Status == 404) { }
     }
+
+    public async Task<IReadOnlyList<Row<T>>> PageAsync(string pk, string? afterRk, int take, CancellationToken ct)
+    {
+        var filter = TableClient.CreateQueryFilter($"PartitionKey eq {Escape(pk)}");
+        if (afterRk is not null) filter += " and " + TableClient.CreateQueryFilter($"RowKey gt {Escape(afterRk)}");
+        var list = new List<Row<T>>(Math.Min(take, 1000));
+        await foreach (var e in _table.QueryAsync<TableEntity>(filter, maxPerPage: Math.Min(take, 1000), cancellationToken: ct))
+        {
+            list.Add(new Row<T>(Unescape(e.PartitionKey), Unescape(e.RowKey), Read(e), e.ETag.ToString()));
+            if (list.Count >= take) break;
+        }
+        return list;
+    }
+
+    public int CompareKeys(string a, string b) => string.CompareOrdinal(Escape(a), Escape(b));
 }
 
 /// <summary>Files: feedback pictures and logs, device work too big for a row.</summary>

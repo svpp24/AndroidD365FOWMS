@@ -141,7 +141,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         static string? S(JsonNode r, string k) => r[k] is JsonValue v && v.TryGetValue<string>(out var x) ? x : null;
         static bool? B(JsonNode r, string k) => r[k] is JsonValue v && v.TryGetValue<bool>(out var x) ? x : null;
         var admin = c.Access.Admin;
-        var feedback = Count(["feedback"], r => S(r, "status") == "New");
+        var feedback = hub is null ? Task.FromResult<int?>(null) : hub.NewFeedbackCountAsync(Caller(c, req), ct);
         var failed = admin ? Count(["admin", "failed-postings"], _ => true) : Task.FromResult<int?>(null);
         var devices = admin ? Count(["admin", "devices"], r => B(r, "active") == true) : Task.FromResult<int?>(null);
         var codes = admin ? Count(["admin", "setup-codes"], r => S(r, "state") == "Open") : Task.FromResult<int?>(null);

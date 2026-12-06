@@ -133,13 +133,15 @@ public sealed class CleanupService(ICountStore countStore, CountService counts, 
     private async Task<int> FeedbackAsync(string company, int days, CancellationToken ct)
     {
         if (days <= 0) return 0;
-        var old = (await hub.Feedback.ListAsync(HubStores.FeedbackPk, ct))
-            .Where(r => (r.Value.Company.Length == 0 || r.Value.Company.Equals(company, StringComparison.OrdinalIgnoreCase)) && r.Value.SubmittedUtc < Before(days)).ToList();
-        foreach (var r in old)
+        // Oldest first from the index once it is ready (6 Dec 2026); until then every row, as before.
+        var old = (await hub.Feedback.ReadyAsync(TimeSpan.FromSeconds(30), ct)).Ready ? await hub.Feedback.OlderThanAsync(company, Before(days), ct)
+            : (await hub.Feedback.ListAsync(HubStores.FeedbackPk, ct)).Select(r => r.Value)
+                .Where(f => (f.Company.Length == 0 || f.Company.Equals(company, StringComparison.OrdinalIgnoreCase)) && f.SubmittedUtc < Before(days)).ToList();
+        foreach (var f in old)
         {
-            foreach (var n in r.Value.Pictures) await hub.Blobs.DeleteAsync(AppDeviceServices.PicturePath(r.Value.FeedbackId, n), ct);
-            if (r.Value.HasLogs) await hub.Blobs.DeleteAsync(AppDeviceServices.LogsPath(r.Value.FeedbackId), ct);
-            await hub.Feedback.DeleteAsync(HubStores.FeedbackPk, r.Rk, ct);
+            foreach (var n in f.Pictures) await hub.Blobs.DeleteAsync(AppDeviceServices.PicturePath(f.FeedbackId, n), ct);
+            if (f.HasLogs) await hub.Blobs.DeleteAsync(AppDeviceServices.LogsPath(f.FeedbackId), ct);
+            await hub.Feedback.DeleteAsync(HubStores.FeedbackPk, f.FeedbackId, ct);
         }
         return old.Count;
     }

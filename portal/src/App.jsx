@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { api, setOnSignedOut, signedOutReason } from './api.js'
-import { CompanyPicker, Icon, Loading } from './components.jsx'
+import { api, setOnSignedOut, signedOutReason, sessionLeft, sessionEnded } from './api.js'
+import { CompanyPicker, Icon, Loading, Modal } from './components.jsx'
 import { store, useLoad } from './hooks.js'
 import SignIn from './pages/SignIn.jsx'
 import { Overview, CountsPage } from './pages/Overview.jsx'
@@ -196,11 +196,46 @@ export default function App() {
           </button>
           {groups.map(([cap, items]) => <Fragment key={cap}><h6>{cap}</h6>{items.map(([p, label, icon, b]) => <Fragment key={p}>{navItem(p, label, icon, b ? nums[b] : 0, HOT.includes(b))}</Fragment>)}</Fragment>)}
         </nav>
+        <SignOutWarning />
         <main className="page">
           <Page key={`${company}|${page}|${route.id || ''}|${route.bin || ''}`} {...ctx} />
         </main>
       </div>
       {toast && <div className={`toast ${toast.bad ? 'bad' : ''}`} role="status" onClick={() => setToast(null)}>{toast.text}</div>}
     </div>
+  )
+}
+
+// Two minutes before the session ends (30 minutes without use, or 12 hours after signing in), a dialog counts down
+// (user, 6 Dec 2026). Staying signed in is use and renews the session; the 12 hours cannot be extended, so that one
+// only says when it ends.
+const WARN_MS = 2 * 60 * 1000
+function SignOutWarning() {
+  const [left, setLeft] = useState(() => sessionLeft())
+  const [seenLimit, setSeenLimit] = useState(false)
+  useEffect(() => {
+    const t = setInterval(() => {
+      const l = sessionLeft()
+      if (l.ms <= 0) { clearInterval(t); sessionEnded() } else setLeft(l)
+    }, 1000)
+    return () => clearInterval(t)
+  }, [])
+  if (left.ms > WARN_MS || (left.limit && seenLimit)) return null
+  const s = Math.max(0, Math.ceil(left.ms / 1000))
+  const clock = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+  const stay = () => { api.me().catch(() => { /* a 401 shows the sign-in page */ }); setLeft(sessionLeft()) }
+  if (left.limit) {
+    return (
+      <Modal title="Your session is ending" onClose={() => setSeenLimit(true)}
+        actions={<button className="btn p" onClick={() => setSeenLimit(true)}>OK</button>}>
+        <p className="mtext" role="timer" aria-live="polite">You will be signed out in {clock}, 12 hours after you signed in. Finish what you are doing, then sign in again.</p>
+      </Modal>
+    )
+  }
+  return (
+    <Modal title="You will be signed out soon" onClose={stay}
+      actions={<button className="btn p" onClick={stay}>Stay signed in</button>}>
+      <p className="mtext" role="timer" aria-live="polite">The portal has not been used for almost 30 minutes. You will be signed out in {clock}.</p>
+    </Modal>
   )
 }

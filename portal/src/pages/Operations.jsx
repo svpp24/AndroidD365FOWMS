@@ -1,48 +1,50 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, feedbackPictureUrl } from '../api.js'
-import { Chip, Confirm, Filters, Icon, Loaded, PageHead, Pill, Tiles } from '../components.jsx'
+import { Chip, Confirm, Filters, Icon, Loaded, PageHead, Pager, Pill, Tiles, usePages } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { FEEDBACK_STATUS, FEEDBACK_TYPE, ago, bytes, compareVersions, duration, when } from '../labels.js'
 
 // ---------------- Feedback (any portal user) ----------------
 
 export function FeedbackPage({ company, run, store }) {
-  const q = useLoad(() => api.feedback(company), [company], { refreshMs: 60000 })
   const [filter, setFilter] = useState('open')
   const [type, setType] = useState('')
+  const [page, setPage] = useState(1)
+  const [size, setSize] = useState(50)
+  // One page from the server (6 Dec 2026: every feedback at once timed out at 2 million).
+  const q = useLoad(() => api.feedback(company, { status: filter, type, store, page, size }), [company, filter, type, store, page, size], { refreshMs: 60000 })
   const [sel, setSel] = useState(null)
   const panel = useRef(null)
-  const pick = (id) => { setSel(id); setTimeout(() => panel.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 30) }
+  const pick = (f) => { setSel(f); setTimeout(() => panel.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 30) }
+  const pickFilter = (k) => { setFilter(k); setPage(1) }
   return (<>
     <PageHead caption={`${company} · operations`} title="Feedback" />
-    <Loaded q={q}>{(everything) => {
-      const all = everything.filter((f) => !store || f.warehouse === store)
-      const n = (k) => all.filter((f) => (k === 'open' ? ['New', 'InProgress'].includes(f.status) : f.status === k)).length
-      const list = all
-        .filter((f) => (filter === 'all' ? true : filter === 'open' ? ['New', 'InProgress'].includes(f.status) : f.status === filter))
-        .filter((f) => !type || f.type === type)
-      const cur = all.find((f) => f.feedbackId === sel)
+    <Loaded q={q}>{(pg) => {
+      const list = pg.rows
+      const n = (k) => pg.counts?.[k] ?? 0
+      const cur = (sel && list.find((f) => f.feedbackId === sel.feedbackId)) || sel
       return (
         <div className="split wide-left">
           <div className="card">
             <header>
               <h2>Inbox</h2>
-              <Filters value={filter} onChange={setFilter} items={[['open', 'Open', n('open')], ['New', 'New', n('New')], ['InProgress', 'In progress', n('InProgress')], ['Done', 'Done', n('Done')], ['WontDo', "Won't do", n('WontDo')], ['all', 'All', all.length]]} />
-              <select value={type} onChange={(e) => setType(e.target.value)} aria-label="Type" className="hdrend"><option value="">Every type</option>{Object.entries(FEEDBACK_TYPE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+              <Filters value={filter} onChange={pickFilter} items={[['open', 'Open', n('open')], ['New', 'New', n('New')], ['InProgress', 'In progress', n('InProgress')], ['Done', 'Done', n('Done')], ['WontDo', "Won't do", n('WontDo')], ['all', 'All', n('all')]]} />
+              <select value={type} onChange={(e) => { setType(e.target.value); setPage(1) }} aria-label="Type" className="hdrend"><option value="">Every type</option>{Object.entries(FEEDBACK_TYPE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
             </header>
             <div className="scroll"><table><thead><tr><th>Feedback</th><th>From</th><th>State</th></tr></thead><tbody>
               {list.map((f) => (
-                <tr key={f.feedbackId} className={`click ${f.feedbackId === sel ? 'sel' : ''}`} onClick={() => pick(f.feedbackId)}>
+                <tr key={f.feedbackId} className={`click ${f.feedbackId === cur?.feedbackId ? 'sel' : ''}`} onClick={() => pick(f)}>
                   <td><b>{f.message || '(no text)'}</b><div className="note">{FEEDBACK_TYPE[f.type] || f.type}{f.screen ? ` · ${f.screen}` : ''}{f.hasPicture ? ' · with picture' : ''}</div></td>
                   <td>{f.user || '—'}{f.warehouse && <> <Chip>{f.warehouse}</Chip></>}<div className="note">{when(f.submitted)}</div></td>
                   <td><Pill s={f.status} map={FEEDBACK_STATUS} /></td>
                 </tr>
               ))}
-              {!list.length && <tr><td colSpan="3" className="empty">{all.length ? 'Nothing in this list.' : 'No feedback yet.'}</td></tr>}
+              {!list.length && <tr><td colSpan="3" className="empty">{n('all') ? 'Nothing in this list.' : 'No feedback yet.'}</td></tr>}
             </tbody></table></div>
+            {pg.total > 50 && <Pager page={pg.page} pages={pg.pages} total={pg.total} size={pg.size} label="feedback" onPage={setPage} onSize={(v) => { setSize(v); setPage(1) }} />}
           </div>
           <div ref={panel}>
-            {cur ? <FeedbackDetail key={cur.feedbackId} company={company} run={run} f={cur} reload={q.reload} onClose={() => setSel(null)} />
+            {cur ? <FeedbackDetail key={`${cur.feedbackId}|${cur.status}`} company={company} run={run} f={cur} reload={q.reload} onClose={() => setSel(null)} />
               : <div className="card pad"><p className="note">Pick a feedback.</p></div>}
           </div>
         </div>
@@ -86,6 +88,7 @@ function FeedbackDetail({ company, run, f, reload, onClose }) {
 
 export function FailedPostingsPage({ company, run, store }) {
   const q = useLoad(() => api.failedPostings(company), [company], { refreshMs: 60000 })
+  const paged = usePages('postings', store)
   const [ask, setAsk] = useState(null)
   const [busy, setBusy] = useState('')
   const retry = async (p) => { setBusy(p.id); if (await run(() => api.retryPosting(company, p.id), `${p.reference || p.id} sent to D365FO again.`)) q.reload(); setBusy('') }
@@ -98,11 +101,11 @@ export function FailedPostingsPage({ company, run, store }) {
   })
   return (<>
     <PageHead caption={`${company} · operations`} title="Failed postings"><button className="btn" onClick={q.reload}><Icon name="sync" size={18} /> Refresh</button></PageHead>
-    <Loaded q={q}>{(everything) => ((list) => (
+    <Loaded q={q}>{(everything) => ((list, { rows: pageRows, pager }) => (
       <div className="card">
         <header><h2>Failed in D365FO's post queue</h2><span className="note">{list.length} posting{list.length === 1 ? '' : 's'}</span></header>
         <div className="scroll"><table><thead><tr><th>What</th><th>Store</th><th>From</th><th>When</th><th>D365FO said</th><th /></tr></thead><tbody>
-          {list.map((p) => (
+          {pageRows.map((p) => (
             <tr key={p.id}>
               <td><b>{p.kind}</b><div className="code num20">{p.reference}</div></td>
               <td>{p.warehouse ? <Chip>{p.warehouse}</Chip> : '—'}</td>
@@ -117,8 +120,9 @@ export function FailedPostingsPage({ company, run, store }) {
           ))}
           {!list.length && <tr><td colSpan="6" className="empty">No failed postings.</td></tr>}
         </tbody></table></div>
+        {pager}
       </div>
-    ))(everything.filter((p) => !store || p.warehouse === store))}</Loaded>
+    ))(...((l) => [l, paged(l)])(everything.filter((p) => !store || p.warehouse === store)))}</Loaded>
     <Confirm ask={ask} onClose={() => setAsk(null)} />
   </>)
 }
@@ -127,6 +131,7 @@ export function FailedPostingsPage({ company, run, store }) {
 
 export function DeviceHealthPage({ company, go, store }) {
   const q = useLoad(() => api.deviceHealth(company), [company], { refreshMs: 60000 })
+  const paged = usePages('devices', store)
   return (<>
     <PageHead caption={`${company} · devices`} title="Device health" />
     <Loaded q={q}>{(everything) => {
@@ -138,6 +143,7 @@ export function DeviceHealthPage({ company, go, store }) {
       const waiting = list.filter((d) => d.queuePending > 0).length
       const silent = list.filter((d) => age(d.lastCheckIn) > 2 * 86400).length
       const rows = [...list].sort((a, b) => (b.queueFailed || 0) - (a.queueFailed || 0) || age(b.lastCheckIn) - age(a.lastCheckIn))
+      const { rows: pageRows, pager } = paged(rows)
       return (<>
         <Tiles items={[
           ['Checked in last hour', lastHour, 'green', null, 'check'],
@@ -146,7 +152,7 @@ export function DeviceHealthPage({ company, go, store }) {
           ['On an older app version', list.filter(old).length, 'navy', null, 'phone'],
         ]} />
         <div className="card"><div className="scroll"><table><thead><tr><th>Device</th><th>Store</th><th>Last check-in</th><th>Waiting to send</th><th>Last data sync</th><th>App</th></tr></thead><tbody>
-          {rows.map((d) => {
+          {pageRows.map((d) => {
             const a = age(d.lastCheckIn)
             const cls = a < 3600 ? 'green' : a < 2 * 86400 ? 'amber' : 'red'
             return (
@@ -162,7 +168,7 @@ export function DeviceHealthPage({ company, go, store }) {
             )
           })}
           {!rows.length && <tr><td colSpan="6" className="empty">No devices have checked in yet.</td></tr>}
-        </tbody></table></div></div>
+        </tbody></table></div>{pager}</div>
       </>)
     }}</Loaded>
   </>)

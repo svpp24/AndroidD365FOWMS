@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
 import { api } from '../api.js'
-import { Chip, Confirm, Filters, Icon, Loaded, Loading, Modal, PageHead, Pill, Tiles } from '../components.jsx'
+import { Chip, Confirm, Filters, Icon, Loaded, Loading, Modal, PageHead, Pill, Tiles, usePages } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { CODE_STATE, compareVersions, when } from '../labels.js'
 
@@ -68,20 +68,23 @@ function SyncCell({ s }) {
 }
 
 export function DevicesPage({ company, go, run, store }) {
-  const q = useLoad(async () => {
-    const [devices, lic, syncs] = await Promise.all([api.devices(company), api.licence(company).catch(() => null), api.deviceSyncs(company).catch(() => [])])
-    return { devices, lic, syncs }
-  }, [company], { refreshMs: 60000 })
+  // The list shows as soon as it is read; the licence (from D365FO, up to 8 s when it is slow) and item syncs fill in after.
+  const q = useLoad(async () => ({ devices: await api.devices(company) }), [company], { refreshMs: 60000 })
+  const licQ = useLoad(() => api.licence(company).catch(() => null), [company], { refreshMs: 60000 })
+  const syncQ = useLoad(() => api.deviceSyncs(company).catch(() => []), [company], { refreshMs: 60000 })
+  const lic = licQ.data ?? null
   const [filter, setFilter] = useState('active')
   const [search, setSearch] = useState('')
   const [newCode, setNewCode] = useState(false)
+  const paged = usePages('devices', `${filter}|${search}|${store}`)
 
   return (<>
     <PageHead caption={`${company} · admin`} title="Devices">
       <button className="btn o" onClick={() => setNewCode(true)}><Icon name="plus" size={18} /> New setup code</button>
     </PageHead>
-    <Loaded q={q}>{({ devices: everyDevice, lic, syncs }) => {
-      const syncOf = (id) => (syncs || []).find((x) => x.deviceId === id)
+    <Loaded q={q}>{({ devices: everyDevice }) => {
+      const syncById = new Map((syncQ.data || []).map((x) => [x.deviceId, x]))
+      const syncOf = (id) => syncById.get(id)
       const devices = everyDevice.filter((d) => !store || d.lastWarehouse === store)
       const newest = newestVersion(devices)
       const rows = devices.map((d) => ({ d, s: deviceState(d, newest) }))
@@ -91,6 +94,7 @@ export function DevicesPage({ company, go, run, store }) {
       const shown = rows
         .filter((r) => (filter === 'all' ? true : filter === 'active' ? r.d.active : r.s[0] === filter))
         .filter((r) => !s || [r.d.deviceId, r.d.name, r.d.lastUser, r.d.lastWarehouse, r.d.model, r.d.brand].some((v) => String(v || '').toLowerCase().includes(s)))
+      const { rows: pageRows, pager } = paged(shown)
       return (<>
         <Tiles items={[
           ['Signed in this week', week, 'green', null, 'check'],
@@ -106,7 +110,7 @@ export function DevicesPage({ company, go, run, store }) {
             <input className="search" type="search" placeholder="Search name, user, store" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search devices" />
           </header>
           <div className="scroll"><table><thead><tr><th>Device</th><th>App</th><th>Last user</th><th>Store</th><th>Last sign-in</th><th>Item sync</th><th>State</th></tr></thead><tbody>
-            {shown.map(({ d, s: st }) => (
+            {pageRows.map(({ d, s: st }) => (
               <tr key={d.deviceId} className="click" onClick={() => go('device', { id: d.deviceId })}>
                 <td><div className="dev"><span className="dic"><Icon name="phone" /></span><div><b>{devName(d)}</b><div className="note">{model(d) || d.deviceId}</div></div></div></td>
                 <td>{d.appVersion || '—'}</td><td>{d.lastUser || '—'}</td><td>{d.lastWarehouse ? <Chip>{d.lastWarehouse}</Chip> : '—'}</td>
@@ -117,6 +121,7 @@ export function DevicesPage({ company, go, run, store }) {
             ))}
             {!shown.length && <tr><td colSpan="7" className="empty">{devices.length ? 'No devices match.' : 'No devices yet.'}</td></tr>}
           </tbody></table></div>
+          {pager}
         </div>
         {newest && <p className="note">Newest app version: {newest}</p>}
         {newCode && <NewCodeFlow company={company} run={run} lic={lic} devices={devices} onClose={() => setNewCode(false)} onMade={() => {}} />}
@@ -200,11 +205,14 @@ export function DevicePage({ company, route, go, run }) {
 // ---------------- Setup codes ----------------
 
 export function SetupCodesPage({ company, run }) {
-  const q = useLoad(async () => {
-    const [codes, lic, devices] = await Promise.all([api.setupCodes(company), api.licence(company).catch(() => null), api.devices(company).catch(() => [])])
-    return { codes, lic, devices }
-  }, [company])
+  // The codes show as soon as they are read; the licence and devices (only for a new code) fill in after.
+  const q = useLoad(async () => ({ codes: await api.setupCodes(company) }), [company])
+  const licQ = useLoad(() => api.licence(company).catch(() => null), [company])
+  const devQ = useLoad(() => api.devices(company).catch(() => []), [company])
+  const lic = licQ.data ?? null
+  const devices = devQ.data || []
   const [filter, setFilter] = useState('Open')
+  const paged = usePages('codes', filter)
   const [newCode, setNewCode] = useState(false)
   const [shown, setShown] = useState(null)
   const [ask, setAsk] = useState(null)
@@ -213,9 +221,10 @@ export function SetupCodesPage({ company, run }) {
     <PageHead caption={`${company} · admin`} title="Device setup codes">
       <button className="btn o" onClick={() => setNewCode(true)}><Icon name="plus" size={18} /> New setup code</button>
     </PageHead>
-    <Loaded q={q}>{({ codes, lic, devices }) => {
+    <Loaded q={q}>{({ codes }) => {
       const n = (k) => codes.filter((c) => c.state === k).length
       const list = codes.filter((c) => filter === 'all' || c.state === filter)
+      const { rows: pageRows, pager } = paged(list)
       const regenerate = (c) => setAsk({
         title: `Show a new QR for "${c.label}"?`,
         text: 'The old QR stops working.',
@@ -237,7 +246,7 @@ export function SetupCodesPage({ company, run }) {
             <Filters value={filter} onChange={setFilter} items={[['Open', 'Open', n('Open')], ['UsedUp', 'Used up', n('UsedUp')], ['Expired', 'Expired', n('Expired')], ['Closed', 'Closed', n('Closed')], ['all', 'All', codes.length]]} />
           </header>
           <div className="scroll"><table><thead><tr><th>For</th><th>Company</th><th>Devices set up</th><th>Expires</th><th>Last device</th><th>State</th><th /></tr></thead><tbody>
-            {list.map((c) => (
+            {pageRows.map((c) => (
               <tr key={c.id}>
                 <td><b>{c.label}</b></td><td>{c.company || company}</td>
                 <td><span className="code num20">{c.uses ?? 0} of {c.maxUses ?? '—'}</span></td>
@@ -251,6 +260,7 @@ export function SetupCodesPage({ company, run }) {
             ))}
             {!list.length && <tr><td colSpan="7" className="empty">{codes.length ? 'No codes in this list.' : 'No setup codes yet.'}</td></tr>}
           </tbody></table></div>
+          {pager}
         </div>
         {newCode && <NewCodeFlow company={company} run={run} lic={lic} devices={devices} onClose={() => setNewCode(false)} onMade={() => q.reload()} />}
       </>)

@@ -257,6 +257,27 @@ export function PageHead({ caption, title, children }) {
  * Pages of a long list (user, 4 Dec 2026: lines per page): "1–100 of 301", a Show picker and First / Previous / Next / Last.
  * The page and size are the server's, so only one page is ever loaded.
  */
+/**
+ * One page of a list the browser already has (6 Dec 2026: drawing thousands of devices or codes at once was slow).
+ * Call at the top of the page; `paged(list)` gives the page's rows and a Pager (none for 50 rows or fewer).
+ * `reset` (the filters) goes back to page 1 when it changes.
+ */
+export function usePages(label, reset = '') {
+  const [page, setPage] = useState(1)
+  const [size, setSize] = useState(50)
+  const was = useRef(reset)
+  const changed = was.current !== reset
+  if (changed) { was.current = reset; if (page !== 1) setPage(1) }
+  return (list) => {
+    const pages = Math.max(1, Math.ceil(list.length / size))
+    const at = Math.min(changed ? 1 : page, pages)
+    return {
+      rows: list.slice((at - 1) * size, at * size),
+      pager: list.length > 50 ? <Pager page={at} pages={pages} total={list.length} size={size} label={label} onPage={setPage} onSize={(n) => { setSize(n); setPage(1) }} /> : null,
+    }
+  }
+}
+
 export function Pager({ page, pages, total, size, onPage, onSize, sizes = [50, 100, 250, 500], label = 'lines' }) {
   const from = total ? (page - 1) * size + 1 : 0
   const to = Math.min(total, page * size)

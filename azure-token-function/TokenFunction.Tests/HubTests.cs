@@ -640,8 +640,10 @@ public class HubTests
         sup.CountSupervisor = true;
         await w.Users.SaveAsync(sup, default);
         await w.SignInPortal("SUP");
-        var list = (await w.Portal_("GET", "feedback")).Body!.AsArray();
+        var answer = (await w.Portal_("GET", "feedback")).Body!;
+        var list = answer["rows"]!.AsArray();
         Assert.Equal("F1", list.Single()!["feedbackId"]!.ToString());
+        Assert.Equal((1, 1, 1), (answer["total"]!.GetValue<int>(), answer["counts"]!["New"]!.GetValue<int>(), answer["counts"]!["all"]!.GetValue<int>()));
         Assert.True(list.Single()!["hasPicture"]!.GetValue<bool>());
         Assert.Equal(404, (await w.Portal_("POST", "feedback/F2", new { status = "Done" })).Status);
         Assert.Equal(400, (await w.Portal_("POST", "feedback/F1", new { status = "Closed" })).Status);
@@ -649,6 +651,8 @@ public class HubTests
         var pic = await w.Portal_("GET", "feedback/F1/picture");
         Assert.Equal(("image/jpeg", 5), (pic.Raw.Headers["Content-Type"], pic.Raw.Body.Length));
         Assert.Equal(404, (await w.Portal_("GET", "feedback/F2/picture")).Status);
+        var after = (await w.Portal_("GET", "feedback", query: new() { ["status"] = "New" })).Body!;
+        Assert.Equal((0, 1, 0), (after["total"]!.GetValue<int>(), after["counts"]!["InProgress"]!.GetValue<int>(), after["counts"]!["New"]!.GetValue<int>()));
         Assert.Equal(403, (await w.Portal_("GET", "admin/devices")).Status);
         var mine = (await w.Call(s, "HSMobileOpsFeedbackSvc/listMyFeedback", new { UserName = "002" })).Body["Items"]!.AsArray();
         Assert.Equal(("InProgress", "On it"), (mine.Single(i => i!["FeedbackId"]!.ToString() == "F1")!["Status"]!.ToString(), mine.Single(i => i!["FeedbackId"]!.ToString() == "F1")!["Response"]!.ToString()));

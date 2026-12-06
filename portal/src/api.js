@@ -35,6 +35,20 @@ export function signedOutReason() {
   return why
 }
 
+/** How long until the session ends, and why: {ms, limit} (limit = the 12 hours, which use cannot extend). */
+export function sessionLeft() {
+  const idleLeft = IDLE_MS - idleMs()
+  const at = readTime(SIGNED_IN)
+  const limitLeft = at ? at + LIMIT_MS - Date.now() : Infinity
+  return limitLeft < idleLeft ? { ms: limitLeft, limit: true } : { ms: idleLeft, limit: false }
+}
+/** The time ran out in this page: show the sign-in page, saying why. */
+export function sessionEnded() {
+  const why = signedOutReason() || 'You were signed out after 30 minutes without use.'
+  onSignedOut(why)
+  call('POST', '/signout').catch(() => { /* the session is gone either way */ })
+}
+
 let onSignedOut = () => {}
 /** Called when any call answers 401 (the session has ended): the app shows the sign-in page. */
 export function setOnSignedOut(fn) { onSignedOut = fn }
@@ -147,7 +161,8 @@ export const api = {
 
   // feedback (any portal user, their stores)
   badges: (company) => call('GET', '/badges', { company }),
-  feedback: (company) => call('GET', '/feedback', { company }),
+  // One page, newest first (6 Dec 2026): status (open, New, InProgress, Done, WontDo, all), type, store, page, size.
+  feedback: (company, query) => call('GET', '/feedback', { company, query }),
   answerFeedback: (company, id, status, response) => call('POST', `/feedback/${enc(id)}`, { company, body: { status, response } }),
 
   // admin: operations, health, sync

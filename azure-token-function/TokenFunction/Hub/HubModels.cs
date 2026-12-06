@@ -194,7 +194,7 @@ public sealed record HubStores(
     IRows<SetupCode> SetupCodes,
     IRows<HubMenu> Menus,
     IRows<ModuleSwitch> Switches,
-    IRows<HubFeedback> Feedback,
+    FeedbackRows Feedback,
     IRows<SignInLogEntry> SignInLog,
     IRows<DeviceWorkRow> Work,
     IRows<WorkerSession> Sessions,
@@ -207,7 +207,7 @@ public sealed record HubStores(
     private static IReadOnlyDictionary<string, string> WorkColumns(DeviceWorkRow w) => new Dictionary<string, string> { ["UserName"] = w.UserName.ToUpperInvariant(), ["Company"] = w.Company };
 
     public static HubStores InMemory() => new(new MemoryRows<HubDevice>(), new MemoryRows<SetupCode>(), new MemoryRows<HubMenu>(),
-        new MemoryRows<ModuleSwitch>(), new MemoryRows<HubFeedback>(), new MemoryRows<SignInLogEntry>(SignInColumns),
+        new MemoryRows<ModuleSwitch>(), new FeedbackRows(new MemoryRows<HubFeedback>(), new MemoryRows<HubFeedback>(), new MemoryRows<FeedbackTally>(), ready: true), new MemoryRows<SignInLogEntry>(SignInColumns),
         new MemoryRows<DeviceWorkRow>(WorkColumns), new MemoryRows<WorkerSession>(), new MemoryRows<DeviceCheckIn>(), new MemoryBlobs());
 
     public static HubStores OnTables(Azure.Data.Tables.TableServiceClient service, IBlobs blobs) => new(
@@ -215,7 +215,9 @@ public sealed record HubStores(
         new TableRows<SetupCode>(service, "HsmoSetupCodes"),
         new TableRows<HubMenu>(service, "HsmoMenus"),
         new TableRows<ModuleSwitch>(service, "HsmoModuleSwitches"),
-        new TableRows<HubFeedback>(service, "HsmoFeedback"),
+        new FeedbackRows(new TableRows<HubFeedback>(service, "HsmoFeedback"),
+            new TableRows<HubFeedback>(service, "HsmoFeedbackIndex", f => new Dictionary<string, string> { ["Id"] = f.FeedbackId }),
+            new TableRows<FeedbackTally>(service, "HsmoFeedbackTallies")),
         new TableRows<SignInLogEntry>(service, "HsmoSignInLog", SignInColumns),
         new TableRows<DeviceWorkRow>(service, "HsmoDeviceWork", WorkColumns),
         new TableRows<WorkerSession>(service, "HsmoWorkerSessions"),

@@ -129,7 +129,7 @@ All of these are **admin only**, except the two Feedback calls marked (any porta
 - `GET /admin/switches` returns `[{module, disabled, appVersions, message}]`; `POST` with the same list saves them.
 
 **Feedback**
-- `GET /feedback` (any portal user, their stores) returns `[{feedbackId, type, screen, message, status, response, user, warehouse, appVersion, device, submitted, hasPicture}]`.
+- `GET /feedback?status=&type=&store=&page=&size=` (any portal user, their stores) returns one page, newest first: `{rows: [{feedbackId, type, screen, message, status, response, user, warehouse, appVersion, device, submitted, hasPicture}], total, page, pages, size, counts: {open, New, InProgress, Done, WontDo, all}}`. `status` is `open` (New and In progress, the default), one status, or `all`; `size` is 50 by default. It reads an index kept beside the feedback table (6 Dec 2026): `HsmoFeedbackIndex` (copies keyed by company and status, by user and by age) and `HsmoFeedbackTallies` (counts per status, type and store). Feedback from before the index is indexed once in the background; until that is done the call answers 503 `FEEDBACK_INDEXING` and the badge is left out.
 - `POST /feedback/{id} {status, response}` (any portal user).
 - `GET /feedback/{id}/picture` returns an image.
 

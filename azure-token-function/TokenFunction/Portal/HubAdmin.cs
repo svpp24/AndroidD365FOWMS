@@ -78,6 +78,48 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
     private static bool MayUse(PortalCaller c, string store) =>
         c.Admin || c.Stores.Contains("*") || c.Stores.Contains(store, StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// One page of the feedback the caller may see, newest first (6 Dec 2026, read from the index: 2 million rows timed out).
+    /// status: open (New and In progress, the default), New, InProgress, Done, WontDo or all; type; store; page; size (50).
+    /// counts are per status for the store, whatever the type.
+    /// </summary>
+    private async Task<PortalAnswer> FeedbackPageAsync(PortalCaller c, IReadOnlyDictionary<string, string> query, CancellationToken ct)
+    {
+        var (ready, read) = await stores.Feedback.ReadyAsync(TimeSpan.FromSeconds(20), ct);
+        if (!ready) return Fail(503, "FEEDBACK_INDEXING", $"The feedback list is being prepared ({read:N0} feedback read so far). Try again in a minute.");
+        var status = query.GetValueOrDefault("status") is { Length: > 0 } st ? st : "open";
+        string[] statuses = status == "all" ? FeedbackStatuses : status == "open" ? ["New", "InProgress"] : FeedbackStatuses.Contains(status) ? [status] : ["New", "InProgress"];
+        var type = query.GetValueOrDefault("type") ?? "";
+        var store = query.GetValueOrDefault("store") ?? "";
+        var size = int.TryParse(query.GetValueOrDefault("size"), out var z) ? Math.Clamp(z, 10, 500) : 50;
+        var page = int.TryParse(query.GetValueOrDefault("page"), out var pg) ? Math.Max(1, pg) : 1;
+        bool Sees(string wh) => MayUse(c, wh) && (store.Length == 0 || wh == store);
+        var tallies = (await stores.Feedback.TalliesAsync(c.Company, ct)).Where(t => Sees(t.Warehouse)).ToList();
+        int Count(params string[] sts) => tallies.Where(t => sts.Contains(t.Status)).Sum(t => t.N);
+        var total = tallies.Where(t => statuses.Contains(t.Status) && (type.Length == 0 || t.Type == type)).Sum(t => t.N);
+        var pages = Math.Max(1, (total + size - 1) / size);
+        page = Math.Min(page, pages);
+        var rows = await stores.Feedback.NewestAsync(c.Company, statuses, f => Sees(f.WarehouseId) && (type.Length == 0 || f.FeedbackType == type), (page - 1) * size, size, ct);
+        return Ok(new
+        {
+            rows = rows.Select(f => new
+            {
+                feedbackId = f.FeedbackId, type = f.FeedbackType, screen = f.Screen, message = f.Message, status = f.Status, response = f.Response,
+                user = f.UserName, warehouse = f.WarehouseId, appVersion = f.AppVersion, device = f.DeviceModel.Length > 0 ? f.DeviceModel : f.DeviceId,
+                deviceId = f.DeviceId, submitted = f.SubmittedUtc, hasPicture = f.Pictures.Count > 0, pictures = f.Pictures, hasLogs = f.HasLogs,
+            }).ToList(),
+            total, page, pages, size,
+            counts = new Dictionary<string, int> { ["open"] = Count("New", "InProgress"), ["New"] = Count("New"), ["InProgress"] = Count("InProgress"), ["Done"] = Count("Done"), ["WontDo"] = Count("WontDo"), ["all"] = Count(FeedbackStatuses) },
+        });
+    }
+
+    /// <summary>New feedback the caller may see, for the menu badge: null while the index is being prepared.</summary>
+    public async Task<int?> NewFeedbackCountAsync(PortalCaller c, CancellationToken ct)
+    {
+        if (!(await stores.Feedback.ReadyAsync(TimeSpan.Zero, ct)).Ready) return null;
+        return (await stores.Feedback.TalliesAsync(c.Company, ct)).Where(t => t.Status == "New" && MayUse(c, t.Warehouse)).Sum(t => t.N);
+    }
+
     private async Task<HubFeedback?> VisibleFeedback(PortalCaller c, string id, CancellationToken ct)
     {
         var f = (await stores.Feedback.GetAsync(HubStores.FeedbackPk, id, ct))?.Value;
@@ -87,15 +129,7 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
     public async Task<PortalAnswer?> FeedbackAsync(PortalCaller c, string m, string[] p, string body, IReadOnlyDictionary<string, string> query, CancellationToken ct)
     {
         string At(int i) => i < p.Length ? p[i] : "";
-        if (m == "GET" && p.Length == 1)
-            return Ok((await stores.Feedback.ListAsync(HubStores.FeedbackPk, ct)).Select(r => r.Value)
-                .Where(f => (f.Company.Length == 0 || f.Company == c.Company) && MayUse(c, f.WarehouseId))
-                .OrderByDescending(f => f.SubmittedUtc).Select(f => new
-                {
-                    feedbackId = f.FeedbackId, type = f.FeedbackType, screen = f.Screen, message = f.Message, status = f.Status, response = f.Response,
-                    user = f.UserName, warehouse = f.WarehouseId, appVersion = f.AppVersion, device = f.DeviceModel.Length > 0 ? f.DeviceModel : f.DeviceId,
-                    deviceId = f.DeviceId, submitted = f.SubmittedUtc, hasPicture = f.Pictures.Count > 0, pictures = f.Pictures, hasLogs = f.HasLogs,
-                }).ToList());
+        if (m == "GET" && p.Length == 1) return await FeedbackPageAsync(c, query, ct);
         var f = await VisibleFeedback(c, At(1), ct);
         if (f is null) return Fail(404, "NO_FEEDBACK", "That feedback was not found.");
         if (m == "POST" && p.Length == 2)
@@ -507,7 +541,14 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
     private async Task<PortalAnswer> FailedPostingsAsync(PortalCaller c, string? state, CancellationToken ct)
     {
         state = state is "Waiting" or "All" ? state : "Failed";
-        return Ok((await d365.PostQueueAsync(c.Company, state, 500, ct)).Select(q => new
+        // At most PortalApi.D365Wait for D365FO, like the licence (performance test 6 Dec 2026: 60 s, then 503).
+        var read = d365.PostQueueAsync(c.Company, state, 500, CancellationToken.None);
+        if (await Task.WhenAny(read, Task.Delay(PortalApi.D365Wait, ct)) != read)
+        {
+            _ = read.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+            return Fail(503, "D365_UNAVAILABLE", "D365FO is not answering right now, so its post queue could not be read. Try again in a minute.");
+        }
+        return Ok((await read).Select(q => new
         {
             id = q.Id, kind = q.Kind, reference = q.Reference, warehouse = q.WarehouseId, user = q.UserName, device = q.DeviceId,
             queued = q.QueuedUtc, error = q.Error, state = q.State,

@@ -433,8 +433,10 @@ public sealed class AppDeviceServices(HubStores stores, DeviceRegistry registry,
             return response;
         }
         var take = r.L("Take") > 0 ? (int)Math.Min(r.L("Take"), 100) : 30;
-        response["Items"] = new JsonArray((await stores.Feedback.ListAsync(HubStores.FeedbackPk, ct)).Select(x => x.Value)
-            .Where(f => f.UserName.Equals(user, StringComparison.OrdinalIgnoreCase)).OrderByDescending(f => f.SubmittedUtc).Take(take)
+        // From the index once it is ready (6 Dec 2026); until then every row, as before.
+        var mine = (await stores.Feedback.ReadyAsync(TimeSpan.FromSeconds(5), ct)).Ready ? await stores.Feedback.OfUserAsync(user, take, ct)
+            : (await stores.Feedback.ListAsync(HubStores.FeedbackPk, ct)).Select(x => x.Value).Where(f => f.UserName.Equals(user, StringComparison.OrdinalIgnoreCase)).ToList();
+        response["Items"] = new JsonArray(mine.OrderByDescending(f => f.SubmittedUtc).Take(take)
             .Select(f => (JsonNode)new JsonObject
             {
                 ["FeedbackId"] = f.FeedbackId, ["SubmittedUtc"] = AppApi.UtcText(f.SubmittedUtc), ["Screen"] = f.Screen, ["FeedbackType"] = f.FeedbackType,
