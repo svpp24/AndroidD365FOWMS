@@ -73,6 +73,35 @@ public sealed class SkuInquiry(SkuStore store, Func<DateTimeOffset>? clock = nul
 {
     private DateTimeOffset Now => (clock ?? (() => DateTimeOffset.UtcNow))();
 
+    // A copy's files never change once written (a new read writes new ones, with their own hash): their rows, as text
+    // cells, are kept here between queries (6 Dec 2026: every search and page unzipped and parsed every file again).
+    // At most RowBudget rows; the least recently used files go first.
+    private const long RowBudget = 2_000_000;
+    private static readonly object Gate = new();
+    private static readonly Dictionary<string, (string[][] Rows, long Used)> Parsed = [];
+    private static long _held, _clock;
+
+    private async Task<string[][]> CellsAsync(string root, PartFile part, string area, CancellationToken ct)
+    {
+        var key = $"{root}|{area}|{part.Id}|{part.Sha256}";
+        lock (Gate)
+            if (Parsed.TryGetValue(key, out var hit)) { Parsed[key] = (hit.Rows, ++_clock); return hit.Rows; }
+        var rows = new List<string[]>((int)Math.Min(part.Rows, 1_000_000));
+        await store.ForEachRowAsync(root, part, row => rows.Add(InquiryAreas.Cells(area, row)), ct);
+        var cells = rows.ToArray();
+        lock (Gate)
+        {
+            if (!Parsed.ContainsKey(key)) { Parsed[key] = (cells, ++_clock); _held += cells.Length; }
+            while (_held > RowBudget && Parsed.Count > 1)
+            {
+                var oldest = Parsed.Where(kv => kv.Key != key).MinBy(kv => kv.Value.Used);
+                Parsed.Remove(oldest.Key);
+                _held -= oldest.Value.Rows.Length;
+            }
+        }
+        return cells;
+    }
+
     /// <summary>One page of an area's rows matching the filters; null when the copy was never read.</summary>
     /// <remarks>Sorted by column <paramref name="sort"/> (user, 3 Dec 2026): every match is sorted, then paged - numbers as numbers, blanks last.</remarks>
     public async Task<InquiryAnswer?> QueryAsync(string resource, string company, string area, string? text, string? category, string? warehouse, int page,
@@ -99,14 +128,13 @@ public sealed class SkuInquiry(SkuStore store, Func<DateTimeOffset>? clock = nul
             catalog = [];
             inCategory = cat.Length > 0 ? [] : null;
             foreach (var part in b.Parts.GetValueOrDefault("ITEMS") ?? [])
-                await store.ForEachRowAsync(root, part, row =>
+                foreach (var cells in await CellsAsync(root, part, "ITEMS", ct))
                 {
-                    var cells = InquiryAreas.Cells("ITEMS", row);
-                    if (cells.Length == 0 || only is not null && !only.Contains(SkuStore.Key(cells[0]))) return;
+                    if (cells.Length == 0 || only is not null && !only.Contains(SkuStore.Key(cells[0]))) continue;
                     var c = cells.Length > 9 ? cells[9] : "";
                     if (area == "CATEGORIES") catalog.Add(new CatalogItem(cells[0], "", c));
                     if (inCategory is not null && ItemPicks.InCategory(c, cat)) inCategory.Add(SkuStore.Key(cells[0]));
-                }, ct);
+                }
         }
 
         var rows = new List<IReadOnlyList<string>>();
@@ -132,15 +160,14 @@ public sealed class SkuInquiry(SkuStore store, Func<DateTimeOffset>? clock = nul
         {
             var col = InquiryAreas.ItemColumn(area);
             foreach (var part in b.Parts.GetValueOrDefault(area) ?? [])
-                await store.ForEachRowAsync(root, part, row =>
+                foreach (var cells in await CellsAsync(root, part, area, ct))
                 {
-                    var cells = InquiryAreas.Cells(area, row);
-                    if (cells.Length <= col) return;
+                    if (cells.Length <= col) continue;
                     var key = SkuStore.Key(cells[col]);
-                    if (only is not null && !only.Contains(key)) return;
-                    if (cat.Length > 0 && (area == "ITEMS" ? !ItemPicks.InCategory(cells.Length > 9 ? cells[9] : "", cat) : !inCategory!.Contains(key))) return;
+                    if (only is not null && !only.Contains(key)) continue;
+                    if (cat.Length > 0 && (area == "ITEMS" ? !ItemPicks.InCategory(cells.Length > 9 ? cells[9] : "", cat) : !inCategory!.Contains(key))) continue;
                     if (InquiryAreas.Matches(cells, words)) Take(cells);
-                }, ct);
+                }
         }
         if (all is not null)
         {

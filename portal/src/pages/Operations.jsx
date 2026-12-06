@@ -594,12 +594,14 @@ function SyncProgress({ r }) {
 const DATA_AREAS = [['ITEMS', 'Items'], ['BARCODES', 'Barcodes'], ['VARIANTS', 'Variants'], ['UNITS', 'Units'], ['CATEGORIES', 'Categories']]
 
 export function DataInquiryPage({ company }) {
-  const stores = useLoad(() => api.warehouses(company).catch(() => []), [company])
+  const stores = useLoad(() => api.warehouses(company).catch(() => []), [company], { cache: `warehouses|${company}` })
   const [f, setF] = useState({ area: 'ITEMS', q: '', category: '', store: '', page: 0, sort: -1, dir: 'asc' })
   const [typed, setTyped] = useState({ q: '', category: '' })
   // Sorting (user, 3 Dec 2026): the middleware sorts every match, then pages - click again to reverse.
   const q = useLoad(() => api.dataInquiry(company, { area: f.area, q: f.q, category: f.category, store: f.store, page: f.page, ...(f.sort >= 0 ? { sort: f.sort, dir: f.dir } : {}) })
-    .catch((e) => (e.status === 409 ? null : Promise.reject(e))), [company, f.area, f.q, f.category, f.store, f.page, f.sort, f.dir])
+    .catch((e) => (e.status === 409 ? null : Promise.reject(e))), [company, f.area, f.q, f.category, f.store, f.page, f.sort, f.dir],
+  // The rows stay while the next page or search is read; an answer seen before shows at once and is read again (6 Dec 2026).
+  { keep: true, cache: `inquiry|${company}|${JSON.stringify(f)}` })
   const sortBy = (i) => setF({ ...f, page: 0, sort: i, dir: f.sort === i && f.dir === 'asc' ? 'desc' : 'asc' })
   const apply = () => setF({ ...f, q: typed.q.trim(), category: typed.category.trim(), page: 0 })
   const clear = () => { setTyped({ q: '', category: '' }); setF({ ...f, q: '', category: '', page: 0 }) }
