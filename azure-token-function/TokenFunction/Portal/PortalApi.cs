@@ -32,12 +32,12 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> OnHandResting = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The review's on-hand read, given up after <see cref="OnHandWait"/>: the review opens without it and asks again later.</summary>
-    private async Task<int> OnHandForReviewAsync(string company, string countId, CancellationToken ct)
+    private async Task<int> OnHandForReviewAsync(string company, string countId, CancellationToken ct, CountView? read = null)
     {
         if (OnHandResting.TryGetValue(company, out var until) && DateTimeOffset.UtcNow < until) return 0;
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
         wait.CancelAfter(OnHandWait);
-        try { return await counts.OnHandForReviewAsync(company, countId, wait.Token); }
+        try { return await counts.OnHandForReviewAsync(company, countId, wait.Token, read); }
         catch (Exception e) when (e is OperationCanceledException or HttpRequestException && !ct.IsCancellationRequested)
         {
             OnHandResting[company] = DateTimeOffset.UtcNow + OnHandRest;
@@ -245,7 +245,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             var onHandRead = false;
             if (view.State is CountStates.Review or CountStates.Recounts or CountStates.Accepted
                 && (op == "" && p.Length == 2 || op is "journal-lines" or "latest-lines" or "location-items" || op == "bins" && At(4) == "versions")
-                && await OnHandForReviewAsync(c.Company, countId, ct) > 0)
+                && await OnHandForReviewAsync(c.Company, countId, ct, view) > 0)
             {
                 view = (await counts.ViewAsync(c.Company, countId, ct))!;
                 onHandRead = true;
@@ -304,7 +304,9 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                     if (opening && !onHandRead && FirstPageShortcut(LocCache, $"{c.Company}|{countId}", LocationSig(view)) is { } locSig
                         && await FirstPageAsync(LocationFirstFile, $"{c.Company}|{countId}", locSig, openSize, defaultSize, ct) is { } ready)
                     {
-                        WarmUp(() => LocationRowsAsync(c.Company, countId, view, false, CancellationToken.None));
+                        // The rows, and their sorted order and summaries, behind the answer: page 2 then only pages (user, 6 Dec 2026: "make page 2 faster too").
+                        WarmUp(async () => { _ = LocationItems.Page(await LocationRowsAsync(c.Company, countId, view, false, CancellationToken.None),
+                            LocationItems.LiveBins(view.Bins), null, null, null, null, 1, 1, openSize, defaultSize); });
                         return Answer(ready);
                     }
                     var rows = await LocationRowsAsync(c.Company, countId, view, onHandRead, ct);
@@ -369,7 +371,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                     if (opening && !onHandRead && FirstPageShortcut(RowCache, $"{c.Company}|{countId}", JournalSig(view)) is { } jSig
                         && await FirstPageAsync(JournalFirstFile, $"{c.Company}|{countId}", jSig, size, defaultSize, ct) is { } ready)
                     {
-                        WarmUp(() => JournalRowsAsync(c.Company, countId, view, false, CancellationToken.None));
+                        // The rows and their summary behind the answer (user, 6 Dec 2026: "make page 2 faster too").
+                        WarmUp(async () => { _ = JournalLines.Page(await JournalRowsAsync(c.Company, countId, view, false, CancellationToken.None), 1, size, defaultSize, false, null); });
                         return Answer(ready);
                     }
                     var rows = await JournalRowsAsync(c.Company, countId, view, onHandRead, ct);

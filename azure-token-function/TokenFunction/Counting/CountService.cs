@@ -443,9 +443,10 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
     /// keys). Versions already read are skipped without reading their lines, so opening the review
     /// again costs D365FO nothing. Answers how many versions were filled; 0 when D365FO is not reached.
     /// </summary>
-    public async Task<int> OnHandForReviewAsync(string company, string countId, CancellationToken ct)
+    public async Task<int> OnHandForReviewAsync(string company, string countId, CancellationToken ct, CountView? known = null)
     {
-        var v = await ViewAsync(company, countId, ct);
+        // known: the view the caller has just read, so the bins are not read twice (user, 6 Dec 2026: "make page 2 faster too").
+        var v = known ?? await ViewAsync(company, countId, ct);
         if (v is null) return 0;
         var todo = v.Bins.Where(b => !b.IsDeleted).SelectMany(b => b.Versions.Where(x => !x.OnHandRead).Select(ver => (Bin: b, Version: ver, Lines: new List<CountLine>()))).ToList();
         if (todo.Count == 0) return 0;

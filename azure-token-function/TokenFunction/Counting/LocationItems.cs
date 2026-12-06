@@ -83,6 +83,8 @@ public static class LocationItems
         // 6 Dec 2026: sorting and summing 500,000 rows for every page took 4-5 s).
         List<LocationItemRow> ordered;
         var d = dir < 0 ? -1 : 1;
+        // No sort is the location order: one sorted copy for both (the grouped view sends none, One list sends "loc").
+        if (string.IsNullOrEmpty(sort)) sort = "loc";
         lock (memo)
             if (!memo.Sorted.TryGetValue((sort ?? "", d), out ordered!))
                 memo.Sorted[(sort ?? "", d)] = ordered = Sort(rows, sort, d).ToList();
