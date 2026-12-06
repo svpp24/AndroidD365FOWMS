@@ -3,7 +3,7 @@ import { api } from '../api.js'
 import { Icon } from '../components.jsx'
 import logo from '../assets/app-logo.png'
 
-export default function SignIn({ onSignIn }) {
+export default function SignIn({ onSignIn, notice }) {
   const [id, setId] = useState('')
   const [pin, setPin] = useState('')
   const [err, setErr] = useState('')
@@ -50,6 +50,7 @@ export default function SignIn({ onSignIn }) {
             <label>New PIN again<input type="password" value={newPin2} onChange={(e) => setNewPin2(e.target.value)} autoComplete="new-password" inputMode="numeric" /></label>
             <p className="note">Digits only, at least 3. It works on the handhelds too.</p>
           </>}
+          {notice && !err && <div className="warn" role="status">{notice} Sign in again.</div>}
           {err && <div className={mustChange && err.startsWith('Your PIN must be changed') ? 'warn' : 'err'} role="alert">{err}</div>}
           <button className="btn o wide" disabled={busy}>{busy ? (mustChange ? 'Changing…' : 'Signing in…') : (mustChange ? 'Change PIN and sign in' : 'Sign in')}<Icon name="chev" size={16} /></button>
         </form>

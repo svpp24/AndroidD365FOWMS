@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { api, setOnSignedOut } from './api.js'
+import { api, setOnSignedOut, signedOutReason } from './api.js'
 import { CompanyPicker, Icon, Loading } from './components.jsx'
 import { store, useLoad } from './hooks.js'
 import SignIn from './pages/SignIn.jsx'
@@ -77,8 +77,8 @@ export default function App() {
   const signedIn = (user) => { setCompanyState(pickCompany(user)); setSession({ checked: true, user }) }
 
   useEffect(() => {
-    setOnSignedOut(() => setSession({ checked: true, user: null }))
-    api.me().then((r) => signedIn(r.user)).catch(() => setSession({ checked: true, user: null }))
+    setOnSignedOut((reason) => setSession((s) => ({ checked: true, user: null, reason: reason || s.reason })))
+    api.me().then((r) => signedIn(r.user)).catch(() => setSession({ checked: true, user: null, reason: signedOutReason() }))
     const onHash = () => { setRoute(readHash()); window.scrollTo(0, 0) }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
@@ -137,7 +137,7 @@ export default function App() {
   }, [route.page, session.user])
 
   if (!session.checked) return <div className="signin"><div className="box"><Loading /></div></div>
-  if (!user) return <SignIn onSignIn={signedIn} />
+  if (!user) return <SignIn onSignIn={signedIn} notice={session.reason} />
 
   const access = user.companies?.[company] || { admin: false, stores: [] }
   const isAdmin = !!access.admin

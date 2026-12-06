@@ -15,7 +15,7 @@ namespace HsMobileOps.TokenFunction.Portal;
 
 /// <param name="PublicBase">This middleware's own address (https://host), for the setup QR code.</param>
 public sealed record PortalRequest(string Method, string Path, IReadOnlyDictionary<string, string> Query, string? Cookie, string Body, string ContentType,
-    string PublicBase = "");
+    string PublicBase = "", string? Idle = null);
 
 public sealed record PortalAnswer(int Status, IReadOnlyDictionary<string, string> Headers, byte[] Body);
 
@@ -24,7 +24,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
     Push.PushService? push = null, IItemCatalog? catalog = null, Sku.SkuInquiry? inquiry = null, HazardApi? hazard = null, Hub.IBlobs? rowFiles = null)
 {
     public const string CookieName = "hsmo_portal";
-    public static readonly TimeSpan Lifetime = TimeSpan.FromHours(8);
+    /// <summary>A portal session ends after this long without use, and this long after signing in (user, 6 Dec 2026).</summary>
+    public static readonly TimeSpan IdleLimit = TimeSpan.FromMinutes(30), SessionLimit = TimeSpan.FromHours(12);
     /// <summary>How long opening a review waits for D365FO's on-hand and cost (3 Dec 2026: a review stayed on Loading while D365FO did not answer).</summary>
     public static readonly TimeSpan OnHandWait = TimeSpan.FromSeconds(10);
     /// <summary>After D365FO did not answer, reviews open without asking it for this long (the page refreshes every 20 s).</summary>
@@ -81,14 +82,18 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 Encoding.UTF8.GetBytes(CountRules.TemplateCsv));
 
         // Everything else needs a signed-in user.
-        var userId = SignedIn(req.Cookie);
-        if (userId is null) return Fail(401, "NOT_SIGNED_IN", "Sign in again.");
+        if (SignedIn(req.Cookie) is not var (userId, started)) return Fail(401, "NOT_SIGNED_IN", "Sign in again.");
+        // Signed out after 30 minutes without use (user, 6 Dec 2026): the browser says how long since the last click, key or
+        // scroll in any portal tab, so the page's own refreshes do not keep a session open. Old pages send nothing: in use.
+        var now = _clock();
+        var idle = int.TryParse(req.Idle, out var idleSeconds) && idleSeconds > 0 ? TimeSpan.FromSeconds(idleSeconds) : TimeSpan.Zero;
+        if (idle >= IdleLimit) return Fail(401, "SIGNED_OUT_IDLE", "You were signed out after 30 minutes without use. Sign in again.", clearCookie: true);
         // Server-Timing (user, 5 Dec 2026): the browser's network panel shows the user check and the page's own work apart.
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var user = await users.CurrentAsync(userId, ct);
         var userMs = watch.Elapsed.TotalMilliseconds;
         if (user is null) return Fail(401, "NOT_SIGNED_IN", "You no longer have portal access. Sign in again.", clearCookie: true);
-        var renewed = Cookie(sessions.Issue("portal:" + user.UserId, "portal", _clock(), Lifetime).Token, Lifetime);
+        var renewed = SessionCookie(user.UserId, started, now - idle);
 
         PortalAnswer answer;
         if (m == "GET" && At(0) == "me" && p.Length == 1) answer = Ok(new { success = true, user = UserJson(user) });
@@ -670,16 +675,32 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             ? await users.ChangePinAndSignInAsync(b["userId"]?.ToString() ?? "", b["pin"]?.ToString() ?? "", newPin, ct)
             : await users.SignInAsync(b["userId"]?.ToString() ?? "", b["pin"]?.ToString() ?? "", ct);
         if (r.User is null) return Fail(r.ErrorCode == "LOCKED_OUT" ? 403 : 401, r.ErrorCode, r.Message);
-        var token = sessions.Issue("portal:" + r.User.UserId, "portal", _clock(), Lifetime).Token;
-        return new PortalAnswer(200, new Dictionary<string, string> { ["Content-Type"] = "application/json", ["Set-Cookie"] = Cookie(token, Lifetime) },
+        return new PortalAnswer(200, new Dictionary<string, string> { ["Content-Type"] = "application/json", ["Set-Cookie"] = SessionCookie(r.User.UserId, _clock(), _clock()) },
             Ok(new { success = true, user = UserJson(r.User) }).Body);
     }
 
-    private string? SignedIn(string? cookieHeader)
+    /// <summary>The signed-in user and when they signed in ("portal@unix seconds"; a session from before the 12-hour limit: now).</summary>
+    private (string UserId, DateTimeOffset Started)? SignedIn(string? cookieHeader)
     {
         var token = (cookieHeader ?? "").Split(';').Select(x => x.Trim()).FirstOrDefault(x => x.StartsWith(CookieName + "=", StringComparison.Ordinal))?[(CookieName.Length + 1)..];
         var s = sessions.Check(token, _clock());
-        return s is not null && s.Resource == "portal" && s.DeviceId.StartsWith("portal:", StringComparison.Ordinal) ? s.DeviceId["portal:".Length..] : null;
+        if (s is null || !s.DeviceId.StartsWith("portal:", StringComparison.Ordinal)) return null;
+        var started = s.Resource == "portal" ? _clock()
+            : s.Resource.StartsWith("portal@", StringComparison.Ordinal) && long.TryParse(s.Resource["portal@".Length..], out var at) ? DateTimeOffset.FromUnixTimeSeconds(at) : (DateTimeOffset?)null;
+        return started is { } st ? (s.DeviceId["portal:".Length..], st) : null;
+    }
+
+    /// <summary>
+    /// The session cookie: it ends 30 minutes after the last use, and at the latest 12 hours after signing in
+    /// (user, 6 Dec 2026: "add 30 min idle and 12 hour limit"). Both are in the signed token, not only the cookie.
+    /// </summary>
+    private string SessionCookie(string userId, DateTimeOffset started, DateTimeOffset usedAt)
+    {
+        var now = _clock();
+        var ends = usedAt + IdleLimit < started + SessionLimit ? usedAt + IdleLimit : started + SessionLimit;
+        var life = ends - now;
+        if (life <= TimeSpan.Zero) return Cookie("", TimeSpan.Zero);
+        return Cookie(sessions.Issue("portal:" + userId, "portal@" + started.ToUnixTimeSeconds(), now, life).Token, life);
     }
 
     private static string Cookie(string value, TimeSpan life) =>

@@ -114,7 +114,7 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
         var cookie = req.Headers.TryGetValues("Cookie", out var c) ? string.Join("; ", c) : null;
         var type = req.Headers.TryGetValues("Content-Type", out var t) ? t.FirstOrDefault() ?? "" : "";
         var answer = await api.HandleAsync(new Portal.PortalRequest(req.Method, path ?? "", q, cookie, await req.ReadAsStringAsync() ?? "", type,
-            req.Url.GetLeftPart(UriPartial.Authority)), ct);
+            req.Url.GetLeftPart(UriPartial.Authority), req.Headers.TryGetValues("X-Portal-Idle", out var idle) ? idle.FirstOrDefault() : null), ct);
         // Reads that answer the same as last time are not sent again (performance test 6 Dec 2026: a 2,500-bin count's
         // page refreshes downloaded 1.2 MB each time): an ETag of the answer, and 304 when the browser already has it.
         var tag = req.Method == "GET" && answer.Status == 200 && answer.Body.Length > 1024

@@ -25,12 +25,15 @@ public class PortalTests
         public PortalApi Api { get; }
         public MemoryBlobs Blobs { get; } = new();
         public string? Cookie;
+        /// <summary>The portal's clock when set; the X-Portal-Idle header the browser sends when set.</summary>
+        public DateTimeOffset? Now;
+        public string? Idle;
 
         public World()
         {
             Users = new UserDirectory(new MemoryUserStore());
             Counts = new CountService(Store, D365, NullLogger.Instance);
-            Api = new PortalApi(Users, Counts, Store, new SessionTokens(Key), () => "https://contoso.operations.dynamics.com", rowFiles: Blobs);
+            Api = new PortalApi(Users, Counts, Store, new SessionTokens(Key), () => "https://contoso.operations.dynamics.com", clock: () => Now ?? DateTimeOffset.UtcNow, rowFiles: Blobs);
         }
 
         public async Task<(int Status, JsonNode? Body)> Call(string method, string path, object? body = null, string company = "BSP", string? raw = null,
@@ -38,7 +41,7 @@ public class PortalTests
         {
             var q = new Dictionary<string, string>(query ?? []) { ["company"] = company };
             var text = raw ?? (body is null ? "" : System.Text.Json.JsonSerializer.Serialize(body));
-            var a = await Api.HandleAsync(new PortalRequest(method, path, q, Cookie, text, raw is null ? "application/json" : "text/csv"), default);
+            var a = await Api.HandleAsync(new PortalRequest(method, path, q, Cookie, text, raw is null ? "application/json" : "text/csv", Idle: Idle), default);
             if (a.Headers.TryGetValue("Set-Cookie", out var set))
             {
                 var v = set.Split(';')[0][(PortalApi.CookieName.Length + 1)..];
@@ -54,6 +57,71 @@ public class PortalTests
             Company = company, UserId = id, Name = id, PasswordHash = UserDirectory.Hash("1234", Salt, 1000), PasswordSalt = Salt, HashIterations = 1000,
             Active = true, CountSupervisor = true, PortalAdmin = admin, Warehouses = stores.ToList(),
         }, default);
+    }
+
+    [Fact]
+    public async Task A_session_ends_after_30_minutes_without_use_whatever_the_refreshes()
+    {
+        var w = new World { Now = DateTimeOffset.UtcNow };
+        await w.Push("BSP", "SAHMED", false, "S0104");
+        Assert.Equal(200, (await w.Call("POST", "signin", new { userId = "SAHMED", pin = "1234" })).Status);
+        var t0 = w.Now.Value;
+        // The page refreshes every 20 s with nobody using it: each says how long since the last click, and none extends the session.
+        for (var s = 20; s < 30 * 60; s += 20)
+        {
+            w.Now = t0.AddSeconds(s); w.Idle = s.ToString();
+            Assert.Equal(200, (await w.Call("GET", "me")).Status);
+        }
+        w.Now = t0.AddMinutes(30); w.Idle = (30 * 60).ToString();
+        // The session itself ended 30 minutes after the last use (the browser drops the cookie then too).
+        Assert.Equal(401, (await w.Call("GET", "me")).Status);
+        // Even a page that claims it was just used cannot bring an ended session back.
+        w.Idle = "0";
+        Assert.Equal(401, (await w.Call("GET", "me")).Status);
+    }
+
+    [Fact]
+    public async Task A_page_idle_for_30_minutes_is_signed_out_even_with_a_newer_cookie()
+    {
+        // Two tabs: one was used a minute ago and renewed the cookie; the idle one still says how long since the last use in
+        // any tab, so only a real 30 minutes signs out.
+        var w = new World { Now = DateTimeOffset.UtcNow };
+        await w.Push("BSP", "SAHMED", false, "S0104");
+        Assert.Equal(200, (await w.Call("POST", "signin", new { userId = "SAHMED", pin = "1234" })).Status);
+        w.Now = w.Now.Value.AddMinutes(10); w.Idle = "0";
+        Assert.Equal(200, (await w.Call("GET", "me")).Status);
+        w.Idle = (31 * 60).ToString();
+        var (status, body) = await w.Call("GET", "me");
+        Assert.Equal(401, status);
+        Assert.Equal("SIGNED_OUT_IDLE", body!["errorCode"]!.GetValue<string>());
+        Assert.Null(w.Cookie);
+    }
+
+    [Fact]
+    public async Task Use_keeps_a_session_open_for_at_most_12_hours()
+    {
+        var w = new World { Now = DateTimeOffset.UtcNow };
+        await w.Push("BSP", "SAHMED", false, "S0104");
+        Assert.Equal(200, (await w.Call("POST", "signin", new { userId = "SAHMED", pin = "1234" })).Status);
+        var t0 = w.Now.Value;
+        w.Idle = "0";
+        for (var m = 20; m < 12 * 60; m += 20)
+        {
+            w.Now = t0.AddMinutes(m);
+            Assert.Equal(200, (await w.Call("GET", "me")).Status);
+        }
+        // The token itself carries the end: a cookie kept past it does not work either.
+        var kept = w.Cookie;
+        w.Now = t0.AddHours(12);
+        Assert.Equal(401, (await w.Call("GET", "me")).Status);
+        w.Cookie = kept;
+        Assert.Equal(401, (await w.Call("GET", "me")).Status);
+        // Without the browser's idle header (a page from before this change), every call is use, up to 12 hours.
+        Assert.Equal(200, (await w.Call("POST", "signin", new { userId = "SAHMED", pin = "1234" })).Status);
+        w.Idle = null; w.Now = w.Now.Value.AddMinutes(29);
+        Assert.Equal(200, (await w.Call("GET", "me")).Status);
+        w.Now = w.Now.Value.AddMinutes(29);
+        Assert.Equal(200, (await w.Call("GET", "me")).Status);
     }
 
     [Fact]

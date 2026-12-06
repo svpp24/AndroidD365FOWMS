@@ -39,7 +39,7 @@ Azure admin --(function key)----> /api/backup-admin/*                 backups an
 - **D365FO.** The middleware signs in to D365FO with app registrations that trust its managed
   identity (federated credential) - no client secret anywhere.
 - **Portal.** Its own users (Count supervisor / Portal admin flags; Allow device login gates handhelds; a global admin `admin` whose password hash setup sets as PORTAL_ADMIN_HASH), an HttpOnly SameSite=Strict cookie,
-  8 hours sliding. A non-admin sees only their own stores' data everywhere; admins get a store filter.
+  ends after 30 minutes without use and 12 hours after signing in. A non-admin sees only their own stores' data everywhere; admins get a store filter.
 - **Google (push).** The managed identity signs in to Google through workload identity federation
   and acts as the `fcm-sender` service account - no Google key anywhere.
 - **Hazard API.** The outside system's Entra app token (RS256, tenant, audience, allowed client IDs).

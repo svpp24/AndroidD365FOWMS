@@ -10,6 +10,31 @@ export class ApiError extends Error {
   }
 }
 
+// Signed out after 30 minutes without use, and 12 hours after signing in (user, 6 Dec 2026). Use is a click, key, scroll or
+// touch in any portal tab (kept in localStorage, shared by the tabs); every call tells the middleware how long since the
+// last one, so the page's own refreshes do not keep a session open.
+const USED = 'hsmo.portal.usedAt', SIGNED_IN = 'hsmo.portal.signedInAt'
+const IDLE_MS = 30 * 60 * 1000, LIMIT_MS = 12 * 60 * 60 * 1000
+const readTime = (k) => { try { return Number(localStorage.getItem(k)) || 0 } catch { return 0 } }
+const writeTime = (k, t) => { try { localStorage.setItem(k, String(t)) } catch { /* private mode: this tab only */ } }
+let usedAt = Date.now() // opening or reloading the page is use
+let written = 0
+const used = () => { usedAt = Date.now(); if (usedAt - written > 5000) { written = usedAt; writeTime(USED, usedAt) } }
+if (typeof window !== 'undefined') {
+  for (const e of ['pointerdown', 'keydown', 'wheel', 'touchstart']) window.addEventListener(e, used, { capture: true, passive: true })
+  used()
+}
+const idleMs = () => Math.max(0, Date.now() - Math.max(usedAt, readTime(USED)))
+/** Why the session ended, when the browser can tell (said once; nothing after the Sign out button); null otherwise. */
+export function signedOutReason() {
+  const at = readTime(SIGNED_IN)
+  if (!at) return null
+  const why = idleMs() >= IDLE_MS ? 'You were signed out after 30 minutes without use.'
+    : Date.now() - at >= LIMIT_MS ? 'You were signed out 12 hours after signing in.' : null
+  if (why) { try { localStorage.removeItem(SIGNED_IN) } catch { /* nothing kept */ } }
+  return why
+}
+
 let onSignedOut = () => {}
 /** Called when any call answers 401 (the session has ended): the app shows the sign-in page. */
 export function setOnSignedOut(fn) { onSignedOut = fn }
@@ -19,7 +44,7 @@ async function call(method, path, { company, query, body, csv } = {}) {
   if (company) q.set('company', company)
   Object.entries(query || {}).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== '') q.set(k, v) })
   const qs = q.toString()
-  const init = { method, credentials: 'same-origin', headers: { Accept: 'application/json' } }
+  const init = { method, credentials: 'same-origin', headers: { Accept: 'application/json', 'X-Portal-Idle': String(Math.floor(idleMs() / 1000)) } }
   if (csv !== undefined) { init.headers['Content-Type'] = 'text/csv'; init.body = csv }
   else if (body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body) }
   else if (method === 'POST') { init.headers['Content-Type'] = 'application/json'; init.body = '{}' }
@@ -31,7 +56,7 @@ async function call(method, path, { company, query, body, csv } = {}) {
   try { data = text ? JSON.parse(text) : null } catch { data = null }
   if (!res.ok || (data && data.success === false)) {
     const err = new ApiError(res.status, data)
-    if (res.status === 401 && path !== '/signin' && path !== '/me') onSignedOut()
+    if (res.status === 401 && path !== '/signin' && path !== '/me') onSignedOut(signedOutReason() || (err.errorCode === 'SIGNED_OUT_IDLE' ? err.message : null))
     throw err
   }
   return data
@@ -43,8 +68,12 @@ const cp = (id) => `/counts/${enc(id)}`
 export const api = {
   // sign-in
   me: () => call('GET', '/me'),
-  signIn: (userId, pin, newPin) => call('POST', '/signin', { body: newPin ? { userId, pin, newPin } : { userId, pin } }),
-  signOut: () => call('POST', '/signout'),
+  signIn: async (userId, pin, newPin) => {
+    const r = await call('POST', '/signin', { body: newPin ? { userId, pin, newPin } : { userId, pin } })
+    used(); writeTime(USED, usedAt); writeTime(SIGNED_IN, Date.now())
+    return r
+  },
+  signOut: () => { try { localStorage.removeItem(SIGNED_IN) } catch { /* nothing kept */ } return call('POST', '/signout') },
 
   // counts
   stores: (company) => call('GET', '/stores', { company }),

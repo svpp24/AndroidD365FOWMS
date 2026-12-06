@@ -5,7 +5,7 @@ The portal is a React app served by the middleware at `/api/portal/` (files from
 Base: `/api/portal-api`. JSON in and out.
 
 **Sign-in and session**
-- Sign-in sets the cookie `hsmo_portal`: HttpOnly, Secure, SameSite=Strict, 8 hours, sliding.
+- Sign-in sets the cookie `hsmo_portal`: HttpOnly, Secure, SameSite=Strict, ends 30 minutes after the last use (a click, key, scroll or touch in any portal tab; every call sends `X-Portal-Idle`, the seconds since then, so automatic refreshes do not count) and at the latest 12 hours after signing in. A call with `X-Portal-Idle` of 1800 or more answers 401 `SIGNED_OUT_IDLE`; without the header every call counts as use.
 - Every other call needs the cookie. Without it the answer is `401 {"success":false,"errorCode":"NOT_SIGNED_IN"}`.
 
 **Errors**
