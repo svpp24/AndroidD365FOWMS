@@ -170,7 +170,7 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
         {
             return (At(1), m) switch
             {
-                ("devices", "GET") when p.Length == 2 => await DevicesAsync(ct),
+                ("devices", "GET") when p.Length == 2 => query.ContainsKey("page") ? await DevicesPageAsync(query, ct) : await DevicesAsync(ct),
                 ("devices", "GET") when p.Length == 3 => await DeviceAsync(At(2), ct),
                 ("devices", "POST") when At(3) == "rename" => await registry.RenameAsync(At(2), Str(Obj(body)["name"]), ct)
                     ? Ok(new { }) : Fail(404, "NO_DEVICE", "That device was not found."),
@@ -185,7 +185,7 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
                 ("setup-codes", "POST") when At(3) == "regenerate" => await RegenerateAsync(c, At(2), ct),
                 ("setup-codes", "POST") when At(3) == "close" => await CodeOfCompany(c, At(2), ct) && await registry.CloseCodeAsync(At(2), ct)
                     ? Ok(new { }) : Fail(404, "NO_CODE", "That setup code was not found."),
-                ("users", "GET") when p.Length == 2 => Ok(await UsersAsync(c.Company, ct)),
+                ("users", "GET") when p.Length == 2 => query.ContainsKey("page") ? await UsersPageAsync(c.Company, query, ct) : Ok(await UsersAsync(c.Company, ct)),
                 ("users", "POST") when p.Length == 2 => await SaveUserAsync(c, Obj(body), ct),
                 ("users", "POST") when At(3) == "pin" => await PinAsync(c, At(2), Obj(body), ct),
                 ("users", "POST") when At(3) == "unlock" => await UnlockAsync(At(2), ct),
@@ -343,6 +343,83 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
         var people = users.ListAsync(company, ct);
         var now = _clock();
         return (await devices, (await codes).Count(x => x.Company == company && x.State(now) == "Open"), (await people).Count(u => u.Active));
+    }
+
+    private static (int Page, int Size) Paging(IReadOnlyDictionary<string, string> query, int total)
+    {
+        var size = int.TryParse(query.GetValueOrDefault("size"), out var z) ? Math.Clamp(z, 10, 500) : 50;
+        var pages = Math.Max(1, (total + size - 1) / size);
+        return (Math.Min(pages, int.TryParse(query.GetValueOrDefault("page"), out var pg) ? Math.Max(1, pg) : 1), size);
+    }
+
+    private static bool Has(string? value, string q) => (value ?? "").Contains(q, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// One page of the Hub users (6 Dec 2026: 5,000 users were all sent and drawn): filter (active, locked, inactive,
+    /// portal, all), q (ID, name, personnel number, store), store; counts per filter; personnel = numbers already used.
+    /// </summary>
+    private async Task<PortalAnswer> UsersPageAsync(string company, IReadOnlyDictionary<string, string> query, CancellationToken ct)
+    {
+        var reading = users.AllStatesAsync(ct);
+        var listing = users.ListAsync(company, ct);
+        var states = await reading;
+        var now = _clock();
+        var store = query.GetValueOrDefault("store") ?? "";
+        var all = (await listing).Where(u => store.Length == 0 || u.Warehouses.Contains(store))
+            .Select(u => (u, s: states.GetValueOrDefault(u.UserId.Trim()) ?? new SignInState())).ToList();
+        bool Locked((HubUser u, SignInState s) x) => x.s.LockedUntil > now;
+        var filter = query.GetValueOrDefault("filter") ?? "active";
+        var q = (query.GetValueOrDefault("q") ?? "").Trim();
+        var list = all.Where(x => filter switch
+            {
+                "locked" => Locked(x), "inactive" => !x.u.Active, "portal" => x.u.HasPortal, "all" => true, _ => x.u.Active,
+            })
+            .Where(x => q.Length == 0 || Has(x.u.UserId, q) || Has(x.u.Name, q) || Has(x.u.PersonnelNumber, q) || x.u.Warehouses.Any(w => Has(w, q)))
+            .OrderBy(x => x.u.UserId, StringComparer.OrdinalIgnoreCase).ToList();
+        var (page, size) = Paging(query, list.Count);
+        return Ok(new
+        {
+            rows = list.Skip((page - 1) * size).Take(size).Select(x => UserJson(x.u, x.s)).ToList(),
+            total = list.Count, page, pages = Math.Max(1, (list.Count + size - 1) / size), size,
+            counts = new Dictionary<string, int>
+            {
+                ["active"] = all.Count(x => x.u.Active), ["locked"] = all.Count(Locked), ["inactive"] = all.Count(x => !x.u.Active),
+                ["portal"] = all.Count(x => x.u.HasPortal), ["all"] = all.Count,
+            },
+            personnel = (await listing).Where(u => u.PersonnelNumber.Length > 0).Select(u => new[] { u.PersonnelNumber, u.UserId }).ToList(),
+        });
+    }
+
+    /// <summary>
+    /// One page of the devices by name (6 Dec 2026: 5,000 devices were all sent and worked out in the browser):
+    /// filter (active, waiting, old, deactivated, all), q, store (last store); counts per filter, signed in this week.
+    /// </summary>
+    private async Task<PortalAnswer> DevicesPageAsync(IReadOnlyDictionary<string, string> query, CancellationToken ct)
+    {
+        var store = query.GetValueOrDefault("store") ?? "";
+        var devices = (await registry.ListAsync(ct)).Where(d => store.Length == 0 || d.LastWarehouse == store).ToList();
+        var newest = Latest(devices.Select(d => d.AppVersion));
+        var now = _clock();
+        string State(HubDevice d) => !d.Active ? "deactivated" : d.LastSignIn is null ? "waiting"
+            : newest.Length > 0 && d.AppVersion.Length > 0 && d.AppVersion != newest && Latest([d.AppVersion, newest]) == newest ? "old" : "active";
+        var all = devices.Select(d => (d, st: State(d))).ToList();
+        var filter = query.GetValueOrDefault("filter") ?? "active";
+        var q = (query.GetValueOrDefault("q") ?? "").Trim();
+        var list = all.Where(x => filter switch { "all" => true, "active" => x.d.Active, _ => x.st == filter })
+            .Where(x => q.Length == 0 || Has(x.d.DeviceId, q) || Has(x.d.Name, q) || Has(x.d.LastUser, q) || Has(x.d.LastWarehouse, q) || Has(x.d.Model, q) || Has(x.d.Brand, q))
+            .OrderBy(x => x.d.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        var (page, size) = Paging(query, list.Count);
+        return Ok(new
+        {
+            rows = list.Skip((page - 1) * size).Take(size).Select(x => new { device = DeviceJson(x.d), state = x.st }).ToList(),
+            total = list.Count, page, pages = Math.Max(1, (list.Count + size - 1) / size), size, newest,
+            counts = new Dictionary<string, int>
+            {
+                ["active"] = all.Count(x => x.d.Active), ["waiting"] = all.Count(x => x.st == "waiting"), ["old"] = all.Count(x => x.st == "old"),
+                ["deactivated"] = all.Count(x => x.st == "deactivated"), ["all"] = all.Count,
+            },
+            week = all.Count(x => x.d.Active && x.d.LastSignIn is { } t && now - t < TimeSpan.FromDays(7)),
+        });
     }
 
     public async Task<List<object>> UsersAsync(string company, CancellationToken ct)

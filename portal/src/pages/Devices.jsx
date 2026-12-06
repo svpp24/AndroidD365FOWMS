@@ -1,17 +1,14 @@
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
 import { api } from '../api.js'
-import { Chip, Confirm, Filters, Icon, Loaded, Loading, Modal, PageHead, Pill, Tiles, usePages } from '../components.jsx'
-import { useLoad } from '../hooks.js'
+import { Chip, Confirm, Filters, Icon, Loaded, Loading, Modal, PageHead, Pager, Pill, Tiles, usePages } from '../components.jsx'
+import { useLoad, useSettled } from '../hooks.js'
 import { CODE_STATE, compareVersions, when } from '../labels.js'
 
 // ---------------- helpers ----------------
 
-/** The newest app version any device runs: devices below it are "on an older app version". */
-function newestVersion(devices) {
-  return devices.reduce((m, d) => (d.appVersion && compareVersions(d.appVersion, m) > 0 ? d.appVersion : m), '')
-}
-function deviceState(d, newest) {
+function deviceState(d, newest, known) {
+  if (known) return { deactivated: ['deactivated', 'Deactivated', 'grey'], waiting: ['waiting', 'Waiting for first sign-in', 'teal'], old: ['old', 'Active · old app', 'amber'] }[known] || ['active', 'Active', 'green']
   if (!d.active) return ['deactivated', 'Deactivated', 'grey']
   if (!d.lastSignIn) return ['waiting', 'Waiting for first sign-in', 'teal']
   if (newest && d.appVersion && compareVersions(d.appVersion, newest) < 0) return ['old', 'Active · old app', 'amber']
@@ -33,8 +30,8 @@ async function copyText(text) {
 }
 
 /** Licence meter: "86 / 100" licensed devices in use. */
-function LicenceMeter({ lic, devices }) {
-  const used = lic?.activeDevices ?? devices.filter((d) => d.active).length
+function LicenceMeter({ lic, active }) {
+  const used = lic?.activeDevices ?? active ?? 0
   const max = lic?.maxDevices
   const pct = max ? Math.min(100, (used / max) * 100) : 0
   return (
@@ -68,63 +65,60 @@ function SyncCell({ s }) {
 }
 
 export function DevicesPage({ company, go, run, store }) {
-  // The list shows as soon as it is read; the licence (from D365FO, up to 8 s when it is slow) and item syncs fill in after.
-  const q = useLoad(async () => ({ devices: await api.devices(company) }), [company], { refreshMs: 60000 })
+  const [filter, setFilter] = useState('active')
+  const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
+  const [size, setSize] = useState(50)
+  const q = useSettled(search.trim())
+  useEffect(() => setPage(1), [filter, q, store])
+  // One page from the server, the counts worked out there (6 Dec 2026: 5,000 devices were all sent and worked out here).
+  // The licence (from D365FO, up to 8 s when it is slow) and item syncs fill in after.
+  const list = useLoad(() => api.devicesPage(company, { page, size, filter, q, store }), [company, page, size, filter, q, store], { refreshMs: 60000, keep: true })
   const licQ = useLoad(() => api.licence(company).catch(() => null), [company], { refreshMs: 60000 })
   const syncQ = useLoad(() => api.deviceSyncs(company).catch(() => []), [company], { refreshMs: 60000 })
   const lic = licQ.data ?? null
-  const [filter, setFilter] = useState('active')
-  const [search, setSearch] = useState('')
   const [newCode, setNewCode] = useState(false)
-  const paged = usePages('devices', `${filter}|${search}|${store}`)
 
   return (<>
     <PageHead caption={`${company} · admin`} title="Devices">
       <button className="btn o" onClick={() => setNewCode(true)}><Icon name="plus" size={18} /> New setup code</button>
     </PageHead>
-    <Loaded q={q}>{({ devices: everyDevice }) => {
+    <Loaded q={list}>{(pg) => {
       const syncById = new Map((syncQ.data || []).map((x) => [x.deviceId, x]))
-      const syncOf = (id) => syncById.get(id)
-      const devices = everyDevice.filter((d) => !store || d.lastWarehouse === store)
-      const newest = newestVersion(devices)
-      const rows = devices.map((d) => ({ d, s: deviceState(d, newest) }))
-      const n = (k) => rows.filter((r) => (k === 'active' ? r.d.active : r.s[0] === k)).length
-      const week = devices.filter((d) => d.active && d.lastSignIn && Date.now() - new Date(d.lastSignIn).getTime() < 7 * 86400000).length
-      const s = search.trim().toLowerCase()
-      const shown = rows
-        .filter((r) => (filter === 'all' ? true : filter === 'active' ? r.d.active : r.s[0] === filter))
-        .filter((r) => !s || [r.d.deviceId, r.d.name, r.d.lastUser, r.d.lastWarehouse, r.d.model, r.d.brand].some((v) => String(v || '').toLowerCase().includes(s)))
-      const { rows: pageRows, pager } = paged(shown)
+      const n = (k) => pg.counts?.[k] ?? 0
       return (<>
         <Tiles items={[
-          ['Signed in this week', week, 'green', null, 'check'],
+          ['Signed in this week', pg.week, 'green', null, 'check'],
           ['On an older app version', n('old'), n('old') ? 'amber' : 'teal', () => setFilter('old'), 'alert'],
           ['Waiting for first sign-in', n('waiting'), 'navy', () => setFilter('waiting'), 'phone'],
           ['Deactivated', n('deactivated'), 'violet', () => setFilter('deactivated'), 'power'],
-        ]}><LicenceMeter lic={lic} devices={devices} /></Tiles>
+        ]}><LicenceMeter lic={lic} active={n('active')} /></Tiles>
         {lic && lic.valid === false && <div className="err mb">{lic.message || 'The licence is not valid.'}</div>}
         <div className="card">
           <header>
             <h2>Handhelds</h2>
-            <Filters value={filter} onChange={setFilter} items={[['active', 'Active', n('active')], ['waiting', 'Waiting', n('waiting')], ['old', 'Old app', n('old')], ['deactivated', 'Deactivated', n('deactivated')], ['all', 'All', devices.length]]} />
+            <Filters value={filter} onChange={setFilter} items={[['active', 'Active', n('active')], ['waiting', 'Waiting', n('waiting')], ['old', 'Old app', n('old')], ['deactivated', 'Deactivated', n('deactivated')], ['all', 'All', n('all')]]} />
             <input className="search" type="search" placeholder="Search name, user, store" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search devices" />
           </header>
           <div className="scroll"><table><thead><tr><th>Device</th><th>App</th><th>Last user</th><th>Store</th><th>Last sign-in</th><th>Item sync</th><th>State</th></tr></thead><tbody>
-            {pageRows.map(({ d, s: st }) => (
-              <tr key={d.deviceId} className="click" onClick={() => go('device', { id: d.deviceId })}>
-                <td><div className="dev"><span className="dic"><Icon name="phone" /></span><div><b>{devName(d)}</b><div className="note">{model(d) || d.deviceId}</div></div></div></td>
-                <td>{d.appVersion || '—'}</td><td>{d.lastUser || '—'}</td><td>{d.lastWarehouse ? <Chip>{d.lastWarehouse}</Chip> : '—'}</td>
-                <td>{d.lastSignIn ? when(d.lastSignIn) : '—'}</td>
-                <td><SyncCell s={syncOf(d.deviceId)} /></td>
-                <td><span className={`st ${st[2]}`}>{st[1]}</span>{d.waitingWork > 0 && <div className="note">{d.waitingWork} unsent</div>}</td>
-              </tr>
-            ))}
-            {!shown.length && <tr><td colSpan="7" className="empty">{devices.length ? 'No devices match.' : 'No devices yet.'}</td></tr>}
+            {pg.rows.map(({ device: d, state }) => {
+              const st = deviceState(d, pg.newest, state)
+              return (
+                <tr key={d.deviceId} className="click" onClick={() => go('device', { id: d.deviceId })}>
+                  <td><div className="dev"><span className="dic"><Icon name="phone" /></span><div><b>{devName(d)}</b><div className="note">{model(d) || d.deviceId}</div></div></div></td>
+                  <td>{d.appVersion || '—'}</td><td>{d.lastUser || '—'}</td><td>{d.lastWarehouse ? <Chip>{d.lastWarehouse}</Chip> : '—'}</td>
+                  <td>{d.lastSignIn ? when(d.lastSignIn) : '—'}</td>
+                  <td><SyncCell s={syncById.get(d.deviceId)} /></td>
+                  <td><span className={`st ${st[2]}`}>{st[1]}</span>{d.waitingWork > 0 && <div className="note">{d.waitingWork} unsent</div>}</td>
+                </tr>
+              )
+            })}
+            {!pg.rows.length && <tr><td colSpan="7" className="empty">{n('all') ? 'No devices match.' : 'No devices yet.'}</td></tr>}
           </tbody></table></div>
-          {pager}
+          {pg.total > 50 && <Pager page={pg.page} pages={pg.pages} total={pg.total} size={pg.size} label="devices" onPage={setPage} onSize={(v) => { setSize(v); setPage(1) }} />}
         </div>
-        {newest && <p className="note">Newest app version: {newest}</p>}
-        {newCode && <NewCodeFlow company={company} run={run} lic={lic} devices={devices} onClose={() => setNewCode(false)} onMade={() => {}} />}
+        {pg.newest && <p className="note">Newest app version: {pg.newest}</p>}
+        {newCode && <NewCodeFlow company={company} run={run} lic={lic} active={n('active')} onClose={() => setNewCode(false)} onMade={() => {}} />}
       </>)
     }}</Loaded>
   </>)
@@ -208,9 +202,7 @@ export function SetupCodesPage({ company, run }) {
   // The codes show as soon as they are read; the licence and devices (only for a new code) fill in after.
   const q = useLoad(async () => ({ codes: await api.setupCodes(company) }), [company])
   const licQ = useLoad(() => api.licence(company).catch(() => null), [company])
-  const devQ = useLoad(() => api.devices(company).catch(() => []), [company])
   const lic = licQ.data ?? null
-  const devices = devQ.data || []
   const [filter, setFilter] = useState('Open')
   const paged = usePages('codes', filter)
   const [newCode, setNewCode] = useState(false)
@@ -262,7 +254,7 @@ export function SetupCodesPage({ company, run }) {
           </tbody></table></div>
           {pager}
         </div>
-        {newCode && <NewCodeFlow company={company} run={run} lic={lic} devices={devices} onClose={() => setNewCode(false)} onMade={() => q.reload()} />}
+        {newCode && <NewCodeFlow company={company} run={run} lic={lic} onClose={() => setNewCode(false)} onMade={() => q.reload()} />}
       </>)
     }}</Loaded>
     {shown && <QrShown code={shown} company={company} run={run} onClose={() => setShown(null)} />}
@@ -271,11 +263,11 @@ export function SetupCodesPage({ company, run }) {
 }
 
 /** The "New setup code" dialog, then the QR (shown once). */
-function NewCodeFlow({ company, run, lic, devices, onClose, onMade }) {
+function NewCodeFlow({ company, run, lic, active, onClose, onMade }) {
   const [f, setF] = useState({ label: '', uses: 5, days: 7 })
   const [busy, setBusy] = useState(false)
   const [made, setMade] = useState(null)
-  const used = lic?.activeDevices ?? devices.filter((d) => d.active).length
+  const used = lic?.activeDevices ?? active ?? 0
   const room = lic?.maxDevices ? Math.max(0, lic.maxDevices - used) : null
   const ok = f.label.trim() && f.uses >= 1 && f.days >= 1
   if (made) return <QrShown code={made} company={company} run={run} onClose={onClose} />
@@ -345,14 +337,14 @@ function QrShown({ code, company, onClose, run }) {
 
 export function LicencePage({ company }) {
   // The licence answer has the active devices itself (6 Dec 2026: the whole device list was read only for that count).
-  const q = useLoad(async () => ({ lic: await api.licence(company), devices: [] }), [company])
+  const q = useLoad(async () => ({ lic: await api.licence(company) }), [company])
   return (<>
     <PageHead caption={`${company} · admin`} title="Licence" />
-    <Loaded q={q}>{({ lic, devices }) => {
+    <Loaded q={q}>{({ lic }) => {
       const days = lic.expiresUtc ? Math.floor((new Date(lic.expiresUtc).getTime() - Date.now()) / 86400000) : null
       return (<>
         <div className="tiles">
-          <LicenceMeter lic={lic} devices={devices} />
+          <LicenceMeter lic={lic} />
           <div className={`tile ${lic.valid ? 'green' : 'red'}`}><span className="tic"><Icon name={lic.valid ? 'check' : 'alert'} /></span><span className="tbody"><span>Licence</span><b className="code">{lic.valid ? 'Valid' : 'Not valid'}</b></span></div>
           <div className={`tile ${days !== null && days < 30 ? 'amber' : 'navy'}`}><span className="tic"><Icon name="log" /></span><span className="tbody"><span>{days === null ? 'No expiry date' : days < 0 ? `Expired ${when(lic.expiresUtc)}` : `Days left · until ${when(lic.expiresUtc)}`}</span><b className="code">{days === null ? '—' : days < 0 ? 'Expired' : days}</b></span></div>
         </div>

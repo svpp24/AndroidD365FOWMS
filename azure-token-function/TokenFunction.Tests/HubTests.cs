@@ -566,6 +566,9 @@ public class HubTests
         Assert.Equal(2, devices.Count);
         Assert.Equal(200, (await w.Portal_("POST", "admin/devices/dev-2/rename", new { name = "Back office" })).Status);
         Assert.Equal(200, (await w.Portal_("POST", "admin/devices/dev-2/active", new { active = false })).Status);
+        var pg = (await w.Portal_("GET", "admin/devices", query: new() { ["page"] = "1", ["filter"] = "deactivated" })).Body!;
+        Assert.Equal((1, "dev-2", 1, 2), (pg["total"]!.GetValue<int>(), pg["rows"]![0]!["device"]!["deviceId"]!.ToString(), pg["counts"]!["deactivated"]!.GetValue<int>(), pg["counts"]!["all"]!.GetValue<int>()));
+        Assert.Equal(0, (await w.Portal_("GET", "admin/devices", query: new() { ["page"] = "1", ["filter"] = "all", ["q"] = "nothing like it" })).Body!["total"]!.GetValue<int>());
         var one = (await w.Portal_("GET", "admin/devices/dev-2")).Body!;
         Assert.Equal(("Back office", false), (one["device"]!["name"]!.ToString(), one["device"]!["active"]!.GetValue<bool>()));
         var lic = (await w.Portal_("GET", "admin/licence")).Body!;
@@ -602,6 +605,9 @@ public class HubTests
         Assert.False((await w.Users.GetAsync("BSP", "010", default))!.MustChangePassword);
         var list = (await w.Portal_("GET", "admin/users")).Body!.AsArray();
         var row = list.Single(x => x!["userId"]!.ToString() == "010")!;
+        var upg = (await w.Portal_("GET", "admin/users", query: new() { ["page"] = "1", ["filter"] = "all", ["q"] = "010" })).Body!;
+        Assert.Contains(upg["rows"]!.AsArray(), x => x!["userId"]!.ToString() == "010");
+        Assert.Equal(list.Count, upg["counts"]!["all"]!.GetValue<int>());
         Assert.Equal("S0117", row["warehouses"]!.AsArray().Single(x => x!["default"]!.GetValue<bool>())!["id"]!.ToString());
 
         Assert.Equal(200, (await w.Portal_("POST", "admin/users/010/modules", "[{\"module\":\"PO_CREATE\",\"allowed\":false}]")).Status);

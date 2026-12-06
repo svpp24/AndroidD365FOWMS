@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { Chip, Filters, Icon, Loaded, Loading, LoadError, Modal, PageHead, Switch, usePages } from '../components.jsx'
-import { useLoad } from '../hooks.js'
+import { Chip, Filters, Icon, Loaded, Loading, LoadError, Modal, PageHead, Pager, Switch } from '../components.jsx'
+import { useLoad, useSettled } from '../hooks.js'
 import { moduleLabel, when } from '../labels.js'
 
 const isLocked = (u) => !!u.locked || (u.lockedUntil && new Date(u.lockedUntil).getTime() > Date.now())
@@ -31,41 +31,44 @@ function access(u) {
 }
 
 export function HubUsersPage({ company, run, store }) {
-  const q = useLoad(async () => {
-    const [users, menus, stores] = await Promise.all([api.users(company), api.menus(company).catch(() => []), api.stores(company).catch(() => [])])
-    return { users, menus, stores }
-  }, [company])
   const [filter, setFilter] = useState('active')
   const [search, setSearch] = useState('')
-  const paged = usePages('users', `${filter}|${search}|${store}`)
-  const [sel, setSel] = useState(null) // userId, or '' for a new user
+  const [page, setPage] = useState(1)
+  const [size, setSize] = useState(50)
+  const q = useSettled(search.trim())
+  useEffect(() => setPage(1), [filter, q, store])
+  // One page from the server, the counts worked out there (6 Dec 2026: 5,000 users were all sent and drawn).
+  const list = useLoad(() => api.usersPage(company, { page, size, filter, q, store }), [company, page, size, filter, q, store], { keep: true })
+  const extra = useLoad(async () => {
+    const [menus, stores] = await Promise.all([api.menus(company).catch(() => []), api.stores(company).catch(() => [])])
+    return { menus, stores }
+  }, [company])
+  const [sel, setSel] = useState(null) // the user picked, or BLANK for a new one
   const panel = useRef(null)
-  const pick = (id) => { setSel(id); setTimeout(() => panel.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 30) }
+  const pick = (u) => { setSel(u); setTimeout(() => panel.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 30) }
+  const reload = () => list.reload()
 
   return (<>
     <PageHead caption={`${company} · people`} title="Users">
-      <button className="btn o" onClick={() => pick('')}><Icon name="plus" size={18} /> New user</button>
+      <button className="btn o" onClick={() => pick(BLANK)}><Icon name="plus" size={18} /> New user</button>
     </PageHead>
-    <Loaded q={q}>{({ users: everyUser, menus, stores }) => {
-      const users = everyUser.filter((u) => !store || whs(u).some((w) => w.id === store))
-      const n = { active: users.filter((u) => u.active !== false).length, locked: users.filter(isLocked).length, inactive: users.filter((u) => u.active === false).length, portal: users.filter((u) => u.countSupervisor || u.portalAdmin).length }
-      const s = search.trim().toLowerCase()
-      const list = users
-        .filter((u) => (filter === 'active' ? u.active !== false : filter === 'locked' ? isLocked(u) : filter === 'inactive' ? u.active === false : filter === 'portal' ? (u.countSupervisor || u.portalAdmin) : true))
-        .filter((u) => !s || [u.userId, u.name, u.personnelNumber, ...whs(u).map((w) => w.id)].some((v) => String(v || '').toLowerCase().includes(s)))
-      const { rows: pageRows, pager } = paged(list)
-      const current = sel === null ? null : sel === '' ? BLANK : users.find((u) => u.userId === sel)
+    <Loaded q={list}>{(pg) => {
+      const n = (k) => pg.counts?.[k] ?? 0
+      const isNew = sel === BLANK
+      const current = sel === null ? null : isNew ? BLANK : pg.rows.find((u) => u.userId === sel.userId) || sel
+      // Personnel numbers already used: the panel says who has one (it needs only the number and the user).
+      const allUsers = (pg.personnel || []).map(([personnelNumber, userId]) => ({ personnelNumber, userId }))
       return (
         <div className="split wide-left">
           <div className="card">
             <header>
               <h2>Users</h2>
-              <Filters value={filter} onChange={setFilter} items={[['active', 'Active', n.active], ['locked', 'Locked', n.locked], ['inactive', 'Inactive', n.inactive], ['portal', 'Portal', n.portal], ['all', 'All', users.length]]} />
+              <Filters value={filter} onChange={setFilter} items={[['active', 'Active', n('active')], ['locked', 'Locked', n('locked')], ['inactive', 'Inactive', n('inactive')], ['portal', 'Portal', n('portal')], ['all', 'All', n('all')]]} />
               <input className="search" type="search" placeholder="Search ID, name, store" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search users" />
             </header>
             <div className="scroll"><table><thead><tr><th>User</th><th>Default store</th><th>Access</th><th>State</th></tr></thead><tbody>
-              {pageRows.map((u) => (
-                <tr key={u.userId} className={`click ${u.userId === sel ? 'sel' : ''} ${u.active === false ? 'muted' : ''}`} onClick={() => pick(u.userId)}>
+              {pg.rows.map((u) => (
+                <tr key={u.userId} className={`click ${u.userId === current?.userId && !isNew ? 'sel' : ''} ${u.active === false ? 'muted' : ''}`} onClick={() => pick(u)}>
                   <td><b>{u.userId}</b> · {u.name}{u.personnelNumber && <div className="note">{u.personnelNumber}</div>}</td>
                   <td>{defaultWh(u) ? <Chip>{defaultWh(u)}</Chip> : '—'}{whs(u).length > 1 && <div className="note">+{whs(u).length - 1} more</div>}</td>
                   <td>{access(u)}</td>
@@ -73,13 +76,14 @@ export function HubUsersPage({ company, run, store }) {
                     <div className="note">{u.lastSignIn ? `Signed in ${when(u.lastSignIn)}` : 'Never signed in'}</div></td>
                 </tr>
               ))}
-              {!list.length && <tr><td colSpan="4" className="empty">{users.length ? 'No users match.' : 'No users yet.'}</td></tr>}
+              {!pg.rows.length && <tr><td colSpan="4" className="empty">{n('all') ? 'No users match.' : 'No users yet.'}</td></tr>}
             </tbody></table></div>
-            {pager}
+            {pg.total > 50 && <Pager page={pg.page} pages={pg.pages} total={pg.total} size={pg.size} label="users" onPage={setPage} onSize={(v) => { setSize(v); setPage(1) }} />}
           </div>
           <div ref={panel}>
             {current
-              ? <UserPanel key={sel} company={company} run={run} user={current} isNew={sel === ''} menus={menus} stores={stores} allUsers={q.data?.users || []} onSaved={(id) => { setSel(id); q.reload() }} onClose={() => setSel(null)} reload={q.reload} />
+              ? <UserPanel key={isNew ? '' : current.userId} company={company} run={run} user={current} isNew={isNew} menus={extra.data?.menus || []} stores={extra.data?.stores || []} allUsers={allUsers}
+                onSaved={(id, saved) => { setSel({ ...saved, userId: id }); reload() }} onClose={() => setSel(null)} reload={reload} />
               : <div className="card pad"><p className="note">Pick a user.</p></div>}
           </div>
         </div>
@@ -132,7 +136,7 @@ function UserPanel({ company, run, user, isNew, menus, stores, allUsers = [], on
     if (isNew) body.pin = pin.pin
     const r = await run(() => api.saveUser(company, body), isNew ? `${body.userId} added. They change the PIN at first sign-in.` : `${body.userId} saved.`)
     setBusy(false)
-    if (r) onSaved(body.userId)
+    if (r) onSaved(body.userId, body)
   }
   const unlock = async () => { setBusy(true); if (await run(() => api.unlock(company, user.userId), `${user.userId} unlocked.`)) reload(); setBusy(false) }
 

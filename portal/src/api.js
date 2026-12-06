@@ -136,6 +136,8 @@ export const api = {
   deleteWebhook: (company, id) => call('POST', `/admin/webhooks/${enc(id)}/delete`, { company }),
   resendWebhook: (company, id) => call('POST', `/admin/webhooks/requests/${enc(id)}/resend`, { company }),
   users: (company) => call('GET', '/admin/users', { company }),
+  // One page (6 Dec 2026): page, size, filter, q, store; with counts and the personnel numbers in use.
+  usersPage: (company, query) => call('GET', '/admin/users', { company, query }),
   saveUser: (company, user) => call('POST', '/admin/users', { company, body: user }),
   setPin: (company, userId, pin, mustChange) => call('POST', `/admin/users/${enc(userId)}/pin`, { company, body: { pin, mustChange } }),
   unlock: (company, userId) => call('POST', `/admin/users/${enc(userId)}/unlock`, { company }),
@@ -144,6 +146,8 @@ export const api = {
 
   // admin: devices, licence, setup codes
   devices: (company) => call('GET', '/admin/devices', { company }),
+  // One page by name (6 Dec 2026): page, size, filter, q, store; with counts, signed in this week, newest version.
+  devicesPage: (company, query) => call('GET', '/admin/devices', { company, query }),
   device: (company, id) => call('GET', `/admin/devices/${enc(id)}`, { company }),
   renameDevice: (company, id, name) => call('POST', `/admin/devices/${enc(id)}/rename`, { company, body: { name } }),
   setDeviceActive: (company, id, active) => call('POST', `/admin/devices/${enc(id)}/active`, { company, body: { active } }),

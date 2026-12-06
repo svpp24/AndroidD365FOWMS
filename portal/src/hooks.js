@@ -5,7 +5,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
  * while the page is visible, and right away when the tab becomes visible again.
  * Background refreshes keep the last data on screen and do not flash a loading state.
  */
-export function useLoad(loader, deps, { refreshMs = 0 } = {}) {
+// keep: a change of deps keeps showing the last answer until the new one comes (pages read a page at a time, 6 Dec 2026).
+export function useLoad(loader, deps, { refreshMs = 0, keep = false } = {}) {
   const [state, setState] = useState({ data: undefined, error: null, loading: true })
   const seq = useRef(0)
   const loaderRef = useRef(loader)
@@ -23,7 +24,7 @@ export function useLoad(loader, deps, { refreshMs = 0 } = {}) {
   }, [])
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { setState({ data: undefined, error: null, loading: true }); load(false) }, deps)
+  useEffect(() => { if (keep) setState((s) => ({ ...s, loading: true, error: null })); else setState({ data: undefined, error: null, loading: true }); load(keep && state.data !== undefined) }, deps)
 
   useEffect(() => {
     if (!refreshMs) return undefined
@@ -35,6 +36,13 @@ export function useLoad(loader, deps, { refreshMs = 0 } = {}) {
   }, [refreshMs, load])
 
   return { ...state, reload: () => load(true) }
+}
+
+/** The value, once it has stopped changing for ms (a search box: one request when typing pauses). */
+export function useSettled(value, ms = 300) {
+  const [v, setV] = useState(value)
+  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t) }, [value, ms])
+  return v
 }
 
 /** Remembered value in localStorage; storage may be blocked, so every access is guarded. */
