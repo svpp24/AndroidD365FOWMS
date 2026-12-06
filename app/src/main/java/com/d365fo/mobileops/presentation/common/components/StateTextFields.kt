@@ -96,7 +96,8 @@ private object DigitsOnly : InputTransformation {
 
 /**
  * A masked PIN or secret field - what OutlinedTextField with PasswordVisualTransformation was.
- * Always fully hidden (no flash of the last digit typed), on the number pad, copy and cut off.
+ * Always fully hidden (no flash of the last digit typed), copy and cut off. On the number pad unless
+ * [keyboardType] says otherwise (sign-in passwords, 6 Dec 2026: the full keyboard).
  */
 @Composable
 fun PinField(
@@ -105,6 +106,7 @@ fun PinField(
     label: String? = null,
     enabled: Boolean = true,
     digitsOnly: Boolean = true,
+    keyboardType: KeyboardType = KeyboardType.NumberPassword,
     imeAction: ImeAction = ImeAction.Done,
     onDone: (() -> Unit)? = null,
     shape: Shape = OutlinedTextFieldDefaults.shape,
@@ -125,7 +127,7 @@ fun PinField(
         inputTransformation = if (digitsOnly) DigitsOnly else null,
         textObfuscationMode = TextObfuscationMode.Hidden,
         keyboardOptions = KeyboardOptions(
-            keyboardType = KeyboardType.NumberPassword,
+            keyboardType = keyboardType,
             autoCorrectEnabled = false,
             imeAction = imeAction,
         ),

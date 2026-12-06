@@ -135,11 +135,11 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
     public async Task<SignInResult> SignInAsync(string userId, string pin, CancellationToken ct)
     {
         var id = (userId ?? "").Trim();
-        if (id.Length == 0 || string.IsNullOrEmpty(pin)) return new(null, "INVALID_CREDENTIALS", "Enter your user ID and PIN.");
+        if (id.Length == 0 || string.IsNullOrEmpty(pin)) return new(null, "INVALID_CREDENTIALS", "Enter your user ID and password.");
         var now = _clock();
         var state = await store.GetStateAsync(id, ct);
         if (state.LockedUntil > now)
-            return new(null, "LOCKED_OUT", $"Too many wrong PINs. Try again after {state.LockedUntil:HH:mm} UTC, or ask an admin to unlock you.");
+            return new(null, "LOCKED_OUT", $"Too many wrong passwords. Try again after {state.LockedUntil:HH:mm} UTC, or ask an admin to unlock you.");
 
         // The global admin (user, 2 Dec 2026): user ID admin, its password set per customer at setup
         // (PORTAL_ADMIN_HASH); no user record. Portal admin in every company that has users.
@@ -151,7 +151,7 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
                 if (state.FailedAttempts >= MaxFailedAttempts) { state.LockedUntil = now + Lockout; state.FailedAttempts = 0; }
                 await store.SaveStateAsync(id, state, ct);
                 return new(null, state.LockedUntil > now ? "LOCKED_OUT" : "INVALID_CREDENTIALS",
-                    state.LockedUntil > now ? "Too many wrong PINs. Try again in 15 minutes." : "That user ID and PIN do not match.");
+                    state.LockedUntil > now ? "Too many wrong passwords. Try again in 15 minutes." : "That user ID and password do not match.");
             }
             state.FailedAttempts = 0;
             state.LockedUntil = null;
@@ -169,7 +169,7 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
             await store.SaveStateAsync(id, state, ct);
             // Wrong ID and wrong PIN are one message: telling them apart tells someone which IDs exist.
             return new(null, state.LockedUntil > now ? "LOCKED_OUT" : "INVALID_CREDENTIALS",
-                state.LockedUntil > now ? "Too many wrong PINs. Try again in 15 minutes." : "That user ID and PIN do not match.");
+                state.LockedUntil > now ? "Too many wrong passwords. Try again in 15 minutes." : "That user ID and password do not match.");
         }
         state.FailedAttempts = 0;
         state.LockedUntil = null;
@@ -179,10 +179,13 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
             await store.SaveStateAsync(id, state, ct);
             return new(null, "NO_PORTAL_ACCESS", "This user can't use the portal. Ask your administrator to make you a count supervisor or portal admin in Users.");
         }
-        if (portal.All(u => u.MustChangePassword))
+        // Passwords replace PINs (user, 6 Dec 2026): a PIN, or any password short of the rule, signs in once to set one.
+        if (portal.All(u => u.MustChangePassword) || PasswordProblem(pin).Length > 0)
         {
             await store.SaveStateAsync(id, state, ct);
-            return new(null, "MUST_CHANGE_PIN", "Your PIN must be changed. Choose a new PIN below.");
+            return new(null, "MUST_CHANGE_PIN", PasswordProblem(pin).Length > 0
+                ? $"Passwords replace PINs. Choose a password below: {PasswordRule}."
+                : "Your password must be changed. Choose a new password below.");
         }
         state.LastSignIn = now;
         await store.SaveStateAsync(id, state, ct);
@@ -200,9 +203,9 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
     {
         var first = await SignInAsync(userId, pin, ct);
         if (first.ErrorCode != "MUST_CHANGE_PIN") return first;
-        var problem = PinProblem(newPin);
+        var problem = PasswordProblem(newPin);
         if (problem.Length > 0) return new(null, "POLICY", problem);
-        if (newPin == pin) return new(null, "POLICY", "The new PIN must be different from the old one.");
+        if (newPin == pin) return new(null, "POLICY", "The new password must be different from the old one.");
         var id = userId.Trim();
         foreach (var u in (await store.FindAsync(id, ct)).Where(u => u.Active && Verify(pin, u)))
         {
@@ -326,10 +329,11 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
     public const int DefaultIterations = 120_000;
 
     /// <summary>HSMobileOpsPassword::policyFailure: digits only, 3 to 128. Blank when fine.</summary>
-    public static string PinProblem(string pin) =>
-        pin.Length < 3 ? "The PIN must be at least 3 characters"
-        : pin.Length > 128 ? "The PIN must be at most 128 characters"
-        : !pin.All(char.IsAsciiDigit) ? "The PIN must be digits only"
+    /// <summary>The password rule (user, 6 Dec 2026, replacing digit PINs): 8 to 128 characters, at least one letter and one digit.</summary>
+    public const string PasswordRule = "at least 8 characters, with at least one letter and one digit";
+    public static string PasswordProblem(string pw) =>
+        pw.Length < 8 || !pw.Any(char.IsLetter) || !pw.Any(char.IsDigit) ? $"The password must be {PasswordRule}."
+        : pw.Length > 128 ? "The password must be at most 128 characters."
         : "";
 
     public Task<IReadOnlyList<HubUser>> ListAsync(string company, CancellationToken ct) => store.ListAsync(company.ToUpperInvariant(), ct);

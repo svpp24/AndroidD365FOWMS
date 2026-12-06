@@ -50,11 +50,11 @@ public class TableHubTests
             Company = co, UserId = "U1", Name = "One", Active = true, MenuId = "MAIN", IsSupervisor = true, MaxOverPercent = 2.5m,
             Warehouses = ["S0104"], Sites = new() { ["S0104"] = "SITE1" }, Modules = [new() { Module = "PO_CREATE", Allowed = false }],
         };
-        UserDirectory.SetPin(u, "1234");
+        UserDirectory.SetPin(u, "pass1234");
         await dir.SaveAsync(u, default);
         var back = (await dir.GetAsync(co, "u1", default))!;
         Assert.Equal(("MAIN", true, 2.5m, "SITE1", false), (back.MenuId, back.IsSupervisor, back.MaxOverPercent, back.Sites["S0104"], back.Modules[0].Allowed));
-        Assert.True(UserDirectory.Verify("1234", back));
+        Assert.True(UserDirectory.Verify("pass1234", back));
     }
 
     [Fact]

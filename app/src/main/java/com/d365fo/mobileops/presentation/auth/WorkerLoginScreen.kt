@@ -282,7 +282,8 @@ fun WorkerLoginScreen(
                                 .heightIn(min = 60.dp)
                                 .focusRequester(userNameFocus),
                         )
-                        // A PIN is digits only (HSMobileOpsPassword::policyFailure), typed on the number pad.
+                        // A password (user, 6 Dec 2026: passwords replace PINs), on the full keyboard; a PIN still
+                        // signs in once, then SetPasswordScreen asks for a password.
                         // The ViewModel keeps it (and clears it after a failed sign-in), so the field's
                         // state follows it - see rememberSyncedTextFieldState.
                         com.d365fo.mobileops.presentation.common.components.PinField(
@@ -290,7 +291,9 @@ fun WorkerLoginScreen(
                                 state.password,
                                 viewModel::onPasswordChange,
                             ),
-                            label = "PIN",
+                            label = "Password",
+                            digitsOnly = false,
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
                             enabled = !state.busy,
                             onDone = viewModel::signIn,
                             shape = FocusShapes.button,
@@ -336,7 +339,7 @@ fun WorkerLoginScreen(
 
 /** The Focus field: light grey, a divider-grey border, orange when typing in it. */
 @Composable
-private fun focusFieldColors() = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+internal fun focusFieldColors() = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
     // Light grey on the white sign-in card, as the portal's fields.
     focusedContainerColor = FocusColors.page,
     unfocusedContainerColor = FocusColors.page,

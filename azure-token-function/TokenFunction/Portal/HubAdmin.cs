@@ -452,8 +452,8 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
         if (id.Length == 0 || id.Length > 30) return Fail(400, "INVALID_REQUEST", "Enter a user ID of up to 30 characters.");
         var user = await users.GetAsync(c.Company, id, ct);
         var pin = b["pin"]?.ToString() ?? "";
-        if (user is null && pin.Length == 0) return Fail(400, "PIN_REQUIRED", "A new user needs a PIN.");
-        if (pin.Length > 0 && UserDirectory.PinProblem(pin) is { Length: > 0 } problem) return Fail(400, "POLICY", problem);
+        if (user is null && pin.Length == 0) return Fail(400, "PIN_REQUIRED", "A new user needs a password.");
+        if (pin.Length > 0 && UserDirectory.PasswordProblem(pin) is { Length: > 0 } problem) return Fail(400, "POLICY", problem);
         var menuId = b.ContainsKey("menuId") ? Str(b["menuId"]) : user?.MenuId ?? "";
         if (menuId.Length > 0 && await stores.Menus.GetAsync(c.Company, menuId, ct) is null) return Fail(400, "NO_MENU", $"Menu {menuId} does not exist.");
         user ??= new HubUser { Company = c.Company, UserId = id, Active = true, Received = _clock() };
@@ -501,7 +501,7 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
         var user = await users.GetAsync(c.Company, id, ct);
         if (user is null) return Fail(404, "NO_USER", $"User {id} was not found.");
         var pin = b["pin"]?.ToString() ?? "";
-        if (UserDirectory.PinProblem(pin) is { Length: > 0 } problem) return Fail(400, "POLICY", problem);
+        if (UserDirectory.PasswordProblem(pin) is { Length: > 0 } problem) return Fail(400, "POLICY", problem);
         UserDirectory.SetPin(user, pin);
         user.MustChangePassword = b["mustChange"] is null || Bool(b["mustChange"]);
         user.Modified = _clock();

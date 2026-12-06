@@ -54,7 +54,7 @@ public class PortalTests
         /// <summary>A portal user, saved as the portal's Users page saves one.</summary>
         public Task Push(string company, string id, bool admin, params string[] stores) => Users.SaveAsync(new HubUser
         {
-            Company = company, UserId = id, Name = id, PasswordHash = UserDirectory.Hash("1234", Salt, 1000), PasswordSalt = Salt, HashIterations = 1000,
+            Company = company, UserId = id, Name = id, PasswordHash = UserDirectory.Hash("pass1234", Salt, 1000), PasswordSalt = Salt, HashIterations = 1000,
             Active = true, CountSupervisor = true, PortalAdmin = admin, Warehouses = stores.ToList(),
         }, default);
     }
@@ -64,7 +64,7 @@ public class PortalTests
     {
         var w = new World { Now = DateTimeOffset.UtcNow };
         await w.Push("BSP", "SAHMED", false, "S0104");
-        Assert.Equal(200, (await w.Call("POST", "signin", new { userId = "SAHMED", pin = "1234" })).Status);
+        Assert.Equal(200, (await w.Call("POST", "signin", new { userId = "SAHMED", pin = "pass1234" })).Status);
         var t0 = w.Now.Value;
         // The page refreshes every 20 s with nobody using it: each says how long since the last click, and none extends the session.
         for (var s = 20; s < 30 * 60; s += 20)
@@ -87,7 +87,7 @@ public class PortalTests
         // any tab, so only a real 30 minutes signs out.
         var w = new World { Now = DateTimeOffset.UtcNow };
         await w.Push("BSP", "SAHMED", false, "S0104");
-        Assert.Equal(200, (await w.Call("POST", "signin", new { userId = "SAHMED", pin = "1234" })).Status);
+        Assert.Equal(200, (await w.Call("POST", "signin", new { userId = "SAHMED", pin = "pass1234" })).Status);
         w.Now = w.Now.Value.AddMinutes(10); w.Idle = "0";
         Assert.Equal(200, (await w.Call("GET", "me")).Status);
         w.Idle = (31 * 60).ToString();
@@ -102,7 +102,7 @@ public class PortalTests
     {
         var w = new World { Now = DateTimeOffset.UtcNow };
         await w.Push("BSP", "SAHMED", false, "S0104");
-        Assert.Equal(200, (await w.Call("POST", "signin", new { userId = "SAHMED", pin = "1234" })).Status);
+        Assert.Equal(200, (await w.Call("POST", "signin", new { userId = "SAHMED", pin = "pass1234" })).Status);
         var t0 = w.Now.Value;
         w.Idle = "0";
         for (var m = 20; m < 12 * 60; m += 20)
@@ -117,7 +117,7 @@ public class PortalTests
         w.Cookie = kept;
         Assert.Equal(401, (await w.Call("GET", "me")).Status);
         // Without the browser's idle header (a page from before this change), every call is use, up to 12 hours.
-        Assert.Equal(200, (await w.Call("POST", "signin", new { userId = "SAHMED", pin = "1234" })).Status);
+        Assert.Equal(200, (await w.Call("POST", "signin", new { userId = "SAHMED", pin = "pass1234" })).Status);
         w.Idle = null; w.Now = w.Now.Value.AddMinutes(29);
         Assert.Equal(200, (await w.Call("GET", "me")).Status);
         w.Now = w.Now.Value.AddMinutes(29);
@@ -131,7 +131,7 @@ public class PortalTests
         await w.Push("BSP", "SAHMED", false, "S0104");
         Assert.Equal(401, (await w.Call("GET", "me")).Status);
         Assert.Equal(401, (await w.Call("POST", "signin", new { userId = "SAHMED", pin = "0000" })).Status);
-        var (status, body) = await w.Call("POST", "signin", new { userId = "sahmed", pin = "1234" });
+        var (status, body) = await w.Call("POST", "signin", new { userId = "sahmed", pin = "pass1234" });
         Assert.Equal(200, status);
         Assert.Equal(["S0104"], body!["user"]!["companies"]!["BSP"]!["stores"]!.AsArray().Select(x => x!.GetValue<string>()));
         Assert.NotNull(w.Cookie);
@@ -147,7 +147,7 @@ public class PortalTests
         // Performance test 6 Dec 2026: the company log and a big count's log were read whole for every page.
         var w = new World();
         await w.Push("BSP", "SAHMED", true, "*");
-        await w.Call("POST", "signin", new { userId = "SAHMED", pin = "1234" });
+        await w.Call("POST", "signin", new { userId = "SAHMED", pin = "pass1234" });
         await w.Counts.CreateAsync("r", "BSP", "S0104", CountTypes.Hazard, "", "", null, [new BinInput("F01")], true, new Actor("HO", "Portal"), default);
         var t0 = DateTimeOffset.UtcNow.AddHours(-1);
         for (var i = 0; i < 120; i++)
@@ -181,7 +181,7 @@ public class PortalTests
         PortalApi.StoreRowsFrom = 1;
         var w = new World();
         await w.Push("BSP", "SAHMED", true, "*");
-        await w.Call("POST", "signin", new { userId = "SAHMED", pin = "1234" });
+        await w.Call("POST", "signin", new { userId = "SAHMED", pin = "pass1234" });
         var id = (await w.Call("POST", "counts", new { store = "S0199", type = "Hazard", bins = new[] { new { binId = "F01" } }, release = true })).Body!["countId"]!.GetValue<string>();
         await w.Counts.SubmitBinAsync("BSP", id, "F01", "s1", false, [new CountLine { ItemId = "40115", Quantity = 7 }], "d1", new Actor("W", "Handheld d1"), default);
         await w.Call("POST", $"counts/{id}/accept-all");
@@ -222,7 +222,7 @@ public class PortalTests
         PortalApi.StoreRowsFrom = 1;
         var w = new World();
         await w.Push("BSP", "SAHMED", true, "*");
-        await w.Call("POST", "signin", new { userId = "SAHMED", pin = "1234" });
+        await w.Call("POST", "signin", new { userId = "SAHMED", pin = "pass1234" });
         var id = (await w.Call("POST", "counts", new { store = "S0198", type = "Hazard", bins = new[] { new { binId = "F01" } }, release = true })).Body!["countId"]!.GetValue<string>();
         await w.Counts.SubmitBinAsync("BSP", id, "F01", "s1", false, [new CountLine { ItemId = "40115", Quantity = 7 }], "d1", new Actor("W", "Handheld d1"), default);
         await w.Call("POST", $"counts/{id}/accept-all");
@@ -280,7 +280,7 @@ public class PortalTests
     {
         var w = new World();
         await w.Push("BSP", "SAHMED", false, "S0104");
-        await w.Call("POST", "signin", new { userId = "SAHMED", pin = "1234" });
+        await w.Call("POST", "signin", new { userId = "SAHMED", pin = "pass1234" });
         Assert.Equal(403, (await w.Call("GET", "counts", company: "BSR")).Status);
         Assert.Equal(403, (await w.Call("POST", "counts", new { store = "S0117", type = "Hazard", bins = new[] { new { binId = "F01" } }, release = true })).Status);
         Assert.Equal(403, (await w.Call("GET", "admin/users")).Status);
@@ -305,7 +305,7 @@ public class PortalTests
     {
         var w = new World();
         await w.Push("BSP", "HOADMIN", true);
-        await w.Call("POST", "signin", new { userId = "HOADMIN", pin = "1234" });
+        await w.Call("POST", "signin", new { userId = "HOADMIN", pin = "pass1234" });
         var id = (await w.Call("POST", "counts", new { store = "S0104", type = "Hazard", description = "front", bins = Array.Empty<object>(), release = false })).Body!["countId"]!.GetValue<string>();
         var up = await w.Call("POST", $"counts/{id}/bins/upload", raw: "Bin,Location,Description\nF01,A-01,x\nF02,,\nbad bin,,\n");
         Assert.Equal(2, up.Body!["added"]!.GetValue<int>());
@@ -338,7 +338,7 @@ public class PortalTests
         var admin = (await w.Users.GetAsync("BSP", "HOADMIN", default))!;
         admin.CanPostJournals = true;   // the Users page's "Can post journals"
         await w.Users.SaveAsync(admin, default);
-        await w.Call("POST", "signin", new { userId = "HOADMIN", pin = "1234" });
+        await w.Call("POST", "signin", new { userId = "HOADMIN", pin = "pass1234" });
         Assert.True((await w.Call("GET", "me")).Body!["user"]!["companies"]!["BSP"]!["canPost"]!.GetValue<bool>());
         Assert.Equal(200, (await w.Call("POST", $"counts/{id}/post")).Status);
         Assert.Contains((await w.Call("GET", "log")).Body!["rows"]!.AsArray(), r => r!["what"]!.GetValue<string>().Contains("posted"));
@@ -352,13 +352,13 @@ public class PortalTests
         await w.Push("BSP", "HOADMIN", true);
         await w.Push("BSR", "RMOHAN", false, "R0201");
         for (var i = 0; i < 5; i++) await w.Users.SignInAsync("RMOHAN", "0000", default);
-        await w.Call("POST", "signin", new { userId = "HOADMIN", pin = "1234" });
+        await w.Call("POST", "signin", new { userId = "HOADMIN", pin = "pass1234" });
         Assert.Equal(403, (await w.Call("GET", "admin/users", company: "BSR")).Status);     // not HOADMIN's company
         await w.Push("BSR", "HOADMIN", true);
         var list = (await w.Call("GET", "admin/users", company: "BSR")).Body!.AsArray();
         Assert.NotNull(list.Single(u => u!["userId"]!.GetValue<string>() == "RMOHAN")!["lockedUntil"]);
         await w.Call("POST", "admin/users/RMOHAN/unlock", company: "BSR");
-        Assert.Equal("", (await w.Users.SignInAsync("RMOHAN", "1234", default)).ErrorCode);
+        Assert.Equal("", (await w.Users.SignInAsync("RMOHAN", "pass1234", default)).ErrorCode);
         // Count setup shows D365FO's Inventory hub parameters, read-only (2 Dec 2026).
         var setup = (await w.Call("GET", "admin/setup", company: "BSR")).Body!;
         Assert.Equal(["Hazard", "WallToWall", "Cycle"], setup["countJournals"]!.AsArray().Select(r => r!["countType"]!.GetValue<string>()));
@@ -375,7 +375,7 @@ public class PortalTests
         var u = (await w.Users.GetAsync("BSR", "SAHMED", default))!;
         u.CountSupervisor = false;
         await w.Users.SaveAsync(u, default);
-        await w.Call("POST", "signin", new { userId = "SAHMED", pin = "1234" });
+        await w.Call("POST", "signin", new { userId = "SAHMED", pin = "pass1234" });
         Assert.Equal(200, (await w.Call("GET", "counts")).Status);
         Assert.False((await w.Call("GET", "me")).Body!["user"]!["companies"]!.AsObject().ContainsKey("BSR"));
     }

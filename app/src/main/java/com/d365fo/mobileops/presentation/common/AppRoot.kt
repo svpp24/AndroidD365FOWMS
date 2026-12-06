@@ -166,6 +166,11 @@ fun AppRoot(
             offline = !syncStatus.value.fullyOnline,
         )
 
+        // A PIN, a password short of the rule, or an admin's reset (user, 6 Dec 2026: passwords replace PINs):
+        // a new password before anything else.
+        session is SessionState.Ready && worker?.mustChangePassword == true ->
+            com.d365fo.mobileops.presentation.auth.SetPasswordScreen(onSignOut = workerSessionViewModel::signOut)
+
         // Several warehouses in D365FO and none is the default: ask once, before Home.
         session is SessionState.Ready && worker?.selected == null && (worker?.warehouses?.size ?: 0) > 1 ->
             PickWarehouseScreen(

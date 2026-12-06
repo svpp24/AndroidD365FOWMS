@@ -242,7 +242,7 @@ class WorkerSessionRepository @Inject constructor(
         val name = userName.trim()
         if (name.isEmpty() || password.isEmpty()) {
             return@withContext NetworkResult.Error(
-                AppFailure.Validation("Enter your user name and PIN"),
+                AppFailure.Validation("Enter your user name and password"),
             )
         }
 
@@ -300,7 +300,7 @@ class WorkerSessionRepository @Inject constructor(
                         AppFailure.BusinessRule(
                             when (body.errorCode) {
                                 "INVALID_CREDENTIALS" ->
-                                    "That user name and PIN do not match"
+                                    "That user name and password do not match"
                                 "INACTIVE" -> "This account has been deactivated"
                                 "LOCKED_OUT" -> body.message
                                     ?: "Too many failed attempts. Try again shortly."
@@ -504,12 +504,12 @@ class WorkerSessionRepository @Inject constructor(
             )
             is OfflineSignInResult.WrongPassword -> NetworkResult.Error(
                 AppFailure.Validation(
-                    "Wrong user name or PIN. ${offline.attemptsRemaining} " +
+                    "Wrong user name or password. ${offline.attemptsRemaining} " +
                         (if (offline.attemptsRemaining == 1) "try" else "tries") + " left.",
                 ),
             )
             OfflineSignInResult.Cleared -> NetworkResult.Error(
-                AppFailure.Offline("Too many wrong PINs - sign in online."),
+                AppFailure.Offline("Too many wrong passwords - sign in online."),
             )
             OfflineSignInResult.ClockBehind -> NetworkResult.Error(
                 AppFailure.Offline("$noConnection - check the device clock."),

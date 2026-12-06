@@ -189,7 +189,8 @@ public sealed class AppUserServices(UserDirectory users, DeviceRegistry registry
         response["IsCycleCountSupervisor"] = false; // the flag is gone (2 Dec 2026); old apps read false
         response["MaxOverPercent"] = user.MaxOverPercent;
         response["MaxOverQty"] = user.MaxOverQty;
-        response["MustChangePassword"] = user.MustChangePassword;
+        // A PIN, or a password short of the rule (6 Dec 2026): the app asks for a new password after this sign-in.
+        response["MustChangePassword"] = user.MustChangePassword || UserDirectory.PasswordProblem(password).Length > 0;
         var warehouses = await WarehousesAsync(user, ct);
         response["Warehouses"] = warehouses;
         response["ModulePermissions"] = new JsonArray(user.Modules.Select(m => (JsonNode)new JsonObject { ["Module"] = m.Module, ["IsAllowed"] = m.Allowed }).ToArray());
@@ -237,7 +238,7 @@ public sealed class AppUserServices(UserDirectory users, DeviceRegistry registry
         var next = r.Raw["NewPassword"]?.ToString() ?? "";
         if (r.Company.Length == 0 || r.S("UserName").Length == 0 || current.Length == 0 || next.Length == 0)
             return Fail(response, "INVALID_REQUEST", "");
-        var problem = UserDirectory.PinProblem(next);
+        var problem = UserDirectory.PasswordProblem(next);
         if (problem.Length > 0) return Fail(response, "POLICY", problem);
         var user = await users.GetAsync(r.Company, r.S("UserName"), ct);
         if (user is null || !user.Active || !UserDirectory.Verify(current, user))

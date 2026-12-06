@@ -48,7 +48,7 @@ public class HubTests
             return s.Body["session"]!.GetValue<string>();
         }
 
-        public async Task User(string id, string pin = "1234", bool active = true, bool supervisor = false, string[]? wh = null, string company = "BSP",
+        public async Task User(string id, string pin = "pass1234", bool active = true, bool supervisor = false, string[]? wh = null, string company = "BSP",
             bool admin = false, string menu = "")
         {
             var u = new HubUser
@@ -89,7 +89,7 @@ public class HubTests
 
         public async Task SignInPortal(string id)
         {
-            var r = await Portal_("POST", "signin", new { userId = id, pin = "1234" });
+            var r = await Portal_("POST", "signin", new { userId = id, pin = "pass1234" });
             Assert.Equal(200, r.Status);
         }
     }
@@ -181,10 +181,11 @@ public class HubTests
         var s = await w.Device("dev-1");
         await w.User("002");
         w.Hub.D365.Licence = w.Hub.D365.Licence with { ExpiresUtc = w.Hub.Now.AddDays(10) };
-        var (status, ok) = await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "002", Password = "1234", DeviceId = "ignored", AppVersionName = "1.6.0" });
+        var (status, ok) = await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "002", Password = "pass1234", DeviceId = "ignored", AppVersionName = "1.6.0" });
         Assert.Equal(200, status);
         Assert.True(ok["Success"]!.GetValue<bool>(), ok.ToJsonString());
         Assert.Equal("002 name", ok["DisplayName"]!.ToString());
+        Assert.False(ok["MustChangePassword"]!.GetValue<bool>());
         Assert.Contains("10 day(s)", ok["LicenseWarning"]!.ToString());
         var whs = ok["Warehouses"]!.AsArray();
         Assert.Equal(["S0104", "S0117"], whs.Select(x => x!["WarehouseId"]!.ToString()).ToArray());
@@ -192,27 +193,31 @@ public class HubTests
         Assert.False(ok["ModulePermissions"]![0]!["IsAllowed"]!.GetValue<bool>());
         var dev = (await w.Hub.Registry.GetAsync("dev-1", default))!;
         Assert.Equal(("002", "S0117", "1.6.0"), (dev.LastUser, dev.LastWarehouse, dev.AppVersion)); // the session's device, not the body's
+        // A PIN (6 Dec 2026: passwords replace PINs) still signs in, and the app is told to ask for a password.
+        await w.User("009", pin: "1234");
+        var pinUser = (await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "009", Password = "1234", DeviceId = "ignored", AppVersionName = "1.6.0" })).Body;
+        Assert.True(pinUser["Success"]!.GetValue<bool>() && pinUser["MustChangePassword"]!.GetValue<bool>(), pinUser.ToJsonString());
 
         Assert.Equal("INVALID_REQUEST", Code((await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "002" })).Body));
         Assert.Equal("INVALID_CREDENTIALS", Code((await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "nobody", Password = "1" })).Body));
         for (var i = 0; i < 5; i++)
             Assert.Equal("INVALID_CREDENTIALS", Code((await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "002", Password = "9" })).Body));
-        var locked = (await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "002", Password = "1234" })).Body;
+        var locked = (await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "002", Password = "pass1234" })).Body;
         Assert.Equal("LOCKED_OUT", Code(locked));
         w.Hub.Now = w.Hub.Now.AddMinutes(16);
-        Assert.True((await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "002", Password = "1234" })).Body["Success"]!.GetValue<bool>());
+        Assert.True((await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "002", Password = "pass1234" })).Body["Success"]!.GetValue<bool>());
 
         await w.User("003", active: false);
-        Assert.Equal("INACTIVE", Code((await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "003", Password = "1234" })).Body));
+        Assert.Equal("INACTIVE", Code((await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "003", Password = "pass1234" })).Body));
         await w.User("004", wh: []);
-        Assert.Equal("NO_WAREHOUSE", Code((await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "004", Password = "1234" })).Body));
+        Assert.Equal("NO_WAREHOUSE", Code((await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "004", Password = "pass1234" })).Body));
         // Handhelds only for users given Allow device login (user, 2 Dec 2026).
         await w.User("005");
         await Tweak(w, "005", u => u.AllowDeviceLogin = false);
-        Assert.Equal("NO_DEVICE_LOGIN", Code((await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "005", Password = "1234" })).Body));
+        Assert.Equal("NO_DEVICE_LOGIN", Code((await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "005", Password = "pass1234" })).Body));
         w.Hub.D365.Licence = w.Hub.D365.Licence with { Valid = false, ErrorCode = "NO_LICENSE", Message = "none" };
         w.Hub.Now = w.Hub.Now.AddMinutes(1); // past the gateway's 30-second device cache
-        var refused = await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "002", Password = "1234" });
+        var refused = await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "002", Password = "pass1234" });
         Assert.Equal((403, "NO_LICENSE"), (refused.Status, Code(refused.Body))); // the gateway stops an unlicensed device first
     }
 
@@ -223,12 +228,12 @@ public class HubTests
         var s = await w.Device("dev-1");
         await w.User("002", supervisor: true, menu: "STORE");
         await w.User("005");
-        Assert.Equal("POLICY", Code((await w.Call(s, "HSMobileOpsUserSvc/changePassword", new { DataAreaId = "bsp", UserName = "002", CurrentPassword = "1234", NewPassword = "12a4" })).Body));
-        Assert.Equal("INVALID_CREDENTIALS", Code((await w.Call(s, "HSMobileOpsUserSvc/changePassword", new { DataAreaId = "bsp", UserName = "002", CurrentPassword = "1", NewPassword = "5678" })).Body));
-        Assert.True((await w.Call(s, "HSMobileOpsUserSvc/changePassword", new { DataAreaId = "bsp", UserName = "002", CurrentPassword = "1234", NewPassword = "5678" })).Body["Success"]!.GetValue<bool>());
+        Assert.Equal("POLICY", Code((await w.Call(s, "HSMobileOpsUserSvc/changePassword", new { DataAreaId = "bsp", UserName = "002", CurrentPassword = "pass1234", NewPassword = "12a4" })).Body));
+        Assert.Equal("INVALID_CREDENTIALS", Code((await w.Call(s, "HSMobileOpsUserSvc/changePassword", new { DataAreaId = "bsp", UserName = "002", CurrentPassword = "1", NewPassword = "pass5678" })).Body));
+        Assert.True((await w.Call(s, "HSMobileOpsUserSvc/changePassword", new { DataAreaId = "bsp", UserName = "002", CurrentPassword = "pass1234", NewPassword = "pass5678" })).Body["Success"]!.GetValue<bool>());
         var u = (await w.Users.GetAsync("BSP", "002", default))!;
         Assert.Equal(UserDirectory.DefaultIterations, u.HashIterations);
-        Assert.True(UserDirectory.Verify("5678", u));
+        Assert.True(UserDirectory.Verify("pass5678", u));
 
         var dir = (await w.Call(s, "HSMobileOpsUserSvc/getWorkerDirectory", new { DataAreaId = "bsp", ActingUserName = "002" })).Body;
         Assert.Equal(2, dir["Workers"]!.AsArray().Count);
@@ -585,23 +590,23 @@ public class HubTests
         Assert.Equal("PIN_REQUIRED", (await w.Portal_("POST", "admin/users", new { userId = "010", name = "New" })).Body!["errorCode"]!.ToString());
         var made = await w.Portal_("POST", "admin/users", new
         {
-            userId = "010", name = "New", active = true, supervisor = true, pin = "4321", menuId = "",
+            userId = "010", name = "New", active = true, supervisor = true, pin = "pass4321", menuId = "",
             warehouses = new object[] { new { id = "s0104", @default = false }, new { id = "S0117", @default = true } },
         });
         Assert.Equal(200, made.Status);
         var u = (await w.Users.GetAsync("BSP", "010", default))!;
-        Assert.Equal((true, "S0117", "SITE1", true), (u.MustChangePassword, u.DefaultWarehouse, u.Sites["S0104"], UserDirectory.Verify("4321", u)));
+        Assert.Equal((true, "S0117", "SITE1", true), (u.MustChangePassword, u.DefaultWarehouse, u.Sites["S0104"], UserDirectory.Verify("pass4321", u)));
         Assert.Equal("NO_MENU", (await w.Portal_("POST", "admin/users", new { userId = "010", menuId = "NOPE" })).Body!["errorCode"]!.ToString());
         // A worker has one user ID: 010 takes worker W-7, so 011 can't, and 010 saving again with it is fine.
         Assert.Equal(200, (await w.Portal_("POST", "admin/users", new { userId = "010", personnelNumber = "W-7" })).Status);
-        var taken = await w.Portal_("POST", "admin/users", new { userId = "011", name = "Other", pin = "4321", personnelNumber = "w-7" });
+        var taken = await w.Portal_("POST", "admin/users", new { userId = "011", name = "Other", pin = "pass4321", personnelNumber = "w-7" });
         Assert.Equal(("WORKER_TAKEN", 409), (taken.Body!["errorCode"]!.ToString(), taken.Status));
         Assert.Null(await w.Users.GetAsync("BSP", "011", default));
         Assert.Equal(200, (await w.Portal_("POST", "admin/users", new { userId = "010", personnelNumber = "W-7", name = "New" })).Status);
         await w.Portal_("POST", "admin/users", new { userId = "010", name = "Renamed" });
         Assert.Equal(("Renamed", true), ((await w.Users.GetAsync("BSP", "010", default))!.Name, (await w.Users.GetAsync("BSP", "010", default))!.IsSupervisor));
         Assert.Equal("POLICY", (await w.Portal_("POST", "admin/users/010/pin", new { pin = "ab" })).Body!["errorCode"]!.ToString());
-        Assert.Equal(200, (await w.Portal_("POST", "admin/users/010/pin", new { pin = "9999", mustChange = false })).Status);
+        Assert.Equal(200, (await w.Portal_("POST", "admin/users/010/pin", new { pin = "pass9999", mustChange = false })).Status);
         Assert.False((await w.Users.GetAsync("BSP", "010", default))!.MustChangePassword);
         var list = (await w.Portal_("GET", "admin/users")).Body!.AsArray();
         var row = list.Single(x => x!["userId"]!.ToString() == "010")!;

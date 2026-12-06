@@ -57,14 +57,14 @@ public class TableCountStoreTests
         const string salt = "AAECAwQFBgcICQoLDA0ODw==";
         await dir.SaveAsync(new HsMobileOps.TokenFunction.Users.HubUser
         {
-            Company = co, UserId = id, Name = "Test", PasswordHash = HsMobileOps.TokenFunction.Users.UserDirectory.Hash("1234", salt, 1000),
+            Company = co, UserId = id, Name = "Test", PasswordHash = HsMobileOps.TokenFunction.Users.UserDirectory.Hash("pass1234", salt, 1000),
             PasswordSalt = salt, HashIterations = 1000, Active = true, CountSupervisor = true, Warehouses = ["S0104"],
         }, default);
-        Assert.Equal("", (await dir.SignInAsync(id, "1234", default)).ErrorCode);
+        Assert.Equal("", (await dir.SignInAsync(id, "pass1234", default)).ErrorCode);
         for (var i = 0; i < 5; i++) await dir.SignInAsync(id, "0000", default);
-        Assert.Equal("LOCKED_OUT", (await dir.SignInAsync(id, "1234", default)).ErrorCode);
+        Assert.Equal("LOCKED_OUT", (await dir.SignInAsync(id, "pass1234", default)).ErrorCode);
         await dir.UnlockAsync(id, default);
-        Assert.Equal("", (await dir.SignInAsync(id, "1234", default)).ErrorCode);
+        Assert.Equal("", (await dir.SignInAsync(id, "pass1234", default)).ErrorCode);
         Assert.Single(await dir.ListAsync(co, default));
     }
 }

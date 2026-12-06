@@ -57,7 +57,7 @@ public class PerfTests
         const string salt = "AAECAwQFBgcICQoLDA0ODw==";
         await users.SaveAsync(new HubUser
         {
-            Company = "BSP", UserId = "SUP", Name = "SUP", PasswordHash = UserDirectory.Hash("1234", salt, 1000), PasswordSalt = salt, HashIterations = 1000,
+            Company = "BSP", UserId = "SUP", Name = "SUP", PasswordHash = UserDirectory.Hash("pass1234", salt, 1000), PasswordSalt = salt, HashIterations = 1000,
             Active = true, CountSupervisor = true, PortalAdmin = true, Warehouses = ["S0104"],
         }, default);
         string? cookie = null;
@@ -71,7 +71,7 @@ public class PerfTests
             var s = Encoding.UTF8.GetString(a.Body);
             return (a.Status, s.StartsWith('{') || s.StartsWith('[') ? JsonNode.Parse(s) : null, sw.ElapsedMilliseconds);
         }
-        await Call("POST", "signin", new { userId = "SUP", pin = "1234" });
+        await Call("POST", "signin", new { userId = "SUP", pin = "pass1234" });
         var binIds = Enumerable.Range(1, binCount).Select(i => $"B{i:0000}").ToArray();
         var created = await Call("POST", "counts", new { store = "S0104", type = "Hazard", bins = binIds.Select(b => new { binId = b }).ToArray(), release = true });
         var id = created.Body!["countId"]!.GetValue<string>();

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
 import { Chip, Filters, Icon, Loaded, Loading, LoadError, Modal, PageHead, Pager, Switch } from '../components.jsx'
 import { useLoad, useSettled } from '../hooks.js'
+import { PASSWORD_RULE, passwordProblem } from './SignIn.jsx'
 import { moduleLabel, when } from '../labels.js'
 
 const isLocked = (u) => !!u.locked || (u.lockedUntil && new Date(u.lockedUntil).getTime() > Date.now())
@@ -127,14 +128,14 @@ function UserPanel({ company, run, user, isNew, menus, stores, allUsers = [], on
   const storeName = (id) => (choices.data || []).find((s) => s.id.toUpperCase() === id.toUpperCase())?.name || ''
   const makeDefault = (id) => set('warehouses', u.warehouses.map((w) => ({ ...w, default: w.id === id })))
 
-  const pinOk = !isNew || (pin.pin && pin.pin === pin.again)
+  const pinOk = !isNew || (!passwordProblem(pin.pin) && pin.pin === pin.again)
   const ok = u.userId.trim() && u.name.trim() && pinOk && !takenNow
   const save = async () => {
     setBusy(true)
     const { locked: _l, lockedUntil: _lu, lastSignIn: _ls, ...rest } = u
     const body = { ...rest, userId: u.userId.trim(), name: u.name.trim(), personnelNumber: (u.personnelNumber || '').trim() }
     if (isNew) body.pin = pin.pin
-    const r = await run(() => api.saveUser(company, body), isNew ? `${body.userId} added. They change the PIN at first sign-in.` : `${body.userId} saved.`)
+    const r = await run(() => api.saveUser(company, body), isNew ? `${body.userId} added. They change the password at first sign-in.` : `${body.userId} saved.`)
     setBusy(false)
     if (r) onSaved(body.userId, body)
   }
@@ -148,7 +149,7 @@ function UserPanel({ company, run, user, isNew, menus, stores, allUsers = [], on
         <button className="btn sm icononly hdrend" onClick={onClose} aria-label="Close"><Icon name="x" size={18} /></button>
       </header>
       <div className="pad">
-        {/* User ID, same-as box, personnel number, name, PIN, PIN again, menu (user, 1 Dec 2026). */}
+        {/* User ID, same-as box, personnel number, name, password, password again, menu (user, 1 Dec 2026; password 6 Dec). */}
         <div className="form two">
           <label>User ID<input value={u.userId} onChange={(e) => set('userId', e.target.value)} disabled={!isNew || sameId} maxLength={20} /></label>
           {isNew ? <label className="cb"><input type="checkbox" checked={sameId} onChange={(e) => toggleSame(e.target.checked)} /><span>Same as personnel number</span></label> : <span />}
@@ -160,8 +161,8 @@ function UserPanel({ company, run, user, isNew, menus, stores, allUsers = [], on
           </div>
           <label>Name<input value={u.name} onChange={(e) => set('name', e.target.value)} maxLength={60} disabled={!!worker} title={worker ? 'From the worker in D365FO' : undefined} /></label>
           {isNew && <>
-            <label>PIN<input type="password" autoComplete="new-password" value={pin.pin} onChange={(e) => setPin({ ...pin, pin: e.target.value })} /></label>
-            <label>PIN again<input type="password" autoComplete="new-password" value={pin.again} onChange={(e) => setPin({ ...pin, again: e.target.value })} /></label>
+            <label>Password<input type="password" autoComplete="new-password" value={pin.pin} onChange={(e) => setPin({ ...pin, pin: e.target.value })} /></label>
+            <label>Password again<input type="password" autoComplete="new-password" value={pin.again} onChange={(e) => setPin({ ...pin, again: e.target.value })} /></label>
           </>}
           <label>Menu<select value={u.menuId || ''} onChange={(e) => set('menuId', e.target.value)}>
             <option value="">The default menu</option>
@@ -169,7 +170,8 @@ function UserPanel({ company, run, user, isNew, menus, stores, allUsers = [], on
             {u.menuId && !menus.some((m) => m.menuId === u.menuId) && <option value={u.menuId}>{u.menuId}</option>}
           </select></label>
         </div>
-        {isNew && pin.again && pin.pin !== pin.again && <div className="err">The two PINs are not the same.</div>}
+        {isNew && <p className="note">{pin.pin && passwordProblem(pin.pin) ? <span className="warn">{passwordProblem(pin.pin)}</span> : PASSWORD_RULE}</p>}
+        {isNew && pin.again && pin.pin !== pin.again && <div className="err">The two passwords are not the same.</div>}
 
         <div className="caption mt">Flags</div>
         <div className="flags">{FLAGS.map(([k, l, note]) => <Switch key={k} on={u[k]} label={l} note={note} onChange={(v) => set(k, v)} />)}</div>
@@ -199,12 +201,12 @@ function UserPanel({ company, run, user, isNew, menus, stores, allUsers = [], on
         <div className="acts mt2">
           <button className="btn p" onClick={save} disabled={busy || !ok}>{busy ? 'Saving…' : isNew ? 'Add user' : 'Save'}</button>
           {!isNew && <>
-            <button className="btn" onClick={() => setDialog('pin')} disabled={busy}><Icon name="lock" size={18} /> Set PIN</button>
+            <button className="btn" onClick={() => setDialog('pin')} disabled={busy}><Icon name="lock" size={18} /> Set password</button>
             <button className="btn" onClick={() => setDialog('modules')} disabled={busy}>Module access</button>
             {locked && <button className="btn" onClick={unlock} disabled={busy}>Unlock</button>}
           </>}
         </div>
-        {locked && user.lockedUntil && <p className="note">Locked until {when(user.lockedUntil)} after wrong PINs.</p>}
+        {locked && user.lockedUntil && <p className="note">Locked until {when(user.lockedUntil)} after wrong passwords.</p>}
       </div>
       {dialog === 'pin' && <PinDialog company={company} run={run} user={user} onClose={() => setDialog('')} />}
       {dialog === 'modules' && <ModulesDialog company={company} run={run} user={user} onClose={() => setDialog('')} />}
@@ -215,24 +217,25 @@ function UserPanel({ company, run, user, isNew, menus, stores, allUsers = [], on
 function PinDialog({ company, run, user, onClose }) {
   const [p, setP] = useState({ pin: '', again: '', mustChange: true })
   const [busy, setBusy] = useState(false)
-  const ok = p.pin && p.pin === p.again
+  const ok = !passwordProblem(p.pin) && p.pin === p.again
   const save = async () => {
     setBusy(true)
-    const r = await run(() => api.setPin(company, user.userId, p.pin, p.mustChange), `New PIN set for ${user.userId}.`)
+    const r = await run(() => api.setPin(company, user.userId, p.pin, p.mustChange), `New password set for ${user.userId}.`)
     setBusy(false)
     if (r) onClose()
   }
   return (
-    <Modal title={`Set PIN · ${user.userId}`} onClose={onClose} busy={busy} actions={<>
+    <Modal title={`Set password · ${user.userId}`} onClose={onClose} busy={busy} actions={<>
       <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
-      <button className="btn p" onClick={save} disabled={busy || !ok}>{busy ? 'Saving…' : 'Set PIN'}</button>
+      <button className="btn p" onClick={save} disabled={busy || !ok}>{busy ? 'Saving…' : 'Set password'}</button>
     </>}>
       <div className="form two">
-        <label>New PIN<input type="password" autoComplete="new-password" value={p.pin} onChange={(e) => setP({ ...p, pin: e.target.value })} autoFocus /></label>
-        <label>New PIN again<input type="password" autoComplete="new-password" value={p.again} onChange={(e) => setP({ ...p, again: e.target.value })} /></label>
+        <label>New password<input type="password" autoComplete="new-password" value={p.pin} onChange={(e) => setP({ ...p, pin: e.target.value })} autoFocus /></label>
+        <label>New password again<input type="password" autoComplete="new-password" value={p.again} onChange={(e) => setP({ ...p, again: e.target.value })} /></label>
       </div>
-      {p.again && p.pin !== p.again && <div className="err">The two PINs are not the same.</div>}
-      <div className="mt"><Switch on={p.mustChange} onChange={(v) => setP({ ...p, mustChange: v })} label="Must change the PIN at the next sign-in" /></div>
+      <p className="note">{p.pin && passwordProblem(p.pin) ? <span className="warn">{passwordProblem(p.pin)}</span> : PASSWORD_RULE}</p>
+      {p.again && p.pin !== p.again && <div className="err">The two passwords are not the same.</div>}
+      <div className="mt"><Switch on={p.mustChange} onChange={(v) => setP({ ...p, mustChange: v })} label="Must change the password at the next sign-in" /></div>
     </Modal>
   )
 }

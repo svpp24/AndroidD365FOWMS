@@ -144,7 +144,7 @@ public class CycleCountTests
         var users = new UserDirectory(new MemoryUserStore());
         await users.SaveAsync(new HubUser
         {
-            Company = "BSP", UserId = "SAHMED", Name = "Sara", PasswordHash = UserDirectory.Hash("1234", salt, 1000), PasswordSalt = salt, HashIterations = 1000,
+            Company = "BSP", UserId = "SAHMED", Name = "Sara", PasswordHash = UserDirectory.Hash("pass1234", salt, 1000), PasswordSalt = salt, HashIterations = 1000,
             Active = true, CountSupervisor = true, PortalAdmin = false, Warehouses = ["S0104"],
         }, default);
         var api = new PortalApi(users, svc, store, new SessionTokens(Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 7)).ToArray())), () => D365, catalog: catalog);
@@ -161,7 +161,7 @@ public class CycleCountTests
             return (a.Status, s.StartsWith('{') || s.StartsWith('[') ? JsonNode.Parse(s) : null);
         }
 
-        Assert.Equal(200, (await Call("POST", "signin", "{\"userId\":\"SAHMED\",\"pin\":\"1234\"}")).Status);
+        Assert.Equal(200, (await Call("POST", "signin", "{\"userId\":\"SAHMED\",\"pin\":\"pass1234\"}")).Status);
         var cats = await Call("GET", "item-categories?store=S0104");
         Assert.Equal(200, cats.Status);
         Assert.Contains(cats.Body!.AsArray(), c => c!["category"]!.GetValue<string>() == "Beauty > Skin care" && c["items"]!.GetValue<int>() == 2);
