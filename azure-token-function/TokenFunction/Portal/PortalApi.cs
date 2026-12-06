@@ -112,6 +112,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
     /// new feedback for everyone; failed postings, active devices, open setup codes and active users for admins.
     /// </summary>
     public static readonly TimeSpan BadgeWait = TimeSpan.FromSeconds(3);
+    /// <summary>The longest a portal page waits for D365FO before it says D365FO is not answering.</summary>
+    public static readonly TimeSpan D365Wait = TimeSpan.FromSeconds(8);
 
     private async Task<Dictionary<string, int?>> BadgesAsync(Ctx c, PortalRequest req, CancellationToken ct)
     {
@@ -157,25 +159,38 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 return await hub.LocationsAsync(Caller(c, req), req.Query.GetValueOrDefault("store") ?? "", ct);
             case "log" when m == "GET":
             {
-                // One read of the company's log and one page of it (user, 5 Dec 2026: "check the log screen loading time and
-                // paging"): before, every count with its bins was read, then each count's log one by one, and only 200 lines shown.
-                var allowed = (await store.ListCountsAsync(c.Company, null, ct)).Where(h => MayUse(c, h.Store))
-                    .Select(h => h.CountId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                // A page of the company's log, newest first (user, 5 Dec 2026). From the company log index a page at a time
+                // (performance test 6 Dec 2026: reading every line for each page took over 90 s at 2 million lines).
+                // ?after: where the page starts (the last page's next); ?q: search; ?store; ?size.
                 var shop = (req.Query.GetValueOrDefault("store") ?? "").Trim();
                 var find = (req.Query.GetValueOrDefault("q") ?? "").Trim();
-                var rows = (await store.GetCompanyLogAsync(c.Company, ct))
-                    .Where(r => allowed.Contains(r.CountId)
-                        && (shop.Length == 0 || r.CountId.StartsWith(shop + "-C-", StringComparison.OrdinalIgnoreCase))
-                        && (find.Length == 0 || $"{r.CountId} {r.Entry.Who} {r.Entry.Where} {r.Entry.What}".Contains(find, StringComparison.OrdinalIgnoreCase)))
-                    .OrderByDescending(r => r.Entry.At).ToList();
+                var after = (req.Query.GetValueOrDefault("after") ?? "").Trim();
                 var size = JournalLines.ClampSize(int.TryParse(req.Query.GetValueOrDefault("size"), out var z) ? z : null, await counts.PageSizeAsync(c.Company, ct));
-                var pages = Math.Max(1, (rows.Count + size - 1) / size);
-                var page = Math.Clamp(int.TryParse(req.Query.GetValueOrDefault("page"), out var pg) ? pg : 1, 1, pages);
+                bool Keep(string countId, LogEntry e) => MayUse(c, CountService.StoreOf(countId))
+                    && (find.Length == 0 || $"{countId} {e.Who} {e.Where} {e.What}".Contains(find, StringComparison.OrdinalIgnoreCase));
+                if (!after.StartsWith("o:", StringComparison.Ordinal))
+                {
+                    var pg = await store.CompanyLogPageAsync(c.Company, shop.Length == 0 ? null : shop, after, size, Keep, TimeSpan.FromSeconds(8), ct);
+                    if (pg.Ready)
+                        return Ok(new
+                        {
+                            rows = pg.Rows.Select(r => new { countId = r.CountId, at = r.Entry.At, who = r.Entry.Who, where = r.Entry.Where, what = r.Entry.What }).ToList(),
+                            next = pg.Next, size,
+                            // A search that ran out of time before filling the page: how far back it looked.
+                            searchedTo = find.Length > 0 && pg.Next.Length > 0 && pg.Rows.Count < size ? pg.ScannedTo : null,
+                        });
+                }
+                // Until the index has the older lines: every line, a page of it ("o:" + where the page starts).
+                var allowed = (await store.ListCountsAsync(c.Company, null, ct)).Where(h => MayUse(c, h.Store))
+                    .Select(h => h.CountId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var rows = (await store.GetCompanyLogAsync(c.Company, ct))
+                    .Where(r => allowed.Contains(r.CountId) && (shop.Length == 0 || r.CountId.StartsWith(shop + "-C-", StringComparison.OrdinalIgnoreCase)) && Keep(r.CountId, r.Entry))
+                    .OrderByDescending(r => r.Entry.At).ToList();
+                var from = after.StartsWith("o:", StringComparison.Ordinal) && int.TryParse(after[2..], out var o) ? Math.Max(0, o) : 0;
                 return Ok(new
                 {
-                    rows = rows.Skip((page - 1) * size).Take(size)
-                        .Select(r => new { countId = r.CountId, at = r.Entry.At, who = r.Entry.Who, where = r.Entry.Where, what = r.Entry.What }).ToList(),
-                    total = rows.Count, page, size, pages,
+                    rows = rows.Skip(from).Take(size).Select(r => new { countId = r.CountId, at = r.Entry.At, who = r.Entry.Who, where = r.Entry.Where, what = r.Entry.What }).ToList(),
+                    next = from + size < rows.Count ? $"o:{from + size}" : "", size, searchedTo = (DateTimeOffset?)null,
                 });
             }
             case "admin":
@@ -290,7 +305,9 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 {
                     // Names of the items counted in any bin (bin page, Items by location; user, 3 Dec 2026). Empty when the item copy has none.
                     var ids = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
-                    await CountService.Each(view.Bins.SelectMany(b => b.Versions.Where(v => !v.Empty).Select(v => (b.BinId, v.Number))), async (k, t) =>
+                    // ?bin: that bin's items only (performance test 6 Dec 2026: the bin page read all 500,000 lines of a big count for its names).
+                    var oneBin = req.Query.GetValueOrDefault("bin") is { Length: > 0 } wanted ? wanted.ToUpperInvariant() : null;
+                    await CountService.Each(view.Bins.Where(b => oneBin is null || b.BinId == oneBin).SelectMany(b => b.Versions.Where(v => !v.Empty).Select(v => (b.BinId, v.Number))), async (k, t) =>
                     {
                         foreach (var l in await store.GetLinesAsync(c.Company, countId, k.BinId, k.Number, t)) ids.TryAdd(l.ItemId, 0);
                     }, ct);
@@ -300,7 +317,25 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                         .ToDictionary(g => g.Key, g => g.First().Name ?? ""));
                 }
                 case "log":
-                    return Ok((await store.GetLogAsync(c.Company, countId, ct)).OrderByDescending(e => e.At).Select(e => new { at = e.At, who = e.Who, where = e.Where, what = e.What }).ToList());
+                {
+                    // ?page: one page, newest first (performance test 6 Dec 2026: a big count's 20,000 lines were 2.5 MB each
+                    // refresh); ?q search; ?bin: the lines that name the bin. Without page: every line, as before.
+                    var all = (await store.GetLogAsync(c.Company, countId, ct)).OrderByDescending(e => e.At).AsEnumerable();
+                    if (req.Query.GetValueOrDefault("bin") is { Length: > 0 } bin)
+                    {
+                        var named = new System.Text.RegularExpressions.Regex($"(^|[^A-Z0-9._-]){System.Text.RegularExpressions.Regex.Escape(bin)}([^A-Z0-9._-]|$)");
+                        all = all.Where(e => named.IsMatch(e.What ?? ""));
+                    }
+                    if (req.Query.GetValueOrDefault("q") is { Length: > 0 } find)
+                        all = all.Where(e => $"{e.Who} {e.Where} {e.What}".Contains(find.Trim(), StringComparison.OrdinalIgnoreCase));
+                    var lines = all.Select(e => new { at = e.At, who = e.Who, where = e.Where, what = e.What });
+                    if (req.Query.GetValueOrDefault("page") is not { } pageText) return Ok(lines.ToList());
+                    var list = lines.ToList();
+                    var size = JournalLines.ClampSize(int.TryParse(req.Query.GetValueOrDefault("size"), out var sz) ? sz : null, await counts.PageSizeAsync(c.Company, ct));
+                    var pages = Math.Max(1, (list.Count + size - 1) / size);
+                    var page = Math.Clamp(int.TryParse(pageText, out var pg) ? pg : 1, 1, pages);
+                    return Ok(new { rows = list.Skip((page - 1) * size).Take(size).ToList(), total = list.Count, page, size, pages });
+                }
                 case "overlaps":
                     return Ok((await counts.OverlapsAsync(c.Company, countId, ct)).Overlaps);
                 case "journal-lines":
@@ -447,9 +482,11 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             case "users" when m == "GET" && p.Length == 2:
             {
                 var list = new List<object>();
+                // Every sign-in state in one read (performance test 6 Dec 2026: one read per user, 5,000 users took 51 s).
+                var states = await users.AllStatesAsync(ct);
                 foreach (var u in (await users.ListAsync(c.Company, ct)).OrderBy(u => u.UserId))
                 {
-                    var s = await users.StateAsync(u.UserId, ct);
+                    var s = states.GetValueOrDefault(u.UserId.Trim()) ?? new SignInState();
                     list.Add(new
                     {
                         userId = u.UserId, name = u.Name, active = u.Active, countSupervisor = u.CountSupervisor, portalAdmin = u.PortalAdmin,
@@ -569,7 +606,14 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             }
             case "setup" when m == "GET":
             {
-                var rows = await counts.ParametersAsync(defaultResource(), c.Company, ct, fresh: req.Query.GetValueOrDefault("fresh") == "1");
+                // At most D365Wait (performance test 6 Dec 2026: a slow D365FO held the page 60 s, then 503). The read goes on and fills the cache.
+                var read = counts.ParametersAsync(defaultResource(), c.Company, CancellationToken.None, fresh: req.Query.GetValueOrDefault("fresh") == "1");
+                if (await Task.WhenAny(read, Task.Delay(D365Wait, ct)) != read)
+                {
+                    _ = read.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+                    return Fail(503, "D365_UNAVAILABLE", "D365FO is not answering right now, so its Inventory hub parameters could not be read. Try again in a minute.");
+                }
+                var rows = await read;
                 if (rows is null) return Fail(503, "D365_UNAVAILABLE", "D365FO's Inventory hub parameters could not be read. Try again.");
                 return Ok(new
                 {
@@ -716,6 +760,19 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         var key = $"{company}|{countId}";
         var sig = string.Join(",", view.Bins.Select(b => b.BinId + ":" + b.ETag + ":" + b.AcceptedVersion));
         if (!fresh && RowCache.TryGetValue(key, out var hit) && hit.Sig == sig && DateTimeOffset.UtcNow - hit.At < RowCacheFor) return hit.Rows;
+        // One build per count at a time: requests arriving together wait for it instead of each reading every bin's lines.
+        var gate = BuildGates.GetOrAdd("J|" + key, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (!fresh && RowCache.TryGetValue(key, out hit) && hit.Sig == sig && DateTimeOffset.UtcNow - hit.At < RowCacheFor) return hit.Rows;
+            return await BuildJournalRowsAsync(company, countId, view, key, sig, ct);
+        }
+        finally { gate.Release(); }
+    }
+
+    private async Task<List<JournalLineRow>> BuildJournalRowsAsync(string company, string countId, CountView view, string key, string sig, CancellationToken ct)
+    {
         var (_, totals) = await counts.JournalTotalsAsync(company, countId, ct);
         var rows = totals.Select(t =>
         {
@@ -729,6 +786,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 .Select(z => new JournalLineRow(z.Key.ItemId, "", "", "", "", "", "", z.Key.WMSLocationId, 0m, null, null, [], true)));
         rows = rows.OrderBy(x => x.ItemId, StringComparer.Ordinal).ThenBy(x => x.WMSLocationId, StringComparer.Ordinal).ToList();
         RowCache[key] = (sig, DateTimeOffset.UtcNow, rows);
+        Trim(RowCache, r => r.Count);
         return rows;
     }
 
@@ -740,6 +798,18 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         var key = $"{company}|{countId}";
         var sig = string.Join(",", view.Bins.Select(b => b.BinId + ":" + b.ETag));
         if (!fresh && LocCache.TryGetValue(key, out var hit) && hit.Sig == sig && DateTimeOffset.UtcNow - hit.At < RowCacheFor) return hit.Rows;
+        var gate = BuildGates.GetOrAdd("L|" + key, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (!fresh && LocCache.TryGetValue(key, out hit) && hit.Sig == sig && DateTimeOffset.UtcNow - hit.At < RowCacheFor) return hit.Rows;
+            return await BuildLocationRowsAsync(company, countId, view, key, sig, ct);
+        }
+        finally { gate.Release(); }
+    }
+
+    private async Task<List<LocationItemRow>> BuildLocationRowsAsync(string company, string countId, CountView view, string key, string sig, CancellationToken ct)
+    {
         var live = LocationItems.LiveBins(view.Bins);
         var want = live.Where(b => b.Latest is { Empty: false }).ToList();
         var got = new System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<CountLine>>();
@@ -753,11 +823,27 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         }
         var rows = LocationItems.Build(want.Select(b => (b, got[b.BinId])), names);
         LocCache[key] = (sig, DateTimeOffset.UtcNow, rows);
+        Trim(LocCache, r => r.Count);
         return rows;
     }
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Sig, DateTimeOffset At, List<LocationItemRow> Rows)> LocCache = new();
-    private static readonly TimeSpan RowCacheFor = TimeSpan.FromMinutes(1);
+    // Kept while no bin changes (the signature holds every bin's ETag), at most 30 minutes (performance test 6 Dec 2026:
+    // a 500,000-line count took 10-25 s for every page once the 1-minute copy ran out).
+    private static readonly TimeSpan RowCacheFor = TimeSpan.FromMinutes(30);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> BuildGates = new();
+    /// <summary>Rows kept per cache, all counts together: the oldest counts go first past it (an instance has 2 GB).</summary>
+    public const int CacheRows = 1_500_000;
+
+    private static void Trim<T>(System.Collections.Concurrent.ConcurrentDictionary<string, (string Sig, DateTimeOffset At, List<T> Rows)> cache, Func<List<T>, int> size)
+    {
+        var total = cache.Values.Sum(v => size(v.Rows));
+        foreach (var old in cache.OrderBy(k => k.Value.At).ToList())
+        {
+            if (total <= CacheRows || cache.Count <= 1) break;
+            if (cache.TryRemove(old.Key, out var gone)) total -= size(gone.Rows);
+        }
+    }
 
     private static PortalAnswer Ok(object payload) =>
         new(200, new Dictionary<string, string> { ["Content-Type"] = "application/json" }, JsonSerializer.SerializeToUtf8Bytes(payload, Json));

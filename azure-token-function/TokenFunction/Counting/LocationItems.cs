@@ -78,28 +78,56 @@ public static class LocationItems
         string? sort, int dir, int page, int size, int defaultSize)
     {
         var f = Filters.Contains(filter) ? filter! : "all";
-        var shown = rows.Where(r => Passes(r, f) && Matches(r, q) && (loc is null || string.Equals(r.Loc, loc, StringComparison.OrdinalIgnoreCase)));
-        var sorted = Sort(shown, sort, dir < 0 ? -1 : 1).ToList();
+        var memo = Memos.GetValue(rows, _ => new Memo());
+        // Sorted once per order and kept with the rows; filtering a sorted list keeps its order (performance test
+        // 6 Dec 2026: sorting and summing 500,000 rows for every page took 4-5 s).
+        List<LocationItemRow> ordered;
+        var d = dir < 0 ? -1 : 1;
+        lock (memo)
+            if (!memo.Sorted.TryGetValue((sort ?? "", d), out ordered!))
+                memo.Sorted[(sort ?? "", d)] = ordered = Sort(rows, sort, d).ToList();
+        var sorted = ordered.Where(r => Passes(r, f) && Matches(r, q) && (loc is null || string.Equals(r.Loc, loc, StringComparison.OrdinalIgnoreCase))).ToList();
         var pages = Math.Max(1, (sorted.Count + size - 1) / size);
         var at = Math.Clamp(page, 1, pages);
-        var noLoc = bins.Where(b => b.Latest is { Empty: false } && BinLocation(b).Length == 0).Select(b => b.BinId).ToList();
+        lock (memo)
+        {
+            // Once per rows: the portal builds new rows whenever a bin changes, so the bins are the same for them.
+            if (memo.Summaries is null)
+            {
+                memo.Summaries = Summaries(rows, bins);
+                memo.Counts = Filters.ToDictionary(x => x, x => rows.Count(r => Passes(r, x)));
+                memo.Totals = new LocationItemsTotals(rows.Select(r => r.ItemId.ToUpperInvariant()).Distinct().Count(), rows.Sum(r => r.Qty),
+                    rows.Sum(r => r.OnHand ?? 0), rows.Sum(r => r.Vv ?? 0));
+                var noLoc = bins.Where(b => b.Latest is { Empty: false } && BinLocation(b).Length == 0).Select(b => b.BinId).ToList();
+                memo.NoLoc = noLoc.Count > 0 && rows.Any(r => r.Loc.Length == 0) ? noLoc : [];
+            }
+        }
         return new LocationItemsPage(sorted.Skip((at - 1) * size).Take(size).ToList(), sorted.Count, at, size, pages, defaultSize,
-            Summaries(rows, bins), Filters.ToDictionary(x => x, x => rows.Count(r => Passes(r, x))),
-            new LocationItemsTotals(rows.Select(r => r.ItemId.ToUpperInvariant()).Distinct().Count(), rows.Sum(r => r.Qty),
-                rows.Sum(r => r.OnHand ?? 0), rows.Sum(r => r.Vv ?? 0)),
-            noLoc.Count > 0 && rows.Any(r => r.Loc.Length == 0) ? noLoc : []);
+            memo.Summaries!, memo.Counts!, memo.Totals!, memo.NoLoc!);
     }
+
+    private sealed class Memo
+    {
+        public readonly Dictionary<(string, int), List<LocationItemRow>> Sorted = [];
+        public List<LocationSummary>? Summaries;
+        public Dictionary<string, int>? Counts;
+        public LocationItemsTotals? Totals;
+        public List<string>? NoLoc;
+    }
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<LocationItemRow>, Memo> Memos = new();
 
     /// <summary>Every location with counted items or bins, in natural order; "" (no location) last.</summary>
     public static List<LocationSummary> Summaries(IReadOnlyList<LocationItemRow> rows, IReadOnlyList<CountBin> bins)
     {
+        // Grouped once (was every row for every location).
+        var rowsAt = rows.GroupBy(r => r.Loc.ToUpperInvariant()).ToDictionary(g => g.Key, g => g.ToList());
+        var binsAt = bins.GroupBy(b => BinLocation(b).ToUpperInvariant()).ToDictionary(g => g.Key, g => g.ToList());
         var locs = rows.Select(r => r.Loc).Concat(bins.Select(BinLocation)).GroupBy(l => l.ToUpperInvariant()).Select(g => g.First())
             .OrderBy(l => l.Length == 0).ThenBy(l => l, Natural).ToList();
         return locs.Select(l =>
         {
-            var at = rows.Where(r => string.Equals(r.Loc, l, StringComparison.OrdinalIgnoreCase)).ToList();
-            var bs = bins.Where(b => string.Equals(BinLocation(b), l, StringComparison.OrdinalIgnoreCase))
-                .Select(b => new LocationBin(b.BinId, b.Versions.Count - 1)).ToList();
+            var at = rowsAt.GetValueOrDefault(l.ToUpperInvariant()) ?? [];
+            var bs = (binsAt.GetValueOrDefault(l.ToUpperInvariant()) ?? []).Select(b => new LocationBin(b.BinId, b.Versions.Count - 1)).ToList();
             return new LocationSummary(l, at.Count, bs, at.Count > 0 ? at.Sum(r => r.OnHand ?? 0) : null, at.Count > 0 ? at.Sum(r => r.Qty) : null,
                 at.Count > 0 ? at.Sum(r => r.Vq ?? 0) : null, at.Count > 0 ? at.Sum(r => r.Vv ?? 0) : null);
         }).Where(s => s.Loc.Length > 0 || s.Items > 0).ToList();

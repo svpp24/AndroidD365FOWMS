@@ -61,8 +61,10 @@ export const api = {
   count: (company, id) => call('GET', cp(id), { company }),
   version: (company, id, bin, n) => call('GET', `${cp(id)}/bins/${enc(bin)}/versions/${n}`, { company }),
   countLog: (company, id) => call('GET', `${cp(id)}/log`, { company }),
+  // One page of a count's log, newest first (6 Dec 2026): page, size, q, bin.
+  countLogPage: (company, id, query) => call('GET', `${cp(id)}/log`, { company, query }),
   latestLines: (company, id) => call('GET', `${cp(id)}/latest-lines`, { company }),
-  itemNames: (company, id) => call('GET', `${cp(id)}/item-names`, { company }),
+  itemNames: (company, id, bin) => call('GET', `${cp(id)}/item-names`, { company, query: { bin } }),
   countItems: (company, id) => call('GET', `${cp(id)}/items`, { company }),
   addBins: (company, id, bins) => call('POST', `${cp(id)}/bins`, { company, body: { bins, firstRow: 1 } }),
   uploadBins: (company, id, csv) => call('POST', `${cp(id)}/bins/upload`, { company, csv }),

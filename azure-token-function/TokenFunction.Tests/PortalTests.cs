@@ -31,9 +31,10 @@ public class PortalTests
             Api = new PortalApi(Users, Counts, Store, new SessionTokens(Key), () => "https://contoso.operations.dynamics.com");
         }
 
-        public async Task<(int Status, JsonNode? Body)> Call(string method, string path, object? body = null, string company = "BSP", string? raw = null)
+        public async Task<(int Status, JsonNode? Body)> Call(string method, string path, object? body = null, string company = "BSP", string? raw = null,
+            Dictionary<string, string>? query = null)
         {
-            var q = new Dictionary<string, string> { ["company"] = company };
+            var q = new Dictionary<string, string>(query ?? []) { ["company"] = company };
             var text = raw ?? (body is null ? "" : System.Text.Json.JsonSerializer.Serialize(body));
             var a = await Api.HandleAsync(new PortalRequest(method, path, q, Cookie, text, raw is null ? "application/json" : "text/csv"), default);
             if (a.Headers.TryGetValue("Set-Cookie", out var set))
@@ -68,6 +69,39 @@ public class PortalTests
         await w.Call("POST", "signout");
         Assert.Null(w.Cookie);
         Assert.Equal(401, (await w.Call("GET", "me")).Status);
+    }
+
+    [Fact]
+    public async Task The_count_logs_come_a_page_at_a_time_newest_first()
+    {
+        // Performance test 6 Dec 2026: the company log and a big count's log were read whole for every page.
+        var w = new World();
+        await w.Push("BSP", "SAHMED", true, "*");
+        await w.Call("POST", "signin", new { userId = "SAHMED", pin = "1234" });
+        await w.Counts.CreateAsync("r", "BSP", "S0104", CountTypes.Hazard, "", "", null, [new BinInput("F01")], true, new Actor("HO", "Portal"), default);
+        var t0 = DateTimeOffset.UtcNow.AddHours(-1);
+        for (var i = 0; i < 120; i++)
+            await w.Store.AddLogAsync("BSP", "S0104-C-0001", new LogEntry { At = t0.AddSeconds(i), Who = "W", Where = "Portal", What = $"line {i:000}" + (i % 10 == 0 ? " bin F01" : "") }, default);
+        var seen = new List<string>();
+        var after = "";
+        for (var guard = 0; guard < 10; guard++)
+        {
+            var page = (await w.Call("GET", "log", query: new() { ["size"] = "50", ["after"] = after })).Body!;
+            seen.AddRange(page["rows"]!.AsArray().Select(r => r!["what"]!.GetValue<string>()));
+            after = page["next"]!.GetValue<string>();
+            if (after.Length == 0) break;
+        }
+        var ours = seen.Where(x => x.StartsWith("line ")).ToList();
+        Assert.Equal(120, ours.Count);
+        Assert.Equal(ours.OrderByDescending(x => x, StringComparer.Ordinal), ours);
+        Assert.Equal(12, (await w.Call("GET", "log", query: new() { ["q"] = "bin F01" })).Body!["rows"]!.AsArray().Count);
+        // One count's log: a page with the total; ?bin keeps the lines naming the bin.
+        var one = (await w.Call("GET", "counts/S0104-C-0001/log", query: new() { ["page"] = "2", ["size"] = "50" })).Body!;
+        Assert.Equal(2, one["page"]!.GetValue<int>());
+        Assert.Equal(50, one["rows"]!.AsArray().Count);
+        Assert.True(one["total"]!.GetValue<int>() >= 120);
+        Assert.Equal(12, (await w.Call("GET", "counts/S0104-C-0001/log", query: new() { ["page"] = "1", ["bin"] = "F01" })).Body!["total"]!.GetValue<int>());
+        Assert.IsType<JsonArray>((await w.Call("GET", "counts/S0104-C-0001/log")).Body);
     }
 
     [Fact]

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, templateUrl } from '../api.js'
-import { Chip, Confirm, LoadError, Loaded, LogTable, Modal, Pill, Tiles } from '../components.jsx'
+import { Chip, Confirm, CountLogCard, LoadError, Loaded, Modal, Pill, Tiles } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { BIN_RE, BIN_STATE, CLOSED, HAS_JOURNAL, REVIEWABLE, fileToCsv, typeLabel, when } from '../labels.js'
 import { addResultText } from './NewCount.jsx'
@@ -10,7 +10,8 @@ const REFRESH = 20000
 
 export default function CountPage({ company, route, go, say, run }) {
   const q = useLoad(() => api.count(company, route.id), [company, route.id], { refreshMs: REFRESH })
-  const log = useLoad(() => api.countLog(company, route.id), [company, route.id], { refreshMs: REFRESH })
+  const [logStamp, setLogStamp] = useState(0)
+  const log = { reload: () => setLogStamp((n) => n + 1) }
   // A cycle count's items (only these are counted).
   const items = useLoad(() => (q.data?.count?.type === 'Cycle' ? api.countItems(company, route.id) : Promise.resolve([])), [company, route.id, q.data?.count?.type])
   const [adding, setAdding] = useState('')
@@ -100,8 +101,7 @@ export default function CountPage({ company, route, go, say, run }) {
           </div></div>
       </>)
     }}</Loaded>
-    <div className="card"><header><h2>Count log</h2></header>
-      <Loaded q={log}>{(rows) => <LogTable rows={rows} />}</Loaded></div>
+    <CountLogCard company={company} id={route.id} refreshMs={REFRESH} stamp={logStamp} />
   </>)
 }
 

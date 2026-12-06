@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api.js'
-import { Loaded, LocTag, LogTable, Pager, Pill, RecountsUsed, Round, VarianceTag, roundName } from '../components.jsx'
+import { CountLogCard, Loaded, LocTag, Pager, Pill, RecountsUsed, Round, VarianceTag, roundName } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { REVIEW_BIN_STATE, when, money, downloadXlsx } from '../labels.js'
 
@@ -25,11 +25,10 @@ export default function BinVersions({ company, route, go, run }) {
     if (!bin) return { count: d.count, bin: null, lines: {}, max: d.maxRecounts, names: {}, pageSize: d.pageSize || 100 }
     const [all, names] = await Promise.all([
       Promise.all((bin.versions || []).map((v) => api.version(company, route.id, route.bin, v.number).then((ls) => [v.number, ls || []]))),
-      api.itemNames(company, route.id).catch(() => ({})),
+      api.itemNames(company, route.id, route.bin).catch(() => ({})),
     ])
     return { count: d.count, bin, lines: Object.fromEntries(all), max: d.maxRecounts, names: names || {}, pageSize: d.pageSize || 100 }
   }, [company, route.id, route.bin])
-  const log = useLoad(() => api.countLog(company, route.id), [company, route.id])
 
   return (<>
     <div className="crumb"><a onClick={() => go('review', { id: route.id })}>Review {route.id}</a> › {route.bin}</div>
@@ -170,8 +169,7 @@ export default function BinVersions({ company, route, go, run }) {
           </div>
         )}
         {b.state === 'RecountRequested' && <p className="note mt">{roundName(versions.length)} is out on the handhelds.</p>}
-        <div className="card mt"><header><h2>History</h2></header>
-          <Loaded q={log}>{(rowsLog) => <LogTable rows={rowsLog.filter((r) => new RegExp(`(^|[^A-Z0-9._-])${b.binId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^A-Z0-9._-]|$)`).test(r.what || ''))} />}</Loaded></div>
+        <div className="mt"><CountLogCard company={company} id={route.id} bin={b.binId} title="History" /></div>
       </>)
     }}</Loaded>
   </>)

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api.js'
-import { Confirm, LoadError, Loaded, LogTable, Pager, Pill } from '../components.jsx'
+import { Confirm, CountLogCard, LoadError, Loaded, Pager, Pill } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { when, money } from '../labels.js'
 
@@ -10,7 +10,8 @@ const keyOf = (l) => [l.itemId, ...DIMS.map((d) => l[d] || '')].join('|')
 
 export default function Journal({ company, route, go, run }) {
   const q = useLoad(() => api.count(company, route.id), [company, route.id], { refreshMs: 20000 })
-  const log = useLoad(() => api.countLog(company, route.id), [company, route.id])
+  const [logStamp, setLogStamp] = useState(0)
+  const log = { reload: () => setLogStamp((n) => n + 1) }
   // Lines one page at a time (user, 4 Dec 2026): size blank = the company's Lines per page.
   const [page, setPage] = useState(1)
   const [size, setSize] = useState(null)
@@ -99,7 +100,7 @@ export default function Journal({ company, route, go, run }) {
           }}</Loaded></div>
       </>)
     }}</Loaded>
-    <div className="card"><header><h2>Count log</h2></header><Loaded q={log}>{(rows) => <LogTable rows={rows} />}</Loaded></div>
+    <CountLogCard company={company} id={route.id} stamp={logStamp} />
   </>)
 }
 

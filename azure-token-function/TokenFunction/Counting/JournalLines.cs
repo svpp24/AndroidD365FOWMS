@@ -63,8 +63,11 @@ public static class JournalLines
             && (q.Length == 0 || Has(l.ItemId, q) || Has(l.WMSLocationId, q) || Has(l.InventBatchId, q) || Has(l.InventSerialId, q))).ToList();
         var pages = Math.Max(1, (shown.Count + size - 1) / size);
         var at = Math.Clamp(page, 1, pages);
-        return new JournalLinesPage(shown.Skip((at - 1) * size).Take(size).ToList(), shown.Count, at, size, pages, defaultSize, Summarize(all));
+        // The summary is over every line and kept with them (performance test 6 Dec 2026: summed again for every page of 500,000 lines).
+        return new JournalLinesPage(shown.Skip((at - 1) * size).Take(size).ToList(), shown.Count, at, size, pages, defaultSize, Summaries.GetValue(all, Summarize));
     }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<JournalLineRow>, JournalLinesSummary> Summaries = new();
 
     private static bool Has(string value, string q) => value.Contains(q, StringComparison.OrdinalIgnoreCase);
 }

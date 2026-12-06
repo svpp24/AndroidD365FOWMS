@@ -115,9 +115,16 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
         var type = req.Headers.TryGetValues("Content-Type", out var t) ? t.FirstOrDefault() ?? "" : "";
         var answer = await api.HandleAsync(new Portal.PortalRequest(req.Method, path ?? "", q, cookie, await req.ReadAsStringAsync() ?? "", type,
             req.Url.GetLeftPart(UriPartial.Authority)), ct);
-        var response = req.CreateResponse((HttpStatusCode)answer.Status);
+        // Reads that answer the same as last time are not sent again (performance test 6 Dec 2026: a 2,500-bin count's
+        // page refreshes downloaded 1.2 MB each time): an ETag of the answer, and 304 when the browser already has it.
+        var tag = req.Method == "GET" && answer.Status == 200 && answer.Body.Length > 1024
+            ? "\"" + Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(answer.Body), 0, 18) + "\"" : null;
+        var same = tag is not null && req.Headers.TryGetValues("If-None-Match", out var seen) && seen.Any(v => v.Split(',').Any(x => x.Trim() == tag));
+        var response = req.CreateResponse(same ? HttpStatusCode.NotModified : (HttpStatusCode)answer.Status);
         foreach (var (name, value) in answer.Headers) response.Headers.TryAddWithoutValidation(name, value);
-        response.Headers.TryAddWithoutValidation("Cache-Control", "no-store");
+        response.Headers.TryAddWithoutValidation("Cache-Control", tag is null ? "no-store" : "private, no-cache");
+        if (tag is not null) response.Headers.TryAddWithoutValidation("ETag", tag);
+        if (same) return response;
         // Large answers go gzipped (user, 5 Dec 2026: "why is the portal taking long to load").
         var body = answer.Body;
         if (body.Length > 1024 && AcceptsGzip(req) && !answer.Headers.Any(h => h.Key.Equals("Content-Encoding", StringComparison.OrdinalIgnoreCase)))
@@ -197,6 +204,18 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
         {
             var done = await counts.Value.SweepAsync(company, ct);
             if (done > 0) logger.LogInformation("count sweep {Company}: {Done} journal(s) written or seen posted", company, done);
+        }
+        // The company log index (6 Dec 2026): log lines written before it are copied in, a few minutes a run.
+        var until = DateTimeOffset.UtcNow.AddMinutes(3);
+        foreach (var company in await counts.Value.CompaniesAsync(ct))
+        {
+            var left = until - DateTimeOffset.UtcNow;
+            if (left <= TimeSpan.Zero) break;
+            try
+            {
+                if (!await counts.Value.IndexLogAsync(company, left, ct)) logger.LogInformation("count log index {Company}: more to copy next run", company);
+            }
+            catch (Exception e) when (e is not OperationCanceledException) { logger.LogWarning("count log index {Company} failed: {Error}", company, e.Message); }
         }
     }
 

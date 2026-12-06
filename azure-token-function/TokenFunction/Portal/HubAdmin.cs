@@ -261,8 +261,15 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
 
     private async Task<PortalAnswer> LicenceAsync(PortalCaller c, CancellationToken ct)
     {
-        var l = await registry.LicenceAsync(c.Company, ct);
+        // At most PortalApi.D365Wait for D365FO (performance test 6 Dec 2026: 60 s, then 503, with nothing cached after a restart).
+        var read = registry.LicenceAsync(c.Company, CancellationToken.None);
         var devices = await registry.ListAsync(ct);
+        if (await Task.WhenAny(read, Task.Delay(PortalApi.D365Wait, ct)) != read)
+        {
+            _ = read.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+            return Fail(503, "D365_UNAVAILABLE", "D365FO is not answering right now, so the licence could not be read. Try again in a minute.");
+        }
+        var l = await read;
         return Ok(new
         {
             valid = l.Valid, expiresUtc = l.ExpiresUtc, maxDevices = l.MaxDevices, activeDevices = devices.Count(d => d.Active), customer = l.Customer,
@@ -293,9 +300,11 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
 
     public async Task<List<object>> UsersAsync(string company, CancellationToken ct)
     {
+        // Every sign-in state in one read (performance test 6 Dec 2026: one read per user, 5,000 users took 51 s).
+        var states = await users.AllStatesAsync(ct);
         var list = new List<object>();
         foreach (var u in (await users.ListAsync(company, ct)).OrderBy(u => u.UserId, StringComparer.OrdinalIgnoreCase))
-            list.Add(UserJson(u, await users.StateAsync(u.UserId, ct)));
+            list.Add(UserJson(u, states.GetValueOrDefault(u.UserId.Trim()) ?? new SignInState()));
         return list;
     }
 

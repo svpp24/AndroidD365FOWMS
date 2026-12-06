@@ -33,6 +33,14 @@ public interface ICountStore
     Task<IReadOnlyList<LogEntry>> GetLogAsync(string company, string countId, CancellationToken ct);
     /// <summary>Every count's log lines of the company in one read (the portal's Count log; user, 5 Dec 2026).</summary>
     Task<IReadOnlyList<(string CountId, LogEntry Entry)>> GetCompanyLogAsync(string company, CancellationToken ct);
+    /// <summary>
+    /// The company's log newest first from its index, after the key <paramref name="after"/> (blank: the newest): up to
+    /// <paramref name="take"/> lines that <paramref name="keep"/> lets through, reading for at most <paramref name="budget"/>.
+    /// Not Ready while the index of the lines written before it is still being built (then use GetCompanyLogAsync).
+    /// </summary>
+    Task<CompanyLogPage> CompanyLogPageAsync(string company, string? store, string after, int take, Func<string, LogEntry, bool> keep, TimeSpan budget, CancellationToken ct);
+    /// <summary>Copies log lines written before the index into it, a count at a time, for at most <paramref name="budget"/>; true when every count is in.</summary>
+    Task<bool> IndexCompanyLogAsync(string company, TimeSpan budget, CancellationToken ct);
 
     /// <summary>A company's named setting (JSON), e.g. CLEANUP; null when never saved.</summary>
     Task<string?> GetSettingAsync(string company, string name, CancellationToken ct);
@@ -43,6 +51,9 @@ public interface ICountStore
     /// <summary>The count and everything of it: bins, every version's lines, the log (the clean-up's job).</summary>
     Task DeleteCountAsync(string company, string countId, CancellationToken ct);
 }
+
+/// <summary>A page of the company log: Next is where the following page starts ("" at the end); ScannedTo is how far back a search got.</summary>
+public sealed record CompanyLogPage(IReadOnlyList<(string CountId, LogEntry Entry)> Rows, string Next, DateTimeOffset? ScannedTo, bool Ready);
 
 public sealed class MemoryCountStore : ICountStore
 {
@@ -208,4 +219,27 @@ public sealed class MemoryCountStore : ICountStore
             return Task.FromResult<IReadOnlyList<(string, LogEntry)>>(_log.Where(kv => kv.Key.StartsWith(company + "|", StringComparison.Ordinal))
                 .SelectMany(kv => kv.Value.Select(e => (kv.Key[(company.Length + 1)..], e))).ToList());
     }
+
+    public Task<CompanyLogPage> CompanyLogPageAsync(string company, string? store, string after, int take, Func<string, LogEntry, bool> keep, TimeSpan budget, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            var all = _log.Where(kv => kv.Key.StartsWith(company + "|", StringComparison.Ordinal))
+                .SelectMany(kv => kv.Value.Select((e, i) => (Key: $"{DateTimeOffset.MaxValue.UtcTicks - e.At.UtcTicks:D19}-{i:D8}-{kv.Key[(company.Length + 1)..]}", CountId: kv.Key[(company.Length + 1)..], Entry: e)))
+                .Where(x => string.CompareOrdinal(x.Key, after) > 0 && (store is null || CountService.StoreOf(x.CountId).Equals(store, StringComparison.OrdinalIgnoreCase)))
+                .OrderBy(x => x.Key, StringComparer.Ordinal).ToList();
+            var rows = new List<(string, LogEntry)>();
+            var next = "";
+            foreach (var x in all)
+            {
+                if (!keep(x.CountId, x.Entry)) continue;
+                rows.Add((x.CountId, x.Entry));
+                if (rows.Count == take) { next = x.Key; break; }
+            }
+            if (next.Length > 0 && all.Last().Key == next) next = "";
+            return Task.FromResult(new CompanyLogPage(rows, next, null, true));
+        }
+    }
+
+    public Task<bool> IndexCompanyLogAsync(string company, TimeSpan budget, CancellationToken ct) => Task.FromResult(true);
 }

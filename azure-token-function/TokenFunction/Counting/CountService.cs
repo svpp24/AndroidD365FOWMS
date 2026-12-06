@@ -938,6 +938,9 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
     /// <summary>A bin opened and left untouched this long is freed by the sweep (the handheld closed, crashed or was offline when the worker left).</summary>
     public static readonly TimeSpan IdleClaim = TimeSpan.FromMinutes(60);
 
+    /// <summary>Copies the company's older log lines into the company log index (the portal's Count log), for at most <paramref name="budget"/>.</summary>
+    public Task<bool> IndexLogAsync(string company, TimeSpan budget, CancellationToken ct) => store.IndexCompanyLogAsync(company, budget, ct);
+
     public async Task<int> SweepAsync(string company, CancellationToken ct)
     {
         var done = 0;

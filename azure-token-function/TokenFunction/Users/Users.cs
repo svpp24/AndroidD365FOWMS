@@ -89,6 +89,8 @@ public interface IUserStore
     Task<IReadOnlyList<HubUser>> FindAsync(string userId, CancellationToken ct);
     Task<IReadOnlyList<HubUser>> ListAsync(string company, CancellationToken ct);
     Task<SignInState> GetStateAsync(string userId, CancellationToken ct);
+    /// <summary>Every user's sign-in state by user ID (upper-case), one read (portal Users list: one read per user took 50 s for 5,000).</summary>
+    Task<IReadOnlyDictionary<string, SignInState>> AllStatesAsync(CancellationToken ct);
     Task SaveStateAsync(string userId, SignInState state, CancellationToken ct);
 }
 
@@ -341,6 +343,7 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
         return rows;
     }
     public Task<SignInState> StateAsync(string userId, CancellationToken ct) => store.GetStateAsync(userId.Trim(), ct);
+    public Task<IReadOnlyDictionary<string, SignInState>> AllStatesAsync(CancellationToken ct) => store.AllStatesAsync(ct);
 }
 
 public sealed class MemoryUserStore : IUserStore
@@ -368,6 +371,8 @@ public sealed class MemoryUserStore : IUserStore
         Task.FromResult<IReadOnlyList<HubUser>>(_users.Values.Where(u => company == "*" || u.Company == company).ToList());
 
     public Task<SignInState> GetStateAsync(string userId, CancellationToken ct) => Task.FromResult(_state.GetValueOrDefault(userId) ?? new SignInState());
+    public Task<IReadOnlyDictionary<string, SignInState>> AllStatesAsync(CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<string, SignInState>>(_state.ToDictionary(k => k.Key.ToUpperInvariant(), k => k.Value, StringComparer.OrdinalIgnoreCase));
     public Task SaveStateAsync(string userId, SignInState state, CancellationToken ct) { _state[userId] = state; return Task.CompletedTask; }
 }
 
@@ -427,6 +432,14 @@ public sealed class TableUserStore : IUserStore
     {
         var r = await _state.GetEntityIfExistsAsync<TableEntity>("S", userId.ToUpperInvariant(), cancellationToken: ct);
         return r.HasValue ? JsonSerializer.Deserialize<SignInState>(r.Value!.GetString("Json"), Json)! : new SignInState();
+    }
+
+    public async Task<IReadOnlyDictionary<string, SignInState>> AllStatesAsync(CancellationToken ct)
+    {
+        var all = new Dictionary<string, SignInState>(StringComparer.OrdinalIgnoreCase);
+        await foreach (var e in _state.QueryAsync<TableEntity>(TableClient.CreateQueryFilter($"PartitionKey eq {"S"}"), cancellationToken: ct))
+            all[e.RowKey] = JsonSerializer.Deserialize<SignInState>(e.GetString("Json"), Json)!;
+        return all;
     }
 
     public async Task SaveStateAsync(string userId, SignInState state, CancellationToken ct) =>
