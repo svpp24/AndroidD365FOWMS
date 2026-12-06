@@ -1,3 +1,4 @@
+using HsMobileOps.TokenFunction.Hub;
 // The portal API (Portal/PortalApi.cs, docs/portal-api.md): sign-in cookie, company and store access,
 // admin pages, and a count from creation to the journal through the API.
 using System.Text;
@@ -22,13 +23,14 @@ public class PortalTests
         public UserDirectory Users { get; }
         public CountService Counts { get; }
         public PortalApi Api { get; }
+        public MemoryBlobs Blobs { get; } = new();
         public string? Cookie;
 
         public World()
         {
             Users = new UserDirectory(new MemoryUserStore());
             Counts = new CountService(Store, D365, NullLogger.Instance);
-            Api = new PortalApi(Users, Counts, Store, new SessionTokens(Key), () => "https://contoso.operations.dynamics.com");
+            Api = new PortalApi(Users, Counts, Store, new SessionTokens(Key), () => "https://contoso.operations.dynamics.com", rowFiles: Blobs);
         }
 
         public async Task<(int Status, JsonNode? Body)> Call(string method, string path, object? body = null, string company = "BSP", string? raw = null,
@@ -102,6 +104,53 @@ public class PortalTests
         Assert.True(one["total"]!.GetValue<int>() >= 120);
         Assert.Equal(12, (await w.Call("GET", "counts/S0104-C-0001/log", query: new() { ["page"] = "1", ["bin"] = "F01" })).Body!["total"]!.GetValue<int>());
         Assert.IsType<JsonArray>((await w.Call("GET", "counts/S0104-C-0001/log")).Body);
+    }
+
+    [Fact]
+    public async Task A_big_counts_rows_are_stored_and_a_first_open_reads_them()
+    {
+        // User, 6 Dec 2026: "add the stored copy for first open of big counts".
+        PortalApi.StoreRowsFrom = 1;
+        var w = new World();
+        await w.Push("BSP", "SAHMED", true, "*");
+        await w.Call("POST", "signin", new { userId = "SAHMED", pin = "1234" });
+        var id = (await w.Call("POST", "counts", new { store = "S0199", type = "Hazard", bins = new[] { new { binId = "F01" } }, release = true })).Body!["countId"]!.GetValue<string>();
+        await w.Counts.SubmitBinAsync("BSP", id, "F01", "s1", false, [new CountLine { ItemId = "40115", Quantity = 7 }], "d1", new Actor("W", "Handheld d1"), default);
+        await w.Call("POST", $"counts/{id}/accept-all");
+        decimal Counted(JsonNode? b) => b!["rows"]!.AsArray().Single()!["counted"]!.GetValue<decimal>();
+        Assert.Equal(7m, Counted((await w.Call("GET", $"counts/{id}/journal-lines", query: new() { ["page"] = "1" })).Body));
+        var path = PortalApi.RowsPath(PortalApi.JournalFile, "BSP", id);
+        for (var i = 0; i < 100 && !w.Blobs.Paths.Contains(path); i++) await Task.Delay(20);
+        Assert.Contains(path, w.Blobs.Paths);
+
+        // A first open somewhere else (no copy in memory): the file answers - changed here so the test can tell.
+        var file = (await w.Blobs.GetAsync(path, default))!.Value;
+        string json;
+        using (var unzip = new System.IO.Compression.GZipStream(new MemoryStream(file.Data), System.IO.Compression.CompressionMode.Decompress))
+        using (var r = new StreamReader(unzip)) json = await r.ReadToEndAsync();
+        Assert.Contains("\"Counted\":7", json);
+        using (var buffer = new MemoryStream())
+        {
+            using (var zip = new System.IO.Compression.GZipStream(buffer, System.IO.Compression.CompressionLevel.Fastest, leaveOpen: true))
+                zip.Write(Encoding.UTF8.GetBytes(json.Replace("\"Counted\":7", "\"Counted\":99")));
+            await w.Blobs.PutAsync(path, buffer.ToArray(), "application/gzip", default);
+        }
+        ForgetRows();
+        Assert.Equal(99m, Counted((await w.Call("GET", $"counts/{id}/journal-lines", query: new() { ["page"] = "1" })).Body));
+
+        // A bin changed since: the file's signature no longer matches, so the rows are built from the lines again.
+        await w.Call("POST", $"counts/{id}/recount", new { bins = new[] { "F01" } });
+        await w.Counts.SubmitBinAsync("BSP", id, "F01", "s2", false, [new CountLine { ItemId = "40115", Quantity = 5 }], "d1", new Actor("W", "Handheld d1"), default);
+        await w.Call("POST", $"counts/{id}/accept-all");
+        ForgetRows();
+        Assert.Equal(5m, Counted((await w.Call("GET", $"counts/{id}/journal-lines", query: new() { ["page"] = "1" })).Body));
+    }
+
+    /// <summary>Empties the portal's in-memory row copies, as on a new instance.</summary>
+    private static void ForgetRows()
+    {
+        foreach (var name in new[] { "RowCache", "LocCache" })
+            ((System.Collections.IDictionary)typeof(PortalApi).GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!).Clear();
     }
 
     [Fact]

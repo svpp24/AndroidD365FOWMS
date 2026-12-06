@@ -21,7 +21,7 @@ public sealed record PortalAnswer(int Status, IReadOnlyDictionary<string, string
 
 public sealed class PortalApi(UserDirectory users, CountService counts, ICountStore store, SessionTokens sessions, Func<string> defaultResource,
     Func<DateTimeOffset>? clock = null, HubAdmin? hub = null, Sku.SkuBuilder? sku = null, Cleanup.CleanupService? cleanup = null,
-    Push.PushService? push = null, IItemCatalog? catalog = null, Sku.SkuInquiry? inquiry = null, HazardApi? hazard = null)
+    Push.PushService? push = null, IItemCatalog? catalog = null, Sku.SkuInquiry? inquiry = null, HazardApi? hazard = null, Hub.IBlobs? rowFiles = null)
 {
     public const string CookieName = "hsmo_portal";
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(8);
@@ -766,7 +766,15 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         try
         {
             if (!fresh && RowCache.TryGetValue(key, out hit) && hit.Sig == sig && DateTimeOffset.UtcNow - hit.At < RowCacheFor) return hit.Rows;
-            return await BuildJournalRowsAsync(company, countId, view, key, sig, ct);
+            if (!fresh && await StoredRowsAsync<JournalLineRow>(JournalFile, key, sig, ct) is { } stored)
+            {
+                RowCache[key] = (sig, DateTimeOffset.UtcNow, stored);
+                Trim(RowCache, r => r.Count);
+                return stored;
+            }
+            var built = await BuildJournalRowsAsync(company, countId, view, key, sig, ct);
+            StoreRows(JournalFile, key, sig, built);
+            return built;
         }
         finally { gate.Release(); }
     }
@@ -803,7 +811,15 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         try
         {
             if (!fresh && LocCache.TryGetValue(key, out hit) && hit.Sig == sig && DateTimeOffset.UtcNow - hit.At < RowCacheFor) return hit.Rows;
-            return await BuildLocationRowsAsync(company, countId, view, key, sig, ct);
+            if (!fresh && await StoredRowsAsync<LocationItemRow>(LocationFile, key, sig, ct) is { } stored)
+            {
+                LocCache[key] = (sig, DateTimeOffset.UtcNow, stored);
+                Trim(LocCache, r => r.Count);
+                return stored;
+            }
+            var built = await BuildLocationRowsAsync(company, countId, view, key, sig, ct);
+            StoreRows(LocationFile, key, sig, built);
+            return built;
         }
         finally { gate.Release(); }
     }
@@ -832,6 +848,52 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
     // a 500,000-line count took 10-25 s for every page once the 1-minute copy ran out).
     private static readonly TimeSpan RowCacheFor = TimeSpan.FromMinutes(30);
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> BuildGates = new();
+
+    // ---------- the stored copy of a big count's rows (user, 6 Dec 2026: "add the stored copy for first open of big counts") ----------
+    // The rows as built, gzipped JSON in the hub container with the bins' signature: the first open on any instance reads
+    // one file instead of every bin's lines (a 500,000-line count took 12-36 s to build). A changed bin changes the
+    // signature, so an old file is never used; it is written over at the next build.
+
+    public const string JournalFile = "journal", LocationFile = "locations";
+
+    /// <summary>Where a count's stored rows are: count-rows/COMPANY/COUNT/kind.json.gz.</summary>
+    public static string RowsPath(string kind, string company, string countId) => $"count-rows/{company.ToUpperInvariant()}/{countId.ToUpperInvariant()}/{kind}.json.gz";
+    private static string RowsPath(string kind, string key) => RowsPath(kind, key[..key.IndexOf('|')], key[(key.IndexOf('|') + 1)..]);
+    private static string SigHash(string sig) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(sig)));
+    private sealed record StoredRows<T>(string Sig, List<T> Rows);
+    /// <summary>Counts smaller than this build quickly from their lines: no file.</summary>
+    public static int StoreRowsFrom { get; set; } = 20_000;
+
+    private async Task<List<T>?> StoredRowsAsync<T>(string kind, string key, string sig, CancellationToken ct)
+    {
+        if (rowFiles is null) return null;
+        try
+        {
+            var file = await rowFiles.GetAsync(RowsPath(kind, key), ct);
+            if (file is null) return null;
+            await using var zip = new System.IO.Compression.GZipStream(new MemoryStream(file.Value.Data), System.IO.Compression.CompressionMode.Decompress);
+            var stored = await JsonSerializer.DeserializeAsync<StoredRows<T>>(zip, cancellationToken: ct);
+            return stored is not null && stored.Sig == SigHash(sig) ? stored.Rows : null;
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { return null; } // unreadable: built again
+    }
+
+    /// <summary>Written in the background; a failure only means the next first open builds again.</summary>
+    private void StoreRows<T>(string kind, string key, string sig, List<T> rows)
+    {
+        if (rowFiles is null || rows.Count < StoreRowsFrom) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var buffer = new MemoryStream();
+                await using (var zip = new System.IO.Compression.GZipStream(buffer, System.IO.Compression.CompressionLevel.Fastest, leaveOpen: true))
+                    await JsonSerializer.SerializeAsync(zip, new StoredRows<T>(SigHash(sig), rows));
+                await rowFiles.PutAsync(RowsPath(kind, key), buffer.ToArray(), "application/gzip", CancellationToken.None);
+            }
+            catch (Exception) { /* built again next time */ }
+        });
+    }
     /// <summary>Rows kept per cache, all counts together: the oldest counts go first past it (an instance has 2 GB).</summary>
     public const int CacheRows = 1_500_000;
 
