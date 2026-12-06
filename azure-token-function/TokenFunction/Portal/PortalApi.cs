@@ -68,6 +68,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
 
     private async Task<PortalAnswer> Route(PortalRequest req, CancellationToken ct)
     {
+        RowSource.Value = new(null);
         var p = req.Path.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
         var m = req.Method.ToUpperInvariant();
         string At(int i) => i < p.Length ? Uri.UnescapeDataString(p[i]) : "";
@@ -102,7 +103,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         var headers = new Dictionary<string, string>(answer.Headers)
         {
             ["Set-Cookie"] = renewed,
-            ["Server-Timing"] = FormattableString.Invariant($"user;dur={userMs:0.0}, work;dur={watch.Elapsed.TotalMilliseconds - userMs:0.0}"),
+            ["Server-Timing"] = FormattableString.Invariant($"user;dur={userMs:0.0}, work;dur={watch.Elapsed.TotalMilliseconds - userMs:0.0}")
+                + (RowSource.Value?.Value is { } from ? $", rows;desc={from}" : ""),
         };
         return answer with { Headers = headers };
     }
@@ -759,20 +761,22 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
     {
         var key = $"{company}|{countId}";
         var sig = string.Join(",", view.Bins.Select(b => b.BinId + ":" + b.ETag + ":" + b.AcceptedVersion));
-        if (!fresh && RowCache.TryGetValue(key, out var hit) && hit.Sig == sig && DateTimeOffset.UtcNow - hit.At < RowCacheFor) return hit.Rows;
+        if (!fresh && RowCache.TryGetValue(key, out var hit) && hit.Sig == sig && DateTimeOffset.UtcNow - hit.At < RowCacheFor) { Said("memory"); return hit.Rows; }
         // One build per count at a time: requests arriving together wait for it instead of each reading every bin's lines.
         var gate = BuildGates.GetOrAdd("J|" + key, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
         try
         {
-            if (!fresh && RowCache.TryGetValue(key, out hit) && hit.Sig == sig && DateTimeOffset.UtcNow - hit.At < RowCacheFor) return hit.Rows;
+            if (!fresh && RowCache.TryGetValue(key, out hit) && hit.Sig == sig && DateTimeOffset.UtcNow - hit.At < RowCacheFor) { Said("memory"); return hit.Rows; }
             if (!fresh && await StoredRowsAsync<JournalLineRow>(JournalFile, key, sig, ct) is { } stored)
             {
+                Said("file");
                 RowCache[key] = (sig, DateTimeOffset.UtcNow, stored);
                 Trim(RowCache, r => r.Count);
                 return stored;
             }
             var built = await BuildJournalRowsAsync(company, countId, view, key, sig, ct);
+            Said("built");
             StoreRows(JournalFile, key, sig, built);
             return built;
         }
@@ -805,19 +809,21 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
     {
         var key = $"{company}|{countId}";
         var sig = string.Join(",", view.Bins.Select(b => b.BinId + ":" + b.ETag));
-        if (!fresh && LocCache.TryGetValue(key, out var hit) && hit.Sig == sig && DateTimeOffset.UtcNow - hit.At < RowCacheFor) return hit.Rows;
+        if (!fresh && LocCache.TryGetValue(key, out var hit) && hit.Sig == sig && DateTimeOffset.UtcNow - hit.At < RowCacheFor) { Said("memory"); return hit.Rows; }
         var gate = BuildGates.GetOrAdd("L|" + key, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
         try
         {
-            if (!fresh && LocCache.TryGetValue(key, out hit) && hit.Sig == sig && DateTimeOffset.UtcNow - hit.At < RowCacheFor) return hit.Rows;
+            if (!fresh && LocCache.TryGetValue(key, out hit) && hit.Sig == sig && DateTimeOffset.UtcNow - hit.At < RowCacheFor) { Said("memory"); return hit.Rows; }
             if (!fresh && await StoredRowsAsync<LocationItemRow>(LocationFile, key, sig, ct) is { } stored)
             {
+                Said("file");
                 LocCache[key] = (sig, DateTimeOffset.UtcNow, stored);
                 Trim(LocCache, r => r.Count);
                 return stored;
             }
             var built = await BuildLocationRowsAsync(company, countId, view, key, sig, ct);
+            Said("built");
             StoreRows(LocationFile, key, sig, built);
             return built;
         }
@@ -848,6 +854,9 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
     // a 500,000-line count took 10-25 s for every page once the 1-minute copy ran out).
     private static readonly TimeSpan RowCacheFor = TimeSpan.FromMinutes(30);
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> BuildGates = new();
+    /// <summary>Where this request's count rows came from (memory, file or built), shown in Server-Timing.</summary>
+    private static readonly AsyncLocal<System.Runtime.CompilerServices.StrongBox<string?>?> RowSource = new();
+    private static void Said(string from) { if (RowSource.Value is { } box) box.Value = from; }
 
     // ---------- the stored copy of a big count's rows (user, 6 Dec 2026: "add the stored copy for first open of big counts") ----------
     // The rows as built, gzipped JSON in the hub container with the bins' signature: the first open on any instance reads
