@@ -176,13 +176,15 @@ export function DeviceHealthPage({ company, go, store }) {
 const DATA_KINDS = { ITEMS: 'Items', VARIANTS: 'Variants', BARCODES: 'Barcodes', UNITS: 'Units and conversions', CATEGORIES: 'Categories' }
 const kindName = (area) => DATA_KINDS[area] || area.charAt(0) + area.slice(1).toLowerCase()
 
-const readCopies = (company) => api.copies(company).catch((e) => (e.status === 404 ? [] : Promise.reject(e)))
+export const readItemSync = (company) => api.itemSync(company).catch((e) => (e.status === 404 ? null : Promise.reject(e)))
+export const readHandheldData = (company) => api.handheldData(company).catch((e) => (e.status === 404 ? [] : Promise.reject(e)))
+export const readCopies = (company) => api.copies(company).catch((e) => (e.status === 404 ? [] : Promise.reject(e)))
 
 export function ItemSyncPage({ company, run, go }) {
   // Shown at once from the last visit, then read again; the lists card's read starts with the page's (6 Dec 2026).
   // Started while the page draws (an effect would run after the card's own).
   useMemo(() => prefetch(`copies|${company}`, () => readCopies(company)), [company])
-  const q = useLoad(() => api.itemSync(company).catch((e) => (e.status === 404 ? null : Promise.reject(e))), [company], { cache: `itemsync|${company}` })
+  const q = useLoad(() => readItemSync(company), [company], { cache: `itemsync|${company}` })
   const stores = useLoad(() => api.warehouses(company).catch(() => []), [company], { cache: `warehouses|${company}` })
   const [store, setStore] = useState('')
   const [ask, setAsk] = useState(null)
@@ -306,7 +308,7 @@ export function ItemSyncPage({ company, run, go }) {
  */
 /** Settings › Middleware sync (user, 4 Dec 2026): the schedules of the middleware's copies of D365FO data. */
 export function MiddlewareScheduleCard({ company, run }) {
-  const q = useLoad(() => api.itemSync(company).catch((e) => (e.status === 404 ? null : Promise.reject(e))), [company])
+  const q = useLoad(() => readItemSync(company), [company], { cache: `itemsync|${company}` })
   return (<Loaded q={q}>{(s) => {
     if (!s) return <div className="card pad"><p className="note">The middleware has no sync data for this company yet.</p></div>
     const busy = !!(s.running || s.queued?.length)
@@ -315,7 +317,7 @@ export function MiddlewareScheduleCard({ company, run }) {
 }
 
 export function HandheldDataCard({ company, run, emptyText }) {
-  const q = useLoad(() => api.handheldData(company).catch((e) => (e.status === 404 ? [] : Promise.reject(e))), [company], { refreshMs: 30000 })
+  const q = useLoad(() => readHandheldData(company), [company], { refreshMs: 30000, cache: `hhdata|${company}` })
   const [edit, setEdit] = useState({})
   const [bad, setBad] = useState({})
   const list = q.data || []

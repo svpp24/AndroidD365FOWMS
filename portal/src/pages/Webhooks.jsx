@@ -12,7 +12,7 @@ const DELIVERY = { None: ['No webhook', 'grey'], Waiting: ['Waiting', 'amber'], 
 const tag = ([text, colour]) => <span className={`st ${colour === 'red' ? 'amber' : colour}`}>{text}</span>
 
 export function WebhooksPage({ company, run, go, embedded }) {
-  const q = useLoad(() => api.webhooks(company), [company], { refreshMs: 30000 })
+  const q = useLoad(() => api.webhooks(company), [company], { refreshMs: 30000, cache: `webhooks|${company}` })
   const [edit, setEdit] = useState(null)
   const [secret, setSecret] = useState(null)
   const [ask, setAsk] = useState(null)

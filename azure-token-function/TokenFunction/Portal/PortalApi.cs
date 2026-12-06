@@ -616,9 +616,13 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             // Count settings (user, 3 Dec 2026): the most recounts a bin may have, 5 unless changed.
             case "count-settings" when m == "GET":
             {
-                var (jl, jp, jd) = await counts.JournalSettingsAsync(c.Company, ct);
-                return Ok(new { maxRecounts = await counts.MaxRecountsAsync(c.Company, ct), limit = CountService.MaxRecountsLimit, defaultMaxRecounts = CountService.DefaultMaxRecounts,
-                    pageSize = await counts.PageSizeAsync(c.Company, ct), pageSizeMin = JournalLines.MinPageSize, pageSizeMax = JournalLines.MaxPageSize, defaultPageSize = JournalLines.DefaultPageSize,
+                // The three reads together (Settings, 6 Dec 2026).
+                var js = counts.JournalSettingsAsync(c.Company, ct);
+                var mr = counts.MaxRecountsAsync(c.Company, ct);
+                var ps = counts.PageSizeAsync(c.Company, ct);
+                var (jl, jp, jd) = await js;
+                return Ok(new { maxRecounts = await mr, limit = CountService.MaxRecountsLimit, defaultMaxRecounts = CountService.DefaultMaxRecounts,
+                    pageSize = await ps, pageSizeMin = JournalLines.MinPageSize, pageSizeMax = JournalLines.MaxPageSize, defaultPageSize = JournalLines.DefaultPageSize,
                     journalLines = jl, journalParallel = jp, journalDifferencesOnly = jd, journalLinesMin = CountService.MinJournalLines, journalLinesMax = CountService.MaxJournalLines,
                     defaultJournalLines = CountService.DefaultJournalLines, parallelMax = CountService.MaxParallelParts, defaultParallel = CountService.DefaultParallelParts });
             }

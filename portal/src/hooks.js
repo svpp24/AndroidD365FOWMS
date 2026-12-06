@@ -24,11 +24,19 @@ export function useLoad(loader, deps, { refreshMs = 0, keep = false, cache = '' 
   const cacheRef = useRef(cache)
   cacheRef.current = cache
 
-  const load = useCallback(async (quiet) => {
+  // Cards under one key share a read in flight (Settings › Counting: three cards, one count-settings read); reload
+  // (after a save) always reads afresh.
+  const load = useCallback(async (quiet, fresh = false) => {
     const n = ++seq.current
     if (!quiet) setState((s) => ({ ...s, loading: true, error: null }))
     try {
-      const data = await (cacheRef.current && pending.has(cacheRef.current) ? pending.get(cacheRef.current) : loaderRef.current())
+      const key = cacheRef.current
+      let read = key && !fresh ? pending.get(key) : undefined
+      if (!read) {
+        read = loaderRef.current()
+        if (key) { pending.set(key, read); read.catch(() => {}).finally(() => { if (pending.get(key) === read) pending.delete(key) }) }
+      }
+      const data = await read
       if (n === seq.current) { if (cacheRef.current) lastAnswers.set(cacheRef.current, data); setState({ data, error: null, loading: false }) }
     } catch (error) {
       if (n === seq.current) setState((s) => (quiet && s.data !== undefined ? { ...s, loading: false } : { data: undefined, error, loading: false }))
@@ -53,7 +61,7 @@ export function useLoad(loader, deps, { refreshMs = 0, keep = false, cache = '' 
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVis) }
   }, [refreshMs, load])
 
-  return { ...state, reload: () => load(true) }
+  return { ...state, reload: () => load(true, true) }
 }
 
 /** The value, once it has stopped changing for ms (a search box: one request when typing pauses). */

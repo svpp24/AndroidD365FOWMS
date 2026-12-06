@@ -1,6 +1,9 @@
+import { useMemo } from 'react'
+import { api } from '../api.js'
 import { PageHead } from '../components.jsx'
+import { prefetch } from '../hooks.js'
 import { CleanupPage, CountingSettings, PageSize } from './Admin.jsx'
-import { HandheldDataCard, MiddlewareScheduleCard } from './Operations.jsx'
+import { HandheldDataCard, MiddlewareScheduleCard, readCopies, readHandheldData, readItemSync } from './Operations.jsx'
 import { WebhooksPage } from './Webhooks.jsx'
 
 /**
@@ -19,8 +22,23 @@ const TABS = [
 /** The pages that were in the menu before Settings: their old links open the tab. */
 export const LEGACY_SETTINGS = { setup: 'counting', cleanup: 'cleanup', webhooks: 'webhooks' }
 
+/**
+ * Every tab's reads, keyed as its cards key them (user, 6 Dec 2026: "make settings page faster"): started together when
+ * Settings opens, so the next tab is already there; a tab seen before shows its last answer at once and reads again.
+ */
+const READS = (co) => [
+  [`countset|${co}`, () => api.countSettings(co)],
+  [`setup|${co}`, () => api.setup(co, false)],
+  [`itemsync|${co}`, () => readItemSync(co)],
+  [`copies|${co}`, () => readCopies(co)],
+  [`hhdata|${co}`, () => readHandheldData(co)],
+  [`cleanup|${co}`, () => api.cleanup(co)],
+  [`webhooks|${co}`, () => api.webhooks(co)],
+]
+
 export function SettingsPage(ctx) {
   const { company, route, go } = ctx
+  useMemo(() => READS(company).forEach(([k, read]) => prefetch(k, read)), [company])
   const tab = TABS.some(([k]) => k === route.tab) ? route.tab : 'general'
   const about = TABS.find(([k]) => k === tab)[2]
   return (<>

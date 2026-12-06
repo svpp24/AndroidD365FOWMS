@@ -11,7 +11,7 @@ const localHour = (utcHour) => { const d = new Date(); d.setUTCHours(utcHour, 0,
 export function CountingSettings({ company, run }) {
   // Count journals (user, 2 Dec 2026): D365FO's Inventory hub parameters, shown here read-only - they are set in D365FO.
   const [fresh, setFresh] = useState(0)
-  const q = useLoad(() => api.setup(company, fresh > 0), [company, fresh])
+  const q = useLoad(() => api.setup(company, fresh > 0), [company, fresh], { keep: true, cache: fresh ? '' : `setup|${company}` })
   const typeName = { Hazard: 'Hazard (and blind counts made before)', WallToWall: 'Wall to wall', Cycle: 'Cycle count' }
   return (<>
     <Loaded q={q}>{(s) => (<div className="card">
@@ -31,7 +31,7 @@ export function CountingSettings({ company, run }) {
 /** Max recounts per bin (user, 3 Dec 2026): 5 unless changed; a bin at the limit can't be sent back again. */
 /** Large counts (user, 4 Dec 2026): a count's journal goes to D365FO in journals of at most this many lines, several written at once. */
 function JournalSize({ company, run }) {
-  const q = useLoad(() => api.countSettings(company), [company])
+  const q = useLoad(() => api.countSettings(company), [company], { cache: `countset|${company}` })
   const [val, setVal] = useState({})
   const [busy, setBusy] = useState(false)
   return (<Loaded q={q}>{(s) => {
@@ -54,7 +54,7 @@ function JournalSize({ company, run }) {
 }
 
 function RecountLimit({ company, run }) {
-  const q = useLoad(() => api.countSettings(company), [company])
+  const q = useLoad(() => api.countSettings(company), [company], { cache: `countset|${company}` })
   const [val, setVal] = useState(null)
   const [busy, setBusy] = useState(false)
   return (<Loaded q={q}>{(s) => {
@@ -72,7 +72,7 @@ function RecountLimit({ company, run }) {
 
 /** Lines per page (user, 4 Dec 2026): long line lists load one page at a time; each page can also pick its own. */
 export function PageSize({ company, run }) {
-  const q = useLoad(() => api.countSettings(company), [company])
+  const q = useLoad(() => api.countSettings(company), [company], { cache: `countset|${company}` })
   const [val, setVal] = useState(null)
   const [busy, setBusy] = useState(false)
   return (<Loaded q={q}>{(s) => {
@@ -138,7 +138,7 @@ const CLEANUP_ROWS = [
 ]
 
 export function CleanupPage({ company, run, embedded }) {
-  const q = useLoad(() => api.cleanup(company), [company])
+  const q = useLoad(() => api.cleanup(company), [company], { cache: `cleanup|${company}` })
   return (<>{!embedded && <h1>Clean-up · {company}</h1>}
     <Loaded q={q}>{(s) => <CleanupForm company={company} initial={s} run={run} reload={q.reload} />}</Loaded></>)
 }
