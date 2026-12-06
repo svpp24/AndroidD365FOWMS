@@ -98,7 +98,9 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Cleanup.C
     sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountService>>().Value,
     sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.HubStores>>().Value,
     new HsMobileOps.TokenFunction.Cleanup.D365Cleanup(() => sp.GetRequiredService<Lazy<TokenService>>().Value),
-    sp.GetRequiredService<ILoggerFactory>().CreateLogger("Cleanup"))));
+    sp.GetRequiredService<ILoggerFactory>().CreateLogger("Cleanup"),
+    hazardRequests: new HsMobileOps.TokenFunction.Hub.TableRows<HsMobileOps.TokenFunction.Counting.HazardRequest>(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable),
+        "HsmoHazardRequests", HsMobileOps.TokenFunction.Counting.HazardHooks.Columns))));
 // The portal (phase 3): its sessions are signed with a key derived from SESSION_KEY, so a device
 // session can't be used as a portal cookie, or the other way round.
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Portal.PortalApi>(() =>

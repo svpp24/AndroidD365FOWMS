@@ -81,7 +81,8 @@ public sealed class HazardHooks(IRows<HazardWebhook> hooks, IRows<HazardRequest>
     public const string DeliveryNone = "None", DeliveryWaiting = "Waiting", DeliveryDone = "Delivered", DeliveryFailed = "Failed";
     /// <summary>Bins plus items above this: queued even for an app without a webhook (it asks for the state).</summary>
     public const int LargeRequest = 1000;
-    private const string HookPk = "W", RequestPk = "R";
+    private const string HookPk = "W";
+    public const string RequestPk = "R";
     /// <summary>Waits between webhook tries: 1, 5, 15 minutes, 1 and 6 hours - then Failed (Send again in the portal).</summary>
     private static readonly TimeSpan[] Backoff = [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15), TimeSpan.FromHours(1), TimeSpan.FromHours(6)];
     private const int MaxCreateTries = 5;
@@ -92,7 +93,7 @@ public sealed class HazardHooks(IRows<HazardWebhook> hooks, IRows<HazardRequest>
     public static IReadOnlyDictionary<string, string> Columns(HazardRequest r) =>
         new Dictionary<string, string> { ["Open"] = r.State == Queued || r.Delivery == DeliveryWaiting ? "1" : "0" };
 
-    private static string BodyPath(string id) => $"hazard/requests/{id}.json";
+    public static string BodyPath(string id) => $"hazard/requests/{id}.json";
 
     // ---------- webhooks ----------
 

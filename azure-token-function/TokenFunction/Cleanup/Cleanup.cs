@@ -5,7 +5,8 @@
 //   D365FO (HSMobileOpsMiddlewareSvc/cleanUp): posted and failed/cancelled postings in the posting
 //   queue, counted lines of transferred stock counts in the control center
 //   The middleware: the sign-in log, feedback (with its pictures and logs), finished counts
-//   (posted or cancelled: the count, its bins, every version's lines and its log)
+//   (posted or cancelled: the count, its bins, every version's lines and its log), finished hazard count requests
+//   (created or failed, webhook delivered or given up: the request and its body; user, 6 Dec 2026)
 //   The handhelds: their own clean-up settings, sent with every device-work answer
 // Item sync files and pages, push tokens and replay checks clean themselves (SkuCache, PushService, nonces).
 using System.Text.Json;
@@ -26,6 +27,8 @@ public sealed class CleanupSetup
     public int SignInLogDays { get; set; } = 90;
     public int FeedbackDays { get; set; } = 90;
     public int FinishedCountDays { get; set; } = 90;
+    /// <summary>Hazard count requests from the outside system, once handled and their webhook done (user, 6 Dec 2026: none were ever removed).</summary>
+    public int HazardRequestDays { get; set; } = 90;
     // The handhelds
     public bool DeviceCleanup { get; set; } = true;
     public int FinishedJournalDays { get; set; } = 7;
@@ -36,7 +39,7 @@ public sealed class CleanupSetup
     public string LastRunResult { get; set; } = "";
 
     public string? Problem() =>
-        new[] { PostedPostingsDays, FailedPostingsDays, SignInLogDays, FeedbackDays, FinishedCountDays, FinishedJournalDays, OrderHistoryDays, OldWorkDays }
+        new[] { PostedPostingsDays, FailedPostingsDays, SignInLogDays, FeedbackDays, FinishedCountDays, HazardRequestDays, FinishedJournalDays, OrderHistoryDays, OldWorkDays }
             .Any(d => d is < 0 or > 3650) ? "Days must be 0 to 3650 (0 keeps the records)." : null;
 }
 
@@ -63,7 +66,7 @@ public sealed class D365Cleanup(Func<TokenService> tokens) : ID365Cleanup
 }
 
 public sealed class CleanupService(ICountStore countStore, CountService counts, HubStores hub, ID365Cleanup d365, ILogger logger,
-    Func<DateTimeOffset>? clock = null)
+    Func<DateTimeOffset>? clock = null, IRows<HazardRequest>? hazardRequests = null)
 {
     public const string SettingName = "CLEANUP";
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -106,7 +109,8 @@ public sealed class CleanupService(ICountStore countStore, CountService counts, 
             var signIns = await SignInLogAsync(company, s.SignInLogDays, ct);
             var feedback = await FeedbackAsync(company, s.FeedbackDays, ct);
             var finished = await FinishedCountsAsync(company, s.FinishedCountDays, ct);
-            result = $"D365FO: {inD365} Middleware: {signIns} sign-ins, {feedback} feedback, {finished} finished counts.";
+            var requests = await HazardRequestsAsync(company, s.HazardRequestDays, ct);
+            result = $"D365FO: {inD365} Middleware: {signIns} sign-ins, {feedback} feedback, {finished} finished counts, {requests} hazard requests.";
         }
         s.LastRunUtc = Now;
         s.LastRunResult = result;
@@ -137,6 +141,24 @@ public sealed class CleanupService(ICountStore countStore, CountService counts, 
             if (r.Value.HasLogs) await hub.Blobs.DeleteAsync(AppDeviceServices.LogsPath(r.Value.FeedbackId), ct);
             await hub.Feedback.DeleteAsync(HubStores.FeedbackPk, r.Rk, ct);
         }
+        return old.Count;
+    }
+
+    /// <summary>
+    /// The company's hazard count requests received before the days: only finished ones (count created or the request
+    /// failed) whose webhook is not still waiting to be delivered. Queued or undelivered ones are kept whatever their age.
+    /// </summary>
+    private async Task<int> HazardRequestsAsync(string company, int days, CancellationToken ct)
+    {
+        if (days <= 0 || hazardRequests is null) return 0;
+        var old = (await hazardRequests.ListAsync(HazardHooks.RequestPk, ct, "Open", "0"))
+            .Where(r => r.Value.Company.Equals(company, StringComparison.OrdinalIgnoreCase) && r.Value.Received < Before(days)
+                && r.Value.State != HazardHooks.Queued && r.Value.Delivery != HazardHooks.DeliveryWaiting).ToList();
+        await Parallel.ForEachAsync(old, new ParallelOptions { MaxDegreeOfParallelism = 16, CancellationToken = ct }, async (r, c) =>
+        {
+            await hub.Blobs.DeleteAsync(HazardHooks.BodyPath(r.Value.RequestId), c);
+            await hazardRequests.DeleteAsync(HazardHooks.RequestPk, r.Rk, c);
+        });
         return old.Count;
     }
 

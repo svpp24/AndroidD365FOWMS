@@ -33,6 +33,35 @@ public class CleanupTests
     }
 
     [Fact]
+    public async Task Old_handled_hazard_requests_go_with_their_body_and_open_ones_stay()
+    {
+        // User, 6 Dec 2026: "add retention for hazard requests too".
+        var store = new MemoryCountStore();
+        var hub = HubStores.InMemory();
+        var requests = new MemoryRows<HazardRequest>(HazardHooks.Columns);
+        var svc = new CleanupService(store, new CountService(store, new FakeD365Counting(), NullLogger.Instance, () => _now), hub, new FakeD365Cleanup(),
+            NullLogger.Instance, () => _now, requests);
+        async Task Add(string id, string company, int daysAgo, string state, string delivery)
+        {
+            await requests.SaveAsync(HazardHooks.RequestPk, id, new HazardRequest { RequestId = id, Company = company, Received = _now.AddDays(-daysAgo), State = state, Delivery = delivery }, default);
+            await hub.Blobs.PutAsync(HazardHooks.BodyPath(id), [1], "application/json", default);
+        }
+        await Add("old-done", "BSP", 100, HazardHooks.Created, HazardHooks.DeliveryDone);
+        await Add("old-failed", "BSP", 100, HazardHooks.Failed, HazardHooks.DeliveryFailed);
+        await Add("old-queued", "BSP", 100, HazardHooks.Queued, HazardHooks.DeliveryNone);
+        await Add("old-undelivered", "BSP", 100, HazardHooks.Created, HazardHooks.DeliveryWaiting);
+        await Add("new-done", "BSP", 10, HazardHooks.Created, HazardHooks.DeliveryDone);
+        await Add("other-company", "DAT", 100, HazardHooks.Created, HazardHooks.DeliveryDone);
+
+        Assert.Contains("2 hazard requests", await svc.RunAsync("BSP", default));
+        Assert.Equal(["new-done", "old-queued", "old-undelivered", "other-company"],
+            (await requests.ListAsync(HazardHooks.RequestPk, default)).Select(r => r.Rk).Order(StringComparer.Ordinal));
+        Assert.Null(await hub.Blobs.GetAsync(HazardHooks.BodyPath("old-done"), default));
+        Assert.NotNull(await hub.Blobs.GetAsync(HazardHooks.BodyPath("old-queued"), default));
+        Assert.NotNull(new CleanupSetup { HazardRequestDays = -1 }.Problem());
+    }
+
+    [Fact]
     public async Task Old_sign_ins_feedback_and_finished_counts_go_and_D365FO_is_told_the_days()
     {
         var (svc, counts, store, hub, d365) = New();

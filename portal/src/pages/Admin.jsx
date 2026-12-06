@@ -133,7 +133,7 @@ export function StatusPage({ company, go }) {
 /** Clean-up (moved from D365FO, 1 Dec 2026): how long each kind of record is kept. 0 keeps it. */
 const CLEANUP_ROWS = [
   ['D365FO', [['postedPostingsDays', 'Posted postings'], ['failedPostingsDays', 'Failed and cancelled postings']]],
-  ['Middleware', [['signInLogDays', 'Sign-in log'], ['feedbackDays', 'Feedback, with its pictures and logs'], ['finishedCountDays', 'Posted and cancelled counts']]],
+  ['Middleware', [['signInLogDays', 'Sign-in log'], ['feedbackDays', 'Feedback, with its pictures and logs'], ['finishedCountDays', 'Posted and cancelled counts'], ['hazardRequestDays', 'Hazard count requests, once handled and their webhook done']]],
   ['Handhelds', [['finishedJournalDays', 'Finished counting journals'], ['orderHistoryDays', 'Order history'], ['oldWorkDays', 'Old unsent work']]],
 ]
 
