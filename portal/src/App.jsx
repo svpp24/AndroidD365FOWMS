@@ -125,6 +125,24 @@ export default function App() {
   const [storeSel, setStoreSel] = useState('')
   // The left menu can be folded to its icons, and starts folded each time the portal opens (user, 1 Dec 2026).
   const [navSmall, setNavSmall] = useState(true)
+  // Tablet (user, 6 Dec 2026: "check if menus have scroll functionality in tablet view"): the menu is a strip across the
+  // top there; a mouse wheel scrolls it sideways, and the open page's item is scrolled into view.
+  const navRef = useRef(null)
+  useEffect(() => {
+    const nav = navRef.current
+    if (!nav) return undefined
+    const wheel = (e) => {
+      if (getComputedStyle(nav).display !== 'flex' || nav.scrollWidth <= nav.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
+      e.preventDefault(); nav.scrollLeft += e.deltaY
+    }
+    nav.addEventListener('wheel', wheel, { passive: false })
+    return () => nav.removeEventListener('wheel', wheel)
+  })
+  useEffect(() => {
+    const nav = navRef.current
+    const on = nav?.querySelector('button.on')
+    if (on && getComputedStyle(nav).display === 'flex') { const o = on.getBoundingClientRect(), n = nav.getBoundingClientRect(); nav.scrollBy({ left: o.left - n.left - (nav.clientWidth - o.width) / 2, behavior: 'smooth' }) }
+  }, [route.page])
   const toggleNav = () => setNavSmall((v) => !v)
   useEffect(() => { setStoreSel(company ? store.get(`hsmo-store-${company}`) || '' : '') }, [company])
   const pickStore = (s) => { setStoreSel(s); if (company) store.set(`hsmo-store-${company}`, s) }
@@ -190,7 +208,7 @@ export default function App() {
         </div>
       </header>
       <div className={`shell${navSmall ? ' small' : ''}`}>
-        <nav className={`side${navSmall ? ' small' : ''}`} aria-label="Pages">
+        <nav ref={navRef} className={`side${navSmall ? ' small' : ''}`} aria-label="Pages">
           <button className="fold" onClick={toggleNav} aria-expanded={!navSmall} title={navSmall ? 'Show the menu' : 'Hide the menu'}>
             <Icon name="menu" size={16} /><span className="lbl">Hide menu</span>
           </button>

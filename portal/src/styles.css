@@ -430,6 +430,8 @@ th.sortable{cursor:pointer;user-select:none}th.sortable:hover{background:var(--h
   .shell{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
   .side{position:sticky;top:48px;z-index:10;height:auto;display:flex;padding:0;overflow-x:auto;overflow-y:hidden;border-right:0;border-bottom:1px solid var(--line)}
   .side h6{display:none}
+  .side.small{overflow-x:auto} /* the collapsed menu's overflow-x:hidden left 13 of 19 items out of reach (6 Dec 2026) */
+  .hdr .prod span,.lebtn .lelbl{display:none} /* portrait: the store picker pushed Sign out off the edge */
   .side .fold{display:none}
   .shell.small{grid-template-columns:minmax(0,1fr)}
   .side.small button{justify-content:flex-start;padding:12px 16px;min-height:48px}
