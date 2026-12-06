@@ -11,8 +11,9 @@ const inAppOrder = (list) => [...list].sort((a, b) => order(a.module) - order(b.
 const renumber = (lines) => lines.map((l, i) => ({ ...l, lineNum: i + 1 }))
 
 export function MenusPage({ company, run }) {
-  const menus = useLoad(() => api.menus(company), [company])
-  const switches = useLoad(() => api.switches(company), [company])
+  // Shown at once from the last visit, then read again (6 Dec 2026).
+  const menus = useLoad(() => api.menus(company), [company], { cache: `menus|${company}` })
+  const switches = useLoad(() => api.switches(company), [company], { cache: `switches|${company}` })
   return (<>
     <PageHead caption={`${company} · people`} title="Menus and switches" />
     <div className="split even">

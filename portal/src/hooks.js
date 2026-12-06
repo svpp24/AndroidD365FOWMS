@@ -6,25 +6,35 @@ import { useCallback, useEffect, useRef, useState } from 'react'
  * Background refreshes keep the last data on screen and do not flash a loading state.
  */
 // keep: a change of deps keeps showing the last answer until the new one comes (pages read a page at a time, 6 Dec 2026).
-export function useLoad(loader, deps, { refreshMs = 0, keep = false } = {}) {
-  const [state, setState] = useState({ data: undefined, error: null, loading: true })
+// cache: a key; the last answer under it (this tab, this visit) shows at once and is then read again (6 Dec 2026).
+const lastAnswers = new Map()
+export function useLoad(loader, deps, { refreshMs = 0, keep = false, cache = '' } = {}) {
+  const [state, setState] = useState(() => (cache && lastAnswers.has(cache) ? { data: lastAnswers.get(cache), error: null, loading: true } : { data: undefined, error: null, loading: true }))
   const seq = useRef(0)
   const loaderRef = useRef(loader)
   loaderRef.current = loader
+  const cacheRef = useRef(cache)
+  cacheRef.current = cache
 
   const load = useCallback(async (quiet) => {
     const n = ++seq.current
     if (!quiet) setState((s) => ({ ...s, loading: true, error: null }))
     try {
       const data = await loaderRef.current()
-      if (n === seq.current) setState({ data, error: null, loading: false })
+      if (n === seq.current) { if (cacheRef.current) lastAnswers.set(cacheRef.current, data); setState({ data, error: null, loading: false }) }
     } catch (error) {
       if (n === seq.current) setState((s) => (quiet && s.data !== undefined ? { ...s, loading: false } : { data: undefined, error, loading: false }))
     }
   }, [])
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (keep) setState((s) => ({ ...s, loading: true, error: null })); else setState({ data: undefined, error: null, loading: true }); load(keep && state.data !== undefined) }, deps)
+  useEffect(() => {
+    const known = cache && lastAnswers.has(cache) ? lastAnswers.get(cache) : undefined
+    if (known !== undefined) setState({ data: known, error: null, loading: true })
+    else if (keep) setState((s) => ({ ...s, loading: true, error: null }))
+    else setState({ data: undefined, error: null, loading: true })
+    load(known !== undefined || (keep && state.data !== undefined))
+  }, deps)
 
   useEffect(() => {
     if (!refreshMs) return undefined
