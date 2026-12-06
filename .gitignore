@@ -28,3 +28,6 @@ release/
 
 # Exports of D365FO tables before they were removed (customer data: never committed)
 /backup/
+
+# Test credentials for the dev environment (never committed)
+test-users.txt

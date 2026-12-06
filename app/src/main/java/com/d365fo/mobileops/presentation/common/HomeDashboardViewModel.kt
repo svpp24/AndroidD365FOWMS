@@ -77,7 +77,7 @@ class HomeDashboardViewModel @Inject constructor(
     }
 
     /**
-     * The counts with bins still to count - what Count > Counts lists. Asked fresh each time (the
+     * The counts with bins still to count or recount - what Count > Counts lists. Asked fresh each time (the
      * middleware answers, not D365FO); bins finished here and still waiting to be sent are left out.
      */
     private fun refreshCounts(wh: String) {
@@ -85,7 +85,8 @@ class HomeDashboardViewModel @Inject constructor(
             val started = System.currentTimeMillis()
             val list = (binCounts.counts(wh) as? NetworkResult.Success)?.data ?: return@launch
             val waiting = binCounts.outbox.value.filter { it.refused.isEmpty() }.groupingBy { it.countId.uppercase() }.eachCount()
-            val open = list.count { it.toCount - (waiting[it.countId.uppercase()] ?: 0) > 0 }
+            // Bins to recount are work too (user, 6 Dec 2026: Home said 0 while Counts listed CHGM-C-0003, "1 to recount").
+            val open = list.count { it.toCount + it.toRecount - (waiting[it.countId.uppercase()] ?: 0) > 0 }
             Timber.i("Home counts: open counts in %d ms", System.currentTimeMillis() - started)
             set(wh) { it.copy(countsInProgress = open) }
         }

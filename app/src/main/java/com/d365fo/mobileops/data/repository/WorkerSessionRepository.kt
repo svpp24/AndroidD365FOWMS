@@ -467,6 +467,11 @@ class WorkerSessionRepository @Inject constructor(
         result.toUnit {
             // The forced-change flag is cleared server-side, so the local copy follows.
             _session.update { it?.copy(mustChangePassword = false) }
+            // Debug builds keep the session across a reinstall: keep it without the flag too, or the
+            // next start asks for a new password again (6 Dec 2026).
+            if (BuildConfig.DEBUG && secureStore.getString(SecureStore.KEY_DEBUG_WORKER_SESSION) != null) {
+                _session.value?.let { secureStore.putString(SecureStore.KEY_DEBUG_WORKER_SESSION, json.encodeToString(WorkerSession.serializer(), it)) }
+            }
             // The old password must stop working offline too.
             _session.value?.let { session ->
                 background.launch { runCatching { offlineSignIn.remember(userName, newPassword, session) } }
