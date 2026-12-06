@@ -136,7 +136,8 @@ public class PortalTests
             await w.Blobs.PutAsync(path, buffer.ToArray(), "application/gzip", default);
         }
         ForgetRows();
-        Assert.Equal(99m, Counted((await w.Call("GET", $"counts/{id}/journal-lines", query: new() { ["page"] = "1" })).Body));
+        // Not the opening page (that one has its own small file): the rows, from the stored copy.
+        Assert.Equal(99m, Counted((await w.Call("GET", $"counts/{id}/journal-lines", query: new() { ["page"] = "1", ["q"] = "40115" })).Body));
 
         // A bin changed since: the file's signature no longer matches, so the rows are built from the lines again.
         await w.Call("POST", $"counts/{id}/recount", new { bins = new[] { "F01" } });
@@ -144,6 +145,49 @@ public class PortalTests
         await w.Call("POST", $"counts/{id}/accept-all");
         ForgetRows();
         Assert.Equal(5m, Counted((await w.Call("GET", $"counts/{id}/journal-lines", query: new() { ["page"] = "1" })).Body));
+    }
+
+    [Fact]
+    public async Task A_first_open_answers_the_opening_page_from_its_small_file()
+    {
+        // User, 6 Dec 2026: "make the first open faster with the summary page".
+        PortalApi.StoreRowsFrom = 1;
+        var w = new World();
+        await w.Push("BSP", "SAHMED", true, "*");
+        await w.Call("POST", "signin", new { userId = "SAHMED", pin = "1234" });
+        var id = (await w.Call("POST", "counts", new { store = "S0198", type = "Hazard", bins = new[] { new { binId = "F01" } }, release = true })).Body!["countId"]!.GetValue<string>();
+        await w.Counts.SubmitBinAsync("BSP", id, "F01", "s1", false, [new CountLine { ItemId = "40115", Quantity = 7 }], "d1", new Actor("W", "Handheld d1"), default);
+        await w.Call("POST", $"counts/{id}/accept-all");
+        var opening = new Dictionary<string, string> { ["page"] = "1" };
+        await w.Call("GET", $"counts/{id}/journal-lines", query: opening);
+        var path = PortalApi.RowsPath(PortalApi.JournalFirstFile, "BSP", id);
+        for (var i = 0; i < 100 && !w.Blobs.Paths.Contains(path); i++) await Task.Delay(20);
+        Assert.Contains(path, w.Blobs.Paths);
+
+        // Changed here so the test can tell where the answer came from.
+        var file = (await w.Blobs.GetAsync(path, default))!.Value;
+        string json;
+        using (var unzip = new System.IO.Compression.GZipStream(new MemoryStream(file.Data), System.IO.Compression.CompressionMode.Decompress))
+        using (var r = new StreamReader(unzip)) json = await r.ReadToEndAsync();
+        var esc = ((char)92) + "u0022"; var seven = esc + "counted" + esc + ":7";
+        Assert.True(json.Contains(seven), json);
+        using (var buffer = new MemoryStream())
+        {
+            using (var zip = new System.IO.Compression.GZipStream(buffer, System.IO.Compression.CompressionLevel.Fastest, leaveOpen: true))
+                zip.Write(Encoding.UTF8.GetBytes(json.Replace(seven, seven + "7")));
+            await w.Blobs.PutAsync(path, buffer.ToArray(), "application/gzip", default);
+        }
+        decimal Counted(JsonNode? b) => b!["rows"]!.AsArray().Single()!["counted"]!.GetValue<decimal>();
+        ForgetRows();
+        Assert.Equal(77m, Counted((await w.Call("GET", $"counts/{id}/journal-lines", query: opening)).Body));      // the small file
+        Assert.Equal(7m, Counted((await w.Call("GET", $"counts/{id}/journal-lines", query: new() { ["page"] = "1", ["variance"] = "" , ["q"] = "40115" })).Body)); // other pages: the rows
+
+        // A bin changed since: the small file is not used.
+        await w.Call("POST", $"counts/{id}/recount", new { bins = new[] { "F01" } });
+        await w.Counts.SubmitBinAsync("BSP", id, "F01", "s2", false, [new CountLine { ItemId = "40115", Quantity = 5 }], "d1", new Actor("W", "Handheld d1"), default);
+        await w.Call("POST", $"counts/{id}/accept-all");
+        ForgetRows();
+        Assert.Equal(5m, Counted((await w.Call("GET", $"counts/{id}/journal-lines", query: opening)).Body));
     }
 
     /// <summary>Empties the portal's in-memory row copies, as on a new instance.</summary>

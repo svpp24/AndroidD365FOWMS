@@ -293,15 +293,28 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 {
                     // Items by location one page at a time (user, 4 Dec 2026): ?page, size, filter (all/over/short/multi), q,
                     // loc (one location's items; "~" = no location), sort, dir. ?all=1: every row that passes, for Excel.
-                    var rows = await LocationRowsAsync(c.Company, countId, view, onHandRead, ct);
-                    var live = LocationItems.LiveBins(view.Bins);
                     var defaultSize = await counts.PageSizeAsync(c.Company, ct);
                     var all = req.Query.GetValueOrDefault("all") == "1";
-                    var size = all ? Math.Max(1, rows.Count) : JournalLines.ClampSize(int.TryParse(req.Query.GetValueOrDefault("size"), out var sz) ? sz : null, defaultSize);
-                    return Ok(LocationItems.Page(rows, live, req.Query.GetValueOrDefault("filter"), req.Query.GetValueOrDefault("q"),
+                    var page = all ? 1 : int.TryParse(req.Query.GetValueOrDefault("page"), out var pg) ? pg : 1;
+                    var asked = int.TryParse(req.Query.GetValueOrDefault("size"), out var sz) ? sz : (int?)null;
+                    // The page the screen opens on (user, 6 Dec 2026: "make the first open faster with the summary page").
+                    var opening = !all && page == 1 && req.Query.GetValueOrDefault("filter") is null or "" or "all" && string.IsNullOrWhiteSpace(req.Query.GetValueOrDefault("q"))
+                        && string.IsNullOrEmpty(req.Query.GetValueOrDefault("loc")) && req.Query.GetValueOrDefault("sort") is null or "" or "loc" && req.Query.GetValueOrDefault("dir") != "-1";
+                    var openSize = JournalLines.ClampSize(asked, defaultSize);
+                    if (opening && !onHandRead && FirstPageShortcut(LocCache, $"{c.Company}|{countId}", LocationSig(view)) is { } locSig
+                        && await FirstPageAsync(LocationFirstFile, $"{c.Company}|{countId}", locSig, openSize, defaultSize, ct) is { } ready)
+                    {
+                        WarmUp(() => LocationRowsAsync(c.Company, countId, view, false, CancellationToken.None));
+                        return Answer(ready);
+                    }
+                    var rows = await LocationRowsAsync(c.Company, countId, view, onHandRead, ct);
+                    var live = LocationItems.LiveBins(view.Bins);
+                    var size = all ? Math.Max(1, rows.Count) : openSize;
+                    var answer = LocationItems.Page(rows, live, req.Query.GetValueOrDefault("filter"), req.Query.GetValueOrDefault("q"),
                         req.Query.GetValueOrDefault("loc") is { Length: > 0 } loc ? (loc == "~" ? "" : loc) : null, req.Query.GetValueOrDefault("sort"),
-                        req.Query.GetValueOrDefault("dir") == "-1" ? -1 : 1, all ? 1 : int.TryParse(req.Query.GetValueOrDefault("page"), out var pg) ? pg : 1,
-                        size, defaultSize));
+                        req.Query.GetValueOrDefault("dir") == "-1" ? -1 : 1, page, size, defaultSize);
+                    if (opening) StoreFirstPage(LocationFirstFile, $"{c.Company}|{countId}", LocationSig(view), openSize, defaultSize, rows.Count, answer);
+                    return Ok(answer);
                 }
                 case "item-names":
                 {
@@ -344,14 +357,25 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 {
                     // What the journal holds (or will hold): this count's accepted totals per stock key,
                     // with D365FO on-hand as read when the counts arrived. Other counts are not compared.
-                    var rows = await JournalRowsAsync(c.Company, countId, view, onHandRead, ct);
                     // Paged (user, 4 Dec 2026: large counts took long to load): ?page= answers one page, the filters and the
                     // summary over every line. Without page: every line, as before.
-                    if (req.Query.GetValueOrDefault("page") is not { } pageText) return Ok(rows);
+                    if (req.Query.GetValueOrDefault("page") is not { } pageText) return Ok(await JournalRowsAsync(c.Company, countId, view, onHandRead, ct));
                     var defaultSize = await counts.PageSizeAsync(c.Company, ct);
                     var size = JournalLines.ClampSize(int.TryParse(req.Query.GetValueOrDefault("size"), out var sz) ? sz : null, defaultSize);
-                    return Ok(JournalLines.Page(rows, int.TryParse(pageText, out var pg) ? pg : 1, size, defaultSize,
-                        req.Query.GetValueOrDefault("variance") == "1", req.Query.GetValueOrDefault("q")));
+                    var page = int.TryParse(pageText, out var pg) ? pg : 1;
+                    var variance = req.Query.GetValueOrDefault("variance") == "1";
+                    // The page the screen opens on, with the summary (user, 6 Dec 2026: "make the first open faster with the summary page").
+                    var opening = page == 1 && !variance && string.IsNullOrWhiteSpace(req.Query.GetValueOrDefault("q"));
+                    if (opening && !onHandRead && FirstPageShortcut(RowCache, $"{c.Company}|{countId}", JournalSig(view)) is { } jSig
+                        && await FirstPageAsync(JournalFirstFile, $"{c.Company}|{countId}", jSig, size, defaultSize, ct) is { } ready)
+                    {
+                        WarmUp(() => JournalRowsAsync(c.Company, countId, view, false, CancellationToken.None));
+                        return Answer(ready);
+                    }
+                    var rows = await JournalRowsAsync(c.Company, countId, view, onHandRead, ct);
+                    var answer = JournalLines.Page(rows, page, size, defaultSize, variance, req.Query.GetValueOrDefault("q"));
+                    if (opening) StoreFirstPage(JournalFirstFile, $"{c.Company}|{countId}", JournalSig(view), size, defaultSize, rows.Count, answer);
+                    return Ok(answer);
                 }
                 case "bins" when At(4) == "versions" && int.TryParse(At(5), out var n):
                     return Ok(await store.GetLinesAsync(c.Company, countId, At(3).ToUpperInvariant(), n, ct));
@@ -760,7 +784,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
     private async Task<List<JournalLineRow>> JournalRowsAsync(string company, string countId, CountView view, bool fresh, CancellationToken ct)
     {
         var key = $"{company}|{countId}";
-        var sig = string.Join(",", view.Bins.Select(b => b.BinId + ":" + b.ETag + ":" + b.AcceptedVersion));
+        var sig = JournalSig(view);
         if (!fresh && RowCache.TryGetValue(key, out var hit) && hit.Sig == sig && DateTimeOffset.UtcNow - hit.At < RowCacheFor) { Said("memory"); return hit.Rows; }
         // One build per count at a time: requests arriving together wait for it instead of each reading every bin's lines.
         var gate = BuildGates.GetOrAdd("J|" + key, _ => new SemaphoreSlim(1, 1));
@@ -808,7 +832,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
     private async Task<List<LocationItemRow>> LocationRowsAsync(string company, string countId, CountView view, bool fresh, CancellationToken ct)
     {
         var key = $"{company}|{countId}";
-        var sig = string.Join(",", view.Bins.Select(b => b.BinId + ":" + b.ETag));
+        var sig = LocationSig(view);
         if (!fresh && LocCache.TryGetValue(key, out var hit) && hit.Sig == sig && DateTimeOffset.UtcNow - hit.At < RowCacheFor) { Said("memory"); return hit.Rows; }
         var gate = BuildGates.GetOrAdd("L|" + key, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
@@ -863,7 +887,66 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
     // one file instead of every bin's lines (a 500,000-line count took 12-36 s to build). A changed bin changes the
     // signature, so an old file is never used; it is written over at the next build.
 
-    public const string JournalFile = "journal", LocationFile = "locations";
+    public const string JournalFile = "journal", LocationFile = "locations", JournalFirstFile = "journal-first", LocationFirstFile = "locations-first";
+    /// <summary>Every stored file of a count, for the clean-up.</summary>
+    public static readonly string[] RowFiles = [JournalFile, LocationFile, JournalFirstFile, LocationFirstFile];
+
+    private static string JournalSig(CountView view) => string.Join(",", view.Bins.Select(b => b.BinId + ":" + b.ETag + ":" + b.AcceptedVersion));
+    private static string LocationSig(CountView view) => string.Join(",", view.Bins.Select(b => b.BinId + ":" + b.ETag));
+
+    // ---------- the first page as answered, with its summary ----------
+    // A big count's first open on an instance without its rows answers the page the screen opens on from a small file
+    // (the answer as sent, a few KB) and loads the rows behind it for the next pages: reading the full copy of a
+    // 500,000-line count still took 3-7 s. Same signature rule as the full copy.
+
+    /// <summary>The signature when the rows are not in memory here (the shortcut is worth it); null when they are.</summary>
+    private static string? FirstPageShortcut<T>(System.Collections.Concurrent.ConcurrentDictionary<string, (string Sig, DateTimeOffset At, List<T> Rows)> cache, string key, string sig) =>
+        cache.TryGetValue(key, out var hit) && hit.Sig == sig && DateTimeOffset.UtcNow - hit.At < RowCacheFor ? null : sig;
+
+    private sealed record FirstPage(string Sig, int Size, int DefaultSize, string Body);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> FirstStored = new();
+
+    private async Task<byte[]?> FirstPageAsync(string kind, string key, string sig, int size, int defaultSize, CancellationToken ct)
+    {
+        if (rowFiles is null) return null;
+        try
+        {
+            var file = await rowFiles.GetAsync(RowsPath(kind, key), ct);
+            if (file is null) return null;
+            await using var zip = new System.IO.Compression.GZipStream(new MemoryStream(file.Value.Data), System.IO.Compression.CompressionMode.Decompress);
+            var first = await JsonSerializer.DeserializeAsync<FirstPage>(zip, cancellationToken: ct);
+            if (first is null || first.Sig != SigHash(sig) || first.Size != size || first.DefaultSize != defaultSize) return null;
+            Said("first page");
+            return System.Text.Encoding.UTF8.GetBytes(first.Body);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { return null; }
+    }
+
+    /// <summary>Kept once per signature, for counts big enough to have the full copy too.</summary>
+    private void StoreFirstPage(string kind, string key, string sig, int size, int defaultSize, int rows, object answer)
+    {
+        if (rowFiles is null || rows < StoreRowsFrom) return;
+        var mark = $"{SigHash(sig)}|{size}|{defaultSize}";
+        if (FirstStored.TryGetValue(kind + "|" + key, out var had) && had == mark) return;
+        FirstStored[kind + "|" + key] = mark;
+        var body = JsonSerializer.Serialize(answer, Json);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var buffer = new MemoryStream();
+                await using (var zip = new System.IO.Compression.GZipStream(buffer, System.IO.Compression.CompressionLevel.Fastest, leaveOpen: true))
+                    await JsonSerializer.SerializeAsync(zip, new FirstPage(SigHash(sig), size, defaultSize, body));
+                await rowFiles.PutAsync(RowsPath(kind, key), buffer.ToArray(), "application/gzip", CancellationToken.None);
+            }
+            catch (Exception) { FirstStored.TryRemove(kind + "|" + key, out _); }
+        });
+    }
+
+    /// <summary>Loads a count's rows into memory behind an answer already sent; a failure only means the next page loads them.</summary>
+    private static void WarmUp(Func<Task> load) => _ = Task.Run(async () => { try { await load(); } catch (Exception) { } });
+
+    private static PortalAnswer Answer(byte[] json) => new(200, new Dictionary<string, string> { ["Content-Type"] = "application/json" }, json);
 
     /// <summary>Where a count's stored rows are: count-rows/COMPANY/COUNT/kind.json.gz.</summary>
     public static string RowsPath(string kind, string company, string countId) => $"count-rows/{company.ToUpperInvariant()}/{countId.ToUpperInvariant()}/{kind}.json.gz";

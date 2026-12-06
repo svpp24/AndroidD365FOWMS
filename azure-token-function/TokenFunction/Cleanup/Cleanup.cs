@@ -178,7 +178,7 @@ public sealed class CleanupService(ICountStore countStore, CountService counts, 
             if (finishedAt is null || finishedAt >= Before(days)) continue;
             await countStore.DeleteCountAsync(company, v.Header.CountId, ct);
             // The portal's stored copy of a big count's rows goes with it.
-            foreach (var kind in new[] { Portal.PortalApi.JournalFile, Portal.PortalApi.LocationFile })
+            foreach (var kind in Portal.PortalApi.RowFiles)
                 await hub.Blobs.DeleteAsync(Portal.PortalApi.RowsPath(kind, company, v.Header.CountId), ct);
             removed++;
         }
