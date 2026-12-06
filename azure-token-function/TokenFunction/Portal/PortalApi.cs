@@ -138,16 +138,14 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             }
             catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { return null; }
         }
-        static string? S(JsonNode r, string k) => r[k] is JsonValue v && v.TryGetValue<string>(out var x) ? x : null;
-        static bool? B(JsonNode r, string k) => r[k] is JsonValue v && v.TryGetValue<bool>(out var x) ? x : null;
         var admin = c.Access.Admin;
         var feedback = hub is null ? Task.FromResult<int?>(null) : hub.NewFeedbackCountAsync(Caller(c, req), ct);
         var failed = admin ? Count(["admin", "failed-postings"], _ => true) : Task.FromResult<int?>(null);
-        var devices = admin ? Count(["admin", "devices"], r => B(r, "active") == true) : Task.FromResult<int?>(null);
-        var codes = admin ? Count(["admin", "setup-codes"], r => S(r, "state") == "Open") : Task.FromResult<int?>(null);
-        var people = admin ? Count(["admin", "users"], r => B(r, "active") != false) : Task.FromResult<int?>(null);
-        await Task.WhenAll(feedback, failed, devices, codes, people);
-        return new() { ["feedback"] = feedback.Result, ["failed"] = failed.Result, ["devices"] = devices.Result, ["codes"] = codes.Result, ["users"] = people.Result };
+        var hubBadges = admin && hub is not null ? hub.AdminBadgesAsync(c.Company, ct) : null;
+        (int, int, int)? counted = null;
+        try { if (hubBadges is not null) counted = await hubBadges; } catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { }
+        await Task.WhenAll(feedback, failed);
+        return new() { ["feedback"] = feedback.Result, ["failed"] = failed.Result, ["devices"] = counted?.Item1, ["codes"] = counted?.Item2, ["users"] = counted?.Item3 };
     }
 
     private async Task<PortalAnswer> Company(Ctx c, string m, string[] p, PortalRequest req, CancellationToken ct)

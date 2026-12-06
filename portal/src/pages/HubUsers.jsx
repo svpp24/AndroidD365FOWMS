@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { Chip, Filters, Icon, Loaded, Loading, LoadError, Modal, PageHead, Switch } from '../components.jsx'
+import { Chip, Filters, Icon, Loaded, Loading, LoadError, Modal, PageHead, Switch, usePages } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { moduleLabel, when } from '../labels.js'
 
@@ -37,6 +37,7 @@ export function HubUsersPage({ company, run, store }) {
   }, [company])
   const [filter, setFilter] = useState('active')
   const [search, setSearch] = useState('')
+  const paged = usePages('users', `${filter}|${search}|${store}`)
   const [sel, setSel] = useState(null) // userId, or '' for a new user
   const panel = useRef(null)
   const pick = (id) => { setSel(id); setTimeout(() => panel.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 30) }
@@ -52,6 +53,7 @@ export function HubUsersPage({ company, run, store }) {
       const list = users
         .filter((u) => (filter === 'active' ? u.active !== false : filter === 'locked' ? isLocked(u) : filter === 'inactive' ? u.active === false : filter === 'portal' ? (u.countSupervisor || u.portalAdmin) : true))
         .filter((u) => !s || [u.userId, u.name, u.personnelNumber, ...whs(u).map((w) => w.id)].some((v) => String(v || '').toLowerCase().includes(s)))
+      const { rows: pageRows, pager } = paged(list)
       const current = sel === null ? null : sel === '' ? BLANK : users.find((u) => u.userId === sel)
       return (
         <div className="split wide-left">
@@ -62,7 +64,7 @@ export function HubUsersPage({ company, run, store }) {
               <input className="search" type="search" placeholder="Search ID, name, store" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search users" />
             </header>
             <div className="scroll"><table><thead><tr><th>User</th><th>Default store</th><th>Access</th><th>State</th></tr></thead><tbody>
-              {list.map((u) => (
+              {pageRows.map((u) => (
                 <tr key={u.userId} className={`click ${u.userId === sel ? 'sel' : ''} ${u.active === false ? 'muted' : ''}`} onClick={() => pick(u.userId)}>
                   <td><b>{u.userId}</b> · {u.name}{u.personnelNumber && <div className="note">{u.personnelNumber}</div>}</td>
                   <td>{defaultWh(u) ? <Chip>{defaultWh(u)}</Chip> : '—'}{whs(u).length > 1 && <div className="note">+{whs(u).length - 1} more</div>}</td>
@@ -73,6 +75,7 @@ export function HubUsersPage({ company, run, store }) {
               ))}
               {!list.length && <tr><td colSpan="4" className="empty">{users.length ? 'No users match.' : 'No users yet.'}</td></tr>}
             </tbody></table></div>
+            {pager}
           </div>
           <div ref={panel}>
             {current

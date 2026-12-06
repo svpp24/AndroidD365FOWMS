@@ -130,30 +130,25 @@ export function FailedPostingsPage({ company, run, store }) {
 // ---------------- Device health ----------------
 
 export function DeviceHealthPage({ company, go, store }) {
-  const q = useLoad(() => api.deviceHealth(company), [company], { refreshMs: 60000 })
-  const paged = usePages('devices', store)
+  const [page, setPage] = useState(1)
+  const [size, setSize] = useState(50)
+  // One page from the server, worst first, with the tiles worked out there (6 Dec 2026: 5,000 devices drew slowly).
+  const q = useLoad(() => api.deviceHealth(company, { page, size, store }), [company, page, size, store], { refreshMs: 60000 })
+  useEffect(() => setPage(1), [store])
   return (<>
     <PageHead caption={`${company} · devices`} title="Device health" />
-    <Loaded q={q}>{(everything) => {
-      const list = everything.filter((d) => !store || d.warehouse === store)
-      const age = (iso) => (iso ? (Date.now() - new Date(iso).getTime()) / 1000 : Infinity)
-      const newest = list.reduce((m, d) => (d.appVersion && compareVersions(d.appVersion, m) > 0 ? d.appVersion : m), '')
-      const old = (d) => newest && d.appVersion && compareVersions(d.appVersion, newest) < 0
-      const lastHour = list.filter((d) => age(d.lastCheckIn) < 3600).length
-      const waiting = list.filter((d) => d.queuePending > 0).length
-      const silent = list.filter((d) => age(d.lastCheckIn) > 2 * 86400).length
-      const rows = [...list].sort((a, b) => (b.queueFailed || 0) - (a.queueFailed || 0) || age(b.lastCheckIn) - age(a.lastCheckIn))
-      const { rows: pageRows, pager } = paged(rows)
+    <Loaded q={q}>{(pg) => {
+      const t = pg.tiles
       return (<>
         <Tiles items={[
-          ['Checked in last hour', lastHour, 'green', null, 'check'],
-          ['With work waiting to send', waiting, waiting ? 'amber' : 'teal', null, 'sync'],
-          ['Silent for 2+ days', silent, silent ? 'red' : 'teal', null, 'alert'],
-          ['On an older app version', list.filter(old).length, 'navy', null, 'phone'],
+          ['Checked in last hour', t.lastHour, 'green', null, 'check'],
+          ['With work waiting to send', t.waiting, t.waiting ? 'amber' : 'teal', null, 'sync'],
+          ['Silent for 2+ days', t.silent, t.silent ? 'red' : 'teal', null, 'alert'],
+          ['On an older app version', t.old, 'navy', null, 'phone'],
         ]} />
         <div className="card"><div className="scroll"><table><thead><tr><th>Device</th><th>Store</th><th>Last check-in</th><th>Waiting to send</th><th>Last data sync</th><th>App</th></tr></thead><tbody>
-          {pageRows.map((d) => {
-            const a = age(d.lastCheckIn)
+          {pg.rows.map((d) => {
+            const a = d.lastCheckIn ? (Date.now() - new Date(d.lastCheckIn).getTime()) / 1000 : Infinity
             const cls = a < 3600 ? 'green' : a < 2 * 86400 ? 'amber' : 'red'
             return (
               <tr key={d.deviceId} className="click" onClick={() => go('device', { id: d.deviceId })}>
@@ -163,12 +158,13 @@ export function DeviceHealthPage({ company, go, store }) {
                 <td>{d.queuePending || 0}{d.queuePending > 0 && d.oldestQueuedSeconds ? <span className="note"> (oldest {duration(d.oldestQueuedSeconds)})</span> : null}
                   {d.queueFailed > 0 && <div><span className="st red">{d.queueFailed} failed</span></div>}</td>
                 <td>{d.lastSync ? when(d.lastSync) : 'never'}</td>
-                <td>{d.appVersion || '—'}{old(d) && <div><span className="st amber">old</span></div>}</td>
+                <td>{d.appVersion || '—'}{d.old && <div><span className="st amber">old</span></div>}</td>
               </tr>
             )
           })}
-          {!rows.length && <tr><td colSpan="6" className="empty">No devices have checked in yet.</td></tr>}
-        </tbody></table></div>{pager}</div>
+          {!pg.rows.length && <tr><td colSpan="6" className="empty">No devices have checked in yet.</td></tr>}
+        </tbody></table></div>
+        {pg.total > 50 && <Pager page={pg.page} pages={pg.pages} total={pg.total} size={pg.size} label="devices" onPage={setPage} onSize={(v) => { setSize(v); setPage(1) }} />}</div>
       </>)
     }}</Loaded>
   </>)

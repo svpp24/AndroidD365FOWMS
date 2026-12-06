@@ -169,7 +169,8 @@ export const api = {
   failedPostings: (company) => call('GET', '/admin/failed-postings', { company }),
   retryPosting: (company, id) => call('POST', `/admin/failed-postings/${enc(id)}/retry`, { company }),
   cancelPosting: (company, id) => call('POST', `/admin/failed-postings/${enc(id)}/cancel`, { company }),
-  deviceHealth: (company) => call('GET', '/admin/device-health', { company }),
+  // One page, worst first, with the tiles (6 Dec 2026): page, size, store.
+  deviceHealth: (company, query) => call('GET', '/admin/device-health', { company, query }),
   itemSync: (company) => call('GET', '/admin/item-sync', { company }),
   // Data inquiry: one page of the item copy's rows (area ITEMS, BARCODES, VARIANTS, UNITS, CATEGORIES).
   dataInquiry: (company, query) => call('GET', '/admin/data', { company, query }),

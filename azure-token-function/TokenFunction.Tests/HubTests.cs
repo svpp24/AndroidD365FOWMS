@@ -677,6 +677,9 @@ public class HubTests
         await w.Call(s, "HSMobileOpsSessionSvc/startSession", new { DataAreaId = "bsp", UserName = "002", PendingJobs = 4, AppVersion = "1.6.0" });
         var health = (await w.Portal_("GET", "admin/device-health")).Body!.AsArray();
         Assert.Equal(("dev-1", 4, "Zebra TC22"), (health.Single()!["deviceId"]!.ToString(), health.Single()!["queuePending"]!.GetValue<int>(), health.Single()!["name"]!.ToString()));
+        var page = (await w.Portal_("GET", "admin/device-health", query: new() { ["page"] = "1" })).Body!;
+        Assert.Equal((1, 1, 1, "dev-1"), (page["total"]!.GetValue<int>(), page["tiles"]!["lastHour"]!.GetValue<int>(), page["tiles"]!["waiting"]!.GetValue<int>(), page["rows"]![0]!["deviceId"]!.ToString()));
+        Assert.Equal(0, (await w.Portal_("GET", "admin/device-health", query: new() { ["page"] = "1", ["store"] = "NONE" })).Body!["total"]!.GetValue<int>());
     }
 
     [Fact]
