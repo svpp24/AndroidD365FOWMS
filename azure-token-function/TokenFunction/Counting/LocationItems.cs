@@ -22,7 +22,7 @@ public sealed record LocationItemsTotals(int Items, decimal Counted, decimal OnH
 /// <summary>One page of Items by location, with what the page header needs over every row.</summary>
 public sealed record LocationItemsPage(
     List<LocationItemRow> Rows, int Total, int Page, int Size, int Pages, int DefaultSize,
-    List<LocationSummary> Locations, Dictionary<string, int> FilterCounts, LocationItemsTotals Totals, List<string> NoLocationBins);
+    List<LocationSummary>? Locations, Dictionary<string, int> FilterCounts, LocationItemsTotals Totals, List<string> NoLocationBins);
 
 /// <summary>
 /// Items by location on the server (user, 4 Dec 2026: "add the pager to items by location"): the rows are built
@@ -145,9 +145,20 @@ public static class LocationItems
         _ => By(rows, r => r.Loc.Length == 0 ? null : r.Loc, dir),
     };
 
-    // Blanks always last, whatever the direction; ties keep the item order.
-    private static IEnumerable<LocationItemRow> By(IEnumerable<LocationItemRow> rows, Func<LocationItemRow, string?> key, int dir) =>
-        dir > 0 ? rows.OrderBy(r => key(r) is null).ThenBy(key, Natural) : rows.OrderBy(r => key(r) is null).ThenByDescending(key, Natural);
+    // Blanks always last, whatever the direction; ties keep the item order. The distinct values are put in natural order
+    // once and the rows sorted by their place in it (user, 6 Dec 2026: "make items by location page 2 faster too" -
+    // comparing 500,000 names character by character took seconds; a few thousand locations take milliseconds).
+    private static IEnumerable<LocationItemRow> By(IEnumerable<LocationItemRow> rows, Func<LocationItemRow, string?> key, int dir)
+    {
+        var list = rows as IReadOnlyList<LocationItemRow> ?? rows.ToList();
+        var values = list.Select(key).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+        values.Sort(Natural);
+        var place = new Dictionary<string, int>(values.Count, StringComparer.Ordinal);
+        for (var i = 0; i < values.Count; i++)
+            place[values[i]] = i > 0 && Natural.Compare(values[i - 1], values[i]) == 0 ? place[values[i - 1]] : i; // equal by natural order: one place
+        int At(LocationItemRow r) => key(r) is { } k ? place[k] : -1;
+        return dir > 0 ? list.OrderBy(r => key(r) is null).ThenBy(At) : list.OrderBy(r => key(r) is null).ThenByDescending(At);
+    }
 
     private static IEnumerable<LocationItemRow> By(IEnumerable<LocationItemRow> rows, Func<LocationItemRow, decimal?> key, int dir) =>
         dir > 0 ? rows.OrderBy(r => key(r) is null).ThenBy(key) : rows.OrderBy(r => key(r) is null).ThenByDescending(key);

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
 import { Chip, LoadError, Loaded, Loading, LocTag, Pager, Pill, Round, Tiles, VarianceTag } from '../components.jsx'
 import { useLoad } from '../hooks.js'
@@ -35,7 +35,11 @@ export default function LocationItems({ company, route, go }) {
   // Find as you type, asked of the server once typing stops.
   useEffect(() => { const t = setTimeout(() => { setQ(find.trim()); setPage(1) }, 400); return () => clearTimeout(t) }, [find])
   const flat = view === 'flat'
-  const list = useLoad(() => api.locationItems(company, route.id, flat ? { page, size, filter, q, sort: sort.col, dir: sort.dir } : { page: 1, size: 25, filter, q }),
+  // The location totals cover every row whatever the page: kept from page 1, and the next pages are asked without
+  // them (user, 6 Dec 2026: "make items by location page 2 faster too" - 2,500 locations were 90 KB of every page).
+  const sumsKept = useRef(null)
+  const kept = sumsKept.current?.key === `${company}|${route.id}` ? sumsKept.current.locations : null
+  const list = useLoad(() => api.locationItems(company, route.id, flat ? { page, size, filter, q, sort: sort.col, dir: sort.dir, lean: page > 1 && kept ? 1 : '' } : { page: 1, size: 25, filter, q }),
     [company, route.id, flat, page, size, filter, q, sort.col, sort.dir])
   const [exporting, setExporting] = useState(false)
 
@@ -44,7 +48,8 @@ export default function LocationItems({ company, route, go }) {
     <Loaded q={head}>{({ count: c, locs, pageSize }) => {
       const pg = list.data
       // Locations: those counted in (the server's totals) and the store's others, where no bin was counted.
-      const sums = pg?.locations || []
+      if (pg?.locations) sumsKept.current = { key: `${company}|${route.id}`, locations: pg.locations }
+      const sums = pg?.locations || kept || []
       const known = new Set(sums.map((s) => s.loc.toUpperCase()))
       const noBins = pg ? locs.filter((l) => l && !known.has(l.toUpperCase())).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) : []
       const allLocs = [...sums.filter((s) => s.loc).map((s) => s.loc), ...noBins].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
@@ -130,7 +135,7 @@ function LocationRows({ company, id, loc, filter, q, pageSize }) {
   const [page, setPage] = useState(1)
   const [size, setSize] = useState(null)
   useEffect(() => setPage(1), [filter, q])
-  const rows = useLoad(() => api.locationItems(company, id, { loc: loc || '~', page, size: size || pageSize, filter, q, sort: 'item' }), [company, id, loc, page, size, filter, q])
+  const rows = useLoad(() => api.locationItems(company, id, { loc: loc || '~', page, size: size || pageSize, filter, q, sort: 'item', lean: 1 }), [company, id, loc, page, size, filter, q])
   if (rows.error) return <tr className="kid"><td colSpan="8"><LoadError error={rows.error} retry={rows.reload} /></td></tr>
   if (!rows.data) return <tr className="kid"><td colSpan="8"><Loading /></td></tr>
   const pg = rows.data

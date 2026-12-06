@@ -316,6 +316,9 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                         req.Query.GetValueOrDefault("loc") is { Length: > 0 } loc ? (loc == "~" ? "" : loc) : null, req.Query.GetValueOrDefault("sort"),
                         req.Query.GetValueOrDefault("dir") == "-1" ? -1 : 1, page, size, defaultSize);
                     if (opening) StoreFirstPage(LocationFirstFile, $"{c.Company}|{countId}", LocationSig(view), openSize, defaultSize, rows.Count, answer);
+                    // ?lean=1: without the location totals, which the screen has from page 1 (user, 6 Dec 2026: "make items by
+                    // location page 2 faster too" - a 500,000-line count's 2,500 locations were 90 KB of every page).
+                    if (req.Query.GetValueOrDefault("lean") == "1" && !opening) answer = answer with { Locations = null };
                     return Ok(answer);
                 }
                 case "item-names":

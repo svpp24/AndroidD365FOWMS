@@ -42,13 +42,28 @@ public class LocationItemsTests
         Assert.Equal(124, p.Total);
         Assert.Equal(2, p.Pages);
         Assert.Equal(24, p.Rows.Count);
-        Assert.Equal(["A-2", "A-10", ""], p.Locations.Select(l => l.Loc));         // natural order, no location last
-        Assert.Equal(120, p.Locations[1].Items);
-        Assert.Equal(1, p.Locations[0].Bins.Single(b => b.BinId == "B2").Round);
+        Assert.Equal(["A-2", "A-10", ""], p.Locations!.Select(l => l.Loc));         // natural order, no location last
+        Assert.Equal(120, p.Locations![1].Items);
+        Assert.Equal(1, p.Locations![0].Bins.Single(b => b.BinId == "B2").Round);
         Assert.Equal(["B4"], p.NoLocationBins);
         Assert.Equal(1, p.FilterCounts["short"]);
         Assert.Equal(121, p.FilterCounts["over"]);
         Assert.Equal(1, p.FilterCounts["multi"]);
+    }
+
+    [Fact]
+    public void Sorting_by_place_in_the_distinct_values_gives_the_natural_order()
+    {
+        // Mixed case, leading zeros and blanks: equal in natural order keeps the item order; blanks last both ways.
+        var locs = new[] { "a-2", "A-10", "A-02", "", "b-1", "A-2", "a-1" };
+        var rows = LocationItems.Build(locs.Select((l, i) => (Bin($"B{i}", l), (IReadOnlyList<CountLine>)[L($"I{i}", 1, 1, l)])), new Dictionary<string, string>());
+        var bins = rows.Select((_, i) => Bin($"B{i}", locs[i])).ToList();
+        foreach (var (sort, dir) in new[] { ("loc", 1), ("loc", -1), ("item", 1), ("item", -1) })
+        {
+            Func<LocationItemRow, string?> key = sort == "loc" ? r => r.Loc.Length == 0 ? null : r.Loc : r => r.ItemId;
+            var want = dir > 0 ? rows.OrderBy(r => key(r) is null).ThenBy(key, LocationItems.Natural) : rows.OrderBy(r => key(r) is null).ThenByDescending(key, LocationItems.Natural);
+            Assert.Equal(want.Select(r => r.Key), LocationItems.Page(rows, bins, "all", null, null, sort, dir, 1, 100, 100).Rows.Select(r => r.Key));
+        }
     }
 
     [Fact]
