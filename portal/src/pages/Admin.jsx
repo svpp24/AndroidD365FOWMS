@@ -89,14 +89,15 @@ export function PageSize({ company, run }) {
 }
 
 export function StoresPage({ company }) {
-  const q = useLoad(async () => {
-    const [stores, users] = await Promise.all([api.stores(company), api.users(company).catch(() => [])])
-    return { stores, users }
-  }, [company])
+  // The stores show as soon as they come; their portal users fill in after (user, 6 Dec 2026: "make stores ... faster").
+  const q = useLoad(() => api.stores(company), [company], { cache: `stores|${company}` })
+  const u = useLoad(() => api.users(company).catch(() => []), [company], { cache: `storeusers|${company}` })
+  const users = u.data || []
   return (<><h1>Stores · {company}</h1>
-    <Loaded q={q}>{({ stores, users }) => (
+    <Loaded q={q}>{(stores) => (
       <div className="card scroll"><table><thead><tr><th>Store</th><th>Portal users</th></tr></thead><tbody>
         {stores.map((s) => {
+          if (u.data === undefined) return <tr key={s.id}><td><Chip>{s.id}</Chip></td><td><span className="note">Loading…</span></td></tr>
           const who = users.filter((u) => u.active !== false && u.countSupervisor && !u.portalAdmin && (u.warehouses || []).some((w) => (typeof w === 'string' ? w : w.id) === s.id)).map((u) => u.userId)
           return <tr key={s.id}><td><Chip>{s.id}</Chip></td><td>{who.join(', ') || <span className="note">Admins only</span>}</td></tr>
         })}

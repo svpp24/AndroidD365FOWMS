@@ -337,7 +337,7 @@ function QrShown({ code, company, onClose, run }) {
 
 export function LicencePage({ company }) {
   // The licence answer has the active devices itself (6 Dec 2026: the whole device list was read only for that count).
-  const q = useLoad(async () => ({ lic: await api.licence(company) }), [company])
+  const q = useLoad(async () => ({ lic: await api.licence(company) }), [company], { cache: `licencepage|${company}` })
   return (<>
     <PageHead caption={`${company} · admin`} title="Licence" />
     <Loaded q={q}>{({ lic }) => {
