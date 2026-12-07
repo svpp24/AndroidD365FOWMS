@@ -61,7 +61,8 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
     /// <summary>D365FO down: the last answer is still used for this long, so devices keep working through a short outage.</summary>
     public static readonly TimeSpan LicenceStale = TimeSpan.FromHours(24);
     private readonly Func<DateTimeOffset> _clock = clock ?? (() => DateTimeOffset.UtcNow);
-    private (Licence Value, DateTimeOffset At)? _licence;
+    private readonly ConcurrentDictionary<string, (Licence Value, DateTimeOffset At)> _licences = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> _licenceRefreshing = new(StringComparer.OrdinalIgnoreCase);
     private (JsonObject Value, DateTimeOffset At)? _licenseFile;
     private readonly ConcurrentDictionary<string, (IReadOnlyDictionary<string, Warehouse> Value, DateTimeOffset At)> _warehouses = new();
 
@@ -89,7 +90,7 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
         _ => [],
     };
 
-    private int _licenceRefreshing, _licenseFileRefreshing;
+    private int _licenseFileRefreshing;
 
     /// <summary>
     /// The licence, at most 5 minutes old - but never waited for when a copy is here (1 Dec 2026, app
@@ -99,14 +100,21 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
     public async Task<Licence> LicenceAsync(string company, CancellationToken ct)
     {
         var now = _clock();
-        if (_licence is { } l)
+        if (_licences.TryGetValue(company, out var l))
         {
-            if (now - l.At >= LicenceFresh && now - l.At < LicenceStale && Interlocked.Exchange(ref _licenceRefreshing, 1) == 0)
-                _ = Task.Run(async () => { try { await ReadLicenceAsync(company, CancellationToken.None); } catch { /* kept: tried again on the next call */ } finally { _licenceRefreshing = 0; } });
+            if (now - l.At >= LicenceFresh && now - l.At < LicenceStale && _licenceRefreshing.TryAdd(company, 0))
+                _ = Task.Run(async () => { try { await ReadLicenceAsync(company, CancellationToken.None); } catch { /* kept: tried again on the next call */ } finally { _licenceRefreshing.TryRemove(company, out _); } });
             if (now - l.At < LicenceStale) return l.Value;
         }
         return await ReadLicenceAsync(company, ct);
     }
+
+    /// <summary>When this instance last read the company's licence from D365FO (or was given a kept copy); null when never.</summary>
+    public DateTimeOffset? LicenceReadAt(string company) => _licences.TryGetValue(company, out var l) ? l.At : null;
+
+    /// <summary>A copy kept in storage, for an instance that has none yet (after a restart): never replaces a newer one.</summary>
+    public void KeepLicence(string company, Licence licence, DateTimeOffset at) =>
+        _licences.AddOrUpdate(company, (licence, at), (_, have) => have.At >= at ? have : (licence, at));
 
     private async Task<Licence> ReadLicenceAsync(string company, CancellationToken ct)
     {
@@ -118,12 +126,12 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
                 ParseExpiry(S(a, "ExpiresUtc")),
                 int.TryParse(S(a, "MaxDevices"), out var max) ? max : 0, S(a, "Customer"), S(a, "Message"),
                 S(a, "ErrorCode").Length > 0 ? S(a, "ErrorCode") : B(a, "Valid") ? "" : "LICENSE_INVALID");
-            _licence = (licence, now);
+            _licences[company] = (licence, now);
             return licence;
         }
         catch (Exception x) when (x is UnavailableException or IncompleteReadException or ThrottledException or HttpRequestException or System.Text.Json.JsonException)
         {
-            if (_licence is { } old && now - old.At < LicenceStale) return old.Value;
+            if (_licences.TryGetValue(company, out var old) && now - old.At < LicenceStale) return old.Value;
             throw new UnavailableException("the licence could not be read from D365FO: " + x.Message);
         }
     }

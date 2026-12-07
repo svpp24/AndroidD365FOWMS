@@ -142,25 +142,7 @@ public sealed class AppUserServices(UserDirectory users, DeviceRegistry registry
         if (company.Length == 0 || userName.Length == 0 || password.Length == 0)
             return Fail(response, "INVALID_REQUEST", "Company, user name and password are all required");
 
-        Licence licence;
-        try
-        {
-            licence = await d365.LicenceAsync(company, ct);
-        }
-        catch (UnavailableException)
-        {
-            return Fail(response, "D365_UNAVAILABLE", "D365FO could not be reached to check the app's license. Try again shortly.");
-        }
-        if (!licence.Valid) return Fail(response, licence.ErrorCode, licence.Message);
-        if (!await registry.WithinLimitAsync(deviceId, licence.MaxDevices, ct))
-            return Fail(response, "DEVICE_LIMIT_REACHED", LimitMessage(licence.MaxDevices));
         var now = _clock();
-        if (licence.ExpiresUtc is { } expires && (expires - now).TotalDays <= LicenseWarningDays)
-        {
-            var days = Math.Max(0, (int)(expires - now).TotalDays);
-            response["LicenseWarning"] = $"This app's license expires in {days} day(s) (on {expires.UtcDateTime:yyyy-MM-dd}). Contact your administrator to renew.";
-        }
-
         var user = await users.GetAsync(company, userName, ct);
         // Deliberately the same answer as a wrong PIN: anything else tells someone which IDs exist.
         if (user is null) return Fail(response, "INVALID_CREDENTIALS", "That user name and password do not match");
@@ -177,6 +159,25 @@ public sealed class AppUserServices(UserDirectory users, DeviceRegistry registry
         // so it doesn't tell anyone which IDs exist.
         if (!user.AllowDeviceLogin)
             return Fail(response, "NO_DEVICE_LOGIN", "You can't sign in on handhelds. Ask your administrator to turn on Allow device login for you in Users.");
+        // The licence after the password (7 Dec 2026): a wrong password is answered without waiting on D365FO.
+        Licence licence;
+        try
+        {
+            licence = await d365.LicenceAsync(company, ct);
+        }
+        catch (UnavailableException)
+        {
+            return Fail(response, "D365_UNAVAILABLE", "D365FO could not be reached to check the app's license. Try again shortly.");
+        }
+        if (!licence.Valid) return Fail(response, licence.ErrorCode, licence.Message);
+        if (!await registry.WithinLimitAsync(deviceId, licence.MaxDevices, ct))
+            return Fail(response, "DEVICE_LIMIT_REACHED", LimitMessage(licence.MaxDevices));
+        if (licence.ExpiresUtc is { } expires && (expires - now).TotalDays <= LicenseWarningDays)
+        {
+            var days = Math.Max(0, (int)(expires - now).TotalDays);
+            response["LicenseWarning"] = $"This app's license expires in {days} day(s) (on {expires.UtcDateTime:yyyy-MM-dd}). Contact your administrator to renew.";
+        }
+
         state.FailedAttempts = 0;
         state.LockedUntil = null;
         state.LastSignIn = now;

@@ -238,7 +238,35 @@ public sealed class D365Copies(D365Hub live, IBlobs blobs, Func<DateTimeOffset>?
 
     // ---------- ID365Hub: the lists from the copies, the rest straight to D365FO ----------
 
-    public Task<Licence> LicenceAsync(string company, CancellationToken ct) => live.LicenceAsync(company, ct);
+    /// <summary>
+    /// The live licence, with its last answer also kept in storage (7 Dec 2026): after a restart the first
+    /// sign-in no longer waits on D365FO - the kept copy is answered and read again in the background.
+    /// </summary>
+    public async Task<Licence> LicenceAsync(string company, CancellationToken ct)
+    {
+        var path = $"copies/licence/{company.Trim().ToUpperInvariant()}.json";
+        if (live.LicenceReadAt(company) is null)
+        {
+            try
+            {
+                if (await blobs.GetAsync(path, ct) is { } b && JsonSerializer.Deserialize<KeptLicence>(b.Data, Json) is { Licence: { } kept } k)
+                { live.KeepLicence(company, kept, k.ReadAt); _licenceSaved[company] = k.ReadAt; }
+            }
+            catch (Exception x) when (x is not OperationCanceledException) { /* no kept copy: D365FO is asked */ }
+        }
+        var licence = await live.LicenceAsync(company, ct);
+        if (live.LicenceReadAt(company) is { } at && (!_licenceSaved.TryGetValue(company, out var saved) || saved < at))
+        {
+            _licenceSaved[company] = at;
+            try { await blobs.PutAsync(path, JsonSerializer.SerializeToUtf8Bytes(new KeptLicence(licence, at), Json), "application/json", ct); }
+            catch (Exception x) when (x is not OperationCanceledException) { _licenceSaved.TryRemove(company, out _); }
+        }
+        return licence;
+    }
+
+    private sealed record KeptLicence(Licence Licence, DateTimeOffset ReadAt);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _licenceSaved = new(StringComparer.OrdinalIgnoreCase);
+
     public Task<IReadOnlyList<QueuedPosting>> PostQueueAsync(string company, string state, int top, CancellationToken ct) => live.PostQueueAsync(company, state, top, ct);
     public Task<string> PostingActionAsync(string company, string id, bool retry, string reason, CancellationToken ct) => live.PostingActionAsync(company, id, retry, reason, ct);
     public Task<JsonObject> GetLicenseAsync(string company, CancellationToken ct) => live.GetLicenseAsync(company, ct);

@@ -200,8 +200,10 @@ public class HubTests
 
         Assert.Equal("INVALID_REQUEST", Code((await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "002" })).Body));
         Assert.Equal("INVALID_CREDENTIALS", Code((await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "nobody", Password = "1" })).Body));
+        var licenceCalls = w.Hub.D365.LicenceCalls;
         for (var i = 0; i < 5; i++)
             Assert.Equal("INVALID_CREDENTIALS", Code((await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "002", Password = "9" })).Body));
+        Assert.Equal(licenceCalls, w.Hub.D365.LicenceCalls); // a wrong password never waits on D365FO's licence (7 Dec 2026)
         var locked = (await w.Call(s, "HSMobileOpsUserSvc/signIn", new { DataAreaId = "bsp", UserName = "002", Password = "pass1234" })).Body;
         Assert.Equal("LOCKED_OUT", Code(locked));
         w.Hub.Now = w.Hub.Now.AddMinutes(16);
@@ -725,6 +727,33 @@ public class HubTests
         now = now.AddDays(2);
         await Assert.ThrowsAsync<UnavailableException>(() => hub.LicenceAsync("BSP", default));
         Assert.Equal(new DateTimeOffset(2027, 3, 31, 0, 0, 0, TimeSpan.Zero), D365Hub.ParseExpiry("31/03/2027"));
+    }
+
+    [Fact]
+    public async Task The_licence_is_kept_in_storage_so_a_restart_does_not_wait_on_D365FO()
+    {
+        var handler = new LicenceHandler();
+        var now = DateTimeOffset.FromUnixTimeSeconds(Fixture.Now);
+        var blobs = new MemoryBlobs();
+        D365Copies Start()
+        {
+            TokenService? svc = null;
+            var hub = new D365Hub(() => svc!, () => now);
+            svc = new TokenService(Config.FromSettings("t", Fixture.D365, "[\"app0\"]"), new HttpClient(handler), new MemoryNonces(), new FakeIdentity(),
+                NullLogger.Instance, () => now);
+            return new D365Copies(hub, blobs, () => now);
+        }
+        Assert.Equal(25, (await Start().LicenceAsync("BSP", default)).MaxDevices);
+        Assert.Equal(1, handler.Licence);
+        // A restarted instance, D365FO down: the kept copy answers.
+        handler.Down = true;
+        now = now.AddMinutes(2);
+        var restarted = Start();
+        Assert.Equal((true, 25), await restarted.LicenceAsync("bsp", default) is var l ? (l.Valid, l.MaxDevices) : default);
+        Assert.Equal(1, handler.Licence);
+        // Older than a day: no longer trusted.
+        now = now.AddDays(2);
+        await Assert.ThrowsAsync<UnavailableException>(() => Start().LicenceAsync("BSP", default));
     }
 
     [Fact]
