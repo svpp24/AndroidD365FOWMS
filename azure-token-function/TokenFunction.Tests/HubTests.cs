@@ -724,8 +724,14 @@ public class HubTests
         now = now.AddMinutes(6);
         handler.Down = true;
         Assert.Equal(25, (await hub.LicenceAsync("BSP", default)).MaxDevices);
+        // D365FO down for days: the copy is still used (user, 7 Dec 2026) - never blocks the app...
         now = now.AddDays(2);
-        await Assert.ThrowsAsync<UnavailableException>(() => hub.LicenceAsync("BSP", default));
+        Assert.True((await hub.LicenceAsync("BSP", default)).Valid);
+        // ...but its own expiry date still applies.
+        now = new DateTimeOffset(2027, 7, 1, 0, 0, 0, TimeSpan.Zero);
+        Assert.Equal((false, "LICENSE_EXPIRED"), await hub.LicenceAsync("BSP", default) is var x ? (x.Valid, x.ErrorCode) : default);
+        // No copy at all: nothing to go on, so D365FO is needed.
+        await Assert.ThrowsAsync<UnavailableException>(() => hub.LicenceAsync("OTHER", default));
         Assert.Equal(new DateTimeOffset(2027, 3, 31, 0, 0, 0, TimeSpan.Zero), D365Hub.ParseExpiry("31/03/2027"));
     }
 
@@ -751,9 +757,9 @@ public class HubTests
         var restarted = Start();
         Assert.Equal((true, 25), await restarted.LicenceAsync("bsp", default) is var l ? (l.Valid, l.MaxDevices) : default);
         Assert.Equal(1, handler.Licence);
-        // Older than a day: no longer trusted.
-        now = now.AddDays(2);
-        await Assert.ThrowsAsync<UnavailableException>(() => Start().LicenceAsync("BSP", default));
+        // Days later, D365FO still down: the kept copy still answers.
+        now = now.AddDays(3);
+        Assert.True((await Start().LicenceAsync("BSP", default)).Valid);
     }
 
     [Fact]

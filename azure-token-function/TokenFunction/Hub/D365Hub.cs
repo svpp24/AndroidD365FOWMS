@@ -58,11 +58,14 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
     public const string MiddlewarePath = "/api/services/HSMobileOpsServiceGroup/HSMobileOpsMiddlewareSvc/";
     public const string LicensePath = "/api/services/HSMobileOpsServiceGroup/HSMobileOpsLicenseSvc/";
     public static readonly TimeSpan LicenceFresh = TimeSpan.FromMinutes(5);
-    /// <summary>D365FO down: the last answer is still used for this long, so devices keep working through a short outage.</summary>
+    /// <summary>The portal's licence page: a copy older than this is read again before it is shown.</summary>
     public static readonly TimeSpan LicenceStale = TimeSpan.FromHours(24);
+    /// <summary>D365FO not answering: the background read of the licence is tried at most this often.</summary>
+    public static readonly TimeSpan LicenceRetry = TimeSpan.FromMinutes(1);
     private readonly Func<DateTimeOffset> _clock = clock ?? (() => DateTimeOffset.UtcNow);
     private readonly ConcurrentDictionary<string, (Licence Value, DateTimeOffset At)> _licences = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _licenceRefreshing = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _licenceTried = new(StringComparer.OrdinalIgnoreCase);
     private (JsonObject Value, DateTimeOffset At)? _licenseFile;
     private readonly ConcurrentDictionary<string, (IReadOnlyDictionary<string, Warehouse> Value, DateTimeOffset At)> _warehouses = new();
 
@@ -96,18 +99,29 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
     /// The licence, at most 5 minutes old - but never waited for when a copy is here (1 Dec 2026, app
     /// speed: the device's session and startup each waited ~2 s on D365FO): an older copy is answered
     /// at once and read again in the background, so a change still applies within minutes.
+    /// D365FO not answering never blocks the app (user, 7 Dec 2026): the last copy is used however old,
+    /// with its own expiry date still applied here. Only with no copy at all is D365FO waited for.
     /// </summary>
     public async Task<Licence> LicenceAsync(string company, CancellationToken ct)
     {
-        var now = _clock();
         if (_licences.TryGetValue(company, out var l))
         {
-            if (now - l.At >= LicenceFresh && now - l.At < LicenceStale && _licenceRefreshing.TryAdd(company, 0))
-                _ = Task.Run(async () => { try { await ReadLicenceAsync(company, CancellationToken.None); } catch { /* kept: tried again on the next call */ } finally { _licenceRefreshing.TryRemove(company, out _); } });
-            if (now - l.At < LicenceStale) return l.Value;
+            var now = _clock();
+            if (now - l.At >= LicenceFresh && now - _licenceTried.GetValueOrDefault(company) >= LicenceRetry && _licenceRefreshing.TryAdd(company, 0))
+            {
+                _licenceTried[company] = now;
+                _ = Task.Run(async () => { try { await ReadLicenceAsync(company, CancellationToken.None); } catch { /* kept: tried again later */ } finally { _licenceRefreshing.TryRemove(company, out _); } });
+            }
+            return Applied(l.Value, now);
         }
-        return await ReadLicenceAsync(company, ct);
+        return Applied(await ReadLicenceAsync(company, ct), _clock());
     }
+
+    /// <summary>A copy's own expiry date, applied here: a valid copy past it answers as D365FO would (HSMobileOpsLicense::verify).</summary>
+    public static Licence Applied(Licence l, DateTimeOffset now) =>
+        l.Valid && l.ExpiresUtc is { } e && e < now
+            ? l with { Valid = false, ErrorCode = "LICENSE_EXPIRED", Message = $"This app's license expired on {e.UtcDateTime:yyyy-MM-dd}. Contact your administrator." }
+            : l;
 
     /// <summary>When this instance last read the company's licence from D365FO (or was given a kept copy); null when never.</summary>
     public DateTimeOffset? LicenceReadAt(string company) => _licences.TryGetValue(company, out var l) ? l.At : null;
@@ -131,7 +145,7 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
         }
         catch (Exception x) when (x is UnavailableException or IncompleteReadException or ThrottledException or HttpRequestException or System.Text.Json.JsonException)
         {
-            if (_licences.TryGetValue(company, out var old) && now - old.At < LicenceStale) return old.Value;
+            if (_licences.TryGetValue(company, out var old)) return old.Value;
             throw new UnavailableException("the licence could not be read from D365FO: " + x.Message);
         }
     }

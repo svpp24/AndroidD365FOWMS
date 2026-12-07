@@ -48,7 +48,9 @@ data class SyncStatus(
 
     companion object {
         val UNKNOWN = SyncStatus(
-            online = false,
+            // Optimistic until the first real reading, a moment after launch: starting from
+            // false flashed the yellow offline banner on every start (Honor, 7 Dec 2026).
+            online = true,
             // Optimistic, same as AosReachabilityMonitor's own default - nothing has yet
             // proven the tenant unreachable, so this does not claim it is.
             d365Reachable = true,
