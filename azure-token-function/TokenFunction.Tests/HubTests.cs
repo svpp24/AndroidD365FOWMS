@@ -715,6 +715,48 @@ public class HubTests
         Assert.Equal(new DateTimeOffset(2027, 3, 31, 0, 0, 0, TimeSpan.Zero), D365Hub.ParseExpiry("31/03/2027"));
     }
 
+    [Fact]
+    public async Task A_copy_read_that_hits_the_page_limit_fails_and_keeps_the_copy()
+    {
+        // D365FO answers Workers in pages; while it has no more, the copy is replaced. When it still has
+        // more after the last page allowed, the full sync fails and the copy stays as it was.
+        var handler = new PagingHandler();
+        var now = DateTimeOffset.FromUnixTimeSeconds(Fixture.Now);
+        TokenService? svc = null;
+        var hub = new D365Hub(() => svc!, () => now);
+        svc = new TokenService(Config.FromSettings("t", Fixture.D365, "[\"app0\"]"), new HttpClient(handler), new MemoryNonces(), new FakeIdentity(),
+            NullLogger.Instance, () => now);
+        var copies = new D365Copies(hub, new MemoryBlobs(), () => now);
+
+        handler.Pages = 3;
+        var ok = await copies.SyncAsync(D365Copies.Workers, "BSP", full: true, default);
+        Assert.Equal((6, ""), (ok.Rows, ok.LastError));
+
+        handler.Pages = int.MaxValue;
+        var failed = await copies.SyncAsync(D365Copies.Workers, "BSP", full: true, default);
+        Assert.Equal(6, failed.Rows);
+        Assert.Contains("Workers: D365FO has more than the 50 pages", failed.LastError);
+        Assert.Equal(ok.LastFullUtc, failed.LastFullUtc);
+    }
+
+    private sealed class PagingHandler : HttpMessageHandler
+    {
+        public int Pages;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var url = request.RequestUri!.ToString();
+            string body;
+            if (url.Contains("login.microsoftonline.com")) body = """{"access_token":"tok-app0","expires_in":3600}""";
+            else
+            {
+                var page = url.Contains("page=") ? int.Parse(url[(url.IndexOf("page=") + 5)..]) : 0;
+                var next = page + 1 < Pages ? $",\"@odata.nextLink\":\"{Fixture.D365}/data/Workers?page={page + 1}\"" : "";
+                body = $"{{\"value\":[{{\"PersonnelNumber\":\"W{page}a\",\"Name\":\"A\"}},{{\"PersonnelNumber\":\"W{page}b\",\"Name\":\"B\"}}]{next}}}";
+            }
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+        }
+    }
+
     private sealed class LicenceHandler : HttpMessageHandler
     {
         public int Licence;

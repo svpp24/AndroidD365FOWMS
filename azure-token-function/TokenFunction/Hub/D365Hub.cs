@@ -27,6 +27,13 @@ public sealed record StoreChoice(string Id, string Name, bool IsStore);
 /// <summary>A warehouse location (WMSLocation), as the copies keep it.</summary>
 public sealed record WarehouseLocation(string Warehouse, string Location);
 
+/// <summary>A paged D365FO read that stopped at its page limit with more still to read: not complete, so not used.</summary>
+public sealed class IncompleteReadException(string message) : Exception(message)
+{
+    public static IncompleteReadException Of(string entity, int pages, int rows) =>
+        new($"{entity}: D365FO has more than the {pages} pages ({rows:N0} rows) a read may take, so the read is not complete and the copy was kept as it was.");
+}
+
 public interface ID365Hub
 {
     /// <summary>The licence, at most 5 minutes old. Throws UnavailableException when D365FO can't say and nothing recent is known.</summary>
@@ -114,7 +121,7 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
             _licence = (licence, now);
             return licence;
         }
-        catch (Exception x) when (x is UnavailableException or ThrottledException or HttpRequestException or System.Text.Json.JsonException)
+        catch (Exception x) when (x is UnavailableException or IncompleteReadException or ThrottledException or HttpRequestException or System.Text.Json.JsonException)
         {
             if (_licence is { } old && now - old.At < LicenceStale) return old.Value;
             throw new UnavailableException("the licence could not be read from D365FO: " + x.Message);
@@ -176,6 +183,7 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
                 found[S(r, "WarehouseId")] = new Warehouse(S(r, "WarehouseId"), S(r, "WarehouseName"), S(r, "OperationalSiteId"));
             url = S(a, "@odata.nextLink");
         }
+        if (url.Length > 0) throw IncompleteReadException.Of("Warehouses", 50, found.Count);
         // Only the warehouses the Inventory hub uses: everything the portal and handhelds list
         // comes through here.
         if (await HubWarehousesAsync(company, ct) is { } hub)
@@ -193,7 +201,7 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
             _warehouses[company] = (found, now);
             return found;
         }
-        catch (Exception x) when (x is UnavailableException or ThrottledException or HttpRequestException or System.Text.Json.JsonException)
+        catch (Exception x) when (x is UnavailableException or IncompleteReadException or ThrottledException or HttpRequestException or System.Text.Json.JsonException)
         {
             // Names are a nicety: the switcher shows the IDs until D365FO answers.
             return c.Value ?? new Dictionary<string, Warehouse>();
@@ -220,7 +228,7 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
             _locations[key] = (list, now);
             return list;
         }
-        catch (Exception x) when (x is UnavailableException or ThrottledException or HttpRequestException or System.Text.Json.JsonException)
+        catch (Exception x) when (x is UnavailableException or IncompleteReadException or ThrottledException or HttpRequestException or System.Text.Json.JsonException)
         {
             return c.Value ?? [];
         }
@@ -237,16 +245,31 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
             .OrderBy(l => l.Warehouse, StringComparer.OrdinalIgnoreCase).ThenBy(l => l.Location, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    /// <summary>Every page of an OData query (at most 50, or as many as asked).</summary>
+    /// <summary>The entity a /data/ URL reads, for messages.</summary>
+    private static string EntityOf(string url)
+    {
+        var i = url.IndexOf("/data/", StringComparison.Ordinal);
+        var rest = i < 0 ? url : url[(i + 6)..];
+        var q = rest.IndexOf('?');
+        return q < 0 ? rest : rest[..q];
+    }
+
+    /// <summary>
+    /// Every page of an OData query (at most 50, or as many as asked). When D365FO still has more
+    /// pages after the last one allowed, the read fails rather than pass as complete: a full sync would
+    /// otherwise replace a copy with part of it.
+    /// </summary>
     private async Task<List<JsonObject>> AllAsync(string url, CancellationToken ct, int pages = 50)
     {
         var rows = new List<JsonObject>();
+        var entity = EntityOf(url);
         for (var page = 0; url.Length > 0 && page < pages; page++)
         {
             var a = await T.GetDataAsync(url, ct);
             rows.AddRange((a["value"] as JsonArray ?? []).OfType<JsonObject>());
             url = S(a, "@odata.nextLink");
         }
+        if (url.Length > 0) throw IncompleteReadException.Of(entity, pages, rows.Count);
         return rows;
     }
 
@@ -266,7 +289,7 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
             _workers = (list, now);
             return list;
         }
-        catch (Exception x) when (x is UnavailableException or ThrottledException or HttpRequestException or System.Text.Json.JsonException)
+        catch (Exception x) when (x is UnavailableException or IncompleteReadException or ThrottledException or HttpRequestException or System.Text.Json.JsonException)
         {
             return _workers?.Value ?? [];
         }
@@ -308,7 +331,7 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
             _stores[company] = (list, now);
             return list;
         }
-        catch (Exception x) when (x is UnavailableException or ThrottledException or HttpRequestException or System.Text.Json.JsonException)
+        catch (Exception x) when (x is UnavailableException or IncompleteReadException or ThrottledException or HttpRequestException or System.Text.Json.JsonException)
         {
             return c.Value ?? warehouses.Values.Select(w => new StoreChoice(w.Id, w.Name, false)).OrderBy(s => s.Id, StringComparer.OrdinalIgnoreCase).ToList();
         }
