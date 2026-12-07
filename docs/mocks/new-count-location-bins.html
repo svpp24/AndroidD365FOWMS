@@ -13,7 +13,7 @@
   <div id="m-gen">
     <div class="form mt">
       <label>Location<select id="loc"></select></label>
-      <label>Prefix<input id="pre" value="F"></label>
+      <label>Prefix<input id="pre" value="A-01-"></label>
       <label>Start at<input id="start" type="number" min="0" value="1"></label>
       <label>Digits<select id="dig"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
       <label>Number of bins<input id="n" type="number" min="1" max="500" value="3"></label>
@@ -23,9 +23,9 @@
   </div>
 
   <div id="m-type" hidden>
-    <label class="mt block">Bins, one per line: bin, location (a description may follow)<textarea id="typed" rows="5">F01, A-01
-F02, A-01
-F03, B-01</textarea></label>
+    <label class="mt block">Bins, one per line: bin, location (a description may follow)<textarea id="typed" rows="5">A-01-01, A-01
+A-01-02, A-01
+B-01-01, B-01</textarea></label>
     <button class="btn p" id="addTyped">Add these bins</button>
   </div>
 
@@ -38,7 +38,7 @@ F03, B-01</textarea></label>
 
   <h3>Bins in this count: <span id="nb"></span></h3>
   <div id="banner"></div>
-  <div class="bins" id="bins"></div>
+  <div id="bins"></div>
   <div class="acts mt"><button class="btn">Back</button><button class="btn d" id="clear">Remove all</button><button class="btn p" id="next">Next: release</button></div>
 </div>
 </div>
@@ -85,11 +85,11 @@ function draw(){
  const v=$('loc').value;
  $('loc').innerHTML=LOC.map(l=>{const k=inLoc(l).length;return '<option value="'+l+'"'+(l===v?' selected':'')+'>'+l+(k?' ('+k+' bin'+(k>1?'s':'')+')':' (no bins yet)')+'</option>'}).join('');
  const p=plan();
- $('prev').textContent='Preview: '+p[0].binId+(p.length>1?' … '+p[p.length-1].binId:'')+' in '+$('loc').value+' ('+p.length+' bin'+(p.length>1?'s':'')+')';
+ $('prev').textContent='Preview: '+p[0].binId+(p.length>1?' … '+p[p.length-1].binId:'')+' in '+$('loc').value+' ('+p.length+' bin'+(p.length>1?'s':'')+'). The prefix is the location; change it if you like.';
  $('nb').textContent=bins.length;
  const miss=LOC.filter(l=>!inLoc(l).length);
  $('banner').innerHTML=miss.length?'<div class="warn mb">Every location of CHFT needs at least one bin before the count is released. No bins yet: <b>'+miss.join(', ')+'</b>.</div>':'';
- $('bins').innerHTML=bins.length?bins.map(b=>'<div class="bin">'+b.binId+'<small>'+b.location+(b.description?' · '+b.description:'')+'</small><button class="x" title="Remove" data-b="'+b.binId+'">×</button></div>').join(''):'<span class="note">No bins yet.</span>';
+ $('bins').innerHTML=bins.length?LOC.filter(l=>inLoc(l).length).map(l=>'<p class="note mt">'+l+' · '+inLoc(l).length+' bin'+(inLoc(l).length>1?'s':'')+'</p><div class="bins">'+inLoc(l).map(b=>'<div class="bin">'+b.binId+'<small>'+b.location+(b.description?' · '+b.description:'')+'</small><button class="x" title="Remove" data-b="'+b.binId+'">×</button></div>').join('')+'</div>').join(''):'<span class="note">No bins yet.</span>';
  document.querySelectorAll('#bins .x').forEach(x=>x.onclick=()=>{bins=bins.filter(b=>b.binId!==x.dataset.b);say();draw()});
  $('next').disabled=!!miss.length;
  $('relsub').textContent='Step '+S('Release')+' of '+T.steps.length;$('reltype').textContent=T.label;
@@ -97,18 +97,19 @@ function draw(){
 }
 document.querySelectorAll('#types button').forEach(b=>b.onclick=()=>{type=b.dataset.t;release=false;draw()});
 document.querySelectorAll('#modes button').forEach(b=>b.onclick=()=>{mode=b.dataset.m;say();draw()});
-['pre','start','n'].forEach(i=>$(i).oninput=draw);['dig','loc'].forEach(i=>$(i).onchange=draw);
+['pre','start','n'].forEach(i=>$(i).oninput=draw);$('dig').onchange=draw;$('loc').onchange=()=>{pickLoc($('loc').value)};
+function pickLoc(l){$('loc').value=l;$('pre').value=l+'-';$('start').value=nextStart();draw()}
 function gen(){const p=plan(),loc=$('loc').value;bins=[...bins,...p];$('start').value=nextStart();result({added:p.length,bad:[],where:loc});
- const nxt=LOC.find(l=>!inLoc(l).length);if(nxt)$('loc').value=nxt;draw()}
+ const nxt=LOC.find(l=>!inLoc(l).length);if(nxt)pickLoc(nxt);else draw()}
 $('add').onclick=gen;
 $('addTyped').onclick=()=>{const rows=$('typed').value.split(/\r?\n/).map(l=>{const c=l.split(/\t|,/);return{binId:c[0],location:c[1]||'',description:c[2]||''}});const r=addRows(rows);result(r);if(!r.bad.length)$('typed').value='';$('start').value=nextStart();draw()};
-$('upload').onclick=()=>{const r=addRows([{binId:'F01',location:'A-01'},{binId:'F02',location:'A-01'},{binId:'F03',location:'A-02'},{binId:'F04',location:'B-01'},{binId:'F05',location:'B-02'},{binId:'F06',location:'C-09'}]);result(r,'chft-bins.xlsx');$('start').value=nextStart();draw()};
-$('clear').onclick=()=>{bins=[];$('start').value=1;say();draw()};
+$('upload').onclick=()=>{const r=addRows([{binId:'A-01-01',location:'A-01'},{binId:'A-01-02',location:'A-01'},{binId:'A-02-01',location:'A-02'},{binId:'B-01-01',location:'B-01'},{binId:'B-02-01',location:'B-02'},{binId:'C-09-01',location:'C-09'}]);result(r,'chft-bins.xlsx');$('start').value=nextStart();draw()};
+$('clear').onclick=()=>{bins=[];say();pickLoc($('loc').value)};
 $('next').onclick=()=>{release=true;draw()};$('back').onclick=()=>{release=false;draw()};
-draw();
+pickLoc('A-01');
 const h=location.hash.slice(1);
-if(h==='s2'){$('loc').value='A-01';$('n').value=3;draw();gen();$('loc').value='B-01';$('n').value=2;draw()}
-if(h==='s3'){$('loc').value='A-01';$('n').value=3;draw();gen();$('loc').value='B-01';$('n').value=2;draw();gen()}
-if(h==='s4'){[['A-01',3],['B-01',2],['A-02',2],['B-02',1]].forEach(([l,k])=>{$('loc').value=l;$('n').value=k;draw();gen()});release=true;draw()}
+if(h==='s2'){pickLoc('A-01');$('n').value=3;draw();gen();pickLoc('B-01');$('n').value=2;draw()}
+if(h==='s3'){pickLoc('A-01');$('n').value=3;draw();gen();pickLoc('B-01');$('n').value=2;draw();gen()}
+if(h==='s4'){[['A-01',3],['B-01',2],['A-02',2],['B-02',1]].forEach(([l,k])=>{pickLoc(l);$('n').value=k;draw();gen()});release=true;draw()}
 </script>
 </main></div></div></div></body></html>
