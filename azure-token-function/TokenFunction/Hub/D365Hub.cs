@@ -69,6 +69,8 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
     public static readonly TimeSpan LicenceStale = TimeSpan.FromHours(24);
     /// <summary>D365FO not answering: the background read of the licence is tried at most this often.</summary>
     public static readonly TimeSpan LicenceRetry = TimeSpan.FromMinutes(15);
+    /// <summary>No copy yet: tried this often instead, so the first copy is had soon after D365FO answers.</summary>
+    public static readonly TimeSpan FirstRetry = TimeSpan.FromMinutes(1);
     private readonly Func<DateTimeOffset> _clock = clock ?? (() => DateTimeOffset.UtcNow);
     private readonly ConcurrentDictionary<string, (Licence Value, DateTimeOffset At)> _licences = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _licenceRefreshing = new(StringComparer.OrdinalIgnoreCase);
@@ -125,7 +127,7 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
     /// <summary>One read at a time per company, and not again within <see cref="LicenceRetry"/> of the last try; answers it, or null.</summary>
     private Task<Licence?>? ReadInBackground(string company, DateTimeOffset now)
     {
-        if (now - _licenceTried.GetValueOrDefault(company) < LicenceRetry || !_licenceRefreshing.TryAdd(company, 0)) return null;
+        if (now - _licenceTried.GetValueOrDefault(company) < (_licences.ContainsKey(company) ? LicenceRetry : FirstRetry) || !_licenceRefreshing.TryAdd(company, 0)) return null;
         _licenceTried[company] = now;
         return Task.Run(async () =>
         {
@@ -405,7 +407,7 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
 
     private Task<JsonObject?>? ReadLicenseFileInBackground(string company, DateTimeOffset now)
     {
-        if (now - _licenseFileTried.GetValueOrDefault(company) < LicenceRetry || !_licenseFileRefreshing.TryAdd(company, 0)) return null;
+        if (now - _licenseFileTried.GetValueOrDefault(company) < (_licenseFiles.ContainsKey(company) ? LicenceRetry : FirstRetry) || !_licenseFileRefreshing.TryAdd(company, 0)) return null;
         _licenseFileTried[company] = now;
         return Task.Run(async () =>
         {
