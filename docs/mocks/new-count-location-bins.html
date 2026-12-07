@@ -12,33 +12,26 @@
 
   <div id="m-gen">
     <div class="form mt">
+      <label>Location<select id="loc"></select></label>
       <label>Prefix<input id="pre" value="F"></label>
-      <label>Start at<input id="start" type="number" min="0" value="3"></label>
+      <label>Start at<input id="start" type="number" min="0" value="1"></label>
       <label>Digits<select id="dig"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
-      <label>Locations<select id="lmode"><option value="pick" selected>Chosen locations</option><option value="all">Every location without a bin</option></select></label>
+      <label>Number of bins<input id="n" type="number" min="1" max="500" value="3"></label>
     </div>
-    <div id="pick">
-      <div class="mt" style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap">
-        <label class="field grow"><span>Filter</span><input id="flt" placeholder="e.g. B-"></label>
-        <button class="btn" id="selall">Select all</button><button class="btn" id="selnone">Clear</button>
-      </div>
-      <div class="scroll mt"><table><thead><tr><th>Location</th><th id="heldh"></th><th>Bin</th></tr></thead><tbody id="rows"></tbody></table></div>
-    </div>
-    <p class="note mt" id="prev"></p>
+    <p class="note" id="prev"></p>
     <button class="btn p" id="add">Add these bins</button>
   </div>
 
   <div id="m-type" hidden>
-    <label class="mt block">Bin and location, one per line (a description may follow)<textarea id="typed" rows="5">F03, B-01
-F04, B-02, back wall</textarea></label>
-    <p class="note">The location must be one of CHFT's and not already in a bin. Locations: <span id="loclist"></span></p>
+    <label class="mt block">Bins, one per line: bin, location (a description may follow)<textarea id="typed" rows="5">F01, A-01
+F02, A-01
+F03, B-01</textarea></label>
     <button class="btn p" id="addTyped">Add these bins</button>
   </div>
 
   <div id="m-up" hidden>
-    <div class="acts mt"><a class="btn" id="tmpl">Download template</a><label class="btn p" id="upload">Upload file</label></div>
-    <p class="note">Columns: <b>Bin</b>, <b>Location</b>, <b>Description</b>. The template lists every location of CHFT with the Bin column empty: fill it in and upload.</p>
-    <div class="scroll mt"><table><thead><tr><th>Bin</th><th>Location</th><th>Description</th></tr></thead><tbody id="tmplrows"></tbody></table></div>
+    <div class="acts mt"><a class="btn">Download template</a><label class="btn p" id="upload">Upload file</label></div>
+    <p class="note">Columns: <b>Bin</b>, <b>Location</b>, <b>Description</b>. Every bin needs a location of CHFT.</p>
   </div>
 
   <div id="msg" class="mt"></div>
@@ -55,7 +48,6 @@ F04, B-02, back wall</textarea></label>
 <div class="card"><div class="scroll"><table><tbody>
   <tr><td>Type</td><td><b id="reltype"></b></td></tr>
   <tr><td>Store</td><td><span class="chip">CHFT</span> all locations</td></tr>
-  <tr><td>Items to count</td><td id="relitems"></td></tr>
   <tr><td>Bins</td><td id="relbins"></td></tr>
   <tr><td>Due</td><td>2026-12-08 18:00</td></tr>
 </tbody></table></div>
@@ -63,31 +55,25 @@ F04, B-02, back wall</textarea></label>
 </div>
 
 <script>
-const TYPES={Hazard:{label:'Hazard',steps:['Count','Bins','Release'],held:'Items D365FO holds here (example figures)',items:'Every item found in the bins'},
- WallToWall:{label:'Wall to wall',steps:['Count','Bins','Release'],held:'Items D365FO holds here (example figures)',items:'Every item of CHFT'},
- Cycle:{label:'Cycle count',steps:['Count','Items','Bins','Release'],held:'Chosen items D365FO holds here',items:'<b>4</b> item(s)<div class="note">Categories: Choppies &gt; Choppies.Bakery</div>'}};
-const LOC=[{l:'A-01',all:'186 items · 2,410 units',cyc:'CHP-1078 (24)'},{l:'A-02',all:'142 items · 1,875 units',cyc:'CHP-1079 (24)'},
- {l:'B-01',all:'97 items · 1,120 units',cyc:'CHP-1080 (24)'},{l:'B-02',all:'64 items · 730 units',cyc:'CHP-1077 (24)'}];
-let type='Cycle',mode='gen',release=false;
-let bins=[{binId:'F01',location:'A-01',description:''},{binId:'F02',location:'A-02',description:''}];
-let sel=new Set(['B-01','B-02']);
+const TYPES={Hazard:{label:'Hazard',steps:['Count','Bins','Release']},WallToWall:{label:'Wall to wall',steps:['Count','Bins','Release']},Cycle:{label:'Cycle count',steps:['Count','Items','Bins','Release']}};
+const LOC=['A-01','A-02','B-01','B-02'];
+let type='Cycle',mode='gen',release=false,bins=[];
 const $=i=>document.getElementById(i);
-const binOf=l=>bins.find(b=>b.location.toUpperCase()===l.toUpperCase());
-const free=()=>LOC.filter(x=>!binOf(x.l));
-const chosen=()=>$('lmode').value==='all'?free().map(x=>x.l):LOC.filter(x=>sel.has(x.l)&&!binOf(x.l)).map(x=>x.l);
+const inLoc=l=>bins.filter(b=>b.location===l);
 const bid=n=>$('pre').value.toUpperCase()+String(n).padStart(+$('dig').value,'0');
-function plan(){let n=+$('start').value||0;const out=[];chosen().forEach(l=>{while(bins.some(b=>b.binId===bid(n)))n++;out.push({binId:bid(n),location:l,description:''});n++});return out}
+function nextStart(){let n=1;while(bins.some(b=>b.binId===bid(n)))n++;return n}
+function plan(){const out=[];let n=+$('start').value||0;const k=Math.min(500,Math.max(1,+$('n').value||1));
+ while(out.length<k){if(!bins.some(b=>b.binId===bid(n)))out.push({binId:bid(n),location:$('loc').value,description:''});n++}return out}
 function say(kind,text){$('msg').innerHTML=text?'<div class="'+kind+'">'+text+'</div>':''}
 function addRows(rows){let added=0;const bad=[];
  rows.forEach((r,i)=>{const id=(r.binId||'').trim().toUpperCase(),loc=(r.location||'').trim().toUpperCase();if(!id)return;
   if(!/^[A-Z0-9._-]{1,20}$/.test(id))return bad.push('row '+(i+1)+': "'+r.binId+'" is not a valid bin');
   if(bins.some(b=>b.binId===id))return bad.push('row '+(i+1)+': '+id+' is already in the count');
   if(!loc)return bad.push('row '+(i+1)+': '+id+' has no location');
-  const L=LOC.find(x=>x.l===loc);if(!L)return bad.push('row '+(i+1)+': '+loc+' is not a location of CHFT');
-  const b=binOf(loc);if(b)return bad.push('row '+(i+1)+': '+loc+' is already in '+b.binId);
-  bins.push({binId:id,location:L.l,description:(r.description||'').trim()});added++});
+  if(!LOC.includes(loc))return bad.push('row '+(i+1)+': '+loc+' is not a location of CHFT');
+  bins.push({binId:id,location:loc,description:(r.description||'').trim()});added++});
  return {added,bad}}
-function result(r,src){say(r.bad.length?'warn':'ok',(src?src+': ':'')+r.added+' bin'+(r.added===1?'':'s')+' added.'+(r.bad.length?' Not loaded: '+r.bad.join('; '):''))}
+function result(r,src){say(r.bad.length?'warn':'ok',(src?src+': ':'')+r.added+' bin'+(r.added===1?'':'s')+' added'+(r.where?' to '+r.where:'')+'.'+(r.bad.length?' Not loaded: '+r.bad.join('; '):''))}
 function draw(){
  const T=TYPES[type],S=n=>T.steps.indexOf(n)+1,cur=release?S('Release'):S('Bins');
  $('stepper').innerHTML=T.steps.map((s,i)=>'<span class="'+(i+1===cur?'on':i+1<cur?'done':'')+'">'+(i+1)+' '+s+'</span>').join('');
@@ -95,42 +81,34 @@ function draw(){
  document.querySelectorAll('#modes button').forEach(b=>b.classList.toggle('on',b.dataset.m===mode));
  ['gen','type','up'].forEach(m=>$('m-'+m).hidden=m!==mode);
  $('binsStep').hidden=release;$('relStep').hidden=!release;
- $('sub').innerHTML='Step '+S('Bins')+' of '+T.steps.length+' · CHFT · '+T.label;
- $('heldh').textContent=T.held;
- $('pick').hidden=$('lmode').value==='all';
- const f=$('flt').value.trim().toUpperCase();
- $('rows').innerHTML=LOC.filter(x=>!f||x.l.includes(f)).map(x=>{const b=binOf(x.l);
-  return '<tr><td><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-l="'+x.l+'"'+(b?' checked disabled':sel.has(x.l)?' checked':'')+'><b><span class="iid">'+x.l+'</span></b></label></td><td>'+(type==='Cycle'?x.cyc:x.all)+'</td><td>'+(b?'<b>'+b.binId+'</b>':'<span class="note">Not in a bin</span>')+'</td></tr>'}).join('');
- document.querySelectorAll('#rows input').forEach(c=>c.onchange=()=>{c.checked?sel.add(c.dataset.l):sel.delete(c.dataset.l);draw()});
+ $('sub').textContent='Step '+S('Bins')+' of '+T.steps.length+' · CHFT · '+T.label;
+ const v=$('loc').value;
+ $('loc').innerHTML=LOC.map(l=>{const k=inLoc(l).length;return '<option value="'+l+'"'+(l===v?' selected':'')+'>'+l+(k?' ('+k+' bin'+(k>1?'s':'')+')':' (no bins yet)')+'</option>'}).join('');
  const p=plan();
- $('prev').textContent=p.length?'Preview: '+p.map(x=>x.binId+' → '+x.location).join(', ')+' ('+p.length+' bin'+(p.length>1?'s':'')+', one per location)':'Choose the locations to put in bins.';
- $('add').disabled=!p.length;
- $('loclist').innerHTML=LOC.map(x=>{const b=binOf(x.l);return x.l+(b?' (in '+b.binId+')':'')}).join(', ');
- $('tmplrows').innerHTML=LOC.map(x=>{const b=binOf(x.l);return '<tr><td>'+(b?b.binId:'<span class="note">empty</span>')+'</td><td>'+x.l+'</td><td>'+(b?b.description:'')+'</td></tr>'}).join('');
+ $('prev').textContent='Preview: '+p[0].binId+(p.length>1?' … '+p[p.length-1].binId:'')+' in '+$('loc').value+' ('+p.length+' bin'+(p.length>1?'s':'')+')';
  $('nb').textContent=bins.length;
- const miss=free().map(x=>x.l);
- $('banner').innerHTML=miss.length?'<div class="warn mb">Every location of CHFT must be in a bin before the count is released. Not in a bin yet: <b>'+miss.join(', ')+'</b>.</div>':'';
+ const miss=LOC.filter(l=>!inLoc(l).length);
+ $('banner').innerHTML=miss.length?'<div class="warn mb">Every location of CHFT needs at least one bin before the count is released. No bins yet: <b>'+miss.join(', ')+'</b>.</div>':'';
  $('bins').innerHTML=bins.length?bins.map(b=>'<div class="bin">'+b.binId+'<small>'+b.location+(b.description?' · '+b.description:'')+'</small><button class="x" title="Remove" data-b="'+b.binId+'">×</button></div>').join(''):'<span class="note">No bins yet.</span>';
  document.querySelectorAll('#bins .x').forEach(x=>x.onclick=()=>{bins=bins.filter(b=>b.binId!==x.dataset.b);say();draw()});
- $('next').disabled=!!miss.length||!bins.length;
- $('relsub').textContent='Step '+S('Release')+' of '+T.steps.length;
- $('reltype').textContent=T.label;$('relitems').innerHTML=T.items;
- $('relbins').innerHTML=bins.length+' ('+bins.map(b=>b.binId+' '+b.location).join(', ')+')<div class="note">Every location of CHFT is in a bin.</div>';
+ $('next').disabled=!!miss.length;
+ $('relsub').textContent='Step '+S('Release')+' of '+T.steps.length;$('reltype').textContent=T.label;
+ $('relbins').innerHTML=bins.length+'<div class="note">'+LOC.map(l=>l+': '+inLoc(l).map(b=>b.binId).join(', ')).join(' · ')+'</div>';
 }
 document.querySelectorAll('#types button').forEach(b=>b.onclick=()=>{type=b.dataset.t;release=false;draw()});
 document.querySelectorAll('#modes button').forEach(b=>b.onclick=()=>{mode=b.dataset.m;say();draw()});
-['pre','start','flt'].forEach(i=>$(i).oninput=draw);['dig','lmode'].forEach(i=>$(i).onchange=draw);
-$('selall').onclick=()=>{LOC.forEach(x=>{if(!binOf(x.l))sel.add(x.l)});draw()};
-$('selnone').onclick=()=>{sel.clear();draw()};
-$('add').onclick=()=>{const p=plan();bins=[...bins,...p];sel.clear();$('start').value=bins.length+1;result({added:p.length,bad:[]});draw()};
-$('addTyped').onclick=()=>{const rows=$('typed').value.split(/\r?\n/).map(l=>{const c=l.split(/\t|,/);return{binId:c[0],location:c[1]||'',description:c[2]||''}});const r=addRows(rows);result(r);if(!r.bad.length)$('typed').value='';draw()};
-$('upload').onclick=()=>{const r=addRows(free().map((x,i)=>({binId:bid((+$('start').value||1)+i),location:x.l,description:''})));result(r,'chft-bins.xlsx');draw()};
+['pre','start','n'].forEach(i=>$(i).oninput=draw);['dig','loc'].forEach(i=>$(i).onchange=draw);
+function gen(){const p=plan(),loc=$('loc').value;bins=[...bins,...p];$('start').value=nextStart();result({added:p.length,bad:[],where:loc});
+ const nxt=LOC.find(l=>!inLoc(l).length);if(nxt)$('loc').value=nxt;draw()}
+$('add').onclick=gen;
+$('addTyped').onclick=()=>{const rows=$('typed').value.split(/\r?\n/).map(l=>{const c=l.split(/\t|,/);return{binId:c[0],location:c[1]||'',description:c[2]||''}});const r=addRows(rows);result(r);if(!r.bad.length)$('typed').value='';$('start').value=nextStart();draw()};
+$('upload').onclick=()=>{const r=addRows([{binId:'F01',location:'A-01'},{binId:'F02',location:'A-01'},{binId:'F03',location:'A-02'},{binId:'F04',location:'B-01'},{binId:'F05',location:'B-02'},{binId:'F06',location:'C-09'}]);result(r,'chft-bins.xlsx');$('start').value=nextStart();draw()};
 $('clear').onclick=()=>{bins=[];$('start').value=1;say();draw()};
 $('next').onclick=()=>{release=true;draw()};$('back').onclick=()=>{release=false;draw()};
-const h=location.hash.slice(1).split('-');
-if(TYPES[h[0]])type=h[0];if(['gen','type','up'].includes(h[1]))mode=h[1];
-if(h[2]==='typed'){$('addTyped').click()}
-if(h[2]==='bad'){$('typed').value='F03, B-01\nF04, A-01\nF05, C-09';$('addTyped').click()}
 draw();
+const h=location.hash.slice(1);
+if(h==='s2'){$('loc').value='A-01';$('n').value=3;draw();gen();$('loc').value='B-01';$('n').value=2;draw()}
+if(h==='s3'){$('loc').value='A-01';$('n').value=3;draw();gen();$('loc').value='B-01';$('n').value=2;draw();gen()}
+if(h==='s4'){[['A-01',3],['B-01',2],['A-02',2],['B-02',1]].forEach(([l,k])=>{$('loc').value=l;$('n').value=k;draw();gen()});release=true;draw()}
 </script>
 </main></div></div></div></body></html>
