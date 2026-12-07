@@ -42,12 +42,14 @@ export default function Journal({ company, route, go, run }) {
       const lost = parts.filter((p) => p.missing && !p.posted)
       return (<>
         {q.error && <LoadError error={q.error} />}
-        {posting?.reachable === false && <div className="err mb">D365FO is not reachable right now, so nothing can be posted from here. Journals still to write are tried again every minute. Reload to check again.</div>}
+        {posting?.reachable === false && <div className="err mb">D365FO is not reachable right now, so nothing can be posted from here. Journals still to write are tried again when it is back. Reload to check again.</div>}
         {lost.length > 0 && <div className="err mb"><b>{lost.length === 1 ? `Journal ${lost[0].journalId} is not in D365FO any more.` : `${lost.length} journals are not in D365FO any more: ${lost.map((p) => p.journalId).join(', ')}.`}</b> {lost.length === 1 ? "It was" : "They were"} deleted there, so nothing was posted from {lost.length === 1 ? "it" : "them"} and the on-hand did not change by {lost.length === 1 ? "it" : "them"}.
           {' '}Write again makes a new journal from the counted lines; it is not posted until someone posts it.
           {' '}<button className="btn" disabled={busy} onClick={() => setAsk({ title: 'Write the journal again?', text: `A new counting journal is made in D365FO from this count's lines, in place of ${lost.map((p) => p.journalId).join(', ')}. Nothing is posted.`, yes: 'Write again', no: 'Not now', danger: false, run: () => act(() => api.rewriteJournal(company, c.countId), 'Journal written again.') })}>Write again</button></div>}
         {c.state === 'JournalCreated' && !lost.length && <div className="ok mb">{many ? `${parts.length} journals created in D365FO.` : `Journal ${c.journalId} created in D365FO.`}</div>}
-        {c.state === 'JournalWaiting' && <div className="warn mb">{many ? `Writing to D365FO: ${parts.filter((p) => p.journalId).length} of ${parts.length} journals written. The rest follow in the background.` : 'Not in D365FO yet.'}{c.journalError ? ` D365FO said: ${c.journalError}` : ''}</div>}
+        {c.state === 'JournalWaiting' && c.journalStopped && <div className="err mb acts"><span className="grow"><b>Not written to D365FO: it refused the journal {c.journalTries} times, so it is no longer tried automatically.</b>{c.journalError ? ` D365FO said: ${c.journalError}` : ''} Fix the problem in D365FO, then press Write again.</span>
+          <button className="btn" disabled={busy} onClick={() => act(() => api.journal(company, c.countId), 'Journal written to D365FO.')}>Write again</button></div>}
+        {c.state === 'JournalWaiting' && !c.journalStopped && <div className="warn mb">{many ? `Writing to D365FO: ${parts.filter((p) => p.journalId).length} of ${parts.length} journals written. The rest follow in the background.` : 'Not in D365FO yet.'}{c.journalError ? ` D365FO said: ${c.journalError}` : ''}{c.journalNextTry ? ` Next try: ${when(c.journalNextTry)}.` : ''}</div>}
         {c.postRequested && !posted && <div className="info mb">Posting: {parts.filter((p) => p.posted).length} of {parts.length} journals posted. The rest are posted in the background.</div>}
         {c.state !== 'JournalWaiting' && c.journalError && <div className="err mb">D365FO said: {c.journalError}</div>}
         <div className="titlerow"><h1>{c.countId}{c.journalId ? ` · ${c.journalId}` : ''}</h1><Pill s={c.state} />{c.hold && <span className="st grey">On hold</span>}</div>
@@ -144,7 +146,7 @@ function Journals({ c, parts }) {
           note={allPosted ? (last('posted') ? when(last('posted')) : when(c.posted)) : c.postRequested ? `${posted} of ${n} posted` : c.hold ? 'On hold' : allWritten ? 'Not asked yet' : '—'} />
         <Step state={allPosted ? 'done' : 'todo'} label={allPosted ? 'Done' : 'Posted'} note={allPosted ? 'On-hand updated in D365FO' : '—'} />
       </div>
-      {failed > 0 && <p className="note diff">{failed} journal{failed === 1 ? '' : 's'} not written yet: D365FO is asked again every minute.</p>}
+      {failed > 0 && <p className="note diff">{failed} journal{failed === 1 ? '' : 's'} not written yet: {c.journalStopped ? 'no longer tried automatically; press Write again once fixed in D365FO.' : 'D365FO is asked again later.'}</p>}
     </div>
     <div className="scroll"><table><thead><tr><th>Part</th><th>Journal</th><th>State</th><th className="num">Counted lines</th><th className="num">Lines in D365FO</th><th>Written</th><th>Posted</th></tr></thead><tbody>
       {parts.map((p) => { const [t, k] = state(p); return <tr key={p.part}><td>{p.part}</td><td><span className="iid">{p.journalId || '—'}</span>{p.error && !p.journalId && <div className="note diff">{p.error}</div>}</td>

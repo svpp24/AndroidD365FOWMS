@@ -655,17 +655,28 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         if (v is null) return NotFound(countId);
         if (v.Header.JournalId.Length > 0) return CountResult.Ok(new { JournalId = v.Header.JournalId, Journals = Math.Max(1, v.Header.Journals.Count), Lines = (int?)null });
         if (v.State is not (CountStates.Accepted or CountStates.JournalWaiting)) return CountResult.No("NOT_ACCEPTED", "Every bin must have an accepted version first.");
-        if (!v.Header.JournalRequested)
+        if (!v.Header.JournalRequested || v.Header.JournalStopped || v.Header.JournalTries > 0)
         {
+            var again = v.Header.JournalRequested;
             v.Header.JournalRequested = true;
+            v.Header.JournalStopped = false;
+            v.Header.JournalTries = 0;
+            v.Header.JournalNextTry = null;
             await store.SaveCountAsync(v.Header, ct);
-            await Log(company, countId, who, "Create journal asked", ct);
+            await Log(company, countId, who, again ? "Write again asked" : "Create journal asked", ct);
         }
         return await WriteJournalAsync(company, countId, new Actor(who.User, who.Where), ct, RequestBudget);
     }
 
     /// <summary>How long the portal's Create journal writes parts before leaving the rest to the timer.</summary>
     public static readonly TimeSpan RequestBudget = TimeSpan.FromSeconds(25), TimerBudget = TimeSpan.FromMinutes(20);
+
+    /// <summary>Times the journal is written while D365FO refuses it; then it waits for Write again.</summary>
+    public const int RefusedTries = 3;
+    /// <summary>Between tries D365FO refused.</summary>
+    public static readonly TimeSpan RefusedWait = TimeSpan.FromMinutes(5);
+    /// <summary>Between tries D365FO could not be reached: further apart each time, then hourly - never stopped.</summary>
+    public static readonly TimeSpan[] UnreachableWaits = [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15), TimeSpan.FromHours(1)];
 
     /// <summary>Journal size and how many parts go to D365FO at once (Count setup; user, 4 Dec 2026: 500,000 items under an hour).</summary>
     public const int DefaultJournalLines = 5000, MinJournalLines = 100, MaxJournalLines = 50000, DefaultParallelParts = 4, MaxParallelParts = 16;
@@ -776,6 +787,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         var parts = SplitByItem(lines, h.JournalPartSize);
         var deadline = started + budget;
         var errors = new System.Collections.Concurrent.ConcurrentBag<string>();
+        var refused = 0;
         var type = CountTypes.AutoPostType(h.Type);
         var many = h.Journals.Count > 1;
         await Parallel.ForEachAsync(h.Journals.Where(p => p.JournalId.Length == 0).ToList(),
@@ -792,18 +804,31 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             }
             catch (Exception e) when (e is UnavailableException or ThrottledException)
             {
-                (journalId, error) = ("", "D365FO could not be reached; the journal is sent again in a minute.");
+                (journalId, error) = ("", Unreachable + " The journal is sent again later.");
             }
             p.Lines = chunk.Count;
             p.Error = error;
             if (journalId.Length > 0) { p.JournalId = journalId; p.Written = Now; p.JournalLines = written; }
-            else errors.Add(error);
+            else
+            {
+                errors.Add(error);
+                if (!error.StartsWith(Unreachable, StringComparison.Ordinal)) Interlocked.Increment(ref refused);
+            }
         });
         var done = h.Journals.All(p => p.JournalId.Length > 0);
         var error = errors.FirstOrDefault() ?? "";
         var journals = h.Journals;
+        // Only tries that failed count; a run that wrote parts and simply ran out of time is not a failure.
+        var failed = error.Length > 0;
+        var tries = failed ? h.JournalTries + 1 : 0;
+        var stop = failed && refused > 0 && tries >= RefusedTries;
+        DateTimeOffset? next = !failed || stop ? null
+            : Now + (refused > 0 ? RefusedWait : UnreachableWaits[Math.Min(tries, UnreachableWaits.Length) - 1]);
         await ReleaseAsync(h, x =>
         {
+            x.JournalTries = tries;
+            x.JournalNextTry = next;
+            x.JournalStopped = stop;
             x.Journals = journals;
             x.JournalPartSize = h.JournalPartSize;
             x.JournalDifferencesOnly = h.JournalDifferencesOnly;
@@ -812,6 +837,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             if (done) x.JournalId = journals[0].JournalId;
         }, ct);
         if (error.Length > 0) logger.LogWarning("{Event} count {Company}/{CountId}: journal not written: {Error}", AlertEvents.PostingFailed, company, countId, error);
+        if (stop) await Log(company, countId, who, $"Journal writing stopped after {tries} tries D365FO refused; fix the problem in D365FO, then Write again", ct);
         var took = (Now - started).TotalSeconds;
         await Log(company, countId, who, many
             ? $"{Progress(h)} ({lines.Count:N0} lines, {h.JournalPartSize:N0} per journal, {took:0} s){(error.Length > 0 ? $"; not written: {error}" : "")}"
@@ -894,6 +920,9 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         if (error.Length > 0) return CountResult.No("POST_FAILED", error);
         return all ? CountResult.Ok() : CountResult.No("POSTING", $"{journals.Count(p => p.Posted is not null)} of {journals.Count} journals posted; the rest are posted in the background.");
     }
+
+    /// <summary>The start of a write error that is D365FO not answering, not refusing: retried without a limit.</summary>
+    public const string Unreachable = "D365FO could not be reached.";
 
     /// <summary>D365FO's answer when a journal number is not a counting journal there (HSMobileOpsCountJournalService).</summary>
     public const string JournalNotFound = "JOURNAL_NOT_FOUND";
@@ -1009,7 +1038,11 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         foreach (var h in await store.ListCountsAsync(company, null, ct))
         {
             if (h.Cancelled || h.WorkingUntil is { } until && until > Now) continue;
-            if (h.JournalRequested && h.JournalId.Length == 0) { if ((await WriteJournalAsync(company, h.CountId, timer, ct, TimerBudget)).Success) done++; }
+            if (h.JournalRequested && h.JournalId.Length == 0)
+            {
+                if (h.JournalStopped || h.JournalNextTry is { } next && next > Now) continue;
+                if ((await WriteJournalAsync(company, h.CountId, timer, ct, TimerBudget)).Success) done++;
+            }
             else if (h.PostRequested && h.Posted is null && !h.Hold) { if ((await PostPartsAsync(company, h.CountId, timer, ct, TimerBudget, asked: false)).Success) done++; }
         }
         return done;

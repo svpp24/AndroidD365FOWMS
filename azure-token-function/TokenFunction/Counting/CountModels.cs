@@ -58,6 +58,16 @@ public sealed class CountHeader
     public bool JournalRequested { get; set; }
     public string JournalId { get; set; } = "";
     public string JournalError { get; set; } = "";
+    /// <summary>
+    /// Journal writes that failed in a row (user, 7 Dec 2026: no endless retries). D365FO refusing it: the timer
+    /// tries <see cref="CountService.RefusedTries"/> times, then stops (<see cref="JournalStopped"/>) until someone
+    /// presses Write again. D365FO not reached: tried on, further apart (CountService.UnreachableWaits).
+    /// </summary>
+    public int JournalTries { get; set; }
+    /// <summary>The timer does not try the write again before this.</summary>
+    public DateTimeOffset? JournalNextTry { get; set; }
+    /// <summary>D365FO refused the journal every try: only Write again (the portal) sends it again.</summary>
+    public bool JournalStopped { get; set; }
     public bool Hold { get; set; }
     public DateTimeOffset? Posted { get; set; }
     /// <summary>

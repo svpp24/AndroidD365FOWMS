@@ -780,7 +780,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         {
             countId = v.Header.CountId, company = v.Header.Company, store = v.Header.Store, type = v.Header.Type, description = v.Header.Description,
             location = v.Header.Location, due = v.Header.Due, created = v.Header.Created, createdBy = v.Header.CreatedBy, state = v.State,
-            released = v.Header.Released, hold = v.Header.Hold, externalRef = v.Header.ExternalRef, requested = v.Header.Requested, itemCount = v.Header.ItemCount, categories = v.Header.Categories, journalId = v.Header.JournalId, journalError = v.Header.JournalError, posted = v.Header.Posted, postRequested = v.Header.PostRequested,
+            released = v.Header.Released, hold = v.Header.Hold, externalRef = v.Header.ExternalRef, requested = v.Header.Requested, itemCount = v.Header.ItemCount, categories = v.Header.Categories, journalId = v.Header.JournalId, journalError = v.Header.JournalError, journalStopped = v.Header.JournalStopped, journalTries = v.Header.JournalTries, journalNextTry = v.Header.JournalNextTry, posted = v.Header.Posted, postRequested = v.Header.PostRequested,
             journals = v.Header.Journals.Select(j => new { part = j.Part, journalId = j.JournalId, lines = j.Lines, journalLines = j.JournalLines, error = j.Error, written = j.Written, posted = j.Posted, missing = j.Missing }).ToList(),
             // Progress (user, 4 Dec 2026): someone is writing or posting the journals now, and whether only differences go to D365FO.
             journalWorking = v.Header.WorkingUntil is { } wu && wu > DateTimeOffset.UtcNow, differencesOnly = v.Header.JournalDifferencesOnly,

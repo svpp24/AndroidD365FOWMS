@@ -80,11 +80,11 @@ public class CountTests
     private static Actor Worker(string w = "Aisha") => new(w, "Handheld TC52-0193");
     private static CountLine L(string item, decimal q, string batch = "") => new() { ItemId = item, Quantity = q, InventBatchId = batch };
 
-    private static (CountService Svc, FakeD365Counting D365, MemoryCountStore Store) New()
+    private static (CountService Svc, FakeD365Counting D365, MemoryCountStore Store) New(Func<DateTimeOffset>? clock = null)
     {
         var store = new MemoryCountStore();
         var d365 = new FakeD365Counting();
-        return (new CountService(store, d365, NullLogger.Instance, () => DateTimeOffset.FromUnixTimeSeconds(1_800_000_000)), d365, store);
+        return (new CountService(store, d365, NullLogger.Instance, clock ?? (() => DateTimeOffset.FromUnixTimeSeconds(1_800_000_000))), d365, store);
     }
 
     private static async Task<string> Released(CountService svc, params string[] bins)
@@ -393,7 +393,8 @@ public class CountTests
     public async Task A_large_count_goes_to_D365FO_as_several_journals_written_at_once_and_posted_together()
     {
         // User, 4 Dec 2026: 500,000-item wall to wall counts, split into journals, under an hour.
-        var (svc, d365, store) = New();
+        var now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
+        var (svc, d365, store) = New(() => now);
         await svc.SaveJournalSettingsAsync(Co, 100, 4, default);
         var id = await Released(svc, "F01", "F02", "F03");
         foreach (var (bin, n) in new[] { ("F01", 120), ("F02", 120), ("F03", 15) })
@@ -407,6 +408,8 @@ public class CountTests
         Assert.Equal(CountStates.JournalWaiting, (await svc.ViewAsync(Co, id, default))!.State);
         Assert.Equal(2, d365.Written.Count);
         d365.FailReference = null;
+        Assert.Equal(0, await svc.JournalWorkAsync(Co, default));                             // a refused part waits 5 minutes
+        now = now.Add(CountService.RefusedWait);
         Assert.Equal(1, await svc.JournalWorkAsync(Co, default));                             // the timer writes the rest
         h = (await store.GetCountAsync(Co, "S0104", id, default))!;
         Assert.Equal(3, d365.Written.Count);
@@ -450,7 +453,8 @@ public class CountTests
     [Fact]
     public async Task A_journal_D365FO_could_not_take_waits_and_the_sweep_sends_it()
     {
-        var (svc, d365, _) = New();
+        var now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
+        var (svc, d365, _) = New(() => now);
         var id = await Released(svc, "F01");
         await svc.SubmitBinAsync(Co, id, "F01", "s1", false, [L("40115", 3)], "d1", Worker(), default);
         await svc.AcceptAllAsync(Co, id, Sup, default);
@@ -458,11 +462,73 @@ public class CountTests
         Assert.Equal("JOURNAL_NOT_WRITTEN", (await svc.CreateJournalAsync(Co, id, Sup, default)).ErrorCode);
         Assert.Equal(CountStates.JournalWaiting, (await svc.ViewAsync(Co, id, default))!.State);
         d365.Down = false;
+        Assert.Equal(0, await svc.JournalWorkAsync(Co, default));                              // not before its next try
+        now = now.AddMinutes(1);
         Assert.Equal(1, await svc.JournalWorkAsync(Co, default));                              // the journal timer
         Assert.Equal(CountStates.JournalCreated, (await svc.ViewAsync(Co, id, default))!.State);
         d365.Posted.Add(d365.Written.Single().JournalId);                                       // posted in D365FO
         await svc.SweepAsync(Co, default);
         Assert.Equal(CountStates.Posted, (await svc.ViewAsync(Co, id, default))!.State);
+    }
+
+    [Fact]
+    public async Task A_journal_D365FO_refuses_is_tried_three_times_then_waits_for_Write_again()
+    {
+        var now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
+        var (svc, d365, store) = New(() => now);
+        var id = await Released(svc, "F01");
+        await svc.SubmitBinAsync(Co, id, "F01", "s1", false, [L("40115", 3)], "d1", Worker(), default);
+        await svc.AcceptAllAsync(Co, id, Sup, default);
+        d365.FailReference = id;
+        Assert.Equal("JOURNAL_NOT_WRITTEN", (await svc.CreateJournalAsync(Co, id, Sup, default)).ErrorCode);   // try 1
+        var calls = () => d365.TypesWritten.Count;
+        Assert.Equal(1, calls());
+        await svc.JournalWorkAsync(Co, default);
+        Assert.Equal(1, calls());                                                                  // 5 minutes apart
+        now = now.AddMinutes(5); await svc.JournalWorkAsync(Co, default);                          // try 2
+        now = now.AddMinutes(5); await svc.JournalWorkAsync(Co, default);                          // try 3
+        Assert.Equal(3, calls());
+        var h = (await store.GetCountAsync(Co, "S0104", id, default))!;
+        Assert.True(h.JournalStopped);
+        Assert.Equal(3, h.JournalTries);
+        Assert.StartsWith("UNKNOWN_ITEMS", h.JournalError);
+        for (var i = 0; i < 5; i++) { now = now.AddHours(1); await svc.JournalWorkAsync(Co, default); }
+        Assert.Equal(3, calls());                                                                  // stopped: no more tries
+        Assert.Equal(CountStates.JournalWaiting, (await svc.ViewAsync(Co, id, default))!.State);
+
+        d365.FailReference = null;                                                                 // fixed in D365FO
+        Assert.True((await svc.CreateJournalAsync(Co, id, Sup, default)).Success);                  // Write again
+        h = (await store.GetCountAsync(Co, "S0104", id, default))!;
+        Assert.False(h.JournalStopped);
+        Assert.Equal(0, h.JournalTries);
+        Assert.Equal("", h.JournalError);
+        Assert.Equal(CountStates.JournalCreated, (await svc.ViewAsync(Co, id, default))!.State);
+    }
+
+    [Fact]
+    public async Task A_journal_D365FO_cannot_reach_is_tried_on_further_apart_and_never_stopped()
+    {
+        var now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
+        var (svc, d365, store) = New(() => now);
+        var id = await Released(svc, "F01");
+        await svc.SubmitBinAsync(Co, id, "F01", "s1", false, [L("40115", 3)], "d1", Worker(), default);
+        await svc.AcceptAllAsync(Co, id, Sup, default);
+        d365.Down = true;
+        await svc.CreateJournalAsync(Co, id, Sup, default);
+        var waits = new List<double>();
+        for (var i = 0; i < 8; i++)
+        {
+            var h = (await store.GetCountAsync(Co, "S0104", id, default))!;
+            Assert.False(h.JournalStopped);
+            waits.Add((h.JournalNextTry!.Value - now).TotalMinutes);
+            now = h.JournalNextTry.Value;
+            await svc.JournalWorkAsync(Co, default);
+        }
+        Assert.Equal([1, 5, 15, 60, 60, 60, 60, 60], waits);
+        d365.Down = false;
+        now = (await store.GetCountAsync(Co, "S0104", id, default))!.JournalNextTry!.Value;
+        Assert.Equal(1, await svc.JournalWorkAsync(Co, default));
+        Assert.Equal(CountStates.JournalCreated, (await svc.ViewAsync(Co, id, default))!.State);
     }
 
     [Fact]

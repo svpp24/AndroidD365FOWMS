@@ -68,7 +68,9 @@ export default function CountPage({ company, route, go, say, run }) {
         )}
         {c.type === 'Cycle' && <CycleItems c={c} items={items} />}
         {st === 'Draft' && <div className="warn mb acts"><span className="grow">Draft: not on the handhelds yet.</span><button className="btn o" disabled={busy || !live.length} onClick={() => act(() => api.release(company, c.countId), 'Released. Handhelds notified.')}>Release to store</button></div>}
-        {st === 'JournalWaiting' && <div className="warn mb">Journal waiting to be written to D365FO.{c.journalError ? ` D365FO said: ${c.journalError}` : ''}</div>}
+        {st === 'JournalWaiting' && c.journalStopped && <div className="err mb acts"><span className="grow"><b>Journal not written: D365FO refused it {c.journalTries} times, so it is no longer tried automatically.</b>{c.journalError ? ` D365FO said: ${c.journalError}` : ''} Fix the problem in D365FO, then press Write again.</span>
+          <button className="btn" disabled={busy} onClick={() => act(() => api.journal(company, c.countId), 'Journal written to D365FO.')}>Write again</button></div>}
+        {st === 'JournalWaiting' && !c.journalStopped && <div className="warn mb">Journal waiting to be written to D365FO.{c.journalError ? ` D365FO said: ${c.journalError}` : ''}</div>}
         <Tiles items={[['Bins', live.length], ['Counted', n('Counted', 'Accepted'), 'green'], ['Empty', n('Empty')], ['Counting now', n('Counting')], ['Not started', n('NotStarted')], ['Recount out', n('RecountRequested'), 'violet'], ['Deleted', bins.length - live.length]]} />
         <div className="card"><header><h2>Bins</h2><span className="grow" />
           {!closed && <>
