@@ -761,6 +761,19 @@ public class HubTests
         // Days later, D365FO still down: the kept copy still answers.
         now = now.AddDays(3);
         Assert.True((await Start().LicenceAsync("BSP", default)).Valid);
+        // The signed licence file the app verifies is kept the same way.
+        handler.Down = false;
+        var fresh = new MemoryBlobs();
+        blobs = fresh;
+        Assert.Equal(25, (await Start().GetLicenseAsync("BSP", default))["MaxDevices"]!.GetValue<int>());
+        handler.Down = true;
+        var again = await Start().GetLicenseAsync("BSP", default);
+        Assert.Equal((25, true), (again["MaxDevices"]!.GetValue<int>(), again["ServerUtcNow"] is not null));
+        // None kept and D365FO down: refused after a few seconds, not a long wait.
+        blobs = new MemoryBlobs();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        await Assert.ThrowsAsync<UnavailableException>(() => Start().GetLicenseAsync("BSP", default));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(15));
     }
 
     [Fact]

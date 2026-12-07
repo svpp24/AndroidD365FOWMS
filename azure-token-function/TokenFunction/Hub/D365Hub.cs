@@ -73,7 +73,9 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
     private readonly ConcurrentDictionary<string, (Licence Value, DateTimeOffset At)> _licences = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _licenceRefreshing = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, DateTimeOffset> _licenceTried = new(StringComparer.OrdinalIgnoreCase);
-    private (JsonObject Value, DateTimeOffset At)? _licenseFile;
+    private readonly ConcurrentDictionary<string, (JsonObject Value, DateTimeOffset At)> _licenseFiles = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _licenseFileTried = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> _licenseFileRefreshing = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, (IReadOnlyDictionary<string, Warehouse> Value, DateTimeOffset At)> _warehouses = new();
 
     private TokenService T => tokens();
@@ -100,7 +102,6 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
         _ => [],
     };
 
-    private int _licenseFileRefreshing;
 
     /// <summary>
     /// The licence. D365FO never blocks the app (user, 7 Dec 2026): the copy is answered at once however
@@ -376,27 +377,53 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
         }
     }
 
+    /// <summary>
+    /// getLicense: the signed licence file, kept like the licence (user, 7 Dec 2026: D365FO never blocks a
+    /// device) - a copy is answered at once however old and read again in the background once a day. With
+    /// none yet, D365FO is waited for a few seconds only.
+    /// </summary>
     public async Task<JsonObject> GetLicenseAsync(string company, CancellationToken ct)
     {
         var now = _clock();
-        if (_licenseFile is not { } f || now - f.At >= LicenceStale)
+        JsonObject file;
+        if (_licenseFiles.TryGetValue(company, out var f))
         {
-            var a = await Call("getLicense", new JsonObject { ["DataAreaId"] = company }, ct, LicensePath);
-            _licenseFile = f = (a, now);
+            if (now - f.At >= LicenceFresh) _ = ReadLicenseFileInBackground(company, now);
+            file = f.Value;
         }
-        else if (now - f.At >= LicenceFresh && Interlocked.Exchange(ref _licenseFileRefreshing, 1) == 0)
-        {
-            // Answered from the copy; read again in the background (see LicenceAsync).
-            _ = Task.Run(async () =>
-            {
-                try { _licenseFile = (await Call("getLicense", new JsonObject { ["DataAreaId"] = company }, CancellationToken.None, LicensePath), _clock()); }
-                catch { /* kept: tried again on the next call */ }
-                finally { _licenseFileRefreshing = 0; }
-            });
-        }
-        var answer = f.Value.DeepClone().AsObject();
+        else if (ReadLicenseFileInBackground(company, now) is { } read && await Task.WhenAny(read, Task.Delay(FirstReadWait, ct)) == read && read.Result is { } first)
+            file = first;
+        else if (_licenseFiles.TryGetValue(company, out var got))
+            file = got.Value;
+        else
+            throw new UnavailableException("D365FO hasn't answered yet, so the licence file isn't here.");
+        var answer = file.DeepClone().AsObject();
         // The clock-rollback check on the device anchors to this: always now, never the cached time.
-        answer["ServerUtcNow"] = now.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+        answer["ServerUtcNow"] = _clock().UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
         return answer;
     }
+
+    private Task<JsonObject?>? ReadLicenseFileInBackground(string company, DateTimeOffset now)
+    {
+        if (now - _licenseFileTried.GetValueOrDefault(company) < LicenceRetry || !_licenseFileRefreshing.TryAdd(company, 0)) return null;
+        _licenseFileTried[company] = now;
+        return Task.Run(async () =>
+        {
+            try
+            {
+                var a = await Call("getLicense", new JsonObject { ["DataAreaId"] = company }, CancellationToken.None, LicensePath);
+                _licenseFiles[company] = (a, _clock());
+                return (JsonObject?)a;
+            }
+            catch { return null; /* kept: tried again later */ }
+            finally { _licenseFileRefreshing.TryRemove(company, out _); }
+        });
+    }
+
+    /// <summary>When this instance last read the company's licence file (or was given a kept copy); null when never.</summary>
+    public DateTimeOffset? LicenseFileReadAt(string company) => _licenseFiles.TryGetValue(company, out var f) ? f.At : null;
+
+    /// <summary>A licence file kept in storage, for an instance that has none yet: never replaces a newer one.</summary>
+    public void KeepLicenseFile(string company, JsonObject file, DateTimeOffset at) =>
+        _licenseFiles.AddOrUpdate(company, (file, at), (_, have) => have.At >= at ? have : (file, at));
 }

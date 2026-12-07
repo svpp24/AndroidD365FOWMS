@@ -269,7 +269,34 @@ public sealed class D365Copies(D365Hub live, IBlobs blobs, Func<DateTimeOffset>?
 
     public Task<IReadOnlyList<QueuedPosting>> PostQueueAsync(string company, string state, int top, CancellationToken ct) => live.PostQueueAsync(company, state, top, ct);
     public Task<string> PostingActionAsync(string company, string id, bool retry, string reason, CancellationToken ct) => live.PostingActionAsync(company, id, retry, reason, ct);
-    public Task<JsonObject> GetLicenseAsync(string company, CancellationToken ct) => live.GetLicenseAsync(company, ct);
+    /// <summary>The licence file, its last answer kept in storage like the licence's (see LicenceAsync).</summary>
+    public async Task<JsonObject> GetLicenseAsync(string company, CancellationToken ct)
+    {
+        var path = $"copies/licence/{company.Trim().ToUpperInvariant()}.file.json";
+        if (live.LicenseFileReadAt(company) is null)
+        {
+            try
+            {
+                if (await blobs.GetAsync(path, ct) is { } b && JsonNode.Parse(b.Data) is JsonObject kept
+                    && kept["File"] is JsonObject file && DateTimeOffset.TryParse(kept["ReadAt"]?.ToString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at))
+                { live.KeepLicenseFile(company, (JsonObject)file.DeepClone(), at); _licenseFileSaved[company] = at; }
+            }
+            catch (Exception x) when (x is not OperationCanceledException) { /* no kept copy: D365FO is asked */ }
+        }
+        var answer = await live.GetLicenseAsync(company, ct);
+        if (live.LicenseFileReadAt(company) is { } readAt && (!_licenseFileSaved.TryGetValue(company, out var saved) || saved < readAt))
+        {
+            _licenseFileSaved[company] = readAt;
+            var copy = answer.DeepClone().AsObject();
+            copy.Remove("ServerUtcNow");
+            var kept = new JsonObject { ["File"] = copy, ["ReadAt"] = readAt.UtcDateTime.ToString("o") };
+            try { await blobs.PutAsync(path, System.Text.Encoding.UTF8.GetBytes(kept.ToJsonString()), "application/json", ct); }
+            catch (Exception x) when (x is not OperationCanceledException) { _licenseFileSaved.TryRemove(company, out _); }
+        }
+        return answer;
+    }
+
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _licenseFileSaved = new(StringComparer.OrdinalIgnoreCase);
 
     public async Task<IReadOnlyDictionary<string, Warehouse>> WarehousesAsync(string company, CancellationToken ct) =>
         (await RowsAsync<Warehouse>(Warehouses, company, ct)).GroupBy(w => w.Id, StringComparer.OrdinalIgnoreCase)
