@@ -74,11 +74,12 @@ class AosReachabilityTest {
     }
 
     @Test
-    fun `a lookup that times out marks D365FO down`() {
+    fun `a lookup that times out fails alone and leaves the server up`() {
+        // User, 7 Dec 2026: a slow answer (the middleware waiting on D365FO) is not the server being unreachable.
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
 
         assertThrows<SocketTimeoutException> { read() }
-        assertThat(monitor.reachable.value).isFalse()
+        assertThat(monitor.reachable.value).isTrue()
     }
 
     @Test

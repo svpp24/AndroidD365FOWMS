@@ -77,7 +77,7 @@ class PostingDispatcher @Inject constructor(
         // "Shipping..." for the 15 s connect timeout. The background probe notices it is back, and
         // the queue is pushed then.
         if (!reachability.reachable.value) {
-            return NetworkResult.Error(AppFailure.Offline("D365FO can't be reached right now"))
+            return NetworkResult.Error(AppFailure.Offline("Can't reach the server right now"))
         }
         val payload = runCatching { queue.decodePayload(entry) }.getOrElse {
             // A payload we cannot parse will never parse. Fail it permanently rather than

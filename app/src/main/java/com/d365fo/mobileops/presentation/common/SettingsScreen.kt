@@ -874,7 +874,7 @@ private fun ProfileSheet(
                 ConnectionTest.Idle -> Unit
                 ConnectionTest.Running -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-                    Text("Contacting D365FO…", style = type.rowDetail, color = colors.muted)
+                    Text("Contacting the server…", style = type.rowDetail, color = colors.muted)
                 }
                 is ConnectionTest.Ok -> com.d365fo.mobileops.presentation.common.focus.ResultBand(
                     com.d365fo.mobileops.presentation.common.focus.BandState(com.d365fo.mobileops.presentation.common.focus.BandKind.Ok, "Connected", test.detail),
@@ -1106,7 +1106,7 @@ private fun TestResult(test: ConnectionTest) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-            Text("Contacting D365FO…", style = MaterialTheme.typography.bodyMedium)
+            Text("Contacting the server…", style = MaterialTheme.typography.bodyMedium)
         }
 
         is ConnectionTest.Ok -> Card(

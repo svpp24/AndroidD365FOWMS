@@ -52,6 +52,18 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
     };
 
     /// <summary>
+    /// Lookups: a worker waits on these, so D365FO gets <see cref="LookupWait"/>, not the long wait postings
+    /// get (user, 7 Dec 2026: a slow D365FO must not hang the app).
+    /// </summary>
+    public static readonly HashSet<string> LookupServices = new(StringComparer.Ordinal)
+    {
+        "HSMobileOpsInquirySvc", "HSMobileOpsItemSvc", "HSMobileOpsPriceCheckSvc", "HSMobileOpsPurchListSvc", "HSMobileOpsSkuPageSvc",
+        "HSMobileOpsTransferListSvc", "HSMobileOpsUnitSvc",
+    };
+
+    public static readonly TimeSpan LookupWait = TimeSpan.FromSeconds(15);
+
+    /// <summary>
     /// Single operations passed on, of services that are not all reachable: the licence file.
     /// </summary>
     public static readonly HashSet<string> ForwardOperations = new(StringComparer.Ordinal)
@@ -160,7 +172,7 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
         catch (UnavailableException e)
         {
             logger.LogWarning("{Event} gateway {Path}: no D365FO token: {Error}", AlertEvents.D365Unreachable, req.Path, e.Message);
-            return Error(503, "D365_UNAVAILABLE", $"D365FO could not be reached: {e.Message}");
+            return Error(503, "D365_UNAVAILABLE", "Not available right now - try again shortly.");
         }
 
         var target = session.Resource + (req.Kind == "services" ? "/api/services/" : "/data/") + req.Path + req.Query;
@@ -181,14 +193,18 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
         message.Headers.TryAddWithoutValidation("X-HSMO-Device", session.DeviceId);
 
         HttpResponseMessage response;
+        var lookup = req.Kind == "services" && req.Path.Split('/') is { Length: > 1 } parts && LookupServices.Contains(parts[1]);
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        if (lookup) wait.CancelAfter(LookupWait);
         try
         {
-            response = await ServerTiming.Time("d365", () => http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct));
+            response = await ServerTiming.Time("d365", () => http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, wait.Token));
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or OperationCanceledException && !ct.IsCancellationRequested)
         {
             logger.LogWarning("{Event} gateway {Path}: D365FO unreachable: {Error}", AlertEvents.D365Unreachable, req.Path, e.Message);
-            return Error(503, "D365_UNAVAILABLE", "D365FO could not be reached.");
+            // The worker's words never name D365FO (user, 7 Dec 2026): to them this is the server.
+            return Error(503, "D365_UNAVAILABLE", "Not available right now - try again shortly.");
         }
         using (response)
         {

@@ -269,7 +269,7 @@ class LicenseRepository @Inject constructor(
             Timber.w("license check failed (%s) - within grace period, proceeding", reason)
             return LicenseState.Ok
         }
-        return LicenseState.Blocked(reason ?: "Can't reach D365FO to check the license.", code = "OFFLINE")
+        return LicenseState.Blocked(reason ?: "Can't reach the server to check the license.", code = "OFFLINE")
     }
 
     private companion object {

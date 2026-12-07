@@ -258,8 +258,8 @@ class SettingsViewModel @Inject constructor(
     private suspend fun askD365(how: String): ConnectionTest {
         val at = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
         return when (val r = licenseRepository.pingD365()) {
-            is NetworkResult.Success -> ConnectionTest.Ok("$how · D365FO answered · $at")
-            is NetworkResult.Error -> ConnectionTest.Failed("Signed in, but D365FO didn't answer: " + r.failure.message)
+            is NetworkResult.Success -> ConnectionTest.Ok("$how · the server answered · $at")
+            is NetworkResult.Error -> ConnectionTest.Failed("Signed in, but the server didn't answer: " + r.failure.message)
             NetworkResult.Loading -> ConnectionTest.Running
         }
     }

@@ -328,7 +328,7 @@ fun UnsentWorkPanel(viewModel: WorkSaveViewModel = hiltViewModel()) {
     com.d365fo.mobileops.presentation.common.focus.FocusListRow(
         title = "Save to a file",
         icon = androidx.compose.material.icons.Icons.Filled.FileDownload,
-        subtitle = "For when D365FO can't be reached.",
+        subtitle = "For when the server can't be reached.",
         chevron = true,
         modifier = if (failed && message.contains("server")) Modifier.background(colors.infoBg.copy(alpha = 0.5f)) else Modifier,
         onClick = if (state.busy) null else ({ pinFor = PinPurpose.EXPORT }),

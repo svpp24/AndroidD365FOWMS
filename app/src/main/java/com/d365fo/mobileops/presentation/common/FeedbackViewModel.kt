@@ -157,7 +157,7 @@ class FeedbackViewModel @Inject constructor(
                 is NetworkResult.Error -> _state.update {
                     it.copy(
                         saving = false,
-                        editError = if (result.failure.retryable) "Can't reach D365FO - connect to change it." else result.failure.message,
+                        editError = if (result.failure.retryable) "Can't reach the server - connect to change it." else result.failure.message,
                     )
                 }
                 NetworkResult.Loading -> Unit

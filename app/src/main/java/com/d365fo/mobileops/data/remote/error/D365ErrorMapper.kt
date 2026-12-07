@@ -69,8 +69,8 @@ class D365ErrorMapper @Inject constructor(
         )
         is UnknownHostException -> AppFailure.Offline("No connection - check Wi-Fi.")
         is com.d365fo.mobileops.data.remote.interceptor.AosUnreachableException ->
-            AppFailure.Offline("D365FO can't be reached - try again soon.")
-        is SocketTimeoutException -> AppFailure.Transient("D365FO is slow - try again.")
+            AppFailure.Offline("Can't reach the server - try again soon.")
+        is SocketTimeoutException -> AppFailure.Transient("The server is slow - try again.")
         // A pinning failure is never retried: it means the chain we got is not the one we
         // trust, and retrying only repeats the exposure.
         is SSLPeerUnverifiedException ->

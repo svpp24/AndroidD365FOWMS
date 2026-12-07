@@ -79,8 +79,8 @@ fun ConnectionDialog(status: SyncStatus, onDismiss: () -> Unit) {
     val (title, message) = when {
         !status.online -> "You're offline" to
             "Keep working - it sends when you're back."
-        !status.d365Reachable -> "D365FO can't be reached" to
-            "Keep working - it sends when D365FO answers."
+        !status.d365Reachable -> "The server can't be reached" to
+            "Keep working - it sends when the server answers."
         else -> "You're online" to "Work is sent as you finish it."
     }
     AlertDialog(

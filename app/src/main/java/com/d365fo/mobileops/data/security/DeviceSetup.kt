@@ -13,7 +13,9 @@ import javax.inject.Singleton
 
 /**
  * Setting a device up with a device setup code ([DeviceSetupQr]), in order:
- * 1. the device key ([DeviceKey]) - a new one, so a code scanned again replaces the old key;
+ * 1. the device key ([DeviceKey]) - the one already here, or a new one. Never replaced before the
+ *    middleware has accepted the setup (Honor, 7 Dec 2026: a scan that couldn't reach the middleware
+ *    left a working phone with a key the middleware didn't know, and sign-in stuck);
  * 2. register: the middleware checks the code with D365FO, the license and the device limit;
  * 3. the connection is saved (local data wiped when it points somewhere new) and the company set;
  * 4. a first middleware session proves the whole chain: "Device ready - N of M devices".
@@ -40,8 +42,8 @@ class DeviceSetup @Inject constructor(
         val config = read.config
         val deviceId = secureStore.deviceId()
 
+        val hadKey = deviceKey.exists(config.host)
         val registered = withContext(Dispatchers.Default) {
-            deviceKey.delete(config.host)
             val publicKey = deviceKey.publicKeyBase64(config.host)
             val request = TokenServiceClient.RegisterRequest(
                 code = payload.code.trim().uppercase(),
@@ -66,7 +68,8 @@ class DeviceSetup @Inject constructor(
             }
             is TokenServiceClient.Answer.Refused -> {
                 Timber.w("device setup: refused %s %s", registered.httpStatus, registered.code)
-                deviceKey.delete(config.host)
+                // A key made for this scan only goes; one a working setup uses stays.
+                if (!hadKey) deviceKey.delete(config.host)
                 return Result.Failed(registered.message.ifBlank { "The setup code was refused (${registered.code})." })
             }
         }

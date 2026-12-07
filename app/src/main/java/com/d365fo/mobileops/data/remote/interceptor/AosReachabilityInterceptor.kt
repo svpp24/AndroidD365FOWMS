@@ -49,7 +49,9 @@ class AosReachabilityInterceptor @Inject constructor(
             // lookup that hangs that long still counts, so the next ones use the saved copy.
             // A call the app cancelled itself says nothing either.
             val connected = e is java.net.SocketTimeoutException && e.message?.startsWith("failed to connect") != true
-            if (!chain.call().isCanceled() && (!connected || (isRead && !probe))) monitor.markUnreachable()
+            // Only a server that can't be reached at all marks the app offline (user, 7 Dec 2026): a slow
+            // answer - the middleware waiting on D365FO for a live lookup - fails that lookup alone.
+            if (!chain.call().isCanceled() && !connected) monitor.markUnreachable()
             throw e
         }
         monitor.markReachable()

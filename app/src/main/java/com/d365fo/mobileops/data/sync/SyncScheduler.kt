@@ -313,7 +313,7 @@ class SyncScheduler @Inject constructor(
                 when {
                     infos.any { !it.state.isFinished } -> MasterSyncState.Running
                     failed != null -> MasterSyncState.Failed(
-                        failed.outputData.getString(SkuSyncWorker.KEY_ERROR) ?: "D365FO could not be reached",
+                        failed.outputData.getString(SkuSyncWorker.KEY_ERROR) ?: "The server could not be reached",
                     )
                     else -> MasterSyncState.Idle
                 }

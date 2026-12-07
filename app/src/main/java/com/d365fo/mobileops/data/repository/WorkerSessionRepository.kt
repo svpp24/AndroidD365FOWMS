@@ -484,7 +484,7 @@ class WorkerSessionRepository @Inject constructor(
     fun noteActivity() = signInLog.touched()
 
     private fun signInOffline(name: String, password: String): NetworkResult<WorkerSession> {
-        val noConnection = "Can't reach D365FO"
+        val noConnection = "Offline"
         val offline = offlineSignIn.verify(name, password)
         Timber.i("offline sign-in for '%s': %s", name, offline::class.simpleName)
         return when (offline) {
@@ -509,12 +509,14 @@ class WorkerSessionRepository @Inject constructor(
             )
             is OfflineSignInResult.WrongPassword -> NetworkResult.Error(
                 AppFailure.Validation(
-                    "Wrong user name or password. ${offline.attemptsRemaining} " +
+                    // Says it was checked here (Honor, 7 Dec 2026): a password changed since the last online
+                    // sign-in fails offline, which read like the server refusing the right one.
+                    "Offline: that isn't the password last used on this device. ${offline.attemptsRemaining} " +
                         (if (offline.attemptsRemaining == 1) "try" else "tries") + " left.",
                 ),
             )
             OfflineSignInResult.Cleared -> NetworkResult.Error(
-                AppFailure.Offline("Too many wrong passwords - sign in online."),
+                AppFailure.Offline("Offline: too many wrong passwords - sign in when online."),
             )
             OfflineSignInResult.ClockBehind -> NetworkResult.Error(
                 AppFailure.Offline("$noConnection - check the device clock."),

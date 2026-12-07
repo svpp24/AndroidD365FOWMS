@@ -130,7 +130,7 @@ fun NotConfiguredScreen(
                 BandKind.Warn,
                 when (state) {
                     is SessionState.NotConfigured -> "This device is not configured yet"
-                    is SessionState.SignedOut -> state.reason ?: "This device cannot reach D365FO"
+                    is SessionState.SignedOut -> state.reason ?: "This device cannot reach the server"
                     else -> "Setting up"
                 },
                 // No environment address on this screen at all (user, 15 and 18 Nov 2026) - it
