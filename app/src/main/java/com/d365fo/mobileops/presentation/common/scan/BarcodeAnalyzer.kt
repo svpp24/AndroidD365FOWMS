@@ -55,6 +55,8 @@ class BarcodeAnalyzer(
 
     private val upcFilter = UpcShadowFilter()
     private var lastValue: String? = null
+    /** The last frame's read: a value is taken only when the next frame reads it again. */
+    private var candidate: String? = null
     private var lastAt: Long = 0L
 
     @OptIn(ExperimentalGetImage::class)
@@ -79,8 +81,17 @@ class BarcodeAnalyzer(
                     report(reads, if (turned) image.height else image.width, if (turned) image.width else image.height)
                     return@addOnSuccessListener
                 }
-                val value = reads.firstOrNull()?.value
-                if (value != null && accept(value)) onDecoded(value)
+                // The barcode nearest the middle - the one aimed at - and only once two frames in a row
+                // read it the same (Honor, 7 Dec 2026: one-frame misreads off a screen were taken).
+                val turned = image.imageInfo.rotationDegrees % 180 != 0
+                val cx = (if (turned) image.height else image.width) / 2f
+                val cy = (if (turned) image.width else image.height) / 2f
+                val value = reads.minByOrNull { r ->
+                    r.box?.let { (it.exactCenterX() - cx).let { x -> x * x } + (it.exactCenterY() - cy).let { y -> y * y } } ?: Float.MAX_VALUE
+                }?.value
+                val confirmed = value != null && value == candidate
+                candidate = value
+                if (confirmed && accept(value!!)) onDecoded(value)
             }
             .addOnFailureListener { Timber.w(it, "barcode decode failed") }
             // Closing in onComplete rather than immediately: the ImageProxy backs the buffer

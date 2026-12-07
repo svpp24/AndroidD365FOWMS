@@ -193,17 +193,26 @@ private fun ConfirmCamera(task: String, onUse: (String) -> Unit, onDismiss: () -
             picture = androidx.compose.ui.unit.IntSize(w, h)
             // A barcode missing from a frame or two (a shaky hand) keeps its frame and row for a moment instead of blinking.
             frameAt = now
-            val kept = (if (listed) seen else seen.filterValues { now - it.at <= HOLD_MS }).toMutableMap()
-            if (kept.isEmpty()) next = 1
-            found.distinctBy { it.value }.forEach { r -> kept[r.value] = Seen(r, now, kept[r.value]?.number ?: next++) }
+            // Unconfirmed reads (seen in one frame only) are dropped once out of the picture, even when listed.
+            val kept = seen.filterValues { (listed && it.hits >= CONFIRM_FRAMES) || now - it.at <= HOLD_MS }.toMutableMap()
+            if (kept.values.none { it.number > 0 }) next = 1
+            found.distinctBy { it.value }.forEach { r ->
+                val old = kept[r.value]
+                val hits = (old?.hits ?: 0) + 1
+                // Numbered only once confirmed: a misread off a screen or a creased label (Honor, 7 Dec 2026:
+                // 6400004010069 next to the real 2000000010069) is one frame, a real barcode is many.
+                val number = old?.number?.takeIf { it > 0 } ?: if (hits >= CONFIRM_FRAMES) next++ else 0
+                kept[r.value] = Seen(r, now, number, hits)
+            }
             seen = kept
-            if (kept.size > 1) listed = true
-            if (picked == null && found.isNotEmpty()) picked = nearestCentre(found, w, h)
+            if (kept.values.count { it.hits >= CONFIRM_FRAMES } > 1) listed = true
+            val confirmed = found.filter { (kept[it.value]?.hits ?: 0) >= CONFIRM_FRAMES }
+            if (picked == null && confirmed.isNotEmpty()) picked = nearestCentre(confirmed, w, h)
         }
     }
     // Several barcodes in view (user, 4 Dec 2026: "build A"): numbered on the picture and listed under it.
     // Frames only for barcodes in the picture now; the list keeps every one seen.
-    val all = seen.values.sortedBy { it.number }
+    val all = seen.values.filter { it.hits >= CONFIRM_FRAMES }.sortedBy { it.number }
     val inView = all.filter { frameAt - it.at <= HOLD_MS }
     val many = listed
     Column(Modifier.fillMaxSize()) {
@@ -357,7 +366,10 @@ private fun ConfirmCamera(task: String, onUse: (String) -> Unit, onDismiss: () -
 }
 
 /** A barcode seen by the confirm camera: its latest read, when it was last in the picture, and its number in the list. */
-private data class Seen(val read: CameraRead, val at: Long, val number: Int)
+private data class Seen(val read: CameraRead, val at: Long, val number: Int, val hits: Int = CONFIRM_FRAMES)
+
+/** Frames a value must be read in, exactly the same, before it is listed or picked. */
+private const val CONFIRM_FRAMES = 2
 
 /** The barcode nearest the middle of the picture: the one the worker is aiming at. */
 private fun nearestCentre(reads: List<CameraRead>, w: Int, h: Int): CameraRead = reads.minBy { r ->
