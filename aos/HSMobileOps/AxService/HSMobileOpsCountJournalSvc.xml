@@ -25,5 +25,9 @@
 			<Name>journalStatus</Name>
 			<Method>journalStatus</Method>
 		</AxServiceOperation>
+		<AxServiceOperation>
+			<Name>getLocationItems</Name>
+			<Method>getLocationItems</Method>
+		</AxServiceOperation>
 	</ServiceOperations>
 </AxService>

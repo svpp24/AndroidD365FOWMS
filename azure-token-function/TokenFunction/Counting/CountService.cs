@@ -726,7 +726,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
     {
         var (v, totals) = await JournalTotalsAsync(h.Company, h.CountId, ct);
         var lines = totals.Select(t => (t.Value.Key, t.Value.Quantity)).ToList();
-        if (h.Type == CountTypes.Cycle) lines.AddRange(ZeroLines(h, await store.GetItemsAsync(h.Company, h.CountId, ct), lines.Select(l => l.Key), v?.Bins));
+        lines.AddRange(await NotFoundLinesAsync(h, v?.Bins, lines.Select(l => l.Key).ToList(), live: false, ct) ?? []);
         return lines.OrderBy(l => l.Key.ItemId.Trim(), StringComparer.OrdinalIgnoreCase).ThenBy(l => l.Key.WMSLocationId.Trim(), StringComparer.OrdinalIgnoreCase)
             .ThenBy(l => l.Key.StockKey, StringComparer.Ordinal).ToList();
     }
@@ -792,6 +792,21 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             return CountResult.No("JOURNAL_WRITING", busy.Journals.Count > 1 ? $"The journals are being written: {Progress(busy)}." : "The journal is being written.");
         }
         var started = Now;
+        // A wall-to-wall count's stock held in its bins' locations is read when the journals are planned, and kept:
+        // a part must hold the same lines on every try.
+        if (h.Type == CountTypes.WallToWall && (h.Journals.Count == 0 || h.JournalPartSize <= 0))
+        {
+            IReadOnlyList<string>? held;
+            try { held = await HeldPairsAsync(h, (await store.GetBinsAsync(company, countId, ct)).ToList(), ct); }
+            catch (InvalidOperationException e) { held = null; await ReleaseUnwrittenAsync(h, who, e.Message, refused: true, ct); return CountResult.No("JOURNAL_NOT_WRITTEN", e.Message); }
+            if (held is null)
+            {
+                const string why = Unreachable + " The journal is sent again later.";
+                await ReleaseUnwrittenAsync(h, who, why, refused: false, ct);
+                return CountResult.No("JOURNAL_NOT_WRITTEN", why);
+            }
+            await store.SaveItemsAsync(company, countId, [HeldMarker, .. held], ct);
+        }
         var lines = await JournalLinesAsync(h, ct);
         var (size, parallel, differencesOnly) = await JournalSettingsAsync(company, ct);
         if (h.Journals.Count == 0 || h.JournalPartSize <= 0)
@@ -863,6 +878,102 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         return error.Length > 0 && !many
             ? CountResult.No("JOURNAL_NOT_WRITTEN", error)
             : CountResult.No("JOURNAL_WRITING", $"{Progress(h)}; the rest are written in the background.{(error.Length > 0 ? " " + error : "")}");
+    }
+
+    /// <summary>A journal write that stopped before any part was sent: the next try is set as for a part that failed.</summary>
+    private async Task ReleaseUnwrittenAsync(CountHeader h, Actor who, string error, bool refused, CancellationToken ct)
+    {
+        var tries = h.JournalTries + 1;
+        var stop = refused && tries >= RefusedTries;
+        DateTimeOffset? next = stop ? null : Now + (refused ? RefusedWait : UnreachableWaits[Math.Min(tries, UnreachableWaits.Length) - 1]);
+        await ReleaseAsync(h, x =>
+        {
+            x.JournalTries = tries;
+            x.JournalNextTry = next;
+            x.JournalStopped = stop;
+            x.JournalRequested = true;
+            x.JournalError = error;
+        }, ct);
+        logger.LogWarning("{Event} count {Company}/{CountId}: journal not written: {Error}", AlertEvents.PostingFailed, h.Company, h.CountId, error);
+        await Log(h.Company, h.CountId, who, $"Journal not written: {error}", ct);
+    }
+
+    /// <summary>First entry of a wall-to-wall count's kept list: the rest are "LOCATION\tITEM", D365FO's stock in the bins' locations.</summary>
+    public const string HeldMarker = "~HELD";
+
+    /// <summary>The live bins' locations, in order.</summary>
+    private static List<string> BinLocations(IEnumerable<CountBin>? bins) =>
+        (bins ?? []).Where(b => b.State != BinStates.Deleted && b.Location.Trim().Length > 0)
+            .Select(b => b.Location.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>
+    /// "LOCATION\tITEM" of every item D365FO holds in a location of the count's live bins; null when D365FO can't be
+    /// reached. One getLocationItems call per location (about 0.5 s for a 7,000-item location on the dev VM), one at a time.
+    /// </summary>
+    private async Task<IReadOnlyList<string>?> HeldPairsAsync(CountHeader h, IReadOnlyList<CountBin> bins, CancellationToken ct)
+    {
+        var locations = BinLocations(bins);
+        var found = new IReadOnlyList<string>?[locations.Count];
+        await Parallel.ForEachAsync(Enumerable.Range(0, locations.Count), new ParallelOptions { MaxDegreeOfParallelism = HeldReadsAtOnce, CancellationToken = ct },
+            async (i, c) => found[i] = await d365.LocationItemsAsync(h.Resource, h.Company, h.Store, locations[i], c));
+        if (found.Any(f => f is null)) return null;
+        return locations.SelectMany((location, i) => found[i]!.Select(x => x.Trim()).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(x => $"{location}	{x}")).ToList();
+    }
+
+    // One location at a time (user, 7 Dec 2026: "make sure we dont stress d365fo"): an indexed read each, never in parallel.
+    private const int HeldReadsAtOnce = 1;
+    /// <summary>The portal's journal page before the journal is planned: D365FO's list kept 10 minutes per count and set of locations.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTimeOffset At, IReadOnlyList<string> Pairs)> HeldSeen = new();
+    private static readonly TimeSpan HeldSeenFor = TimeSpan.FromMinutes(10);
+
+    private async Task<IReadOnlyList<string>?> HeldPairsSeenAsync(CountHeader h, IReadOnlyList<CountBin> bins, CancellationToken ct)
+    {
+        var key = $"{h.Resource}|{h.Company}|{h.CountId}|{string.Join(",", BinLocations(bins))}";
+        if (HeldSeen.TryGetValue(key, out var seen) && DateTimeOffset.UtcNow - seen.At < HeldSeenFor) return seen.Pairs;
+        var pairs = await HeldPairsAsync(h, bins, ct);
+        if (pairs is null) return null;
+        foreach (var old in HeldSeen.Where(e => DateTimeOffset.UtcNow - e.Value.At >= HeldSeenFor).Select(e => e.Key).ToList()) HeldSeen.TryRemove(old, out _);
+        HeldSeen[key] = (DateTimeOffset.UtcNow, pairs);
+        return pairs;
+    }
+
+    /// <summary>
+    /// The journal's lines of 0 for stock nobody found. A cycle count: its items (ZeroLines). A wall-to-wall count
+    /// whose bins are in locations (user, 7 Dec 2026): every item D365FO holds in one of those locations that no
+    /// bin found there - the list kept when the journal was planned or, before that and with <paramref name="live"/>,
+    /// read from D365FO now. Null when it had to be read and D365FO could not be reached.
+    /// </summary>
+    public async Task<List<(CountLine Key, decimal Counted)>?> NotFoundLinesAsync(CountHeader h, IReadOnlyList<CountBin>? bins, IReadOnlyList<CountLine> counted,
+        bool live, CancellationToken ct)
+    {
+        if (h.Type == CountTypes.Cycle) return ZeroLines(h, await store.GetItemsAsync(h.Company, h.CountId, ct), counted, bins).ToList();
+        if (h.Type != CountTypes.WallToWall || BinLocations(bins).Count == 0) return [];
+        var kept = await store.GetItemsAsync(h.Company, h.CountId, ct);
+        IReadOnlyList<string>? pairs = kept.Count > 0 && kept[0] == HeldMarker ? kept.Skip(1).ToList() : live ? await HeldPairsSeenAsync(h, bins!, ct) : [];
+        return pairs is null ? null : HeldZeroLines(pairs, counted, bins).ToList();
+    }
+
+    /// <summary>
+    /// Of "LOCATION\tITEM" pairs, those in a location of a live bin whose item was not counted there on its own
+    /// (no variant, batch or serial): a line of 0 on the item at that location - D365FO's writer spreads it over the
+    /// item's stock records there, leaving batches counted on their own to their totals, as for a cycle count.
+    /// </summary>
+    public static IEnumerable<(CountLine Key, decimal Counted)> HeldZeroLines(IEnumerable<string> pairs, IEnumerable<CountLine> counted, IEnumerable<CountBin>? bins)
+    {
+        var places = BinLocations(bins).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var whole = counted.Where(k => k.ConfigId.Length == 0 && k.InventSizeId.Length == 0 && k.InventColorId.Length == 0 && k.InventStyleId.Length == 0
+                && k.InventBatchId.Length == 0 && k.InventSerialId.Length == 0)
+            .Select(k => $"{k.WMSLocationId.Trim()}\t{k.ItemId.Trim()}").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in pairs)
+        {
+            var tab = pair.IndexOf('\t');
+            if (tab <= 0) continue;
+            var (location, item) = (pair[..tab].Trim(), pair[(tab + 1)..].Trim());
+            if (item.Length == 0 || !places.Contains(location) || whole.Contains($"{location}\t{item}") || !seen.Add($"{location}\t{item}")) continue;
+            yield return (new CountLine { ItemId = item, WMSLocationId = location }, 0m);
+        }
     }
 
     /// <summary>A cycle count's lines of its own items, and the item numbers left out; any other count's lines as they are.</summary>

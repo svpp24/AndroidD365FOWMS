@@ -602,6 +602,80 @@ class HSMobileOpsCountJournalService
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>getLocationItems</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The items D365FO holds stock of (an open stock record with physical inventory) at one location
+    /// of the store: RowsJson ["ITEM", ...] in ItemId order, after AfterItemId, at most PageSize
+    /// (1..100000, 0 = 100000). LineCount: how many were returned - fewer than PageSize is the last page.
+    /// Wall-to-wall counts with bins in locations: the middleware counts as 0 an item held at a
+    /// location that no bin of the count found there (7 Dec 2026).
+    /// Speed (dev VM, 7 Dec 2026, BSP's largest location DML: 33k stock records, 7,263 items): InventSum's
+    /// own InventLocationId / wMSLocationId with ClosedQty = No use index QtyWMSLocationPhysInventIdx, one
+    /// read of the whole location in about 0.5 s; joining InventDim and paging by 5,000 took ~1 s a page.
+    /// InventOnHandByWarehouse has no location (InventSum by warehouse), so it can't answer this.
+    /// </summary>
+    [Wrappable(false), Hookable(false)]
+    public HSMobileOpsCountJournalResponse getLocationItems(HSMobileOpsCountJournalRequest _request)
+    {
+        HSMobileOpsCountJournalResponse response = HSMobileOpsCountJournalService::start(_request);
+        Newtonsoft.Json.Linq.JArray     rows = new Newtonsoft.Json.Linq.JArray();
+        InventSum                       inventSum;
+        InventLocationId                store;
+        WMSLocationId                   location;
+        ItemId                          after;
+        int                             size;
+        int                             n;
+
+        if (response.parmErrorCode())
+        {
+            return response;
+        }
+        store    = strLTrim(strRTrim(_request.parmInventLocationId()));
+        location = strLTrim(strRTrim(_request.parmWMSLocationId()));
+        after    = strLTrim(strRTrim(_request.parmAfterItemId()));
+        size     = _request.parmPageSize();
+        if (size <= 0 || size > 100000)
+        {
+            size = 100000;
+        }
+        if (!store || !location)
+        {
+            return HSMobileOpsCountJournalService::refuse(response, 'INVALID_REQUEST', 'InventLocationId and WMSLocationId are required.');
+        }
+        changecompany (_request.parmDataAreaId())
+        {
+            if (!InventLocation::find(store).RecId)
+            {
+                return HSMobileOpsCountJournalService::refuse(response, 'INVALID_REQUEST',
+                    strFmt('Warehouse %1 does not exist in %2.', store, _request.parmDataAreaId()));
+            }
+            while select ItemId from inventSum
+                group by inventSum.ItemId
+                where inventSum.ClosedQty        == NoYes::No
+                   && inventSum.InventLocationId == store
+                   && inventSum.wMSLocationId    == location
+                   && inventSum.PhysicalInvent   != 0
+                   && inventSum.Closed           == NoYes::No
+                   && inventSum.ItemId           >  after
+            {
+                rows.Add(inventSum.ItemId);
+                n++;
+                if (n >= size)
+                {
+                    break;
+                }
+            }
+        }
+        response.parmRowsJson(rows.ToString());
+        response.parmLineCount(n);
+        response.parmSuccess(true);
+        return response;
+    }
+]]></Source>
+			</Method>
+			<Method>
 				<Name>newJournal</Name>
 				<Source><![CDATA[
 

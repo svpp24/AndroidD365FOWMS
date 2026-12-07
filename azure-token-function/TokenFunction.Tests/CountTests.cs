@@ -52,6 +52,14 @@ internal sealed class FakeD365Counting : ID365Counting
             return Task.FromResult((id, "", lines.Count));
         }
     }
+    /// <summary>D365FO's items with stock per location of the store (getLocationItems).</summary>
+    public Dictionary<string, List<string>> Held { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public int HeldCalls;
+    public Task<IReadOnlyList<string>?> LocationItemsAsync(string resource, string company, string store, string location, CancellationToken ct)
+    {
+        Interlocked.Increment(ref HeldCalls);
+        return Task.FromResult<IReadOnlyList<string>?>(Down ? null : Held.GetValueOrDefault(location)?.ToList() ?? []);
+    }
     public string? FailReference { get; set; }
     public int Calls;
     /// <summary>Journals deleted in D365FO.</summary>

@@ -21,6 +21,11 @@ public interface ID365Counting
     Task<string> PostAsync(string resource, string company, string journalId, CancellationToken ct, string countType = "");
     /// <summary>Inventory hub parameters per count type (Hazard, WallToWall, Cycle); null when D365FO can't be asked.</summary>
     Task<IReadOnlyList<CountParameter>?> ParametersAsync(string resource, string company, CancellationToken ct);
+    /// <summary>
+    /// The items D365FO holds stock of at one location of the store (getLocationItems, all pages); null when
+    /// D365FO can't be reached. Throws InvalidOperationException when D365FO refuses (e.g. an AOS without the operation).
+    /// </summary>
+    Task<IReadOnlyList<string>?> LocationItemsAsync(string resource, string company, string store, string location, CancellationToken ct);
     Task<IReadOnlyList<JournalStatus>> StatusAsync(string resource, string company, IReadOnlyList<string> journalIds, CancellationToken ct);
 }
 
@@ -74,6 +79,32 @@ public sealed class D365Counting(TokenService tokens) : ID365Counting
         }, ct);
         var err = Fail(a);
         return err.Length > 0 ? ("", err, 0) : (a["JournalId"]?.ToString() ?? "", "", int.TryParse(a["LineCount"]?.ToString(), out var n) ? n : 0);
+    }
+
+    public const int LocationItemsPage = 100000;
+
+    public async Task<IReadOnlyList<string>?> LocationItemsAsync(string resource, string company, string store, string location, CancellationToken ct)
+    {
+        var items = new List<string>();
+        try
+        {
+            for (var after = ""; ;)
+            {
+                var a = await Call(resource, "getLocationItems", new JsonObject
+                {
+                    ["DataAreaId"] = company, ["InventLocationId"] = store, ["WMSLocationId"] = location, ["AfterItemId"] = after, ["PageSize"] = LocationItemsPage,
+                }, ct);
+                if (Fail(a) is { Length: > 0 } refused) throw new InvalidOperationException($"D365FO did not give the items at location {location}: {refused}");
+                var page = JsonNode.Parse(a["RowsJson"]?.ToString() ?? "[]")!.AsArray().Select(r => r?.ToString() ?? "").Where(r => r.Length > 0).ToList();
+                items.AddRange(page);
+                if (page.Count < LocationItemsPage) return items;
+                after = page[^1];
+            }
+        }
+        catch (Exception e) when (e is UnavailableException or ThrottledException)
+        {
+            return null;
+        }
     }
 
     public async Task<string> PostAsync(string resource, string company, string journalId, CancellationToken ct, string countType = "") =>

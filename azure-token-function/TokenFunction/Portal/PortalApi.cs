@@ -286,7 +286,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 case "items":
                 {
                     // A cycle count's items, with name and category when the item copy has them.
-                    var ids = await store.GetItemsAsync(c.Company, countId, ct);
+                    var ids = view.Header.Type == CountTypes.Cycle ? await store.GetItemsAsync(c.Company, countId, ct) : [];
                     var known = catalog is null || ids.Count == 0 ? null : await catalog.ItemsAsync(view.Header.Resource, c.Company, view.Header.Store, ct);
                     var byId = (known ?? []).GroupBy(i => i.ItemId, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
                     return Ok(ids.Select(i => new { itemId = i, name = byId.GetValueOrDefault(i)?.Name ?? "", category = byId.GetValueOrDefault(i)?.Category ?? "" }).ToList());
@@ -852,10 +852,9 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             return new JournalLineRow(k.ItemId, k.ConfigId, k.InventSizeId, k.InventColorId, k.InventStyleId, k.InventBatchId, k.InventSerialId, k.WMSLocationId,
                 t.Value.Quantity, k.OnHand, k.UnitCost, t.Value.Bins.Distinct().ToList(), false);
         }).ToList();
-        // A cycle count: its items nobody found go to the journal as 0 (CountService.ZeroLines).
-        if (view.Header.Type == CountTypes.Cycle)
-            rows.AddRange(CountService.ZeroLines(view.Header, await store.GetItemsAsync(company, countId, ct), totals.Values.Select(t => t.Key), view.Bins)
-                .Select(z => new JournalLineRow(z.Key.ItemId, "", "", "", "", "", "", z.Key.WMSLocationId, 0m, null, null, [], true)));
+        // Stock nobody found goes to the journal as 0: a cycle count's items, a wall-to-wall count's D365FO stock in its bins' locations.
+        var notFound = await counts.NotFoundLinesAsync(view.Header, view.Bins, totals.Values.Select(t => t.Key).ToList(), live: true, ct) ?? [];
+        rows.AddRange(notFound.Select(z => new JournalLineRow(z.Key.ItemId, "", "", "", "", "", "", z.Key.WMSLocationId, 0m, null, null, [], true)));
         rows = rows.OrderBy(x => x.ItemId, StringComparer.Ordinal).ThenBy(x => x.WMSLocationId, StringComparer.Ordinal).ToList();
         RowCache[key] = (sig, DateTimeOffset.UtcNow, rows);
         Trim(RowCache, r => r.Count);

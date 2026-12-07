@@ -10,6 +10,7 @@
 /// journalStatus: JournalIdsJson. CountType (Hazard, WallToWall, Cycle; blank = Hazard) picks writeJournal's
 /// journal name and postJournal's Allow posting in HSMobileOpsCountParameters. DifferencesOnly (writeJournal):
 /// only stock whose count differs from D365FO's on-hand gets a line (portal Count setup, 4 Dec 2026).
+/// getLocationItems: InventLocationId, WMSLocationId, AfterItemId (blank = from the start) and PageSize.
 /// </summary>
 [DataContractAttribute]
 class HSMobileOpsCountJournalRequest
@@ -24,6 +25,9 @@ class HSMobileOpsCountJournalRequest
     str callerJson;
     str countType;
     boolean differencesOnly;
+    str wmsLocationId;
+    str afterItemId;
+    int pageSize;
 }
 ]]></Declaration>
 		<Methods>
@@ -148,6 +152,42 @@ class HSMobileOpsCountJournalRequest
     {
         callerJson = _value;
         return callerJson;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmWMSLocationId</Name>
+				<Source><![CDATA[
+
+    [DataMemberAttribute('WMSLocationId')]
+    public str parmWMSLocationId(str _value = wmsLocationId)
+    {
+        wmsLocationId = _value;
+        return wmsLocationId;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmAfterItemId</Name>
+				<Source><![CDATA[
+
+    [DataMemberAttribute('AfterItemId')]
+    public str parmAfterItemId(str _value = afterItemId)
+    {
+        afterItemId = _value;
+        return afterItemId;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmPageSize</Name>
+				<Source><![CDATA[
+
+    [DataMemberAttribute('PageSize')]
+    public int parmPageSize(int _value = pageSize)
+    {
+        pageSize = _value;
+        return pageSize;
     }
 ]]></Source>
 			</Method>

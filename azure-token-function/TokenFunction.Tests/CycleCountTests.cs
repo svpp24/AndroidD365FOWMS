@@ -159,6 +159,54 @@ public class CycleCountTests
     }
 
     [Fact]
+    public async Task Wall_to_wall_stock_D365FO_holds_in_the_bins_locations_and_nobody_found_goes_to_the_journal_as_0()
+    {
+        // User, 7 Dec 2026: in a location covered by bins, what D365FO holds and no bin found is counted as 0.
+        var (svc, d365, store) = New();
+        d365.Held["A-01"] = ["I1", "I2"];
+        d365.Held["B-01"] = ["I2", "I3"];
+        d365.Held["A-02"] = ["I9"];
+        var id = Id(await svc.CreateAsync(D365, Co, "S0104", CountTypes.WallToWall, "", "", null,
+            [new BinInput("A-01-01", "A-01"), new BinInput("B-01-01", "B-01")], true, Sup, default));
+        Assert.True((await svc.SubmitBinAsync(Co, id, "A-01-01", "s1", false, [L("I1", 5)], "dev", Worker, default)).Success);
+        Assert.True((await svc.SubmitBinAsync(Co, id, "B-01-01", "s2", false, [L("I3", 2, "B1")], "dev", Worker, default)).Success);
+        Assert.True((await svc.AcceptAllAsync(Co, id, Sup, default)).Success);
+
+        // D365FO not reachable: nothing is written, the journal is tried again later.
+        d365.Down = true;
+        var down = await svc.CreateJournalAsync(Co, id, Sup, default);
+        Assert.False(down.Success);
+        Assert.StartsWith(CountService.Unreachable, down.Message);
+        Assert.Empty(d365.Written);
+
+        d365.Down = false;
+        var j = await svc.CreateJournalAsync(Co, id, Sup, default);
+        Assert.True(j.Success, j.Message);
+        var lines = d365.Written.Single().Lines.Select(l => (l.Key.ItemId, l.Key.WMSLocationId, l.Key.InventBatchId, l.Counted)).ToList();
+        // A-02 has no bin: I9 is left as D365FO has it. I3's batch B1 keeps its count; its other stock at B-01 is 0.
+        Assert.Equal([("I1", "A-01", "", 5m), ("I2", "A-01", "", 0m), ("I2", "B-01", "", 0m), ("I3", "B-01", "B1", 2m), ("I3", "B-01", "", 0m)], lines);
+        // The list read for the journal is kept, so its parts hold the same lines on every try.
+        Assert.Equal([CountService.HeldMarker, "A-01	I1", "A-01	I2", "B-01	I2", "B-01	I3"], await store.GetItemsAsync(Co, id, default));
+        d365.Held["A-01"] = ["I1", "I2", "I7"];
+        var view = (await svc.ViewAsync(Co, id, default))!;
+        var shown = await svc.NotFoundLinesAsync(view.Header, view.Bins, [new CountLine { ItemId = "I1", WMSLocationId = "A-01" }], live: true, default);
+        Assert.Equal(["A-01 I2", "B-01 I2", "B-01 I3"], shown!.Select(z => $"{z.Key.WMSLocationId} {z.Key.ItemId}"));
+    }
+
+    [Fact]
+    public async Task Wall_to_wall_bins_without_locations_add_no_zero_lines()
+    {
+        var (svc, d365, _) = New();
+        d365.Held[""] = ["I1"];
+        var id = Id(await svc.CreateAsync(D365, Co, "S0104", CountTypes.WallToWall, "", "", null, [new BinInput("F01")], true, Sup, default));
+        Assert.True((await svc.SubmitBinAsync(Co, id, "F01", "s1", false, [L("I2", 1)], "dev", Worker, default)).Success);
+        Assert.True((await svc.AcceptAllAsync(Co, id, Sup, default)).Success);
+        Assert.True((await svc.CreateJournalAsync(Co, id, Sup, default)).Success);
+        Assert.Equal(["I2"], d365.Written.Single().Lines.Select(l => l.Key.ItemId));
+        Assert.Equal(0, d365.HeldCalls);
+    }
+
+    [Fact]
     public void A_new_count_needs_a_bin_in_every_location_and_only_the_store_locations()
     {
         string[] store = ["A-01", "A-02", "B-01"];
