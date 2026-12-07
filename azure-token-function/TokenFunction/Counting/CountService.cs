@@ -162,10 +162,27 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
 
     public async Task<CountResult> CancelAsync(string company, string countId, Actor who, CancellationToken ct)
     {
+        // A count whose journals were all deleted in D365FO, none posted, may be cancelled (user, 7 Dec 2026):
+        // D365FO is asked now, not left to the sweep.
+        var peek = await ViewAsync(company, countId, ct);
+        if (peek is null) return NotFound(countId);
+        var gone = false;
+        if (peek.State == CountStates.JournalCreated)
+        {
+            var parts = peek.Header.Journals.Count > 0 ? peek.Header.Journals.Where(p => p.JournalId.Length > 0).Select(p => (p.JournalId, Posted: p.Posted is not null)).ToList()
+                : [(peek.Header.JournalId, Posted: false)];
+            if (parts.Any(p => p.Posted)) return CountResult.No("JOURNAL_POSTED", "Part of this count is posted in D365FO; it can't be cancelled.");
+            IReadOnlyList<JournalStatus> status;
+            try { status = await d365.StatusAsync(peek.Header.Resource, company, parts.Select(p => p.JournalId).ToList(), ct); }
+            catch (Exception e) when (e is UnavailableException or ThrottledException) { return CountResult.No("D365_UNAVAILABLE", "D365FO could not be asked whether the journal is still there. Try again."); }
+            var still = parts.Where(p => status.Any(s => s.Exists && s.JournalId.Equals(p.JournalId, StringComparison.OrdinalIgnoreCase))).Select(p => p.JournalId).ToList();
+            if (still.Count > 0) return CountResult.No("JOURNAL_EXISTS", $"Delete {string.Join(", ", still)} in D365FO first, then cancel the count.");
+            gone = true;
+        }
         CountHeader? cancelled = null;
         var r = await UpdateHeader(company, countId, who, ct, (v, h) =>
         {
-            if (v.State is CountStates.JournalCreated or CountStates.Posted) return CountResult.No("JOURNAL_EXISTS", "The journal is made; cancel it in D365FO.");
+            if (v.State is CountStates.Posted || v.State is CountStates.JournalCreated && !gone) return CountResult.No("JOURNAL_EXISTS", "The journal is made; delete it in D365FO first, then cancel the count.");
             if (!h.Cancelled && h.Released) cancelled = h;
             h.Cancelled = true;
             return null;

@@ -532,6 +532,36 @@ public class CountTests
     }
 
     [Fact]
+    public async Task A_count_whose_journal_was_deleted_in_D365FO_can_be_cancelled_but_not_before()
+    {
+        var (svc, d365, _) = New();
+        var id = await Released(svc, "F01");
+        await svc.SubmitBinAsync(Co, id, "F01", "s1", false, [L("40115", 3)], "d1", Worker(), default);
+        await svc.AcceptAllAsync(Co, id, Sup, default);
+        Assert.True((await svc.CreateJournalAsync(Co, id, Sup, default)).Success);
+        var journal = (await svc.ViewAsync(Co, id, default))!.Header.JournalId;
+        var refused = await svc.CancelAsync(Co, id, Sup, default);
+        Assert.Equal("JOURNAL_EXISTS", refused.ErrorCode);
+        Assert.Contains(journal, refused.Message);
+        d365.Delete(journal);                                                                      // deleted in D365FO; the sweep has not run
+        Assert.True((await svc.CancelAsync(Co, id, Sup, default)).Success);
+        Assert.Equal(CountStates.Cancelled, (await svc.ViewAsync(Co, id, default))!.State);
+    }
+
+    [Fact]
+    public async Task A_posted_count_can_not_be_cancelled()
+    {
+        var (svc, d365, _) = New();
+        var id = await Released(svc, "F01");
+        await svc.SubmitBinAsync(Co, id, "F01", "s1", false, [L("40115", 3)], "d1", Worker(), default);
+        await svc.AcceptAllAsync(Co, id, Sup, default);
+        await svc.CreateJournalAsync(Co, id, Sup, default);
+        Assert.True((await svc.PostAsync(Co, id, Sup, default)).Success);
+        Assert.False((await svc.CancelAsync(Co, id, Sup, default)).Success);
+        Assert.Equal(CountStates.Posted, (await svc.ViewAsync(Co, id, default))!.State);
+    }
+
+    [Fact]
     public async Task Posting_follows_D365FOs_parameters_per_count_type_and_hold()
     {
         var (svc, d365, _) = New();
