@@ -1,4 +1,4 @@
-// The portal's pages for what the hub is the master of (docs/middleware-v2.md section 3): devices,
+﻿// The portal's pages for what the hub is the master of (docs/middleware-v2.md section 3): devices,
 // licence, setup codes, users, menus, module switches, feedback, failed postings and device health.
 // Admin only, except feedback (any portal user, their stores). PortalApi has already
 // checked the cookie and the company; each method answers null for a path it doesn't know.
@@ -199,6 +199,7 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
                 ("users", "GET") when At(3) == "modules" => await ModulesAsync(c, At(2), ct),
                 ("users", "POST") when At(3) == "modules" => await SaveModulesAsync(c, At(2), Arr(body), ct),
                 ("menus", "GET") => Ok((await stores.Menus.ListAsync(c.Company, ct)).Select(r => MenuJson(r.Value)).ToList()),
+                ("menus", "POST") when At(3) == "delete" => await DeleteMenuAsync(c, At(2), ct),
                 ("menus", "POST") => await SaveMenuAsync(c, Obj(body), ct),
                 ("switches", "GET") => Ok(await SwitchesAsync(ct)),
                 ("switches", "POST") => await SaveSwitchesAsync(Arr(body), ct),
@@ -569,6 +570,24 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
     };
 
     private static readonly HashSet<string> LineFields = ["lineNum", "label", "kind", "module", "subMenuId", "countLocationId"];
+
+    /// <summary>
+    /// Deletes a menu (user, 7 Dec 2026) - refused while a user has it, another menu opens it, or it
+    /// is the company's default: a handheld must never be left pointing at a menu that is gone.
+    /// </summary>
+    private async Task<PortalAnswer> DeleteMenuAsync(PortalCaller c, string id, CancellationToken ct)
+    {
+        var all = (await stores.Menus.ListAsync(c.Company, ct)).Select(r => r.Value).ToList();
+        var menu = all.FirstOrDefault(m => m.MenuId.Equals(id, StringComparison.OrdinalIgnoreCase));
+        if (menu is null) return Fail(404, "NO_MENU", $"Menu {id} does not exist.");
+        if (menu.IsDefault) return Fail(409, "MENU_IN_USE", $"Menu {menu.MenuId} is the default menu. Make another menu the default first.");
+        var holders = (await users.ListAsync(c.Company, ct)).Where(u => u.MenuId.Equals(menu.MenuId, StringComparison.OrdinalIgnoreCase)).Select(u => u.UserId).ToList();
+        if (holders.Count > 0) return Fail(409, "MENU_IN_USE", $"Menu {menu.MenuId} is the menu of {string.Join(", ", holders.Take(5))}{(holders.Count > 5 ? $" and {holders.Count - 5} more" : "")}. Give them another menu first.");
+        var openers = all.Where(m => m.Lines.Any(l => l.LineType == "SubMenu" && l.SubMenuId.Equals(menu.MenuId, StringComparison.OrdinalIgnoreCase))).Select(m => m.MenuId).ToList();
+        if (openers.Count > 0) return Fail(409, "MENU_IN_USE", $"Menu {menu.MenuId} is opened from {string.Join(", ", openers)}. Remove that line first.");
+        await stores.Menus.DeleteAsync(c.Company, menu.MenuId, ct);
+        return Ok(new { });
+    }
 
     /// <summary>Saves one menu (new or changed). The default menu is one per company; sub-menus must exist.</summary>
     private async Task<PortalAnswer> SaveMenuAsync(PortalCaller c, JsonObject b, CancellationToken ct)

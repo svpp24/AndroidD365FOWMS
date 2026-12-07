@@ -160,6 +160,7 @@ export const api = {
   // admin: menus and module switches
   menus: (company) => call('GET', '/admin/menus', { company }),
   saveMenu: (company, menu) => call('POST', '/admin/menus', { company, body: menu }),
+  deleteMenu: (company, id) => call('POST', `/admin/menus/${enc(id)}/delete`, { company }),
   switches: (company) => call('GET', '/admin/switches', { company }),
   saveSwitches: (company, list) => call('POST', '/admin/switches', { company, body: list }),
 

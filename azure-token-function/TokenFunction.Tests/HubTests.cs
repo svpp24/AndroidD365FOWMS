@@ -631,6 +631,18 @@ public class HubTests
         Assert.Equal(("box", "Count"), (count["lines"]![0]!["icon"]!.ToString(), count["lines"]![0]!["label"]!.ToString())); // unknown fields kept
         Assert.Equal("COUNT - Counting", menus.Single(m => m!["menuId"]!.ToString() == "MAIN")!["lines"]![0]!["label"]!.ToString());
 
+        // Delete menu (7 Dec 2026): refused while the default, opened from another menu, or a user's.
+        string Code((int Status, JsonNode? Body, PortalAnswer Raw) a) => a.Body?["errorCode"]?.ToString() ?? a.Status.ToString();
+        Assert.Equal("MENU_IN_USE", Code(await w.Portal_("POST", "admin/menus/MAIN/delete")));
+        Assert.Equal("MENU_IN_USE", Code(await w.Portal_("POST", "admin/menus/COUNT/delete")));
+        Assert.Equal(200, (await w.Portal_("POST", "admin/menus", new { menuId = "SPARE", name = "Spare", lines = new object[] { new { lineNum = 1, kind = "Module", module = "PRICE_CHECK" } } })).Status);
+        Assert.Equal(200, (await w.Portal_("POST", "admin/users", new { userId = "010", menuId = "SPARE" })).Status);
+        Assert.Contains("010", (await w.Portal_("POST", "admin/menus/SPARE/delete")).Body!["message"]!.ToString());
+        Assert.Equal(200, (await w.Portal_("POST", "admin/users", new { userId = "010", menuId = "" })).Status);
+        Assert.Equal(200, (await w.Portal_("POST", "admin/menus/spare/delete")).Status);
+        Assert.Equal("NO_MENU", Code(await w.Portal_("POST", "admin/menus/SPARE/delete")));
+        Assert.DoesNotContain((await w.Portal_("GET", "admin/menus")).Body!.AsArray(), m => m!["menuId"]!.ToString() == "SPARE");
+
         Assert.Equal(200, (await w.Portal_("POST", "admin/switches", "[{\"module\":\"PO_CREATE\",\"disabled\":true,\"appVersions\":\"\",\"message\":\"Off today\"}]")).Status);
         var sw = (await w.Portal_("GET", "admin/switches")).Body!.AsArray();
         Assert.True(sw.Single(x => x!["module"]!.ToString() == "PO_CREATE")!["disabled"]!.GetValue<bool>());

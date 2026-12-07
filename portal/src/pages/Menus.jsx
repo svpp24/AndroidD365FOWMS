@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api.js'
-import { Icon, Loaded, PageHead, Switch } from '../components.jsx'
+import { Confirm, Icon, Loaded, PageHead, Switch } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { MODULES, moduleLabel } from '../labels.js'
 
@@ -63,6 +63,7 @@ function MenusCard({ company, run, menus, reload }) {
   const [sel, setSel] = useState(menus[0]?.menuId ?? null)
   const [m, setM] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [ask, setAsk] = useState(null)
   const isNew = sel === ''
   useEffect(() => {
     if (sel === '') setM({ menuId: '', name: '', isDefault: false, lines: [] })
@@ -81,8 +82,17 @@ function MenusCard({ company, run, menus, reload }) {
     setBusy(false)
     if (r) { reload(); setSel(body.menuId) }
   }
+  // Delete (user, 7 Dec 2026): the server refuses while a user, another menu or the default needs it.
+  const del = () => setAsk({
+    title: `Delete menu ${m.menuId}?`,
+    text: 'It is removed for good. Users and other menus must not use it.',
+    yes: 'Delete menu',
+    no: 'Keep menu',
+    run: async () => { const r = await run(() => api.deleteMenu(company, m.menuId), `Menu ${m.menuId} deleted.`); if (r) { setSel(null); reload() } },
+  })
   return (
     <div className="card">
+      <Confirm ask={ask} onClose={() => setAsk(null)} />
       <header>
         <h2>Menus</h2>
         <select value={sel ?? ''} onChange={(e) => setSel(e.target.value)} aria-label="Menu" className="hdrend">
@@ -124,6 +134,7 @@ function MenusCard({ company, run, menus, reload }) {
           <div className="acts mt2">
             <button className="btn p" onClick={save} disabled={busy || !ok}>{busy ? 'Saving…' : isNew ? 'Add menu' : 'Save menu'}</button>
             {isNew && <button className="btn" onClick={() => setSel(menus[0]?.menuId ?? null)} disabled={busy}>Cancel</button>}
+            {!isNew && <><span className="grow" /><button className="btn d" onClick={del} disabled={busy}>Delete menu</button></>}
           </div>
         </div>
       )}
