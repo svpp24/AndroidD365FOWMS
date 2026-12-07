@@ -341,7 +341,7 @@ fun ReceivingFlowScreen(
             state.step == ReceivingStep.PURCHASE_ORDER && showTodays && state.todaysOrders.isNotEmpty() ->
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     // Every list has its task box (user, 18 Nov 2026).
-                    com.d365fo.mobileops.presentation.common.focus.ListTaskBox("Choose an order", com.d365fo.mobileops.presentation.common.focus.TaskIcons.Pick)
+                    com.d365fo.mobileops.presentation.common.focus.ListTaskBox("Choose an order", com.d365fo.mobileops.presentation.common.focus.TaskIcons.Pick, step = true)
                     state.todaysOrders.forEach { order ->
                         com.d365fo.mobileops.presentation.common.focus.FocusListRow(
                             title = order.purchId,

@@ -316,7 +316,7 @@ fun TransferFlowScreen(
             // Shipping asks for a batch: the ones in stock, earliest expiry first (16 Nov 2026).
             state.step == TransferStep.BATCH && mode == TransferMode.SHIP && state.batchChoices.isNotEmpty() ->
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                    com.d365fo.mobileops.presentation.common.focus.ListTaskBox("Scan or choose the batch", androidx.compose.material.icons.Icons.Outlined.QrCodeScanner)
+                    com.d365fo.mobileops.presentation.common.focus.ListTaskBox("Scan or choose the batch", androidx.compose.material.icons.Icons.Outlined.QrCodeScanner, step = true)
                     com.d365fo.mobileops.presentation.common.focus.FocusCaption(
                         "At ${state.capture.fromWarehouseId.orEmpty()} · earliest expiry first",
                         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 6.dp),
@@ -344,7 +344,7 @@ fun TransferFlowScreen(
             state.step == TransferStep.TRANSFER_ORDER && showTodays && state.todays.isNotEmpty() ->
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     // Every list has its task box (user, 18 Nov 2026).
-                    com.d365fo.mobileops.presentation.common.focus.ListTaskBox("Choose an order", com.d365fo.mobileops.presentation.common.focus.TaskIcons.Pick)
+                    com.d365fo.mobileops.presentation.common.focus.ListTaskBox("Choose an order", com.d365fo.mobileops.presentation.common.focus.TaskIcons.Pick, step = true)
                     state.todays.forEach { t ->
                         com.d365fo.mobileops.presentation.common.focus.FocusListRow(
                             title = t.transferId,

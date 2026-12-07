@@ -424,11 +424,17 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
         },
     ) {
         if (state.loading && detail != null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp))
+        // The step first, its scan bar under it, then what can be chosen (user, 7 Dec 2026).
+        val choosingBin = !state.needsLocation && state.toCountHere.isNotEmpty()
+        when {
+            state.needsLocation && state.toCount.isNotEmpty() -> ListTaskBox("Scan a location", TaskIcons.Place, step = true)
+            choosingBin -> ListTaskBox("Choose a bin", TaskIcons.Pick, step = true)
+        }
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             // No type/description line above the bins (user, 1 Dec 2026): the list says enough.
             if (state.needsLocation) {
                 // Location step: scan the location label; its bins show next.
-                item(key = "loc-task") { ListTaskBox("Scan a location", TaskIcons.Place) }
+                item(key = "loc-caption") { FocusCaption("Available locations", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)) }
                 items(state.locations, key = { "loc-" + it.uppercase() }) { loc ->
                     val left = state.toCountIn(loc)
                     FocusListRow(
@@ -443,6 +449,7 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
                 }
             }
             if (inLocation) {
+                item(key = "loc-here-caption") { FocusCaption("Selected location", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)) }
                 item(key = "loc-here") {
                     FocusListRow(
                         title = state.location,
@@ -456,7 +463,7 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
                 }
             }
             if (!state.needsLocation && state.toCountHere.isNotEmpty()) {
-                item(key = "task") { ListTaskBox("Choose a bin", TaskIcons.Pick) }
+                item(key = "bins-caption") { FocusCaption("Available bins", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)) }
                 items(state.toCountHere, key = { "open-" + it.binId }) { b ->
                     val lines = state.drafts[b.binId.uppercase()] ?: 0
                     val lockedBy = state.lockedBy(b)

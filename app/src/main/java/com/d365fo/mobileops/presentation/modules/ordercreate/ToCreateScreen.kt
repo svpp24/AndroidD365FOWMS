@@ -125,7 +125,7 @@ fun ToCreateScreen(onBack: () -> Unit, onShip: () -> Unit, viewModel: ToCreateVi
                 // The route only while choosing it - not over "Transfer created" (user, 18 Nov 2026).
                 if (!tooFew && submitted == null) {
                     item(key = "route-task") {
-                        com.d365fo.mobileops.presentation.common.focus.ListTaskBox("Choose the route", com.d365fo.mobileops.presentation.common.focus.TaskIcons.Place)
+                        com.d365fo.mobileops.presentation.common.focus.ListTaskBox("Choose the route", com.d365fo.mobileops.presentation.common.focus.TaskIcons.Place, step = true)
                     }
                     // Dropdowns, not a chip per warehouse: a worker assigned many warehouses got
                     // two walls of chips before the first item (feedback, 10 Oct).

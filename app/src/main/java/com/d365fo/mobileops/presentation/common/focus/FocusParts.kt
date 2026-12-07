@@ -331,8 +331,33 @@ private fun ColumnScope.TaskCenter(
  * The task box on its own - what to do now, title only - for screens that are a list (vendors,
  * items, batches, counts, lines): it sits above the list (user, 17 Nov 2026).
  */
+/**
+ * The screen's scan bar, handed down by [FocusScreen] so the step it belongs to can hold it: the
+ * step label first, then the scan bar (user, 7 Dec 2026). The first step box on screen takes it;
+ * with none, [FocusScreen] puts it under the top bar. Movable, so typing in it survives the move.
+ */
+@androidx.compose.runtime.Stable
+class ScanPillSlot(val pill: @Composable () -> Unit) {
+    var owner: Any? by androidx.compose.runtime.mutableStateOf(null)
+}
+
+val LocalScanPillSlot = androidx.compose.runtime.staticCompositionLocalOf<ScanPillSlot?> { null }
+
+/** Draws the screen's scan bar here, under a step label, when this is the first one to ask. */
+@Composable
+fun ScanPillUnderStep(modifier: Modifier = Modifier) {
+    val slot = LocalScanPillSlot.current ?: return
+    val me = androidx.compose.runtime.remember { Any() }
+    androidx.compose.runtime.DisposableEffect(slot) {
+        if (slot.owner == null) slot.owner = me
+        onDispose { if (slot.owner === me) slot.owner = null }
+    }
+    if (slot.owner === me) androidx.compose.foundation.layout.Box(modifier.fillMaxWidth().padding(top = 12.dp)) { slot.pill() }
+}
+
 @Composable
 fun FocusTaskBox(task: FocusTask, modifier: Modifier = Modifier) {
+  Column(modifier.fillMaxWidth()) {
     val boxBg = when { task.warn -> FocusColors.warnBg; task.done -> FocusColors.okBg; else -> FocusColors.taskBg }
     val iconTint = when { task.warn -> FocusColors.warnIcon; task.done -> FocusColors.okIcon; else -> FocusColors.action }
     val edge = when { task.warn -> FocusColors.warnEdge; task.done -> FocusColors.okIcon; else -> FocusColors.teal }
@@ -340,7 +365,7 @@ fun FocusTaskBox(task: FocusTask, modifier: Modifier = Modifier) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = modifier
+        modifier = Modifier
                 .fillMaxWidth()
                 .clip(FocusShapes.band)
                 .background(boxBg)
@@ -357,11 +382,13 @@ fun FocusTaskBox(task: FocusTask, modifier: Modifier = Modifier) {
             )
             // Title only (user, 17 Nov 2026): anything worth knowing goes in the card under it.
         }
+    ScanPillUnderStep()
+  }
 }
 
 /** [FocusTaskBox] above a list, with the screen's side margins. */
 @Composable
-fun ListTaskBox(title: String, icon: ImageVector, done: Boolean = false, warn: Boolean = false) {
+fun ListTaskBox(title: String, icon: ImageVector, done: Boolean = false, warn: Boolean = false, step: Boolean = false) {
     // Carbon list heading (mock `.ltask`, user 1 Dec 2026): the orange icon and a navy title in one
     // line above the list - the big task box stays for scan steps.
     Row(
@@ -375,6 +402,8 @@ fun ListTaskBox(title: String, icon: ImageVector, done: Boolean = false, warn: B
         Icon(icon, contentDescription = null, tint = when { warn -> FocusColors.warnIcon; done -> FocusColors.okIcon; else -> FocusColors.action }, modifier = Modifier.size(24.dp))
         Text(title, style = FocusType.rowTitle, color = FocusColors.navy, modifier = Modifier.weight(1f))
     }
+    // A step label ("Scan a location", "Choose a bin"): its scan bar right under it.
+    if (step) ScanPillUnderStep(Modifier.padding(start = FocusDimens.side, end = FocusDimens.side, bottom = 4.dp))
 }
 
 /** An upper-case, letter-spaced caption ("LAST SCANNED", "WHERE", "QUANTITY"). */

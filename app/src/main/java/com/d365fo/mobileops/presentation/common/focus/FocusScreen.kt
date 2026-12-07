@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -35,10 +36,13 @@ import com.d365fo.mobileops.presentation.common.theme.FocusShapes
 import com.d365fo.mobileops.presentation.common.theme.FocusType
 
 /**
- * Every flow screen of the Focus design (brief section 6), top to bottom: [FlowTopBar], an
- * optional [ProgressLine], the [ResultBand], the screen's [content] (normally a [FocusCenter], or a
- * list on a Lines screen) filling what is left, then the [RemainingLine], the [ScanPill] and the
- * [ActionRow].
+ * Every flow screen of the Focus design (brief section 6), top to bottom: [FlowTopBar], the
+ * [ResultBand], the [ScanPill], the screen's [content] (normally a [FocusCenter], or a list on a
+ * Lines screen) filling what is left, then the [RemainingLine] and the [ActionRow].
+ *
+ * The scan bar sits at the top, under the step it belongs to (user, 7 Dec 2026: "current step label
+ * at top, then the scan field"): a step box in [content] takes it through [LocalScanPillSlot];
+ * with none on screen it goes straight under the band.
  *
  * [overlay] is drawn over everything - the [QuantityPadSheet]. While it shows, the screen behind is
  * dimmed, as in the mock-ups.
@@ -65,6 +69,9 @@ fun FocusScreen(
     sidePane: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val latestPill by androidx.compose.runtime.rememberUpdatedState(scanPill)
+    val movablePill = androidx.compose.runtime.remember { androidx.compose.runtime.movableContentOf { latestPill?.invoke() } }
+    val slot = androidx.compose.runtime.remember { ScanPillSlot(movablePill) }
     val mode = tabletMode()
     val side = sidePane?.takeIf { mode != TabletMode.Phone }
     Box(
@@ -84,16 +91,18 @@ fun FocusScreen(
                     if (it.autoHideMs != null) TimedResultBand(it, modifier = Modifier.padding(top = 16.dp))
                     else ResultBand(it, modifier = Modifier.padding(top = 16.dp))
                 }
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    content = content,
-                )
-                remaining?.let { RemainingLine(it) }
-                scanPill?.let {
-                    Box(Modifier.padding(start = FocusDimens.side, end = FocusDimens.side, top = 8.dp)) { it() }
+                if (scanPill != null && slot.owner == null) {
+                    Box(Modifier.padding(start = FocusDimens.side, end = FocusDimens.side, top = 16.dp)) { movablePill() }
                 }
+                androidx.compose.runtime.CompositionLocalProvider(LocalScanPillSlot provides slot.takeIf { scanPill != null }) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        content = content,
+                    )
+                }
+                remaining?.let { RemainingLine(it) }
                 if (actions != null) ActionRow(content = actions) else Spacer(Modifier.height(20.dp))
             }
             if (side != null && mode == TabletMode.Landscape) {

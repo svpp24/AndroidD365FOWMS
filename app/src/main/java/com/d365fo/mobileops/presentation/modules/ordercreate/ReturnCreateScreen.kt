@@ -124,7 +124,7 @@ fun ReturnCreateScreen(onBack: () -> Unit, viewModel: ReturnCreateViewModel = hi
                     item(key = "submitted") { CreatedOrderCard(submitted) }
                     return@LazyColumn
                 }
-                item(key = "task") { com.d365fo.mobileops.presentation.common.focus.ListTaskBox("Choose the vendor", com.d365fo.mobileops.presentation.common.focus.TaskIcons.Vendor) }
+                item(key = "task") { com.d365fo.mobileops.presentation.common.focus.ListTaskBox("Choose the vendor", com.d365fo.mobileops.presentation.common.focus.TaskIcons.Vendor, step = true) }
                 item(key = "vendor-search") {
                     TapToTypeField(
                         state.vendorQuery, viewModel::onVendorQuery, "Type to search vendor",

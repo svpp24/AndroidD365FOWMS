@@ -340,7 +340,8 @@ fun HomeOnHandPanel(modifier: Modifier = Modifier, icon: ImageVector, onSubmit: 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(FocusShapes.panel)
+            // Rounded corners on this card only (user, 7 Dec 2026), the scan field inside too.
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
             .background(FocusColors.navy)
             .padding(FocusDimens.side),
     ) {
@@ -352,7 +353,7 @@ fun HomeOnHandPanel(modifier: Modifier = Modifier, icon: ImageVector, onSubmit: 
             }
         }
         // Typing an item here is a scan: Home routes it to On-hand like a trigger scan.
-        ScanPillField(label = "Scan an item", onPanel = true, onSubmit = onSubmit, modifier = Modifier.padding(top = 16.dp))
+        ScanPillField(label = "Scan an item", onPanel = true, onSubmit = onSubmit, modifier = Modifier.padding(top = 16.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp)))
     }
 }
 
