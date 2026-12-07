@@ -730,8 +730,9 @@ public class HubTests
         // ...but its own expiry date still applies.
         now = new DateTimeOffset(2027, 7, 1, 0, 0, 0, TimeSpan.Zero);
         Assert.Equal((false, "LICENSE_EXPIRED"), await hub.LicenceAsync("BSP", default) is var x ? (x.Valid, x.ErrorCode) : default);
-        // No copy at all: nothing to go on, so D365FO is needed.
-        await Assert.ThrowsAsync<UnavailableException>(() => hub.LicenceAsync("OTHER", default));
+        // No copy at all and D365FO down: the device is still let in, with no device limit until it is read.
+        var unknown = await hub.LicenceAsync("OTHER", default);
+        Assert.Equal((true, false), (unknown.Valid, unknown.Known));
         Assert.Equal(new DateTimeOffset(2027, 3, 31, 0, 0, 0, TimeSpan.Zero), D365Hub.ParseExpiry("31/03/2027"));
     }
 

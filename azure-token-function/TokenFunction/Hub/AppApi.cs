@@ -170,7 +170,7 @@ public sealed class AppUserServices(UserDirectory users, DeviceRegistry registry
             return Fail(response, "D365_UNAVAILABLE", "D365FO could not be reached to check the app's license. Try again shortly.");
         }
         if (!licence.Valid) return Fail(response, licence.ErrorCode, licence.Message);
-        if (!await registry.WithinLimitAsync(deviceId, licence.MaxDevices, ct))
+        if (licence.Known && !await registry.WithinLimitAsync(deviceId, licence.MaxDevices, ct))
             return Fail(response, "DEVICE_LIMIT_REACHED", LimitMessage(licence.MaxDevices));
         if (licence.ExpiresUtc is { } expires && (expires - now).TotalDays <= LicenseWarningDays)
         {
@@ -428,7 +428,7 @@ public sealed class AppUserServices(UserDirectory users, DeviceRegistry registry
         if (r.Company.Length == 0 || deviceId.Length == 0) return Fail(response, "INVALID_REQUEST", "Company and device id are required");
         var licence = await d365.LicenceAsync(r.Company, ct);
         if (!licence.Valid) return Fail(response, licence.ErrorCode, licence.Message);
-        if (!await registry.WithinLimitAsync(deviceId, licence.MaxDevices, ct))
+        if (licence.Known && !await registry.WithinLimitAsync(deviceId, licence.MaxDevices, ct))
             return Fail(response, "DEVICE_LIMIT_REACHED", LimitMessage(licence.MaxDevices));
         await registry.SeenAsync(deviceId, r.S("DeviceBrand"), r.S("DeviceModel"), r.S("Platform"), r.S("PlatformVersion"), r.S("AppVersionName"),
             "", "", "", r.Company, ct);

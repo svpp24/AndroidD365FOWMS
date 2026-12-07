@@ -312,6 +312,7 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
             return Fail(503, "D365_UNAVAILABLE", "D365FO is not answering right now, so the licence could not be read. Try again in a minute.");
         }
         var l = await read;
+        if (!l.Known) return Fail(503, "D365_UNAVAILABLE", "D365FO hasn't answered yet, so the licence isn't known. Devices keep working; try again later.");
         return Ok(new
         {
             valid = l.Valid, expiresUtc = l.ExpiresUtc, maxDevices = l.MaxDevices, activeDevices = devices.Count(d => d.Active), customer = l.Customer,

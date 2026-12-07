@@ -71,7 +71,7 @@ public sealed class DeviceRegistry(HubStores stores, ID365Hub d365, Func<DateTim
             var licence = await d365.LicenceAsync(sc.Company, ct);
             if (!licence.Valid) return Refused(licence.ErrorCode.Length > 0 ? licence.ErrorCode : "LICENSE_INVALID", licence.Message);
             var existing = await stores.Devices.GetAsync(D, deviceId, ct);
-            if ((existing is null || !existing.Value.Active) && await ActiveCountAsync(ct) >= licence.MaxDevices)
+            if (licence.Known && (existing is null || !existing.Value.Active) && await ActiveCountAsync(ct) >= licence.MaxDevices)
                 return Refused("DEVICE_LIMIT_REACHED",
                     $"This app is licensed for {licence.MaxDevices} device(s), and that many are already active. Deactivate one in the portal first.");
 
@@ -98,7 +98,7 @@ public sealed class DeviceRegistry(HubStores stores, ID365Hub d365, Func<DateTim
             var active = await ActiveCountAsync(ct);
             return new JsonObject
             {
-                ["success"] = true, ["errorCode"] = "", ["message"] = $"Device ready - {active} of {licence.MaxDevices} devices.",
+                ["success"] = true, ["errorCode"] = "", ["message"] = licence.Known ? $"Device ready - {active} of {licence.MaxDevices} devices." : "Device ready.",
                 ["company"] = sc.Company, ["deviceName"] = device.Name.Length > 0 ? device.Name : deviceId,
                 ["activeDevices"] = active, ["maxDevices"] = licence.MaxDevices,
             };
@@ -214,7 +214,7 @@ public sealed class DeviceRegistry(HubStores stores, ID365Hub d365, Func<DateTim
         if (active && !row.Value.Active)
         {
             var licence = await d365.LicenceAsync(row.Value.LastCompany, ct);
-            if (await ActiveCountAsync(ct) >= licence.MaxDevices) return "DEVICE_LIMIT_REACHED";
+            if (licence.Known && await ActiveCountAsync(ct) >= licence.MaxDevices) return "DEVICE_LIMIT_REACHED";
         }
         row.Value.Active = active;
         await stores.Devices.SaveAsync(D, deviceId, row.Value, ct);

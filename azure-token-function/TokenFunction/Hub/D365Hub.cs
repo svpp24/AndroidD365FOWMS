@@ -11,7 +11,11 @@ using System.Text.Json.Nodes;
 
 namespace HsMobileOps.TokenFunction.Hub;
 
-public sealed record Licence(bool Valid, DateTimeOffset? ExpiresUtc, int MaxDevices, string Customer, string Message, string ErrorCode);
+public sealed record Licence(bool Valid, DateTimeOffset? ExpiresUtc, int MaxDevices, string Customer, string Message, string ErrorCode, bool Known = true)
+{
+    /// <summary>D365FO never reached yet: devices still set up and sign in (user, 7 Dec 2026); no device limit until it is read.</summary>
+    public static readonly Licence NotYetRead = new(true, null, 0, "", "", "", Known: false);
+}
 
 public sealed record QueuedPosting(string Id, string Kind, string Reference, string WarehouseId, string UserName, string DeviceId,
     string QueuedUtc, string Error, string State);
@@ -57,11 +61,14 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
 {
     public const string MiddlewarePath = "/api/services/HSMobileOpsServiceGroup/HSMobileOpsMiddlewareSvc/";
     public const string LicensePath = "/api/services/HSMobileOpsServiceGroup/HSMobileOpsLicenseSvc/";
-    public static readonly TimeSpan LicenceFresh = TimeSpan.FromMinutes(5);
+    /// <summary>How often the licence is read from D365FO (user, 7 Dec 2026: once a day is enough).</summary>
+    public static readonly TimeSpan LicenceFresh = TimeSpan.FromHours(24);
+    /// <summary>With no copy yet, how long a device waits on D365FO before it is let in on <see cref="Licence.NotYetRead"/>.</summary>
+    public static readonly TimeSpan FirstReadWait = TimeSpan.FromSeconds(5);
     /// <summary>The portal's licence page: a copy older than this is read again before it is shown.</summary>
     public static readonly TimeSpan LicenceStale = TimeSpan.FromHours(24);
     /// <summary>D365FO not answering: the background read of the licence is tried at most this often.</summary>
-    public static readonly TimeSpan LicenceRetry = TimeSpan.FromMinutes(1);
+    public static readonly TimeSpan LicenceRetry = TimeSpan.FromMinutes(15);
     private readonly Func<DateTimeOffset> _clock = clock ?? (() => DateTimeOffset.UtcNow);
     private readonly ConcurrentDictionary<string, (Licence Value, DateTimeOffset At)> _licences = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _licenceRefreshing = new(StringComparer.OrdinalIgnoreCase);
@@ -96,25 +103,35 @@ public sealed class D365Hub(Func<TokenService> tokens, Func<DateTimeOffset>? clo
     private int _licenseFileRefreshing;
 
     /// <summary>
-    /// The licence, at most 5 minutes old - but never waited for when a copy is here (1 Dec 2026, app
-    /// speed: the device's session and startup each waited ~2 s on D365FO): an older copy is answered
-    /// at once and read again in the background, so a change still applies within minutes.
-    /// D365FO not answering never blocks the app (user, 7 Dec 2026): the last copy is used however old,
-    /// with its own expiry date still applied here. Only with no copy at all is D365FO waited for.
+    /// The licence. D365FO never blocks the app (user, 7 Dec 2026): the copy is answered at once however
+    /// old, with its own expiry date applied here, and read again in the background once a day (every
+    /// 15 minutes while D365FO isn't answering). With no copy at all, D365FO is waited for a few seconds,
+    /// then the device is let in on <see cref="Licence.NotYetRead"/> while the read goes on.
     /// </summary>
     public async Task<Licence> LicenceAsync(string company, CancellationToken ct)
     {
         if (_licences.TryGetValue(company, out var l))
         {
             var now = _clock();
-            if (now - l.At >= LicenceFresh && now - _licenceTried.GetValueOrDefault(company) >= LicenceRetry && _licenceRefreshing.TryAdd(company, 0))
-            {
-                _licenceTried[company] = now;
-                _ = Task.Run(async () => { try { await ReadLicenceAsync(company, CancellationToken.None); } catch { /* kept: tried again later */ } finally { _licenceRefreshing.TryRemove(company, out _); } });
-            }
+            if (now - l.At >= LicenceFresh) _ = ReadInBackground(company, now);
             return Applied(l.Value, now);
         }
-        return Applied(await ReadLicenceAsync(company, ct), _clock());
+        if (ReadInBackground(company, _clock()) is { } read && await Task.WhenAny(read, Task.Delay(FirstReadWait, ct)) == read && read.Result is { } first)
+            return Applied(first, _clock());
+        return _licences.TryGetValue(company, out var got) ? Applied(got.Value, _clock()) : Licence.NotYetRead;
+    }
+
+    /// <summary>One read at a time per company, and not again within <see cref="LicenceRetry"/> of the last try; answers it, or null.</summary>
+    private Task<Licence?>? ReadInBackground(string company, DateTimeOffset now)
+    {
+        if (now - _licenceTried.GetValueOrDefault(company) < LicenceRetry || !_licenceRefreshing.TryAdd(company, 0)) return null;
+        _licenceTried[company] = now;
+        return Task.Run(async () =>
+        {
+            try { return (Licence?)await ReadLicenceAsync(company, CancellationToken.None); }
+            catch { return null; /* tried again later */ }
+            finally { _licenceRefreshing.TryRemove(company, out _); }
+        });
     }
 
     /// <summary>A copy's own expiry date, applied here: a valid copy past it answers as D365FO would (HSMobileOpsLicense::verify).</summary>
