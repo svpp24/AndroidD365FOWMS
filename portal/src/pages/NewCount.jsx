@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, templateUrl } from '../api.js'
 import { Chip, Loaded } from '../components.jsx'
 import { useLoad } from '../hooks.js'
@@ -41,13 +41,26 @@ function Wizard({ company, stores, go, say, run }) {
   // Step numbers by name, so the cycle count's extra step moves the rest along.
   const S = (name) => steps.indexOf(name) + 1
   const [mode, setMode] = useState('gen')
-  const [g, setG] = useState({ prefix: 'F', start: 1, digits: 2, n: 12 })
+  const [g, setG] = useState({ loc: '', prefix: 'F', start: 1, digits: 2, n: 3 })
   const [typed, setTyped] = useState('')
   const [bins, setBins] = useState([])
   const [msg, setMsg] = useState(null)
   const [busy, setBusy] = useState(false)
   // The selected store's locations from D365FO (WarehouseLocations); the count may be of one, or all.
   const locations = useLoad(() => (f.store ? api.locations(company, f.store).catch(() => []) : Promise.resolve([])), [company, f.store])
+
+  // Every location gets bins (user, 7 Dec 2026): the count's one location, or every location of the store. Empty
+  // while the locations load or when they can't be read - then bins need no location, as before.
+  const locs = f.location.trim() ? [f.location.trim()] : (locations.data || [])
+  const binsIn = (l) => bins.filter((b) => b.location.toUpperCase() === l.toUpperCase())
+  const missing = locs.filter((l) => binsIn(l).length === 0)
+  // Generate: one location at a time; the prefix is the location (bin IDs stay unique in the count).
+  const prefixOf = (l) => l.toUpperCase().replace(/[^A-Z0-9._-]/g, '-') + '-'
+  const firstFree = (prefix, digits, list = bins) => { let i = 1; while (list.some((b) => b.binId === binId(prefix, i, digits))) i++; return i }
+  const pickLoc = (l, list = bins) => setG((x) => ({ ...x, loc: l, prefix: prefixOf(l), start: firstFree(prefixOf(l), x.digits, list) }))
+  const genLoc = locs.find((l) => l.toUpperCase() === g.loc.toUpperCase()) || ''
+  const firstMissing = missing[0] || locs[0] || ''
+  useEffect(() => { if (firstMissing && !genLoc) pickLoc(firstMissing) }, [firstMissing, genLoc]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Adds rows to the list; the server checks them again when the count is created.
   const add = (rows, firstRow = 1) => {
@@ -60,10 +73,17 @@ function Wizard({ company, stores, go, say, run }) {
       if (!id) return
       if (!BIN_RE.test(id)) { bad.push(`row ${i + firstRow}: "${raw}" is not a valid bin (letters, digits, - _ . up to 20)`); return }
       if (next.some((b) => b.binId === id)) { dup++; return }
-      next.push({ binId: id, location: r.location || '', description: r.description || '' }); added++
+      let location = (r.location || '').trim()
+      if (locs.length) {
+        if (!location) { bad.push(`row ${i + firstRow}: ${id} has no location`); return }
+        const known = locs.find((l) => l.toUpperCase() === location.toUpperCase())
+        if (!known) { bad.push(`row ${i + firstRow}: ${location} is not ${f.location.trim() ? `this count's location (${f.location.trim()})` : `a location of ${f.store}`}`); return }
+        location = known
+      }
+      next.push({ binId: id, location, description: r.description || '' }); added++
     })
     setBins(next)
-    return { added, duplicates: dup, errors: bad }
+    return { added, duplicates: dup, errors: bad, next }
   }
 
   const upload = async (file) => {
@@ -115,26 +135,39 @@ function Wizard({ company, stores, go, say, run }) {
       <div className="card pad">
         <div className="seg">{[['gen', 'Generate'], ['type', 'Type'], ['up', 'Upload file']].map(([k, l]) => <button key={k} className={mode === k ? 'on' : ''} onClick={() => setMode(k)}>{l}</button>)}</div>
         {mode === 'gen' && (<><div className="form mt">
+          {locs.length > 0 && <label>Location<select value={genLoc} onChange={(e) => pickLoc(e.target.value)}>
+            {locs.map((l) => { const k = binsIn(l).length; return <option key={l} value={l}>{l} ({k ? `${k} bin${k > 1 ? 's' : ''}` : 'no bins yet'})</option> })}
+          </select></label>}
           <label>Prefix<input value={g.prefix} onChange={(e) => setG({ ...g, prefix: e.target.value.toUpperCase() })} /></label>
           <label>Start at<input type="number" min="0" value={g.start} onChange={(e) => setG({ ...g, start: Math.max(0, +e.target.value || 0) })} /></label>
           <label>Digits<select value={g.digits} onChange={(e) => setG({ ...g, digits: +e.target.value })}>{[1, 2, 3, 4].map((d) => <option key={d}>{d}</option>)}</select></label>
           <label>Number of bins<input type="number" min="1" max="500" value={g.n} onChange={(e) => setG({ ...g, n: Math.min(500, Math.max(1, +e.target.value || 1)) })} /></label></div>
-          <p className="note">Preview: {binId(g.prefix, g.start, g.digits)} … {binId(g.prefix, g.start + g.n - 1, g.digits)}</p>
-          <button className="btn p" onClick={() => say(addResultText(add(Array.from({ length: g.n }, (_, i) => ({ binId: binId(g.prefix, g.start + i, g.digits) })))))}>Add these bins</button></>)}
-        {mode === 'type' && (<><label className="mt block">Bins, one per line<textarea rows="5" value={typed} onChange={(e) => setTyped(e.target.value)} /></label>
+          <p className="note">Preview: {binId(g.prefix, g.start, g.digits)}{g.n > 1 && ` … ${binId(g.prefix, g.start + g.n - 1, g.digits)}`}{genLoc && ` in ${genLoc}`} ({g.n} bin{g.n > 1 ? 's' : ''}){genLoc && '. The prefix is the location; change it if you like.'}</p>
+          <button className="btn p" onClick={() => {
+            const r = add(Array.from({ length: g.n }, (_, i) => ({ binId: binId(g.prefix, g.start + i, g.digits), location: genLoc })))
+            say(addResultText(r, genLoc ? `bins added to ${genLoc}` : 'bins added'), r.errors.length > 0)
+            if (genLoc && r.added) { const left = locs.filter((l) => !r.next.some((b) => b.location.toUpperCase() === l.toUpperCase())); pickLoc(left[0] || genLoc, r.next) }
+          }}>Add these bins</button></>)}
+        {mode === 'type' && (<><label className="mt block">{locs.length ? 'Bins, one per line: bin, location (a description may follow)' : 'Bins, one per line'}<textarea rows="5" value={typed} onChange={(e) => setTyped(e.target.value)} /></label>
           <button className="btn p" onClick={() => {
             const rows = typed.split(/\r?\n/).map((l) => { const c = l.split(/\t|,/); return { binId: c[0], location: (c[1] || '').trim(), description: (c[2] || '').trim() } })
             const r = add(rows); say(addResultText(r), r.errors.length > 0); if (!r.errors.length) setTyped('')
           }}>Add these bins</button></>)}
         {mode === 'up' && (<><div className="acts mt"><a className="btn" href={templateUrl} download>Download template</a>
           <label className="btn p">Upload file<input type="file" accept=".csv,.xlsx" hidden onChange={(e) => { const file = e.target.files[0]; e.target.value = ''; if (file) upload(file) }} /></label></div>
-          <p className="note">Columns: <b>Bin</b>, <b>Location</b>, <b>Description</b></p>
+          <p className="note">Columns: <b>Bin</b>, <b>Location</b>, <b>Description</b>{locs.length > 0 && <>. Every bin needs a location of {f.location.trim() || f.store}.</>}</p>
           {msg && <div className={msg[0]}>{msg[1]}</div>}</>)}
         <h3>Bins in this count: {bins.length}</h3>
-        <div className="bins">{bins.length
-          ? bins.map((b) => <div key={b.binId} className="bin">{b.binId}{b.location && <small>{b.location}</small>}<button className="x" title="Remove" aria-label={`Remove ${b.binId}`} onClick={() => setBins(bins.filter((x) => x.binId !== b.binId))}>×</button></div>)
-          : <span className="note">No bins yet.</span>}</div>
-        <div className="acts mt"><button className="btn" onClick={() => setStep(S('Bins') - 1)}>Back</button>{bins.length > 0 && <button className="btn d" onClick={() => setBins([])}>Remove all</button>}<button className="btn p" disabled={!bins.length} onClick={() => setStep(S('Release'))}>Next: release</button></div>
+        {locations.loading && !f.location.trim() && <p className="note">Loading the locations of {f.store}…</p>}
+        {!locations.loading && !locs.length && <p className="note">The locations of {f.store} could not be read, so bins are added without a location.</p>}
+        {missing.length > 0 && <div className="warn mb">Every location of {f.location.trim() || f.store} needs at least one bin before the count is released. No bins yet: <b>{missing.slice(0, 20).join(', ')}{missing.length > 20 ? ` and ${missing.length - 20} more` : ''}</b>.</div>}
+        {!bins.length && <span className="note">No bins yet.</span>}
+        {[...locs.filter((l) => binsIn(l).length), ...(bins.some((b) => !b.location) ? [''] : [])].map((l) => {
+          const list = l ? binsIn(l) : bins.filter((b) => !b.location)
+          return <div key={l || '-'}>{(locs.length > 0) && <p className="note mt">{l || 'No location'} · {list.length} bin{list.length > 1 ? 's' : ''}</p>}
+            <div className="bins">{list.map((b) => <div key={b.binId} className="bin">{b.binId}{b.location && <small>{b.location}</small>}<button className="x" title="Remove" aria-label={`Remove ${b.binId}`} onClick={() => setBins(bins.filter((x) => x.binId !== b.binId))}>×</button></div>)}</div></div>
+        })}
+        <div className="acts mt"><button className="btn" onClick={() => setStep(S('Bins') - 1)}>Back</button>{bins.length > 0 && <button className="btn d" onClick={() => setBins([])}>Remove all</button>}<button className="btn p" disabled={!bins.length || missing.length > 0 || (locations.loading && !f.location.trim())} onClick={() => setStep(S('Release'))}>Next: release</button></div>
       </div></>)}
 
     {step === S('Release') && (<><h1>Release</h1><p className="sub">Step {S('Release')} of {steps.length}</p>
@@ -143,7 +176,9 @@ function Wizard({ company, stores, go, say, run }) {
         <tr><td>Store</td><td><Chip>{f.store}</Chip> {f.location.trim() || 'all locations'}</td></tr>
         <tr><td>Description</td><td>{f.desc.trim() || '—'}</td></tr>
         {cycle && <tr><td>Items to count</td><td><b>{preview ? preview.items.toLocaleString() : '—'}</b> item(s){picked.length > 0 && <div className="note">{picked.length} picked: {picked.slice(0, 4).map((i) => i.itemId).join(', ')}{picked.length > 4 ? ' …' : ''}</div>}{cats.length > 0 && <div className="note">Categories: {cats.join('; ')}</div>}</td></tr>}
-        <tr><td>Bins</td><td>{bins.length} ({bins.slice(0, 4).map((b) => b.binId).join(', ')}{bins.length > 4 ? ' …' : ''})</td></tr>
+        <tr><td>Bins</td><td>{bins.length}{locs.length > 0
+          ? <div className="note">{locs.map((l) => `${l}: ${binsIn(l).map((b) => b.binId).join(', ')}`).join(' · ')}</div>
+          : ` (${bins.slice(0, 4).map((b) => b.binId).join(', ')}${bins.length > 4 ? ' …' : ''})`}</td></tr>
         <tr><td>Due</td><td>{f.due ? f.due.replace('T', ' ') : 'No due date'}</td></tr>
       </tbody></table></div>
         <div className="pad acts"><button className="btn" onClick={() => setStep(S('Release') - 1)} disabled={busy}>Back</button><button className="btn" disabled={busy} onClick={() => create(false)}>Save as draft</button><button className="btn o" disabled={busy} onClick={() => create(true)}>Release to store</button></div></div></>)}

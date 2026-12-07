@@ -73,6 +73,13 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
         return Ok(await d365.LocationsAsync(c.Company, store, ct));
     }
 
+    /// <summary>The store's locations for checking a new count's bins; empty when they can't be read (the check is skipped then).</summary>
+    public async Task<IReadOnlyList<string>> StoreLocationsAsync(string company, string store, CancellationToken ct)
+    {
+        try { return await d365.LocationsAsync(company, store.Trim().ToUpperInvariant(), ct); }
+        catch (Exception e) when (e is UnavailableException or ThrottledException or HttpRequestException or IncompleteReadException) { return []; }
+    }
+
     // ---------- feedback: any portal user, their stores ----------
 
     private static bool MayUse(PortalCaller c, string store) =>

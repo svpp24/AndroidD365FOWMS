@@ -724,9 +724,9 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
     /// <summary>The journal's lines in a fixed order (item, location, dimensions), so a part always holds the same lines.</summary>
     private async Task<List<(CountLine Key, decimal Counted)>> JournalLinesAsync(CountHeader h, CancellationToken ct)
     {
-        var (_, totals) = await JournalTotalsAsync(h.Company, h.CountId, ct);
+        var (v, totals) = await JournalTotalsAsync(h.Company, h.CountId, ct);
         var lines = totals.Select(t => (t.Value.Key, t.Value.Quantity)).ToList();
-        if (h.Type == CountTypes.Cycle) lines.AddRange(ZeroLines(h, await store.GetItemsAsync(h.Company, h.CountId, ct), lines.Select(l => l.Key)));
+        if (h.Type == CountTypes.Cycle) lines.AddRange(ZeroLines(h, await store.GetItemsAsync(h.Company, h.CountId, ct), lines.Select(l => l.Key), v?.Bins));
         return lines.OrderBy(l => l.Key.ItemId.Trim(), StringComparer.OrdinalIgnoreCase).ThenBy(l => l.Key.WMSLocationId.Trim(), StringComparer.OrdinalIgnoreCase)
             .ThenBy(l => l.Key.StockKey, StringComparer.Ordinal).ToList();
     }
@@ -876,18 +876,30 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
 
     /// <summary>
     /// A cycle count's items nobody counted without a batch, serial or variant: one line of 0 on the
-    /// item alone (at the count's location, blank = the whole store). D365FO's journal writer spreads
-    /// a total without a batch over the item's stock records, leaving batches counted on their own to
-    /// their totals - so what was not found is counted as 0 (user, 1 Dec 2026).
+    /// item alone. D365FO's journal writer spreads a total without a batch over the item's stock records,
+    /// leaving batches counted on their own to their totals - so what was not found is counted as 0
+    /// (user, 1 Dec 2026).
+    /// Where: when the count's bins are in locations (user, 7 Dec 2026: every location is given bins when
+    /// the count is made), in each location of its live bins - an item not found in a location is 0 there,
+    /// and a location no bin covers is left as D365FO has it. Bins without a location (counts made before):
+    /// at the count's location, blank = the whole store.
     /// </summary>
-    public static IEnumerable<(CountLine Key, decimal Counted)> ZeroLines(CountHeader h, IEnumerable<string> items, IEnumerable<CountLine> counted)
+    public static IEnumerable<(CountLine Key, decimal Counted)> ZeroLines(CountHeader h, IEnumerable<string> items, IEnumerable<CountLine> counted,
+        IEnumerable<CountBin>? bins = null)
     {
-        var location = h.Location.Trim();
-        var whole = counted.Where(k => k.ConfigId.Length == 0 && k.InventSizeId.Length == 0 && k.InventColorId.Length == 0 && k.InventStyleId.Length == 0
-                && k.InventBatchId.Length == 0 && k.InventSerialId.Length == 0 && k.WMSLocationId.Equals(location, StringComparison.OrdinalIgnoreCase))
-            .Select(k => k.ItemId.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var id in items.Distinct(StringComparer.OrdinalIgnoreCase).Where(i => !whole.Contains(i)))
-            yield return (new CountLine { ItemId = id, WMSLocationId = location }, 0m);
+        var located = (bins ?? []).Where(b => b.State != BinStates.Deleted && b.Location.Trim().Length > 0)
+            .Select(b => b.Location.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        var places = located.Count > 0 ? located : [h.Location.Trim()];
+        var keys = counted.ToList();
+        var list = items.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var location in places)
+        {
+            var whole = keys.Where(k => k.ConfigId.Length == 0 && k.InventSizeId.Length == 0 && k.InventColorId.Length == 0 && k.InventStyleId.Length == 0
+                    && k.InventBatchId.Length == 0 && k.InventSerialId.Length == 0 && k.WMSLocationId.Trim().Equals(location, StringComparison.OrdinalIgnoreCase))
+                .Select(k => k.ItemId.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var id in list.Where(i => !whole.Contains(i)))
+                yield return (new CountLine { ItemId = id, WMSLocationId = location }, 0m);
+        }
     }
 
     /// <summary>

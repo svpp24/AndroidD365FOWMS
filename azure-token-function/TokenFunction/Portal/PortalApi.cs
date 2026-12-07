@@ -231,8 +231,15 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 if (all is null) return Fail(409, "NO_ITEM_COPY", "The middleware has no copy of the items yet. Read them on the Data sync page first.");
                 cycleItems = ItemPicks.Resolve(all, Strings(b["items"]), categories);
             }
-            return Result(await counts.CreateAsync(defaultResource(), c.Company, storeId, type, b["location"]?.ToString() ?? "",
-                b["description"]?.ToString() ?? "", due, Bins(b), b["release"]?.GetValue<bool>() == true, c.Actor, ct,
+            var bins = Bins(b);
+            var countLocation = (b["location"]?.ToString() ?? "").Trim();
+            // Every location gets bins (user, 7 Dec 2026): each bin is in one of the store's locations, and each
+            // location of the count (one, or the store's every one) has a bin. Not checked when the middleware has
+            // no copy of the store's locations.
+            if (hub is not null && CountRules.LocationProblem(bins, await hub.StoreLocationsAsync(c.Company, storeId, ct), countLocation) is { } where)
+                return Fail(400, "BIN_LOCATIONS", where);
+            return Result(await counts.CreateAsync(defaultResource(), c.Company, storeId, type, countLocation,
+                b["description"]?.ToString() ?? "", due, bins, b["release"]?.GetValue<bool>() == true, c.Actor, ct,
                 cycleItems: cycleItems, categories: categories));
         }
 
@@ -847,7 +854,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         }).ToList();
         // A cycle count: its items nobody found go to the journal as 0 (CountService.ZeroLines).
         if (view.Header.Type == CountTypes.Cycle)
-            rows.AddRange(CountService.ZeroLines(view.Header, await store.GetItemsAsync(company, countId, ct), totals.Values.Select(t => t.Key))
+            rows.AddRange(CountService.ZeroLines(view.Header, await store.GetItemsAsync(company, countId, ct), totals.Values.Select(t => t.Key), view.Bins)
                 .Select(z => new JournalLineRow(z.Key.ItemId, "", "", "", "", "", "", z.Key.WMSLocationId, 0m, null, null, [], true)));
         rows = rows.OrderBy(x => x.ItemId, StringComparer.Ordinal).ThenBy(x => x.WMSLocationId, StringComparer.Ordinal).ToList();
         RowCache[key] = (sig, DateTimeOffset.UtcNow, rows);

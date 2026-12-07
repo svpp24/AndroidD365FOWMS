@@ -136,6 +136,44 @@ public class CycleCountTests
     }
 
     [Fact]
+    public void With_bins_in_locations_an_item_not_found_is_0_only_where_a_bin_was_counted()
+    {
+        // CHFT-C-0001 (7 Dec 2026): four items found at A-01 only. With bins in A-01 and B-01, each item
+        // is 0 in B-01 and the item not found at A-01 is 0 there; A-02 and B-02 have no bin and are left alone.
+        var h = new CountHeader { Type = CountTypes.Cycle };
+        var bins = new[]
+        {
+            new CountBin { BinId = "A-01-01", Location = "A-01", State = BinStates.Accepted },
+            new CountBin { BinId = "A-01-02", Location = "A-01", State = BinStates.Accepted },
+            new CountBin { BinId = "B-01-01", Location = "B-01", State = BinStates.Accepted },
+            new CountBin { BinId = "B-02-01", Location = "B-02", State = BinStates.Deleted },
+        };
+        var counted = new[] { "CHP-1077", "CHP-1078", "CHP-1079" }.Select(i => new CountLine { ItemId = i, WMSLocationId = "A-01" });
+        var z = CountService.ZeroLines(h, ["CHP-1077", "CHP-1078", "CHP-1079", "CHP-1080"], counted, bins)
+            .Select(x => (x.Key.WMSLocationId, x.Key.ItemId, x.Counted)).ToList();
+        Assert.Equal([("A-01", "CHP-1080", 0m), ("B-01", "CHP-1077", 0m), ("B-01", "CHP-1078", 0m), ("B-01", "CHP-1079", 0m), ("B-01", "CHP-1080", 0m)], z);
+
+        // Bins without a location (counts made before): as before, at the count's location.
+        var old = CountService.ZeroLines(h, ["CHP-1080"], counted, [new CountBin { BinId = "F01" }]).Single();
+        Assert.Equal(("", "CHP-1080"), (old.Key.WMSLocationId, old.Key.ItemId));
+    }
+
+    [Fact]
+    public void A_new_count_needs_a_bin_in_every_location_and_only_the_store_locations()
+    {
+        string[] store = ["A-01", "A-02", "B-01"];
+        Assert.Null(CountRules.LocationProblem([new("A-01-01", "A-01"), new("A-02-01", "a-02"), new("B-01-01", "B-01"), new("B-01-02", "B-01")], store, ""));
+        Assert.Equal("Every location needs at least one bin. No bins yet: A-02, B-01.", CountRules.LocationProblem([new("A-01-01", "A-01")], store, ""));
+        Assert.Equal("Every bin needs a location. No location: F01.", CountRules.LocationProblem([new("F01")], store, ""));
+        Assert.Equal("Not a location of this store: C-09.", CountRules.LocationProblem([new("A-01-01", "A-01"), new("C-09-01", "C-09")], store, ""));
+        // A count of one location: its bins are all there, and the other locations need none.
+        Assert.Null(CountRules.LocationProblem([new("B-01-01", "B-01")], store, "B-01"));
+        Assert.Equal("This count is of B-01 only, so its bins must be in B-01. Not in it: A-01-01.", CountRules.LocationProblem([new("A-01-01", "A-01"), new("B-01-01", "B-01")], store, "B-01"));
+        // The store's locations not known: not checked.
+        Assert.Null(CountRules.LocationProblem([new("F01")], [], ""));
+    }
+
+    [Fact]
     public async Task Portal_resolves_categories_when_the_count_is_made_and_answers_its_items()
     {
         const string salt = "AAECAwQFBgcICQoLDA0ODw==";

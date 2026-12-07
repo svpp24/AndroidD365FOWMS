@@ -7,6 +7,33 @@ public sealed record BinInput(string BinId, string Location = "", string Descrip
 
 public sealed record AddResult(IReadOnlyList<BinInput> Added, int Duplicates, IReadOnlyList<string> Errors);
 
+public static partial class CountRules
+{
+    /// <summary>
+    /// Why a new count's bins don't cover its locations, else null (user, 7 Dec 2026): every bin is in one of
+    /// the store's locations, and every location of the count - the one it is of, or the store's every one -
+    /// has at least one bin. Null when the store's locations are not known.
+    /// </summary>
+    public static string? LocationProblem(IReadOnlyList<BinInput> bins, IReadOnlyList<string> storeLocations, string countLocation)
+    {
+        if (storeLocations.Count == 0) return null;
+        var known = storeLocations.Select(l => l.Trim()).Where(l => l.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var given = bins.Where(b => !string.IsNullOrWhiteSpace(b.BinId)).ToList();
+        var noPlace = given.Where(b => string.IsNullOrWhiteSpace(b.Location)).Select(b => b.BinId.Trim()).ToList();
+        if (noPlace.Count > 0) return $"Every bin needs a location. No location: {List(noPlace)}.";
+        var unknown = given.Where(b => !known.Contains(b.Location.Trim())).Select(b => b.Location.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (unknown.Count > 0) return $"Not a location of this store: {List(unknown)}.";
+        var outside = countLocation.Length > 0 ? given.Where(b => !b.Location.Trim().Equals(countLocation, StringComparison.OrdinalIgnoreCase)).Select(b => b.BinId.Trim()).ToList() : [];
+        if (outside.Count > 0) return $"This count is of {countLocation} only, so its bins must be in {countLocation}. Not in it: {List(outside)}.";
+        var needed = countLocation.Length > 0 ? [countLocation] : known.Order(StringComparer.OrdinalIgnoreCase).ToList();
+        var covered = given.Select(b => b.Location.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var missing = needed.Where(l => !covered.Contains(l)).ToList();
+        return missing.Count > 0 ? $"Every location needs at least one bin. No bins yet: {List(missing)}." : null;
+    }
+
+    private static string List(IReadOnlyList<string> xs) => string.Join(", ", xs.Take(10)) + (xs.Count > 10 ? $" and {xs.Count - 10} more" : "");
+}
+
 /// <summary>An item counted in this count and in another open count of the same store (same stock key).</summary>
 public sealed record Overlap(string StockKey, string ItemId, string OtherCountId, bool OtherAccepted,
     decimal ThisQuantity, IReadOnlyList<string> ThisBins, decimal OtherQuantity, IReadOnlyList<string> OtherBins, bool SameBin, string Decision);
