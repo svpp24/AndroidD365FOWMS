@@ -113,6 +113,14 @@ internal fun FocusHome(
             scanViewModel.detach()
         }
     }
+    // A bad scan's message goes after a few seconds, or with its x (user, 7 Dec 2026: it stayed on Home).
+    LaunchedEffect(band, notAvailable) {
+        if (band != null || notAvailable != null) {
+            kotlinx.coroutines.delay(HOME_SCAN_BAND_MS)
+            notAvailable = null
+            scanViewModel.clearBand()
+        }
+    }
     val latestModules by rememberUpdatedState(modules)
     val latestScanOpen by rememberUpdatedState(onScanOpen)
     LaunchedEffect(scanViewModel) {
@@ -167,7 +175,11 @@ internal fun FocusHome(
         userLabel = user,
         online = online,
         band = notAvailable ?: band ?: licenseBand,
-        onBandDismiss = if (notAvailable == null && band == null && licenseBand != null) licenseNotice::hideToday else null,
+        onBandDismiss = when {
+            notAvailable != null || band != null -> { { notAvailable = null; scanViewModel.clearBand() } }
+            licenseBand != null -> licenseNotice::hideToday
+            else -> null
+        },
         rows = rows,
         onSettings = onSettings,
         onFeedback = { onOpen(Routes.FEEDBACK) },
@@ -214,7 +226,7 @@ internal fun FocusHomeLayout(
     warehouseName: String,
     online: Boolean,
     band: BandState?,
-    /** An x on [band]: the license-expiry band only. */
+    /** An x on [band]: hides it (a bad scan, or the license-expiry band for today). */
     onBandDismiss: (() -> Unit)? = null,
     rows: List<HomeEntry>,
     onSettings: () -> Unit,
@@ -488,3 +500,5 @@ internal val HOME_ICONS = listOf(
     LineIcons.Receive, LineIcons.Ship, LineIcons.Count, LineIcons.Create, LineIcons.ActivityThin, LineIcons.SearchThin,
 )
 
+/** How long a bad scan's message stays on Home. */
+internal const val HOME_SCAN_BAND_MS = 5_000L

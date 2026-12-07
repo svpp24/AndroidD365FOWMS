@@ -53,6 +53,7 @@ class BarcodeAnalyzer(
             .build(),
     )
 
+    private val upcFilter = UpcShadowFilter()
     private var lastValue: String? = null
     private var lastAt: Long = 0L
 
@@ -66,15 +67,19 @@ class BarcodeAnalyzer(
 
         scanner.process(InputImage.fromMediaImage(media, image.imageInfo.rotationDegrees))
             .addOnSuccessListener { codes ->
+                // Part-reads of an EAN-13 as UPC are dropped (UpcShadowFilter, user 7 Dec 2026).
+                val reads = upcFilter.keep(
+                    codes.mapNotNull { c ->
+                        c.rawValue?.takeIf { it.isNotBlank() }?.let { CameraRead(it, formatName(c.format), c.boundingBox) }
+                    },
+                    System.currentTimeMillis(),
+                ).distinctBy { it.value }
                 onFrame?.let { report ->
                     val turned = image.imageInfo.rotationDegrees % 180 != 0
-                    val reads = codes.mapNotNull { c ->
-                        c.rawValue?.takeIf { it.isNotBlank() }?.let { CameraRead(it, formatName(c.format), c.boundingBox) }
-                    }.distinctBy { it.value }
                     report(reads, if (turned) image.height else image.width, if (turned) image.width else image.height)
                     return@addOnSuccessListener
                 }
-                val value = codes.firstNotNullOfOrNull { it.rawValue }?.takeIf { it.isNotBlank() }
+                val value = reads.firstOrNull()?.value
                 if (value != null && accept(value)) onDecoded(value)
             }
             .addOnFailureListener { Timber.w(it, "barcode decode failed") }
@@ -94,10 +99,10 @@ class BarcodeAnalyzer(
     fun release() = scanner.close()
 
     private fun formatName(format: Int): String = when (format) {
-        Barcode.FORMAT_EAN_13 -> "EAN-13"
-        Barcode.FORMAT_EAN_8 -> "EAN-8"
-        Barcode.FORMAT_UPC_A -> "UPC-A"
-        Barcode.FORMAT_UPC_E -> "UPC-E"
+        Barcode.FORMAT_EAN_13 -> UpcShadowFilter.EAN_13
+        Barcode.FORMAT_EAN_8 -> UpcShadowFilter.EAN_8
+        Barcode.FORMAT_UPC_A -> UpcShadowFilter.UPC_A
+        Barcode.FORMAT_UPC_E -> UpcShadowFilter.UPC_E
         Barcode.FORMAT_CODE_128 -> "Code 128"
         Barcode.FORMAT_CODE_39 -> "Code 39"
         Barcode.FORMAT_CODE_93 -> "Code 93"
