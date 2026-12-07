@@ -455,6 +455,22 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
     public const int OnHandBatch = 500;
 
     /// <summary>
+    /// D365FO's on-hand and unit cost of <paramref name="keys"/> in the count's store, by StockKey - a blank dimension
+    /// is all of it - read OnHandBatch keys at a time, one call after another. Null when D365FO can't be reached.
+    /// </summary>
+    public async Task<Dictionary<string, (decimal OnHand, decimal? UnitCost)>?> OnHandOfAsync(CountHeader h, IReadOnlyList<CountLine> keys, CancellationToken ct)
+    {
+        var read = new Dictionary<string, (decimal OnHand, decimal? UnitCost)>();
+        foreach (var chunk in keys.GroupBy(k => k.StockKey).Select(g => g.First()).Chunk(OnHandBatch))
+        {
+            var answer = await d365.OnHandAsync(h.Resource, h.Company, h.Store, chunk, ct);
+            if (answer is null) return null;
+            for (var i = 0; i < chunk.Length; i++) read[chunk[i].StockKey] = answer[i];
+        }
+        return read;
+    }
+
+    /// <summary>
     /// D365FO on-hand and unit cost for every counted line of the count not read yet - all bins and
     /// versions together, each stock key once - in one call (or one per <see cref="OnHandBatch"/>
     /// keys). Versions already read are skipped without reading their lines, so opening the review

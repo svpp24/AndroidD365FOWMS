@@ -380,7 +380,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                     var page = int.TryParse(pageText, out var pg) ? pg : 1;
                     var variance = req.Query.GetValueOrDefault("variance") == "1";
                     // The page the screen opens on, with the summary (user, 6 Dec 2026: "make the first open faster with the summary page").
-                    var opening = page == 1 && !variance && string.IsNullOrWhiteSpace(req.Query.GetValueOrDefault("q"));
+                    var nf = req.Query.GetValueOrDefault("nf");
+                    var opening = page == 1 && !variance && string.IsNullOrWhiteSpace(req.Query.GetValueOrDefault("q")) && string.IsNullOrEmpty(nf);
                     if (opening && !onHandRead && FirstPageShortcut(RowCache, $"{c.Company}|{countId}", JournalSig(view)) is { } jSig
                         && await FirstPageAsync(JournalFirstFile, $"{c.Company}|{countId}", jSig, size, defaultSize, ct) is { } ready)
                     {
@@ -389,7 +390,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                         return Answer(ready);
                     }
                     var rows = await JournalRowsAsync(c.Company, countId, view, onHandRead, ct);
-                    var answer = JournalLines.Page(rows, page, size, defaultSize, variance, req.Query.GetValueOrDefault("q"));
+                    var answer = JournalLines.Page(rows, page, size, defaultSize, variance, req.Query.GetValueOrDefault("q"), nf);
                     if (opening) StoreFirstPage(JournalFirstFile, $"{c.Company}|{countId}", JournalSig(view), size, defaultSize, rows.Count, answer);
                     return Ok(answer);
                 }
@@ -854,7 +855,29 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         }).ToList();
         // Stock nobody found goes to the journal as 0: a cycle count's items, a wall-to-wall count's D365FO stock in its bins' locations.
         var notFound = await counts.NotFoundLinesAsync(view.Header, view.Bins, totals.Values.Select(t => t.Key).ToList(), live: true, ct) ?? [];
-        rows.AddRange(notFound.Select(z => new JournalLineRow(z.Key.ItemId, "", "", "", "", "", "", z.Key.WMSLocationId, 0m, null, null, [], true)));
+        // Their on-hand, cost and name for the not-found grid (user, 7 Dec 2026): one batched read, kept with the rows.
+        var zeroKeys = notFound.Select(z => z.Key).ToList();
+        var held = zeroKeys.Count == 0 ? [] : await counts.OnHandOfAsync(view.Header, zeroKeys, ct);
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (catalog is not null && zeroKeys.Count > 0)
+        {
+            var ids = zeroKeys.Select(k => k.ItemId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var i in await catalog.ItemsAsync(view.Header.Resource, company, view.Header.Store, ct) ?? [])
+                if (ids.Contains(i.ItemId) && !names.ContainsKey(i.ItemId)) names[i.ItemId] = i.Name ?? "";
+        }
+        // An item counted by batch: its line of 0 is the rest of its stock there, so the batches counted come off.
+        var countedThere = rows.Where(r => r.OnHand is not null).GroupBy(r => $"{r.WMSLocationId.Trim()}|{r.ItemId.Trim()}", StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Sum(r => r.OnHand!.Value), StringComparer.OrdinalIgnoreCase);
+        rows.AddRange(notFound.Select(z =>
+        {
+            decimal? onHand = null; decimal? cost = null;
+            if (held is not null && held.TryGetValue(z.Key.StockKey, out var h))
+            {
+                cost = h.UnitCost;
+                onHand = h.OnHand - countedThere.GetValueOrDefault($"{z.Key.WMSLocationId.Trim()}|{z.Key.ItemId.Trim()}");
+            }
+            return new JournalLineRow(z.Key.ItemId, "", "", "", "", "", "", z.Key.WMSLocationId, 0m, onHand, cost, [], true, names.GetValueOrDefault(z.Key.ItemId, ""));
+        }));
         rows = rows.OrderBy(x => x.ItemId, StringComparer.Ordinal).ThenBy(x => x.WMSLocationId, StringComparer.Ordinal).ToList();
         RowCache[key] = (sig, DateTimeOffset.UtcNow, rows);
         Trim(RowCache, r => r.Count);
@@ -926,7 +949,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
     /// <summary>Every stored file of a count, for the clean-up.</summary>
     public static readonly string[] RowFiles = [JournalFile, LocationFile, JournalFirstFile, LocationFirstFile];
 
-    private static string JournalSig(CountView view) => string.Join(",", view.Bins.Select(b => b.BinId + ":" + b.ETag + ":" + b.AcceptedVersion));
+    // "2|": rows from before the not-found on-hand (7 Dec 2026) are built again.
+    private static string JournalSig(CountView view) => "2|" + string.Join(",", view.Bins.Select(b => b.BinId + ":" + b.ETag + ":" + b.AcceptedVersion));
     private static string LocationSig(CountView view) => string.Join(",", view.Bins.Select(b => b.BinId + ":" + b.ETag));
 
     // ---------- the first page as answered, with its summary ----------

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Journal lines · Not found as a grid</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#f4f4f4;--layer:#fff;--accent:#e0e0e0;--sub:#e0e0e0;--strong:#8d8d8d;--t1:#161616;--t2:#525252;--th:#6f6f6f;--link:#0f62fe;--err:#da1e28;--ok:#198038;--primary:#ea6a12}
+body{margin:0;font-family:"IBM Plex Sans","Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--t1);font-size:14px;letter-spacing:.16px}
+.content{padding:24px 32px 48px;max-width:1440px}
+h1{font-size:32px;font-weight:300;margin:0 0 4px}.sub{color:var(--t2);margin:0 0 24px}
+.card{background:var(--layer)}
+.card header{display:flex;align-items:center;gap:16px;padding:16px;flex-wrap:wrap}.card h2{font-size:20px;font-weight:400;margin:0}.grow{flex:1}
+.btn{height:40px;padding:0 16px;border:1px solid var(--strong);background:var(--layer);font:inherit;cursor:pointer}.btn.p{background:var(--primary);border-color:var(--primary);color:#fff}
+/* summary tiles: replaces the loose "5 line(s) · 3 with variance" text */
+.tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;background:var(--sub);border-top:1px solid var(--sub);border-bottom:1px solid var(--sub)}
+.tile{background:var(--layer);padding:12px 16px}.tile .k{font-size:12px;color:var(--t2);letter-spacing:.32px}.tile .v{font-size:24px;font-weight:300;margin-top:4px}.tile .h{font-size:12px;color:var(--th);margin-top:2px}
+.neg{color:var(--err)}.pos{color:var(--ok)}
+/* tabs */
+.tabs{display:flex;gap:0;border-bottom:1px solid var(--sub);padding:0 16px;flex-wrap:wrap}
+.tabs button{border:0;background:none;font:inherit;padding:14px 16px 12px;color:var(--t2);cursor:pointer;border-bottom:3px solid transparent}
+.tabs button.on{color:var(--t1);font-weight:600;border-bottom-color:var(--link)}
+.tabs .n{display:inline-block;min-width:22px;padding:0 6px;margin-left:6px;border-radius:12px;background:var(--accent);font-size:12px;font-weight:400;text-align:center}
+.explain{padding:12px 16px;color:var(--t2);background:#f2f4f8;border-left:3px solid var(--link);margin:16px}
+.tools{display:flex;gap:8px;padding:0 16px 12px;align-items:center}.tools input{flex:1;height:40px;border:0;border-bottom:1px solid var(--strong);background:var(--bg);padding:0 12px;font:inherit}
+table{width:100%;border-collapse:collapse}
+th{background:var(--accent);height:44px;padding:0 16px;text-align:left;font-weight:600}
+td{padding:10px 16px;border-bottom:1px solid var(--sub);vertical-align:top}
+.num{text-align:right;white-space:nowrap}.iid{font-family:"IBM Plex Mono",Menlo,monospace}.note{color:var(--t2);font-size:12px;margin-top:2px}
+tr.total td{background:#f4f4f4}
+.pager{display:flex;align-items:center;gap:8px;padding:12px 16px;flex-wrap:wrap}.pager .grow{flex:1}
+.variant{display:flex;gap:8px;margin-bottom:16px;align-items:center}.variant b{margin-right:4px}
+.vb{height:32px}.vb.on{background:#161616;color:#fff;border-color:#161616}
+.stack .card{margin-bottom:16px}
+</style></head><body><div class="content">
+<div class="variant"><b>Mock:</b><button class="btn vb on" data-v="A">A · Tabs in one card</button><button class="btn vb" data-v="B">B · Own card under the lines</button></div>
+<h1>CC-000214 · BSP-JN-000552101</h1><p class="sub">Wall-to-wall count · store CH-001 · not posted</p>
+<div id="root"></div>
+</div>
+<script>
+const counted=[
+ {id:'CHP-1001',name:'Maize meal 5 kg',loc:'A-01',bins:'A-01-01',c:30,o:42,u:18.5},
+ {id:'CHP-1002',name:'Sunflower oil 2 L',loc:'A-01',bins:'A-01-02',c:12,o:12,u:36.75},
+ {id:'CHP-1004',name:'Rice long grain 2 kg',loc:'A-01',bins:'A-01-03',c:20,o:26,u:29.9},
+ {id:'CHP-1005',name:'Sugar white 2 kg',loc:'A-01',bins:'A-01-01',c:24,o:24,u:55.99},
+ {id:'CHP-1056',name:'Tea bags 100s',loc:'A-02',bins:'A-02-04',c:9,o:15,u:24.0}];
+const ids=[1003,1006,1007,1008,1009,1010,1011,1012,1013,1014,1015,1016,1017,1018,1019,1020,1021,1022,1023,1024,1025,1026,1027,1028,1029,1030,1031,1032,1033,1034,1035,1036,1037,1038,1039,1040,1041,1042,1043,1044,1045,1046,1047,1048,1049,1050,1051,1052,1053,1058,1059,1060,1061,1062,1063,1064,1065,1066,1067,1068,1069,1070,1071,1077,1078,1079,1080];
+const names=['Baked beans 410 g','Peanut butter 400 g','Washing powder 2 kg','Bread flour 2.5 kg','Instant coffee 200 g','Tomato sauce 700 ml','Pilchards 400 g','Long life milk 1 L','Dishwashing liquid 750 ml','Toilet paper 9s','Soap bar 175 g','Corn flakes 500 g','Pasta spaghetti 500 g','Salt 1 kg','Margarine 500 g','Custard 1 L'];
+const notFound=ids.map((n,i)=>({id:'CHP-'+n,name:names[i%names.length],loc:i%3?'A-02':'A-01',o:(n*7)%23,u:+(8+(n*13)%60+.49).toFixed(2)}));
+const other=[];// none in this count: tab hidden when empty
+const m=(v)=>v.toLocaleString('en',{minimumFractionDigits:2,maximumFractionDigits:2});
+const sgn=(v)=>(v>0?'+':'')+m(v);
+let variant='A',tab='counted',page=1,size=50,q='';
+const cVal=counted.reduce((s,l)=>s+l.c*l.u,0),oVal=counted.reduce((s,l)=>s+l.o*l.u,0);
+const nfOnHand=notFound.reduce((s,l)=>s+l.o,0),nfVal=notFound.reduce((s,l)=>s+l.o*l.u,0);
+const varLines=counted.filter(l=>l.c!==l.o).length;
+function tiles(){return `<div class="tiles">
+ <div class="tile"><div class="k">Counted lines</div><div class="v">${counted.length}</div><div class="h">${varLines} with variance</div></div>
+ <div class="tile"><div class="k">Not found: counted as 0</div><div class="v">${notFound.length}</div><div class="h">${nfOnHand.toLocaleString()} on-hand goes to 0</div></div>
+ <div class="tile"><div class="k">Counted value</div><div class="v">${m(cVal)}</div><div class="h">on-hand ${m(oVal+nfVal)}</div></div>
+ <div class="tile"><div class="k">Variance of counted lines</div><div class="v ${cVal-oVal<0?'neg':'pos'}">${sgn(cVal-oVal)}</div></div>
+ <div class="tile"><div class="k">Variance of whole count</div><div class="v neg">${sgn(cVal-oVal-nfVal)}</div><div class="h">includes not-found ${sgn(-nfVal)}</div></div></div>`}
+function search(ph){return `<div class="tools"><input id="q" type="search" placeholder="${ph}" value="${q}"><button class="btn" id="go">Search</button></div>`}
+function pager(total){const pages=Math.max(1,Math.ceil(total/size));return `<div class="pager"><span>${total?((page-1)*size+1):0}–${Math.min(page*size,total)} of ${total} lines</span><span class="grow"></span>
+ Show <select id="size">${[25,50,100].map(n=>`<option ${n==size?'selected':''}>${n}</option>`).join('')}</select>
+ <button class="btn" data-p="1" ${page==1?'disabled':''}>First</button><button class="btn" data-p="${page-1}" ${page==1?'disabled':''}>Previous</button>
+ <span>Page ${page} of ${pages}</span><button class="btn" data-p="${page+1}" ${page>=pages?'disabled':''}>Next</button><button class="btn" data-p="${pages}" ${page>=pages?'disabled':''}>Last</button></div>`}
+const hit=(l)=>!q||(l.id+' '+l.name+' '+l.loc).toLowerCase().includes(q.toLowerCase());
+function countedGrid(){const rows=counted.filter(hit);return search('Search item, name, location, batch or serial')+`<div style="overflow:auto"><table><thead><tr><th>Item</th><th>Name</th><th class="num">Counted</th><th class="num">On-hand</th><th class="num">Variance</th><th class="num">Unit cost</th><th class="num">Counted value</th><th class="num">On-hand value</th><th class="num">Variance value</th></tr></thead><tbody>`+
+ rows.map(l=>{const d=l.c-l.o;const k=d<0?'neg':d>0?'pos':'';return `<tr><td><span class="iid">${l.id}</span><div class="note">${l.loc}</div><div class="note">bins ${l.bins}</div></td><td>${l.name}</td><td class="num">${l.c}</td><td class="num">${l.o}</td><td class="num ${k}">${d?(d>0?'+':'')+d:0}</td><td class="num">${m(l.u)}</td><td class="num">${m(l.c*l.u)}</td><td class="num">${m(l.o*l.u)}</td><td class="num ${k}">${sgn(d*l.u)}</td></tr>`}).join('')+
+ `<tr class="total"><td colspan="6"><b>Counted lines</b></td><td class="num"><b>${m(cVal)}</b></td><td class="num"><b>${m(oVal)}</b></td><td class="num neg"><b>${sgn(cVal-oVal)}</b></td></tr></tbody></table></div>`+pager(rows.length)}
+function nfGrid(){const all=notFound.filter(hit);const rows=all.slice((page-1)*size,page*size);
+ return `<div class="explain">Items D365FO holds here that nobody found. Each goes to the journal as 0, so its on-hand here becomes 0.</div>`+search('Search item, name or location')+
+ `<div style="overflow:auto"><table><thead><tr><th>Item</th><th>Name</th><th>Location</th><th class="num">On-hand now</th><th class="num">Counted</th><th class="num">Variance</th><th class="num">Unit cost</th><th class="num">Variance value</th></tr></thead><tbody>`+
+ rows.map(l=>`<tr><td><span class="iid">${l.id}</span></td><td>${l.name}</td><td>${l.loc}</td><td class="num">${l.o}</td><td class="num">0</td><td class="num ${l.o?'neg':''}">${l.o?'-'+l.o:0}</td><td class="num">${m(l.u)}</td><td class="num ${l.o?'neg':''}">${sgn(-l.o*l.u)}</td></tr>`).join('')+
+ `<tr class="total"><td colspan="3"><b>All ${all.length} not found</b></td><td class="num"><b>${all.reduce((s,l)=>s+l.o,0)}</b></td><td></td><td class="num neg"><b>-${all.reduce((s,l)=>s+l.o,0)}</b></td><td></td><td class="num neg"><b>${sgn(-all.reduce((s,l)=>s+l.o*l.u,0))}</b></td></tr></tbody></table></div>`+pager(all.length)}
+function head(){return `<header><h2>Journal lines</h2><label><input type="checkbox"> Only lines with variance</label><span class="grow"></span><button class="btn">Hold</button><button class="btn p">Post now</button></header>`}
+function render(){const r=document.getElementById('root');
+ if(variant==='A'){r.innerHTML=`<div class="card">${head()}${tiles()}<div class="tabs">
+  <button data-t="counted" class="${tab=='counted'?'on':''}">Counted lines<span class="n">${counted.length}</span></button>
+  <button data-t="nf" class="${tab=='nf'?'on':''}">Not found: counted as 0<span class="n">${notFound.length}</span></button>
+  ${other.length?`<button data-t="other">Other stock counted as 0<span class="n">${other.length}</span></button>`:''}</div>${tab=='counted'?countedGrid():nfGrid()}</div>`}
+ else{const keep=tab;tab='counted';const a=countedGrid();tab='nf';const b=nfGrid();tab=keep;
+  r.innerHTML=`<div class="stack"><div class="card">${head()}${tiles()}${a}</div><div class="card"><header><h2>Not found: counted as 0</h2><span class="tabs n" style="border:0;padding:0"><span class="n">${notFound.length}</span></span></header>${b}</div></div>`}
+ r.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{tab=b.dataset.t;page=1;q='';render()});
+ r.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{page=+b.dataset.p;render()});
+ r.querySelectorAll('#size').forEach(s=>s.onchange=()=>{size=+s.value;page=1;render()});
+ r.querySelectorAll('#go').forEach(b=>b.onclick=()=>{q=b.previousElementSibling.value.trim();page=1;render()});}
+document.querySelectorAll('.vb').forEach(b=>b.onclick=()=>{document.querySelectorAll('.vb').forEach(x=>x.classList.toggle('on',x==b));variant=b.dataset.v;page=1;render()});
+render();
+</script></body></html>

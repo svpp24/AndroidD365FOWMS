@@ -75,8 +75,8 @@ export default function Journal({ company, route, go, run }) {
             const known = (l) => l.onHand !== null && l.onHand !== undefined
             const s = pg.summary
             const bins = (x) => (Array.isArray(x) ? x.join(', ') : x || '')
-            const ids = (list, count) => <p className="code">{list.map((id, i) => <span key={id + i}>{i ? ', ' : ''}<span className="iid">{id}</span></span>)}{count > list.length ? ` … and ${(count - list.length).toLocaleString()} more` : ''}</p>
             return (<>
+              <SummaryTiles s={s} />
               <div className="scroll"><table><thead><tr><th>Item</th><th className="num">Counted</th><th className="num">On-hand</th><th className="num">Variance</th><th className="num">Unit cost</th><th className="num">Counted value</th><th className="num">On-hand value</th><th className="num">Variance value</th></tr></thead><tbody>
                 {pg.rows.map((l) => {
                   const d = known(l) ? l.counted - l.onHand : null
@@ -92,15 +92,13 @@ export default function Journal({ company, route, go, run }) {
                 {s.lines > 0 && <tr className="total"><td colSpan="5"><b>Whole count</b><div className="note">every line, with or without variance</div></td><td className="num"><b>{money(s.countedValue)}</b></td><td className="num"><b>{money(s.onHandValue)}</b></td><td className={`num ${s.varianceValue < 0 ? 'diff' : 'pos'}`}><b>{s.varianceValue > 0 ? '+' : ''}{money(s.varianceValue)}</b></td></tr>}
               </tbody></table></div>
               <Pager page={pg.page} pages={pg.pages} total={pg.total} size={pg.size} onPage={setPage} onSize={(n) => { setSize(n); setPage(1) }} />
-              <p className="note pad">{s.lines.toLocaleString()} line(s) · {s.varianceLines.toLocaleString()} with variance{s.notRead ? ` · ${s.notRead.toLocaleString()} without on-hand` : ''}</p>
-              {s.missingCount > 0 && <div className="pad"><h3>Not found: counted as 0 · {s.missingCount.toLocaleString()}</h3>
-                <p className="note">Items of this cycle count nobody found. Each goes to the journal as 0, so D365FO's on-hand of it here becomes 0.</p>
-                {ids(s.missing, s.missingCount)}</div>}
-              {s.otherStockCount > 0 && <div className="pad"><h3>Other stock counted as 0 · {s.otherStockCount.toLocaleString()}</h3>
-                <p className="note">Items counted by batch above. Their stock here in any batch not counted goes to the journal as 0; the batches counted keep their count.</p>
-                {ids(s.otherStock, s.otherStockCount)}</div>}
             </>)
           }}</Loaded></div>
+        {/* Not found as grids of their own under the lines (user, 7 Dec 2026: "go with B"). */}
+        {lines.data?.summary?.missingCount > 0 && <NotFoundCard company={company} countId={route.id} kind="missing" count={lines.data.summary.missingCount} stamp={`${lines.data.summary.lines}|${lines.data.summary.notFoundOnHand}`}
+          title="Not found: counted as 0" note={c.type === 'WallToWall' ? "Items D365FO holds in these locations that no bin found. Each goes to the journal as 0, so its on-hand here becomes 0." : "Items of this count nobody found. Each goes to the journal as 0, so its on-hand here becomes 0."} />}
+        {lines.data?.summary?.otherStockCount > 0 && <NotFoundCard company={company} countId={route.id} kind="other" count={lines.data.summary.otherStockCount} stamp={`${lines.data.summary.lines}|${lines.data.summary.notFoundOnHand}`}
+          title="Other stock counted as 0" note="Items counted by batch above. Their stock here in any batch not counted goes to the journal as 0; the batches counted keep their count." />}
       </>)
     }}</Loaded>
     <CountLogCard company={company} id={route.id} stamp={logStamp} />
@@ -155,4 +153,54 @@ function Journals({ c, parts }) {
         <td>{p.written ? when(p.written) : '—'}</td><td>{p.posted ? when(p.posted) : '—'}</td></tr> })}
     </tbody>{parts.length > 1 && <tfoot><tr><td colSpan={3}>Total</td><td className="num">{sent.toLocaleString()}</td><td className="num">{written ? inD365.toLocaleString() : '—'}</td><td colSpan={2} /></tr></tfoot>}</table></div>
   </div>)
+}
+
+/** The whole journal at a glance, over every line (user, 7 Dec 2026: in place of the loose "5 line(s) · 3 with variance"). */
+function SummaryTiles({ s }) {
+  const sign = (v) => `${v > 0 ? '+' : ''}${money(v)}`
+  const nfValue = s.notFoundValue || 0
+  const zero = (s.missingCount || 0) + (s.otherStockCount || 0)
+  return (<div className="jtiles">
+    <div><span>Counted lines</span><b>{s.lines.toLocaleString()}</b><small>{s.varianceLines.toLocaleString()} with variance{s.notRead ? ` · ${s.notRead.toLocaleString()} without on-hand` : ''}</small></div>
+    {zero > 0 && <div><span>Counted as 0</span><b>{zero.toLocaleString()}</b><small>on-hand {(s.notFoundOnHand || 0).toLocaleString()} goes to 0</small></div>}
+    <div><span>Counted value</span><b>{money(s.countedValue)}</b><small>on-hand {money(s.onHandValue)}</small></div>
+    <div><span>Variance of counted lines</span><b className={s.varianceValue < 0 ? 'diff' : s.varianceValue > 0 ? 'pos' : ''}>{sign(s.varianceValue)}</b></div>
+    {zero > 0 && <div><span>Variance with counted as 0</span><b className={s.varianceValue + nfValue < 0 ? 'diff' : 'pos'}>{sign(s.varianceValue + nfValue)}</b><small>counted as 0 {sign(nfValue)}</small></div>}
+  </div>)
+}
+
+/** Lines of 0 for stock nobody found, one page at a time with their on-hand (user, 7 Dec 2026). */
+function NotFoundCard({ company, countId, kind, count, title, note, stamp }) {
+  const [page, setPage] = useState(1)
+  const [size, setSize] = useState(null)
+  const [search, setSearch] = useState('')
+  const [query, setQuery] = useState('')
+  const q = useLoad(() => api.journalLines(company, countId, { page, size, nf: kind, q: query }), [company, countId, kind, page, size, query, stamp], { keep: true })
+  const known = (v) => v !== null && v !== undefined
+  const go = () => { setQuery(search.trim()); setPage(1) }
+  return (<div className="card"><header><h2>{title}</h2><span className="st grey">{count.toLocaleString()}</span></header>
+    <p className="note pad">{note}</p>
+    <div className="pad pager-top"><input className="search" type="search" placeholder="Search item, name or location" value={search}
+      onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') go() }} aria-label={`Search ${title}`} />
+      <button className="btn" onClick={go}>Search</button>
+      {query && <button className="btn" onClick={() => { setSearch(''); setQuery(''); setPage(1) }}>Clear</button>}</div>
+    <Loaded q={q}>{(pg) => {
+      const onHand = pg.rows.reduce((t, l) => t + (l.onHand || 0), 0)
+      return (<>
+        <div className="scroll"><table><thead><tr><th>Item</th><th>Name</th><th>Location</th><th className="num">On-hand</th><th className="num">Counted</th><th className="num">Variance</th><th className="num">Unit cost</th><th className="num">Variance value</th></tr></thead><tbody>
+          {pg.rows.map((l) => {
+            const has = known(l.unitCost)
+            const d = known(l.onHand) ? -l.onHand : null
+            return <tr key={keyOf(l)}><td><span className="iid">{l.itemId}</span></td><td>{l.name || <span className="note">not known</span>}</td><td>{l.wmsLocationId}</td>
+              <td className="num">{known(l.onHand) ? l.onHand : <span className="note">not read</span>}</td><td className="num">0</td>
+              <td className={`num ${d < 0 ? 'diff' : d > 0 ? 'pos' : ''}`}>{d === null ? '' : d > 0 ? `+${d}` : d}</td>
+              <td className="num">{has ? money(l.unitCost, true) : <span className="note">not known</span>}</td>
+              <td className={`num ${d < 0 ? 'diff' : d > 0 ? 'pos' : ''}`}>{has && d !== null ? `${d > 0 ? '+' : ''}${money(d * l.unitCost)}` : ''}</td></tr>
+          })}
+          {!pg.rows.length && <tr><td colSpan="8" className="empty">{query ? 'No line matches the search.' : 'No lines.'}</td></tr>}
+          {pg.rows.length > 0 && pg.pages > 1 && <tr className="total"><td colSpan="3"><b>This page</b></td><td className="num"><b>{onHand.toLocaleString()}</b></td><td colSpan="4" /></tr>}
+        </tbody></table></div>
+        <Pager page={pg.page} pages={pg.pages} total={pg.total} size={pg.size} onPage={setPage} onSize={(n) => { setSize(n); setPage(1) }} />
+      </>)
+    }}</Loaded></div>)
 }

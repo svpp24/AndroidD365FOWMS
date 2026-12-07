@@ -50,4 +50,23 @@ public class JournalLinesTests
         Assert.Equal(250, JournalLines.ClampSize(250, 100));
         Assert.Equal(100, JournalLines.ClampSize(null, 100));
     }
+    [Fact]
+    public void Not_found_lines_page_as_their_own_grid_with_on_hand_and_value()
+    {
+        // User, 7 Dec 2026: not found as a grid with item name and on-hand. "other": an item counted by batch, the rest of its stock.
+        List<JournalLineRow> rows =
+        [
+            R("A", "L1", 5, 5),
+            new("B", "", "", "", "", "", "", "L1", 0, 4, 3m, [], true, "Beans"),
+            new("C", "", "", "", "", "", "", "L1", 0, null, null, [], true, "Cocoa"),
+            new("A", "", "", "", "", "", "", "L1", 0, 2, 2m, [], true),
+        ];
+        var missing = JournalLines.Page(rows, 1, 25, 100, false, null, "missing");
+        Assert.Equal(["B", "C"], missing.Rows.Select(r => r.ItemId));
+        Assert.Equal(["B"], JournalLines.Page(rows, 1, 25, 100, false, "bean", "missing").Rows.Select(r => r.ItemId));
+        Assert.Equal(["A"], JournalLines.Page(rows, 1, 25, 100, false, null, "other").Rows.Select(r => r.ItemId));
+        Assert.Equal(6m, missing.Summary.NotFoundOnHand);
+        Assert.Equal(-16m, missing.Summary.NotFoundValue);                                           // -(4 x 3) - (2 x 2); C not known
+        Assert.Equal(["A"], JournalLines.Page(rows, 1, 25, 100, false, null).Rows.Select(r => r.ItemId));
+    }
 }
