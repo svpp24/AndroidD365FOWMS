@@ -50,8 +50,8 @@ fun rememberCameraScanSettings(): CameraScanSettings? {
 }
 
 /**
- * Settings › Camera › Use the camera (user, 7 Dec 2026, default off): on, the scanning screens show
- * their camera button and tapping a scan field asks Type it or Use camera; off, no camera, and a tap
+ * Settings › Camera › Use the camera (user, 7 Dec 2026, default off): on, tapping a scan field asks
+ * Type it or Use camera - the only way to the camera, no screen has a camera button; off, a tap
  * opens the keyboard. Setup and licence QR codes use the camera either way.
  */
 @Composable
