@@ -201,7 +201,7 @@ fun BinCountItemsScreen(onBack: () -> Unit, viewModel: BinCountItemsViewModel = 
                 FocusChip("By category", state.view == ItemsView.Category, { viewModel.setView(ItemsView.Category) }, Modifier.weight(1f))
                 FocusChip("By item", state.view == ItemsView.Item, { viewModel.setView(ItemsView.Item) }, Modifier.weight(1f))
             }
-            FocusSearchField(state.query, viewModel::setQuery, "Search item, name or barcode")
+            FocusSearchField(state.query, viewModel::setQuery, "Search item, name or barcode", camera = com.d365fo.mobileops.data.sync.CameraField.ITEM)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ItemsFilter.entries.forEach { f -> FocusChip(f.label, state.filter == f, { viewModel.setFilter(f) }) }
             }

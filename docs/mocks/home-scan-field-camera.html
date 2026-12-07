@@ -1,0 +1,89 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Home: tap the scan field (mock)</title><style>
+:root{--page:#f4f4f4;--surface:#fff;--ink:#161616;--muted:#525252;--caption:#6f6f6f;--line:#e0e0e0;--navy:#00203e;--navydim:#edf5ff;--teal:#00a5a4;--orange:#ea6a12;--ok:#24a148;--greenbg:#a7f0ba;--greentext:#0e6027;--yellow:#f1c21b}
+*{box-sizing:border-box}
+body{margin:0;font-family:"IBM Plex Sans","Segoe UI",sans-serif;background:#c6c6c6;color:var(--ink);padding:24px}
+h1{font-weight:300;font-size:28px;margin:0 0 4px;text-align:center}
+.lead{text-align:center;color:var(--muted);margin:0 0 24px}
+.row{display:flex;flex-wrap:wrap;gap:28px;justify-content:center;align-items:flex-start}
+.col{width:360px}
+.cap{font-weight:600;margin:0 0 4px}.capn{font-size:13px;color:var(--muted);margin:0 0 10px;min-height:54px;line-height:1.4}
+.ph{width:360px;height:740px;background:var(--page);border:10px solid #161616;border-radius:32px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.bar{background:var(--navy);color:#fff;height:56px;display:flex;align-items:center;gap:12px;padding:0 14px;flex:none}.bar b{flex:1;font-weight:600;font-size:18px}
+.bar .i{width:24px;text-align:center;font-size:18px}
+/* settings */
+.sc{padding:16px 16px 6px;font-size:13px;letter-spacing:1.4px;color:var(--caption)}
+.r{background:var(--surface);display:flex;gap:12px;align-items:center;padding:12px 16px;min-height:64px;border-bottom:1px solid var(--line)}
+.r .m{flex:1;min-width:0}.r .t{font-size:17px;font-weight:600}.r .s{font-size:13px;color:var(--muted);line-height:1.4;margin-top:2px}
+.sw{width:48px;height:24px;border-radius:12px;background:#8d8d8d;position:relative;flex:none}.sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff}
+.sw.on{background:var(--ok)}.sw.on::after{left:27px}
+.seg{display:flex;border:1px solid #8d8d8d;margin-top:10px}.seg span{flex:1;text-align:center;padding:8px 4px;font-size:13px;border-right:1px solid #8d8d8d}.seg span:last-child{border-right:0}.seg .on{background:var(--navy);color:#fff}
+.r.sub{padding-left:16px;display:block}
+/* camera */
+.cam{flex:1;position:relative;background:linear-gradient(160deg,#3a3a3a,#1c1c1c 60%,#2a2a2a);overflow:hidden}
+.task{position:absolute;top:16px;left:16px;right:16px;background:#fff;border-left:4px solid var(--teal);padding:12px 14px;display:flex;gap:10px;align-items:center;font-weight:600;font-size:16px}
+.task.done{border-left-color:var(--ok)}
+.task i{font-style:normal;color:var(--orange);font-size:18px}
+.label{position:absolute;left:40px;right:40px;top:200px;height:230px;background:#f2f2f2;border-radius:4px;padding:16px;font-size:11px;color:#6f6f6f}
+.label .bc{height:46px;margin:6px 0 2px;background:repeating-linear-gradient(90deg,#161616 0 2px,transparent 2px 4px,#161616 4px 5px,transparent 5px 8px,#161616 8px 11px,transparent 11px 12px)}
+.label .bc.s{height:32px;width:60%}
+.label .n{font-family:Consolas,monospace;font-size:11px;color:#161616}
+.reticle{position:absolute;left:36px;right:36px;top:210px;height:90px;border:2px solid rgba(255,255,255,.85);border-radius:6px}
+.hit{position:absolute;border:3px solid var(--yellow);border-radius:4px}
+.chip{position:absolute;background:#161616;color:var(--yellow);font-family:Consolas,monospace;font-size:13px;padding:3px 8px;white-space:nowrap}
+.hit.pick{border-color:#fff;border-style:dashed}
+.dock{flex:none;background:var(--surface);padding:14px 16px 18px;border-top:1px solid var(--line)}
+.found{font-size:12px;letter-spacing:1.2px;color:var(--caption)}
+.val{font-family:Consolas,monospace;font-size:20px;font-weight:600;margin:4px 0 2px;word-break:break-all}
+.fmt{font-size:13px;color:var(--muted)}
+.btns{display:flex;gap:12px;margin-top:14px}
+.b{flex:1;height:52px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:16px;font-weight:600;border:1px solid #8d8d8d;background:#fff}
+.b.p{background:var(--orange);border-color:var(--orange);color:#fff}
+.cancel{position:absolute;left:16px;right:16px;bottom:24px;height:52px;background:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:16px}
+.flash{position:absolute;left:16px;right:16px;bottom:96px;background:var(--greenbg);color:var(--greentext);padding:10px 12px;font-size:14px;font-weight:600}
+/* flow screen */
+.body{flex:1;padding:16px}
+.fld{background:#fff;border:1px solid var(--line);padding:12px 14px;margin-bottom:12px}
+.fld small{display:block;font-size:12px;letter-spacing:1.2px;color:var(--caption)}
+.fld b{display:block;font-family:Consolas,monospace;font-size:19px;margin-top:4px;word-break:break-all}
+.fld.next{border:2px solid var(--teal)}
+.fld.next b{color:#8d8d8d;font-family:inherit;font-weight:400;font-size:16px}
+.note{font-size:12px;color:var(--muted)}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:12px;background:var(--greenbg);color:var(--greentext);margin-left:6px}
+.pill{position:absolute;bottom:18px;left:16px;right:16px;height:52px;border-radius:26px;background:var(--navy);color:#fff;display:flex;align-items:center;justify-content:center;gap:10px;font-weight:600}
+.legend{max-width:1180px;margin:28px auto 0;background:#fff;padding:16px 20px;font-size:14px;line-height:1.55}
+.legend b{font-weight:600}
+
+.top{background:var(--navy);color:#fff;padding:10px 14px;display:flex;align-items:center;gap:12px;flex:none}.top b{flex:1;font-size:18px}
+.task2{margin:12px 16px;background:#dcf7e3;border-left:4px solid var(--ok);padding:12px 14px;font-weight:600;font-size:18px;display:flex;gap:10px;align-items:center}
+.card{margin:0 16px;background:#fff;border:1px solid var(--line);padding:14px;text-align:center}
+.card small{letter-spacing:1.4px;color:var(--caption);font-size:12px}.card .it{font-family:Consolas,monospace;font-size:24px;font-weight:600;margin:6px 0 2px}.card .q{font-size:26px;font-weight:600;color:var(--navy)}
+.inp{margin:auto 16px 12px;background:#e8f8f8;border-bottom:2px solid var(--teal);height:60px;display:flex;align-items:center;gap:12px;padding:0 14px;color:var(--muted);font-size:17px}
+.inp.tap{outline:3px solid var(--orange);outline-offset:2px}
+.inp.typing{background:#fff;color:var(--ink)}
+.inp .ic{font-size:20px;color:var(--ink)}
+.acts2{display:flex;gap:12px;margin:0 16px 16px}.acts2 div{flex:1;height:56px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:17px;border:1px solid var(--navy);color:var(--navy);background:#fff}.acts2 .o{background:var(--orange);border-color:var(--orange);color:#fff}
+.dim{position:absolute;inset:0;background:rgba(22,22,22,.55)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;padding:18px 16px 20px}
+.sheet h3{margin:0 0 4px;font-size:19px}.sheet p{margin:0 0 14px;color:var(--muted);font-size:14px;line-height:1.4}
+.opt{display:flex;align-items:center;gap:14px;border:1px solid var(--line);padding:14px;margin-bottom:10px;font-size:17px;font-weight:600}
+.opt .ico{width:40px;height:40px;display:flex;align-items:center;justify-content:center;background:var(--navydim);color:var(--navy);font-size:20px;flex:none}
+.opt small{display:block;font-weight:400;color:var(--muted);font-size:13px;margin-top:2px}
+.opt.o{border:2px solid var(--orange)}
+.sheet .cx{height:52px;display:flex;align-items:center;justify-content:center;font-weight:600;border:1px solid #8d8d8d;margin-top:6px}
+.kb{flex:none;background:#d1d1d1;height:230px;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:8px}
+.kb span{background:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;border-radius:4px}
+</style><style>
+.hhead{background:var(--navy);color:#fff;padding:14px 16px 18px;flex:none}
+.hhead .who{display:flex;align-items:center;gap:10px}.hhead .av{width:36px;height:36px;border-radius:50%;background:var(--teal);display:flex;align-items:center;justify-content:center;font-weight:600}
+.hhead .who b{flex:1;font-size:17px}.hhead small{display:block;font-size:12px;opacity:.8;margin-top:2px}
+.hpill{margin-top:14px;height:52px;border-radius:26px;background:#fff;color:var(--muted);display:flex;align-items:center;gap:12px;padding:0 16px;font-size:16px}
+.hpill .ic{color:var(--navy);font-size:20px}
+.hpill.tap{outline:3px solid var(--orange);outline-offset:3px}
+.hpill.typing{border:3px solid var(--orange);color:var(--ink)}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:16px}
+.tile{background:#fff;border:1px solid var(--line);height:92px;padding:12px;display:flex;flex-direction:column;justify-content:space-between;font-weight:600;font-size:15px}
+.tile span{font-size:22px;color:var(--navy)}
+.nocam{position:absolute;top:8px;right:14px;font-size:11px;color:#fff;opacity:.75}
+</style></head><body>
+<h1>Home: tap the scan field</h1><p class="lead">Mock, 7 Dec 2026, app 2.5.1. Camera on: the field asks Type it or Use camera. Camera off (default): the keyboard opens. Camera buttons are removed from every screen.</p>
+<div class="row"><div class="col"><p class="cap">1 · Camera on: tap the scan field</p><p class="capn">Home, Settings &rsaquo; Camera &rsaquo; Use the camera on. No camera button anywhere on the screen: the scan field is the way in.</p><div class="ph"><div class="hhead"><div class="who"><div class="av">T0</div><b>Test user 01<small>CHFT</small></b><span class="i">&#9881;</span></div><div class="hpill tap"><span class="ic">&#9776;</span><span style="flex:1">Scan or type</span><span class="ic" style="color:var(--orange)">&#9000;</span></div></div><div class="tiles"><div class="tile"><span>&#9783;</span>PO receiving</div><div class="tile"><span>&#8644;</span>Transfers</div><div class="tile"><span>&#9638;</span>Counting</div><div class="tile"><span>&#9636;</span>On-hand</div><div class="tile"><span>&#163;</span>Price check</div><div class="tile"><span>&#9776;</span>Orders</div></div></div></div><div class="col"><p class="cap">2 · Type it or Use camera</p><p class="capn">The same popup as every other scan field. Type it opens the keyboard in the field; Cancel closes it. A laser scan while it is open is used as usual.</p><div class="ph"><div class="hhead"><div class="who"><div class="av">T0</div><b>Test user 01<small>CHFT</small></b><span class="i">&#9881;</span></div><div class="hpill "><span class="ic">&#9776;</span><span style="flex:1">Scan or type</span><span class="ic" style="color:var(--orange)">&#9000;</span></div></div><div class="tiles"><div class="tile"><span>&#9783;</span>PO receiving</div><div class="tile"><span>&#8644;</span>Transfers</div><div class="tile"><span>&#9638;</span>Counting</div><div class="tile"><span>&#9636;</span>On-hand</div><div class="tile"><span>&#163;</span>Price check</div><div class="tile"><span>&#9776;</span>Orders</div></div><div class="dim"></div><div class="sheet"><h3>Scan or type</h3><p>Scan with the handheld's scanner, or choose how to enter it.</p><div class="opt"><div class="ico">&#9000;</div><div>Type it<small>Keyboard</small></div></div><div class="opt o"><div class="ico">&#128247;</div><div>Use camera<small>Point the camera at the barcode</small></div></div><div class="cx">Cancel</div></div></div></div><div class="col"><p class="cap">3 · Camera reads the barcode</p><p class="capn">EAN only (UPC part-reads dropped). The read goes down the same path as a laser scan: Home handles it exactly as it does today.</p><div class="ph"><div class="cam"><div class="task"><i>&#9679;</i>Scan or type</div><div class="label"><div>CHOPPIES · COUNT TEST LIST A</div><div class="bc"></div><div class="n">2000000010014</div></div><div class="reticle"></div><div class="hit" style="left:52px;top:226px;width:256px;height:52px"></div><div class="chip" style="left:52px;top:284px">2000000010014 · EAN-13</div><div class="cancel">Cancel</div></div></div></div><div class="col"><p class="cap">4 · Camera off (the default)</p><p class="capn">Tapping the field opens the keyboard straight away, as today. No popup, no camera.</p><div class="ph"><div class="hhead"><div class="who"><div class="av">T0</div><b>Test user 01<small>CHFT</small></b><span class="i">&#9881;</span></div><div class="hpill typing"><span class="ic">&#9776;</span><span style="flex:1">2000000010014</span><span class="ic" style="color:var(--orange)">&#9000;</span></div></div><div class="tiles"><div class="tile"><span>&#9783;</span>PO receiving</div><div class="tile"><span>&#8644;</span>Transfers</div><div class="tile"><span>&#9638;</span>Counting</div><div class="tile"><span>&#9636;</span>On-hand</div><div class="tile"><span>&#163;</span>Price check</div><div class="tile"><span>&#9776;</span>Orders</div></div><div style="position:absolute;left:0;right:0;bottom:0"><div class="kb"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>&#9003;</span><span>0</span><span>&#8629;</span></div></div></div></div></div></body></html>

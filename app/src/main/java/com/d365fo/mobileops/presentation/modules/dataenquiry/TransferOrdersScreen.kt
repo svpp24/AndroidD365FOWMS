@@ -171,6 +171,7 @@ fun TransferOrdersScreen(
                     value = state.query,
                     onValueChange = viewModel::setQuery,
                     placeholder = "Transfer number or store",
+                    camera = com.d365fo.mobileops.data.sync.CameraField.OTHER,
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TransferDirectionFilter.entries.forEach { filter ->

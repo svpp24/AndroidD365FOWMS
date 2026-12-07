@@ -81,7 +81,6 @@ fun OnHandInquiryScreen(
     viewModel: OnHandInquiryViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var showCamera by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
 
     if (state.pickerOpen) {
@@ -91,16 +90,6 @@ fun OnHandInquiryScreen(
             selected = state.pickedWarehouseId,
             onPick = viewModel::pickWarehouse,
             onDismiss = viewModel::dismissWarehousePicker,
-        )
-    }
-    if (showCamera) {
-        CameraScannerSheet(
-            onDecoded = {
-                viewModel.onCameraDecoded(it)
-                showCamera = false
-            },
-            onDismiss = { showCamera = false },
-            field = com.d365fo.mobileops.data.sync.CameraField.ITEM,
         )
     }
 
@@ -116,12 +105,6 @@ fun OnHandInquiryScreen(
                     Icon(Icons.Default.MoreVert, contentDescription = "More", tint = com.d365fo.mobileops.presentation.common.theme.FocusColors.onBar)
                 }
                 androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    androidx.compose.material3.DropdownMenuItem(
-                        text = { Text("Camera scan") },
-                        leadingIcon = { Icon(Icons.Default.PhotoCamera, contentDescription = null) },
-                        onClick = { menuOpen = false; showCamera = true },
-                        modifier = Modifier.heightIn(min = 56.dp),
-                    )
                     if (state.homeWarehouseId != null) {
                         androidx.compose.material3.DropdownMenuItem(
                             text = {

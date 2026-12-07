@@ -57,7 +57,6 @@ fun PoConfirmScreen(onBack: () -> Unit, viewModel: PoConfirmViewModel = hiltView
     val state by viewModel.state.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
     val confirmations by viewModel.confirmations.collectAsStateWithLifecycle()
-    var showCamera by remember { mutableStateOf(false) }
     val detail = state.detail
 
     BackHandler(enabled = detail != null) { viewModel.closeDetail() }
@@ -69,9 +68,6 @@ fun PoConfirmScreen(onBack: () -> Unit, viewModel: PoConfirmViewModel = hiltView
         scanPill = if (detail != null) null else { { com.d365fo.mobileops.presentation.common.focus.ScanPillField(label = "Scan the PO number to confirm", enabled = !state.opening) } },
         topBarTrailing = {
             if (detail == null) {
-                IconButton(onClick = { showCamera = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Icon(Icons.Default.PhotoCamera, contentDescription = "Camera scan", tint = com.d365fo.mobileops.presentation.common.theme.FocusColors.onBar)
-                }
                 if (online) {
                     IconButton(onClick = viewModel::refresh, modifier = Modifier.heightIn(min = 48.dp)) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = com.d365fo.mobileops.presentation.common.theme.FocusColors.onBar)
@@ -168,9 +164,6 @@ fun PoConfirmScreen(onBack: () -> Unit, viewModel: PoConfirmViewModel = hiltView
                 )
             },
         )
-    }
-    if (showCamera) {
-        CameraScannerSheet(onDecoded = { viewModel.onCameraDecoded(it); showCamera = false }, onDismiss = { showCamera = false }, field = com.d365fo.mobileops.data.sync.CameraField.OTHER)
     }
 }
 

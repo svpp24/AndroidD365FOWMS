@@ -187,7 +187,6 @@ fun PriceCheckScreen(
     viewModel: PriceCheckViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var showCamera by remember { mutableStateOf(false) }
     val item = state.item
     val quote = state.quote
     FocusScreen(
@@ -205,9 +204,6 @@ fun PriceCheckScreen(
         },
         scanPill = { ScanPillField(label = "Scan an item to see its price", enabled = !state.busy) },
         topBarTrailing = {
-            IconButton(onClick = { showCamera = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Icon(Icons.Default.PhotoCamera, contentDescription = "Camera scan", tint = FocusColors.onBar)
-            }
         },
     ) {
         if (state.busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp))
@@ -265,16 +261,6 @@ fun PriceCheckScreen(
         }
     }
 
-    if (showCamera) {
-        CameraScannerSheet(
-            onDecoded = {
-                viewModel.onCameraDecoded(it)
-                showCamera = false
-            },
-            onDismiss = { showCamera = false },
-            field = com.d365fo.mobileops.data.sync.CameraField.ITEM,
-        )
-    }
 }
 
 private fun plainNumber(value: Double): String = BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()

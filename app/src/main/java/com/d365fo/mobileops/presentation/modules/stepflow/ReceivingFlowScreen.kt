@@ -124,7 +124,6 @@ fun ReceivingFlowScreen(
     viewModel: ReceivingFlowViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var showCamera by remember { mutableStateOf(false) }
     var showItemSearch by remember { mutableStateOf(false) }
 
     // Guarded everywhere it can be triggered - not just BackHandler below, but the top bar's own
@@ -256,17 +255,11 @@ fun ReceivingFlowScreen(
     // Camera, search and Start over: the flow's extra tools, in one menu on the top bar.
     val toolsMenu: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = if (inPost || state.showingCaptured) null else { {
         Box {
-            IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
+            // Nothing in the menu (nothing to search or start over): no ⋮.
+            if ((state.step == ReceivingStep.ITEM && state.linesInline && state.openLines.isNotEmpty()) || state.capture.purchId != null) IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Default.MoreVert, contentDescription = "More", tint = com.d365fo.mobileops.presentation.common.theme.FocusColors.onBar)
             }
             androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                androidx.compose.material3.DropdownMenuItem(
-                    text = { Text("Camera scan") },
-                    leadingIcon = { Icon(Icons.Default.PhotoCamera, contentDescription = null) },
-                    enabled = !state.busy,
-                    onClick = { menuOpen = false; showCamera = true },
-                    modifier = Modifier.heightIn(min = 56.dp),
-                )
                 if (state.step == ReceivingStep.ITEM && state.linesInline && state.openLines.isNotEmpty()) {
                     androidx.compose.material3.DropdownMenuItem(
                         text = { Text("Search PO items") },
@@ -362,16 +355,6 @@ fun ReceivingFlowScreen(
                 }
             else -> ReceivingCenter(state, onQuantityTap = { showQuantity = true })
         }
-    }
-    if (showCamera) {
-        CameraScannerSheet(
-            onDecoded = {
-                viewModel.onCameraDecoded(it)
-                showCamera = false
-            },
-            onDismiss = { showCamera = false },
-            field = if (state.step == com.d365fo.mobileops.domain.model.ReceivingStep.ITEM) com.d365fo.mobileops.data.sync.CameraField.ITEM else com.d365fo.mobileops.data.sync.CameraField.OTHER,
-        )
     }
 
     if (showItemSearch) {

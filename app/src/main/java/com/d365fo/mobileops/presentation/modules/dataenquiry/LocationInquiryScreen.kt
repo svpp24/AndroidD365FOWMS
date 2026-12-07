@@ -67,7 +67,6 @@ fun LocationInquiryScreen(
     viewModel: LocationInquiryViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var showCamera by remember { mutableStateOf(false) }
     val facts = state.result
 
     // Focus design: the location's available stock by category (user, 13 Nov: not whether it is
@@ -86,9 +85,6 @@ fun LocationInquiryScreen(
         },
         scanPill = { com.d365fo.mobileops.presentation.common.focus.ScanPillField(label = "Scan a location", enabled = !state.busy) },
         topBarTrailing = {
-            IconButton(onClick = { showCamera = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Icon(Icons.Default.PhotoCamera, contentDescription = "Camera scan", tint = com.d365fo.mobileops.presentation.common.theme.FocusColors.onBar)
-            }
         },
     ) {
         if (state.busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp))
@@ -115,16 +111,6 @@ fun LocationInquiryScreen(
         }
     }
 
-    if (showCamera) {
-        CameraScannerSheet(
-            onDecoded = {
-                viewModel.onCameraDecoded(it)
-                showCamera = false
-            },
-            onDismiss = { showCamera = false },
-            field = com.d365fo.mobileops.data.sync.CameraField.OTHER,
-        )
-    }
 }
 
 /**

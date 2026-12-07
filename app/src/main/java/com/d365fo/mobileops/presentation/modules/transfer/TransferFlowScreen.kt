@@ -117,7 +117,6 @@ fun TransferFlowScreen(
     viewModel: TransferFlowViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var showCamera by remember { mutableStateOf(false) }
     var showItemSearch by remember { mutableStateOf(false) }
 
     LaunchedEffect(mode) { viewModel.setMode(mode) }
@@ -235,17 +234,11 @@ fun TransferFlowScreen(
     val done = if (left != null) (total - left).coerceAtLeast(0) else 0
     val toolsMenu: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
         Box {
-            IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
+            // Nothing in the menu (nothing to search or start over): no ⋮.
+            if ((state.step == TransferStep.ITEM && state.openLines.isNotEmpty()) || state.capture.transferId != null) IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Default.MoreVert, contentDescription = "More", tint = com.d365fo.mobileops.presentation.common.theme.FocusColors.onBar)
             }
             androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                androidx.compose.material3.DropdownMenuItem(
-                    text = { Text("Camera scan") },
-                    leadingIcon = { Icon(Icons.Default.PhotoCamera, contentDescription = null) },
-                    enabled = !state.busy,
-                    onClick = { menuOpen = false; showCamera = true },
-                    modifier = Modifier.heightIn(min = 56.dp),
-                )
                 if (state.step == TransferStep.ITEM && state.openLines.isNotEmpty()) {
                     androidx.compose.material3.DropdownMenuItem(
                         text = { Text("Search items") },
@@ -365,16 +358,6 @@ fun TransferFlowScreen(
                 }
             else -> TransferCenter(state, mode, onQuantityTap = { showQuantity = true })
         }
-    }
-    if (showCamera) {
-        CameraScannerSheet(
-            onDecoded = {
-                viewModel.onCameraDecoded(it)
-                showCamera = false
-            },
-            onDismiss = { showCamera = false },
-            field = if (state.step == com.d365fo.mobileops.domain.model.TransferStep.ITEM) com.d365fo.mobileops.data.sync.CameraField.ITEM else com.d365fo.mobileops.data.sync.CameraField.OTHER,
-        )
     }
 
     if (showItemSearch) {

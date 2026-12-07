@@ -1241,13 +1241,14 @@ private fun rememberCameraScan(): com.d365fo.mobileops.data.sync.CameraScanSetti
 }
 
 private fun cameraSummary(s: com.d365fo.mobileops.data.sync.CameraScanDto): String = when {
-    !s.confirm -> "Scans are taken at once"
-    s.askOn == com.d365fo.mobileops.data.sync.CameraScanDto.ASK_EVERY -> "Confirm every scan"
-    else -> "Confirm documents and plates"
+    !s.use -> "Camera off"
+    !s.confirm -> "Camera on, scans taken at once"
+    s.askOn == com.d365fo.mobileops.data.sync.CameraScanDto.ASK_EVERY -> "Camera on, confirm every scan"
+    else -> "Camera on, confirm documents and plates"
 }
 
 /**
- * Settings › Camera scanning: Confirm camera scans, and on which fields. Only the camera is asked -
+ * Settings › Camera scanning: Use the camera (default off), Confirm camera scans, and on which fields. Only the camera is asked -
  * a laser or keyboard-wedge scan is always taken at once.
  */
 @Composable
@@ -1256,12 +1257,18 @@ private fun CameraScanSection() {
     val s by settings.current.collectAsStateWithLifecycle()
     Caption("Camera")
     ToggleRow(
+        title = "Use the camera",
+        detail = "On: tapping a scan field asks Type it or Use camera. Off: tapping a field opens the keyboard. Setup QR codes use the camera either way.",
+        checked = s.use,
+        onToggle = { settings.setUse(!s.use) },
+    )
+    if (s.use) ToggleRow(
         title = "Confirm camera scans",
         detail = "Show what the camera read and wait for Use. Helps when a label carries more than one barcode. Off: the first barcode read is taken at once.",
         checked = s.confirm,
         onToggle = { settings.set(!s.confirm) },
     )
-    if (s.confirm) {
+    if (s.use && s.confirm) {
         Caption("Ask on")
         listOf(
             com.d365fo.mobileops.data.sync.CameraScanDto.ASK_DOCUMENTS to ("Documents and plates" to "Orders, work IDs, license plates, locations and batches. Item barcodes are still taken at once."),

@@ -17,6 +17,8 @@ data class CameraScanDto(
     @SerialName("Confirm") val confirm: Boolean = false,
     /** "Every" field, or "Documents": item barcodes are still taken at once. */
     @SerialName("AskOn") val askOn: String = ASK_DOCUMENTS,
+    /** Use the camera (user, 7 Dec 2026, default off): camera buttons and the Type it / Use camera popup. */
+    @SerialName("Use") val use: Boolean = false,
 ) {
     companion object {
         const val ASK_EVERY = "Every"
@@ -44,9 +46,15 @@ class CameraScanSettings @Inject constructor(
     val current: StateFlow<CameraScanDto> = _current.asStateFlow()
 
     fun set(confirm: Boolean, askOn: String = _current.value.askOn) {
-        val next = CameraScanDto(confirm, if (askOn == CameraScanDto.ASK_EVERY) CameraScanDto.ASK_EVERY else CameraScanDto.ASK_DOCUMENTS)
+        save(_current.value.copy(confirm = confirm, askOn = if (askOn == CameraScanDto.ASK_EVERY) CameraScanDto.ASK_EVERY else CameraScanDto.ASK_DOCUMENTS))
+    }
+
+    /** Settings › Camera › Use the camera. Setup and licence QR codes use the camera either way. */
+    fun setUse(use: Boolean) = save(_current.value.copy(use = use))
+
+    private fun save(next: CameraScanDto) {
         if (next == _current.value) return
-        Timber.i("camera scans: confirm %s, ask on %s", next.confirm, next.askOn)
+        Timber.i("camera scans: use %s, confirm %s, ask on %s", next.use, next.confirm, next.askOn)
         _current.value = next
         secureStore.putString(KEY, json.encodeToString(CameraScanDto.serializer(), next))
     }

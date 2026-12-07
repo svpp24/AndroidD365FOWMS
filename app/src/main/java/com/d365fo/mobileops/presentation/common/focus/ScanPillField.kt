@@ -47,7 +47,12 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.d365fo.mobileops.presentation.common.components.BarcodeGlyph
+import com.d365fo.mobileops.data.sync.CameraField
+import com.d365fo.mobileops.presentation.common.scan.CameraScannerSheet
 import com.d365fo.mobileops.presentation.common.scan.HidScannerBridge
+import com.d365fo.mobileops.presentation.common.scan.TypeOrCameraSheet
+import com.d365fo.mobileops.presentation.common.scan.cameraFieldFor
+import com.d365fo.mobileops.presentation.common.scan.rememberUseCamera
 import com.d365fo.mobileops.presentation.common.theme.FocusColors
 import com.d365fo.mobileops.presentation.common.theme.FocusType
 
@@ -68,6 +73,9 @@ val LocalScanBridge = staticCompositionLocalOf { HidScannerBridge() }
  *
  * [onSubmit] defaults to the bridge; a screen that takes typed text for something other than a
  * scan (a vendor search) passes its own.
+ *
+ * With Settings › Camera › Use the camera on, a tap asks Type it or Use camera first; a camera read
+ * goes to [onSubmit], or down the bridge's camera path. Off, a tap opens the keyboard as before.
  */
 @Composable
 fun ScanPillField(
@@ -77,10 +85,26 @@ fun ScanPillField(
     enabled: Boolean = true,
     keyboardType: KeyboardType = KeyboardType.Ascii,
     onSubmit: ((String) -> Unit)? = null,
+    cameraField: CameraField? = null,
 ) {
     val bridge = LocalScanBridge.current
     val submit = onSubmit ?: bridge::submitTypedScan
     var typing by rememberSaveable { mutableStateOf(false) }
+    val useCamera = rememberUseCamera()
+    var choosing by remember { mutableStateOf(false) }
+    var camera by remember { mutableStateOf(false) }
+    if (choosing) TypeOrCameraSheet(
+        title = label,
+        onType = { choosing = false; typing = true },
+        onCamera = { choosing = false; camera = true },
+        onDismiss = { choosing = false },
+    )
+    if (camera) CameraScannerSheet(
+        onDecoded = { value -> camera = false; (onSubmit ?: bridge::submitCameraScan)(value) },
+        onDismiss = { camera = false },
+        task = label,
+        field = cameraField ?: cameraFieldFor(label),
+    )
     // Set when the typing field closes. With a hardware keyboard or wedge the screen is in key
     // mode, where Compose gives focus to the first control once the field is gone - Back, or the
     // Home header, showed a grey focus ring, and a stray Enter there would have pressed it. Focus
@@ -90,7 +114,7 @@ fun ScanPillField(
     if (!typing) {
         val park = remember { FocusRequester() }
         ScanPill(
-            onTap = { typing = true },
+            onTap = { if (useCamera) choosing = true else typing = true },
             modifier = if (parkFocus) modifier.focusRequester(park).focusable() else modifier,
             label = label,
             onPanel = onPanel,

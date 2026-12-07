@@ -57,7 +57,6 @@ fun ReturnCreateScreen(onBack: () -> Unit, viewModel: ReturnCreateViewModel = hi
     val state by viewModel.state.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
     val orders by viewModel.orders.collectAsStateWithLifecycle()
-    var showCamera by remember { mutableStateOf(false) }
     var showLines by rememberSaveable { mutableStateOf(false) }
     var showReason by rememberSaveable { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
@@ -67,9 +66,6 @@ fun ReturnCreateScreen(onBack: () -> Unit, viewModel: ReturnCreateViewModel = hi
     ReturnDialogs(state, viewModel)
     if (confirmDiscard) {
         DiscardDialog(what = "return", lines = draft.lines.size, onKeep = { confirmDiscard = false }, onDiscard = { confirmDiscard = false; viewModel.discard() })
-    }
-    if (showCamera) {
-        CameraScannerSheet(onDecoded = { viewModel.onCameraDecoded(it); showCamera = false }, onDismiss = { showCamera = false }, field = com.d365fo.mobileops.data.sync.CameraField.ITEM)
     }
 
     if (showLines && draft.vendorAccount.isNotBlank() && draft.lines.isNotEmpty()) {
@@ -192,7 +188,6 @@ fun ReturnCreateScreen(onBack: () -> Unit, viewModel: ReturnCreateViewModel = hi
         topBarTrailing = {
             OrderToolsMenu(
                 listOfNotNull(
-                    OrderMenuItem("Camera scan", Icons.Default.PhotoCamera, { showCamera = true }, enabled = !state.busy),
                     OrderMenuItem("Change reason", Icons.Default.EditNote, { showReason = true }).takeIf { hasReasons && !choosingReason },
                     OrderMenuItem(if (draft.rmaNumber.isBlank()) "Add vendor RMA" else "Change RMA", Icons.Default.Description, { viewModel.editRma(true) }),
                     OrderMenuItem("Change vendor", Icons.Default.Store, viewModel::changeVendor).takeIf { draft.lines.isEmpty() },

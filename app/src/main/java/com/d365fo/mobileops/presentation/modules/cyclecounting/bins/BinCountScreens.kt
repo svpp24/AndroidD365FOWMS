@@ -395,14 +395,6 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
         onPauseOrDispose { viewModel.setInFront(false) }
     }
     LaunchedEffect(state.open) { state.open?.let { viewModel.opened(); onBin(state.countId, it, state.location) } }
-    var showCamera by remember { mutableStateOf(false) }
-    if (showCamera) {
-        com.d365fo.mobileops.presentation.common.scan.CameraScannerSheet(
-            onDecoded = { viewModel.onCameraDecoded(it); showCamera = false },
-            onDismiss = { showCamera = false },
-            field = com.d365fo.mobileops.data.sync.CameraField.OTHER,
-        )
-    }
     val detail = state.detail
     val total = detail?.bins?.size ?: 0
     val inLocation = state.location.isNotBlank() && !state.needsLocation
@@ -426,9 +418,6 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
             else -> { { ScanPillField(label = "Scan a bin") } }
         },
         topBarTrailing = {
-            IconButton(onClick = { showCamera = true }, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Default.PhotoCamera, contentDescription = "Camera scan", tint = FocusColors.onBar)
-            }
             IconButton(onClick = viewModel::refresh, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = FocusColors.onBar)
             }
@@ -786,16 +775,8 @@ class BinCountBinViewModel @Inject constructor(
 fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {}, viewModel: BinCountBinViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.finished) { if (state.finished) onBack() }
-    var showCamera by remember { mutableStateOf(false) }
     var showLines by rememberSaveable { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
-    if (showCamera) {
-        com.d365fo.mobileops.presentation.common.scan.CameraScannerSheet(
-            onDecoded = { viewModel.onCameraDecoded(it); showCamera = false },
-            onDismiss = { showCamera = false },
-            field = com.d365fo.mobileops.data.sync.CameraField.ITEM,
-        )
-    }
     val pending = state.pending
     if (pending != null && pending.needsVariant) {
         VariantPickerDialog(item = pending.item, onPick = viewModel::pickVariant, onDismiss = viewModel::cancelPending)
@@ -863,13 +844,6 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
                     Icon(Icons.Default.MoreVert, contentDescription = "More", tint = FocusColors.onBar)
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Camera scan") },
-                        leadingIcon = { Icon(Icons.Default.PhotoCamera, contentDescription = null) },
-                        enabled = !state.busy,
-                        onClick = { menuOpen = false; showCamera = true },
-                        modifier = Modifier.heightIn(min = 56.dp),
-                    )
                     if (state.cycle) DropdownMenuItem(
                         text = { Text("Items in count") },
                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = null) },

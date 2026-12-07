@@ -423,15 +423,39 @@ private fun SquareTextButtonCompat(label: String, onClick: () -> Unit) {
  * focus change, so a field a dialog focuses on opening would cover the list under it.
  */
 @Composable
-fun TapToTypeField(value: String, onValueChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
+fun TapToTypeField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    camera: com.d365fo.mobileops.data.sync.CameraField? = null,
+) {
     var typing by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
     val interaction = remember { MutableInteractionSource() }
-    LaunchedEffect(interaction) {
+    // Settings › Camera › Use the camera on, for a barcode or number search: ask Type it or Use camera.
+    val asks = camera != null && com.d365fo.mobileops.presentation.common.scan.rememberUseCamera()
+    var choosing by remember { mutableStateOf(false) }
+    var scanning by remember { mutableStateOf(false) }
+    if (choosing) com.d365fo.mobileops.presentation.common.scan.TypeOrCameraSheet(
+        title = placeholder,
+        onType = { choosing = false; typing = true; keyboard?.show() },
+        onCamera = { choosing = false; scanning = true },
+        onDismiss = { choosing = false },
+    )
+    if (scanning && camera != null) com.d365fo.mobileops.presentation.common.scan.CameraScannerSheet(
+        onDecoded = { scanning = false; onValueChange(it) },
+        onDismiss = { scanning = false },
+        task = placeholder,
+        field = camera,
+    )
+    LaunchedEffect(interaction, asks) {
         interaction.interactions.collect {
             if (it is PressInteraction.Release && !typing) {
-                typing = true
-                keyboard?.show()
+                if (asks) choosing = true else {
+                    typing = true
+                    keyboard?.show()
+                }
             }
         }
     }
@@ -546,7 +570,7 @@ internal fun VendorItemsScreen(
                 com.d365fo.mobileops.presentation.common.focus.ListTaskBox("Pick an item", com.d365fo.mobileops.presentation.common.focus.TaskIcons.Pick)
             }
             item(key = "item-search") {
-                TapToTypeField(state.itemQuery, onQuery, com.d365fo.mobileops.presentation.common.focus.ITEM_OR_BARCODE, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                TapToTypeField(state.itemQuery, onQuery, com.d365fo.mobileops.presentation.common.focus.ITEM_OR_BARCODE, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp), camera = com.d365fo.mobileops.data.sync.CameraField.ITEM)
             }
             if (all.isNotEmpty() && query.isNotBlank()) {
                 item(key = "item-caption") { ListCaption("${shown.size} found") }

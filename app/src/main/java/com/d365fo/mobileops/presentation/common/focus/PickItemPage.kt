@@ -55,7 +55,7 @@ fun PickItemPage(
         LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
             item(key = "task") { ListTaskBox("Pick an item", TaskIcons.Pick) }
             item(key = "search") {
-                TapToTypeField(query, { query = it }, ITEM_OR_BARCODE, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                TapToTypeField(query, { query = it }, ITEM_OR_BARCODE, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp), camera = com.d365fo.mobileops.data.sync.CameraField.ITEM)
             }
             if (shown.isEmpty()) {
                 item(key = "none") {

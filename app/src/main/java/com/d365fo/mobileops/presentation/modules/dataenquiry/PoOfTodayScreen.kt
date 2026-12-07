@@ -79,6 +79,7 @@ fun PoOfTodayScreen(
                     value = state.query,
                     onValueChange = viewModel::setQuery,
                     placeholder = "PO number or vendor",
+                    camera = com.d365fo.mobileops.data.sync.CameraField.OTHER,
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PoDueFilter.entries.forEach { filter ->

@@ -63,7 +63,6 @@ fun PoCreateScreen(
         if (mayConfirm && order.documentNumber !in confirmedPurchIds &&
             order.message?.startsWith("Created; not confirmed") == true
         ) "Confirm it now" else null
-    var showCamera by remember { mutableStateOf(false) }
     var showLines by rememberSaveable { mutableStateOf(false) }
     var showItems by rememberSaveable { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
@@ -74,9 +73,6 @@ fun PoCreateScreen(
     PoDialogs(state, viewModel, online)
     if (confirmDiscard) {
         DiscardDialog(what = "order", lines = draft.lines.size, onKeep = { confirmDiscard = false }, onDiscard = { confirmDiscard = false; viewModel.discard() })
-    }
-    if (showCamera) {
-        CameraScannerSheet(onDecoded = { viewModel.onCameraDecoded(it); showCamera = false }, onDismiss = { showCamera = false }, field = com.d365fo.mobileops.data.sync.CameraField.ITEM)
     }
     val priced = draft.lines.isNotEmpty() && draft.lines.all { it.lineAmount != null }
     val total = if (priced) "Total ${amountText(draft.lines.sumOf { it.lineAmount ?: 0.0 })} ${draft.currencyCode}".trim() else null
@@ -210,7 +206,6 @@ fun PoCreateScreen(
         topBarTrailing = {
             OrderToolsMenu(
                 listOfNotNull(
-                    OrderMenuItem("Camera scan", Icons.Default.PhotoCamera, { showCamera = true }, enabled = !state.busy),
                     OrderMenuItem("Change vendor", Icons.Default.Store, viewModel::changeVendor).takeIf { draft.lines.isEmpty() },
                     OrderMenuItem("Discard order", Icons.Default.Delete, { confirmDiscard = true }),
                 ),

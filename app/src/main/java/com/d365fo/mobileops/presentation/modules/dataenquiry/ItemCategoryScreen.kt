@@ -189,6 +189,7 @@ fun ItemCategoryScreen(
                 onValueChange = viewModel::setQuery,
                 placeholder = if (state.path.isEmpty()) "Search items or barcode" else "Search in this category",
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                camera = com.d365fo.mobileops.data.sync.CameraField.ITEM,
             )
         }
         if (state.searchActive) {

@@ -31,6 +31,14 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import com.d365fo.mobileops.data.sync.CameraField
+import com.d365fo.mobileops.presentation.common.scan.CameraScannerSheet
+import com.d365fo.mobileops.presentation.common.scan.TypeOrCameraSheet
+import com.d365fo.mobileops.presentation.common.scan.rememberUseCamera
 import com.d365fo.mobileops.presentation.common.theme.FocusColors
 import com.d365fo.mobileops.presentation.common.theme.FocusShapes
 import com.d365fo.mobileops.presentation.common.theme.FocusType
@@ -39,6 +47,9 @@ import com.d365fo.mobileops.presentation.common.theme.FocusType
  * A list's search box in the Focus look (user, 13 Nov), the scan pill's shape: grey pill at rest,
  * white with the orange typing border while typing, a navy search glyph, a clear button once
  * something is typed. Filters as you type; Done just closes the keyboard.
+ *
+ * [camera]: a barcode or number search. With Settings › Camera › Use the camera on, a tap asks Type
+ * it or Use camera, and a camera read becomes the search text.
  */
 @Composable
 fun FocusSearchField(
@@ -46,8 +57,25 @@ fun FocusSearchField(
     onValueChange: (String) -> Unit,
     placeholder: String,
     modifier: Modifier = Modifier,
+    camera: CameraField? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val asks = camera != null && rememberUseCamera()
+    var choosing by remember { mutableStateOf(false) }
+    var scanning by remember { mutableStateOf(false) }
+    val typeFocus = remember { FocusRequester() }
+    if (choosing) TypeOrCameraSheet(
+        title = placeholder,
+        onType = { choosing = false; runCatching { typeFocus.requestFocus() } },
+        onCamera = { choosing = false; scanning = true },
+        onDismiss = { choosing = false },
+    )
+    if (scanning && camera != null) CameraScannerSheet(
+        onDecoded = { scanning = false; onValueChange(it) },
+        onDismiss = { scanning = false },
+        task = placeholder,
+        field = camera,
+    )
     val focusManager = LocalFocusManager.current
     // The state-based field (Compose 1.13 deprecated the value-based one); callers still pass a
     // value - the list filters from their ViewModel.
@@ -76,7 +104,11 @@ fun FocusSearchField(
                 cursorBrush = SolidColor(FocusColors.action),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 onKeyboardAction = { focusManager.clearFocus() },
-                modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+                modifier = Modifier.fillMaxWidth().focusRequester(typeFocus).onFocusChanged { focused = it.isFocused },
+            )
+            // Camera on: the tap asks first instead of opening the keyboard.
+            if (asks && !focused) Box(
+                Modifier.matchParentSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { choosing = true },
             )
         }
         if (state.text.isNotEmpty()) {
