@@ -1,0 +1,152 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Camera on / off: every screen and field (mock)</title><style>
+:root{--page:#f4f4f4;--surface:#fff;--ink:#161616;--muted:#525252;--caption:#6f6f6f;--line:#e0e0e0;--navy:#00203e;--navydim:#edf5ff;--teal:#00a5a4;--orange:#ea6a12;--ok:#24a148;--greenbg:#a7f0ba;--greentext:#0e6027;--yellow:#f1c21b}
+*{box-sizing:border-box}
+body{margin:0;font-family:"IBM Plex Sans","Segoe UI",sans-serif;background:#c6c6c6;color:var(--ink);padding:24px}
+h1{font-weight:300;font-size:28px;margin:0 0 4px;text-align:center}
+.lead{text-align:center;color:var(--muted);margin:0 0 24px}
+.row{display:flex;flex-wrap:wrap;gap:28px;justify-content:center;align-items:flex-start}
+.col{width:360px}
+.cap{font-weight:600;margin:0 0 4px}.capn{font-size:13px;color:var(--muted);margin:0 0 10px;min-height:54px;line-height:1.4}
+.ph{width:360px;height:740px;background:var(--page);border:10px solid #161616;border-radius:32px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.bar{background:var(--navy);color:#fff;height:56px;display:flex;align-items:center;gap:12px;padding:0 14px;flex:none}.bar b{flex:1;font-weight:600;font-size:18px}
+.bar .i{width:24px;text-align:center;font-size:18px}
+/* settings */
+.sc{padding:16px 16px 6px;font-size:13px;letter-spacing:1.4px;color:var(--caption)}
+.r{background:var(--surface);display:flex;gap:12px;align-items:center;padding:12px 16px;min-height:64px;border-bottom:1px solid var(--line)}
+.r .m{flex:1;min-width:0}.r .t{font-size:17px;font-weight:600}.r .s{font-size:13px;color:var(--muted);line-height:1.4;margin-top:2px}
+.sw{width:48px;height:24px;border-radius:12px;background:#8d8d8d;position:relative;flex:none}.sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff}
+.sw.on{background:var(--ok)}.sw.on::after{left:27px}
+.seg{display:flex;border:1px solid #8d8d8d;margin-top:10px}.seg span{flex:1;text-align:center;padding:8px 4px;font-size:13px;border-right:1px solid #8d8d8d}.seg span:last-child{border-right:0}.seg .on{background:var(--navy);color:#fff}
+.r.sub{padding-left:16px;display:block}
+/* camera */
+.cam{flex:1;position:relative;background:linear-gradient(160deg,#3a3a3a,#1c1c1c 60%,#2a2a2a);overflow:hidden}
+.task{position:absolute;top:16px;left:16px;right:16px;background:#fff;border-left:4px solid var(--teal);padding:12px 14px;display:flex;gap:10px;align-items:center;font-weight:600;font-size:16px}
+.task.done{border-left-color:var(--ok)}
+.task i{font-style:normal;color:var(--orange);font-size:18px}
+.label{position:absolute;left:40px;right:40px;top:200px;height:230px;background:#f2f2f2;border-radius:4px;padding:16px;font-size:11px;color:#6f6f6f}
+.label .bc{height:46px;margin:6px 0 2px;background:repeating-linear-gradient(90deg,#161616 0 2px,transparent 2px 4px,#161616 4px 5px,transparent 5px 8px,#161616 8px 11px,transparent 11px 12px)}
+.label .bc.s{height:32px;width:60%}
+.label .n{font-family:Consolas,monospace;font-size:11px;color:#161616}
+.reticle{position:absolute;left:36px;right:36px;top:210px;height:90px;border:2px solid rgba(255,255,255,.85);border-radius:6px}
+.hit{position:absolute;border:3px solid var(--yellow);border-radius:4px}
+.chip{position:absolute;background:#161616;color:var(--yellow);font-family:Consolas,monospace;font-size:13px;padding:3px 8px;white-space:nowrap}
+.hit.pick{border-color:#fff;border-style:dashed}
+.dock{flex:none;background:var(--surface);padding:14px 16px 18px;border-top:1px solid var(--line)}
+.found{font-size:12px;letter-spacing:1.2px;color:var(--caption)}
+.val{font-family:Consolas,monospace;font-size:20px;font-weight:600;margin:4px 0 2px;word-break:break-all}
+.fmt{font-size:13px;color:var(--muted)}
+.btns{display:flex;gap:12px;margin-top:14px}
+.b{flex:1;height:52px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:16px;font-weight:600;border:1px solid #8d8d8d;background:#fff}
+.b.p{background:var(--orange);border-color:var(--orange);color:#fff}
+.cancel{position:absolute;left:16px;right:16px;bottom:24px;height:52px;background:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:16px}
+.flash{position:absolute;left:16px;right:16px;bottom:96px;background:var(--greenbg);color:var(--greentext);padding:10px 12px;font-size:14px;font-weight:600}
+/* flow screen */
+.body{flex:1;padding:16px}
+.fld{background:#fff;border:1px solid var(--line);padding:12px 14px;margin-bottom:12px}
+.fld small{display:block;font-size:12px;letter-spacing:1.2px;color:var(--caption)}
+.fld b{display:block;font-family:Consolas,monospace;font-size:19px;margin-top:4px;word-break:break-all}
+.fld.next{border:2px solid var(--teal)}
+.fld.next b{color:#8d8d8d;font-family:inherit;font-weight:400;font-size:16px}
+.note{font-size:12px;color:var(--muted)}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:12px;background:var(--greenbg);color:var(--greentext);margin-left:6px}
+.pill{position:absolute;bottom:18px;left:16px;right:16px;height:52px;border-radius:26px;background:var(--navy);color:#fff;display:flex;align-items:center;justify-content:center;gap:10px;font-weight:600}
+.legend{max-width:1180px;margin:28px auto 0;background:#fff;padding:16px 20px;font-size:14px;line-height:1.55}
+.legend b{font-weight:600}
+
+.wrap{display:flex;gap:28px;justify-content:center;align-items:flex-start;flex-wrap:wrap}
+.side{width:300px;background:#fff;padding:12px 0;max-height:760px;overflow:auto}
+.side h4{margin:4px 16px 8px;font-size:12px;letter-spacing:1.4px;color:var(--caption);font-weight:600}
+.side button{display:block;width:100%;text-align:left;border:0;background:#fff;padding:10px 16px;font:inherit;font-size:15px;cursor:pointer;border-left:4px solid transparent}
+.side button.on{background:var(--navydim);border-left-color:var(--navy);font-weight:600}
+.side small{display:block;color:var(--muted);font-size:12px}
+.setcard{width:360px;background:#fff;padding:0 0 10px}
+.top{background:var(--navy);color:#fff;padding:0 14px;height:56px;display:flex;align-items:center;gap:12px;flex:none}.top b{flex:1;font-size:18px;white-space:normal}
+.top .ic{font-size:20px;width:28px;text-align:center}
+.fl{flex:1;overflow:auto;padding:12px 16px}
+.pill{position:static;height:auto;min-height:58px;border-radius:0;background:#e8f8f8;color:var(--muted);border-bottom:2px solid var(--teal);display:flex;align-items:center;gap:12px;padding:10px 14px;margin-bottom:10px;font-weight:400;font-size:16px;cursor:pointer;justify-content:flex-start}
+.pill .k{margin-left:auto;color:var(--navy);font-size:20px}
+.pill.search{background:#fff;border:1px solid var(--line);border-bottom:2px solid #8d8d8d}
+.pill.text{background:#fff;border:1px solid #8d8d8d}
+.pill.qty{background:#fff;border:1px solid var(--line);justify-content:space-between}
+.pill .t{flex:1;line-height:1.3}.pill .t small{display:block;font-size:12px;color:var(--caption);margin-top:2px}
+.tagx{font-size:11px;padding:2px 6px;border-radius:10px;background:#e0e0e0;color:#161616;white-space:nowrap}
+.tagx.p{background:#ffd7b8;color:#8a3800}
+.menu{position:absolute;top:50px;right:10px;background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.3);min-width:180px;z-index:5}.menu div{padding:12px 16px;font-size:15px;border-bottom:1px solid var(--line)}
+.dim{position:absolute;inset:0;background:rgba(22,22,22,.55);z-index:6}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;padding:18px 16px 20px;z-index:7}
+.sheet h3{margin:0 0 4px;font-size:19px}.sheet p{margin:0 0 14px;color:var(--muted);font-size:14px;line-height:1.4}
+.opt{display:flex;align-items:center;gap:14px;border:1px solid var(--line);padding:14px;margin-bottom:10px;font-size:17px;font-weight:600;cursor:pointer}
+.opt .ico{width:40px;height:40px;display:flex;align-items:center;justify-content:center;background:var(--navydim);color:var(--navy);font-size:20px;flex:none}
+.opt small{display:block;font-weight:400;color:var(--muted);font-size:13px;margin-top:2px}
+.cx{height:52px;display:flex;align-items:center;justify-content:center;font-weight:600;border:1px solid #8d8d8d;margin-top:6px;cursor:pointer}
+.kb{position:absolute;left:0;right:0;bottom:0;z-index:7;background:#d1d1d1;padding:8px}
+.kb .typed{background:#fff;border:2px solid var(--orange);padding:12px;font-size:17px;margin-bottom:8px}
+.kb .g{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.kb .g span{background:#fff;height:44px;display:flex;align-items:center;justify-content:center;font-size:18px;border-radius:4px;cursor:pointer}
+.kb .cap2{font-size:12px;color:#393939;margin:0 0 6px}
+.camv{position:absolute;inset:0;z-index:8;background:linear-gradient(160deg,#3a3a3a,#1c1c1c 60%,#2a2a2a);display:flex;flex-direction:column}
+.camv .task{position:static;margin:16px}
+.camv .lb{margin:120px 40px 0;height:110px;background:#f2f2f2;border:3px solid var(--yellow)}
+.camv .cancel{cursor:pointer}
+.status{margin-top:10px;font-size:13px;color:var(--muted);min-height:40px;line-height:1.4}
+table.inv{border-collapse:collapse;width:100%;max-width:1180px;margin:28px auto 0;background:#fff;font-size:13px}
+table.inv th,table.inv td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+table.inv th{background:var(--navy);color:#fff;font-weight:600}
+</style></head><body>
+<h1>Use the camera: on or off, every screen and field</h1>
+<p class="lead">Mock, 7 Dec 2026. Nothing built. Pick a screen, switch the setting, tap a field.</p>
+<div class="wrap">
+<div class="side" id="side"><h4>SCREENS</h4></div>
+<div><div class="ph" id="ph"></div><div class="status" id="st"></div></div>
+<div class="setcard"><div class="bar"><span class="i">&larr;</span><b>Settings</b></div>
+<div class="sc">CAMERA</div>
+<div class="r"><div class="m"><div class="t">Use the camera</div><div class="s">New. On: a camera button on scanning screens, and tapping a scan field asks Type it or Use camera. Off: no camera; tapping a field opens the keyboard.</div></div><div class="sw" id="sw"></div></div>
+<div class="r" id="conf"><div class="m"><div class="t">Confirm camera scans</div><div class="s">As today: show what the camera read and wait for Use. Only shown while Use the camera is on.</div></div><div class="sw"></div></div>
+<div class="r sub" style="font-size:13px;color:var(--muted)">For this handheld. Laser scans work the same either way and never ask.</div>
+</div></div>
+<table class="inv" id="inv"></table>
+<div class="legend"><b>Off (and today's behaviour of a field tap):</b> tapping a scan field opens the keyboard on it, Enter sends it as a scan. No camera icon in the top bar and no "Camera scan" in the &#8942; menu.<br>
+<b>On:</b> tapping a scan field, or a search that takes a barcode or number, shows <b>Type it</b> / <b>Use camera</b>. The top-bar camera icon or &#8942; Camera scan stays as a direct way in. Today these show on every handheld; with the setting they show only when it is on.<br>
+<b>Never asked:</b> quantities (the app's keypad, as today) and fields a camera can't fill: vendor and warehouse names, expiry date, RMA number, Price check quantity.<br>
+<b>Open question, found while listing:</b> Return to vendor step 1 says "Scan an item to return" but the code reads that scan as the original PO number.</div>
+<script>
+const S=[{"name": "Home", "title": "Home", "cam": null, "fields": [{"label": "Scan an item", "kind": "item", "type": "scan"}]}, {"name": "Location enquiry", "title": "Location enquiry", "cam": "bar", "fields": [{"label": "Scan a location", "kind": "location", "type": "scan"}, {"label": "Warehouse", "kind": "warehouse code", "type": "text"}]}, {"name": "Price check", "title": "Price check", "cam": "bar", "fields": [{"label": "Scan an item to see its price", "kind": "item", "type": "scan"}, {"label": "Quantity", "kind": "quantity", "type": "text"}]}, {"name": "On-hand", "title": "On-hand", "cam": "menu", "fields": [{"label": "Scan an item to see its stock", "kind": "item", "type": "scan"}, {"label": "Search (warehouse picker)", "kind": "warehouse", "type": "text"}]}, {"name": "PO receiving", "title": "PO receiving", "cam": "menu", "fields": [{"label": "Scan the PO number", "kind": "PO", "type": "scan"}, {"label": "Scan or type the packing slip", "kind": "packing slip", "type": "scan"}, {"label": "Scan an item on this PO", "kind": "item", "type": "scan"}, {"label": "Type the quantity", "kind": "quantity", "type": "qty"}, {"label": "Scan the location to put it", "kind": "location", "type": "scan"}, {"label": "Scan the batch number", "kind": "batch", "type": "scan"}, {"label": "Enter expiry date", "kind": "date", "type": "text"}, {"label": "Scan the serial number", "kind": "serial", "type": "scan"}, {"label": "Search item or barcode (Search PO items)", "kind": "item", "type": "bsearch"}]}, {"name": "Ship transfer", "title": "Ship transfer", "cam": "menu", "fields": [{"label": "Scan the order number", "kind": "transfer order", "type": "scan"}, {"label": "Scan an item to ship", "kind": "item", "type": "scan"}, {"label": "Type the quantity", "kind": "quantity", "type": "qty"}, {"label": "Scan the location", "kind": "location", "type": "scan"}, {"label": "Scan the batch number", "kind": "batch", "type": "scan"}, {"label": "Scan the serial number", "kind": "serial", "type": "scan"}, {"label": "Search item or barcode (Search items)", "kind": "item", "type": "bsearch"}]}, {"name": "Receive transfer", "title": "Receive transfer", "cam": "menu", "fields": [{"label": "Scan the order number", "kind": "transfer order", "type": "scan"}, {"label": "Scan an item to receive", "kind": "item", "type": "scan"}, {"label": "Type the quantity", "kind": "quantity", "type": "qty"}, {"label": "Scan the location", "kind": "location", "type": "scan"}, {"label": "Scan the batch number", "kind": "batch", "type": "scan"}, {"label": "Scan the serial number", "kind": "serial", "type": "scan"}]}, {"name": "Bin count: locations and bins", "title": "CHFT-C-0002", "cam": "bar", "fields": [{"label": "Scan a location", "kind": "location", "type": "scan"}, {"label": "Scan a bin", "kind": "bin", "type": "scan"}]}, {"name": "Bin count: in a bin", "title": "A-01-01", "cam": "menu", "fields": [{"label": "Scan an item to count", "kind": "item", "type": "scan"}, {"label": "Scan the batch number", "kind": "batch", "type": "scan"}, {"label": "Scan the serial number", "kind": "serial", "type": "scan"}, {"label": "Enter the count", "kind": "quantity", "type": "qty"}]}, {"name": "Items in count", "title": "Items in count", "cam": null, "fields": [{"label": "Search item, name or barcode", "kind": "item", "type": "bsearch"}]}, {"name": "PO confirmation", "title": "PO confirmation", "cam": "bar", "fields": [{"label": "Scan the PO number to confirm", "kind": "PO", "type": "scan"}]}, {"name": "Create PO", "title": "Create PO", "cam": "menu", "fields": [{"label": "Type to search vendor", "kind": "vendor", "type": "text"}, {"label": "Scan an item to order", "kind": "item", "type": "scan"}, {"label": "Quantity", "kind": "quantity", "type": "qty"}, {"label": "Search item or barcode (Items page)", "kind": "item", "type": "bsearch"}]}, {"name": "Return to vendor", "title": "Return to vendor", "cam": "menu", "fields": [{"label": "Scan an item to return", "kind": "item (step 1 reads it as the PO number)", "type": "scan"}, {"label": "Type to search vendor", "kind": "vendor", "type": "text"}, {"label": "RMA number (up to 10)", "kind": "RMA", "type": "text"}, {"label": "Quantity", "kind": "quantity", "type": "qty"}]}, {"name": "Create transfer", "title": "Create transfer", "cam": "menu", "fields": [{"label": "Scan an item to send", "kind": "item", "type": "scan"}, {"label": "Quantity", "kind": "quantity", "type": "qty"}]}, {"name": "Purchase orders", "title": "Purchase orders", "cam": null, "fields": [{"label": "PO number or vendor", "kind": "PO or vendor", "type": "bsearch"}]}, {"name": "Transfer orders", "title": "Transfer orders", "cam": null, "fields": [{"label": "Transfer number or store", "kind": "transfer or store", "type": "bsearch"}]}, {"name": "Item enquiry", "title": "Item enquiry", "cam": null, "fields": [{"label": "Search items or barcode", "kind": "item", "type": "bsearch"}]}];
+let cur=0,on=false,view=null,fi=null;
+const $=i=>document.getElementById(i);
+const asks=f=>on&&(f.type==='scan'||f.type==='bsearch');
+function draw(){
+ $('side').innerHTML='<h4>SCREENS</h4>'+S.map((s,i)=>'<button class="'+(i===cur?'on':'')+'" data-i="'+i+'">'+s.name+'<small>'+s.fields.length+' field'+(s.fields.length>1?'s':'')+'</small></button>').join('');
+ document.querySelectorAll('#side button').forEach(b=>b.onclick=()=>{cur=+b.dataset.i;view=null;draw()});
+ $('sw').className='sw'+(on?' on':'');$('conf').style.display=on?'':'none';
+ const s=S[cur];
+ let camIc='';
+ if(on&&s.cam==='bar')camIc='<span class="ic">&#128247;</span>';
+ if(s.cam==='menu')camIc='<span class="ic" id="dots" style="cursor:pointer">&#8942;</span>';
+ let h='<div class="top"><span class="ic">&larr;</span><b>'+s.title+'</b>'+camIc+'</div><div class="fl">';
+ if(s.fields.length>1)h+='<div class="note" style="margin-bottom:8px">Every field of this screen (some show on one step only):</div>';
+ s.fields.forEach((f,i)=>{
+  const cls=f.type==='scan'?'':f.type==='bsearch'?'search':f.type==='qty'?'qty':'text';
+  const icon=f.type==='scan'?'&#9638;':f.type==='qty'?'#':'&#128269;';
+  const tag=f.type==='qty'?'<span class="tagx">keypad</span>':asks(f)?'<span class="tagx p">asks</span>':'<span class="tagx">keyboard</span>';
+  h+='<div class="pill '+cls+'" data-f="'+i+'"><span>'+icon+'</span><span class="t">'+f.label+'<small>'+f.kind+'</small></span>'+tag+(f.type==='scan'?'<span class="k">&#9000;</span>':'')+'</div>';
+ });
+ h+='</div>';
+ if(view==='menu')h+='<div class="menu">'+(on?'<div>Camera scan</div>':'')+'<div>Lines</div><div>Help</div></div>';
+ if(view==='ask'){const f=s.fields[fi];h+='<div class="dim"></div><div class="sheet"><h3>'+f.label.replace(/ \(.*\)/,'')+'</h3><p>Scan with the handheld\'s scanner, or choose how to enter it.</p><div class="opt" id="oT"><span class="ico">&#9000;</span><div>Type it<small>Keyboard</small></div></div><div class="opt" id="oC"><span class="ico">&#128247;</span><div>Use camera<small>Point the camera at the barcode</small></div></div><div class="cx" id="oX">Cancel</div></div>'}
+ if(view==='kb'){const f=s.fields[fi];h+='<div class="kb"><div class="cap2">'+f.label.replace(/ \(.*\)/,'')+'</div><div class="typed">|</div><div class="g">'+['1','2','3','4','5','6','7','8','9','&#9003;','0','&#10003;'].map(k=>'<span class="k2">'+k+'</span>').join('')+'</div></div>'}
+ if(view==='pad'){h+='<div class="kb"><div class="cap2">Enter the count (the app\'s keypad, as today)</div><div class="typed">24</div><div class="g">'+['1','2','3','4','5','6','7','8','9','&#9003;','0','Set'].map(k=>'<span class="k2">'+k+'</span>').join('')+'</div></div>'}
+ if(view==='cam'){const f=s.fields[fi];h+='<div class="camv"><div class="task"><i>&#9638;</i>'+f.label.replace(/ \(.*\)/,'')+'</div><div class="lb"></div><div class="cancel" id="cC">Cancel</div></div>'}
+ $('ph').innerHTML=h;
+ document.querySelectorAll('#ph .pill').forEach(p=>p.onclick=()=>{fi=+p.dataset.f;const f=s.fields[fi];view=f.type==='qty'?'pad':asks(f)?'ask':'kb';say();draw()});
+ if($('dots'))$('dots').onclick=()=>{view=view==='menu'?null:'menu';draw()};
+ if($('oT'))$('oT').onclick=()=>{view='kb';draw()};
+ if($('oC'))$('oC').onclick=()=>{view='cam';draw()};
+ if($('oX'))$('oX').onclick=()=>{view=null;draw()};
+ if($('cC'))$('cC').onclick=()=>{view=null;draw()};
+ document.querySelectorAll('.k2').forEach(k=>k.onclick=()=>{view=null;draw()});
+ $('inv').innerHTML='<tr><th>Screen</th><th>Field</th><th>Value</th><th>Tap with camera off</th><th>Tap with camera on</th><th>Camera button (on only)</th></tr>'+S.map(s=>s.fields.map((f,i)=>'<tr>'+(i?'':'<td rowspan="'+s.fields.length+'"><b>'+s.name+'</b></td>')+'<td>'+f.label+'</td><td>'+f.kind+'</td><td>'+(f.type==='qty'?'Keypad':'Keyboard')+'</td><td>'+(f.type==='qty'?'Keypad':(f.type==='scan'||f.type==='bsearch')?'<b>Type it / Use camera</b>':'Keyboard')+'</td>'+(i?'':'<td rowspan="'+s.fields.length+'">'+(s.cam==='bar'?'Top-bar camera icon':s.cam==='menu'?'&#8942; Camera scan':'None (popup only)')+'</td>')+'</tr>').join('')).join('');
+}
+function say(){const f=S[cur].fields[fi];$('st').textContent=f.type==='qty'?'Quantity: the keypad opens, camera on or off.':asks(f)?'Camera on: the popup asks Type it or Use camera.':on?'A camera can\'t fill this field: the keyboard opens.':'Camera off: the keyboard opens on the field, as today.'}
+$('sw').onclick=()=>{on=!on;view=null;$('st').textContent='';draw()};
+const h=location.hash.slice(1).split('-');if(h[0]==='on')on=true;if(h[1])cur=+h[1];if(h[2]){fi=+h[2];const f=S[cur].fields[fi];view=f.type==='qty'?'pad':asks(f)?'ask':'kb'}
+draw();if(fi!==null)say();
+</script></body></html>
