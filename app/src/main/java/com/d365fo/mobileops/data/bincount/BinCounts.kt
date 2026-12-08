@@ -309,6 +309,8 @@ class BinCountRepository @Inject constructor(
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val sendLock = Mutex()
 
+    // Before _outbox, which reads it as it starts (see getWork).
+    private val work by lazy { context.getSharedPreferences(WORK_FILE, Context.MODE_PRIVATE) }
     private val _outbox = MutableStateFlow(loadOutbox())
     /** Bins finished on this device and not yet with the middleware, and those it refused. */
     val outbox: StateFlow<List<BinSubmission>> = _outbox.asStateFlow()
@@ -414,14 +416,14 @@ class BinCountRepository @Inject constructor(
     }
 
     /** The supervisor released the bin: this device's lines for it go (the portal decided what to keep). */
-    fun dropDraft(countId: String, binId: String) = secureStore.remove(draftKey(countId, binId))
+    fun dropDraft(countId: String, binId: String) = removeWork(draftKey(countId, binId))
 
     fun draft(countId: String, binId: String): BinDraft? =
-        get(draftKey(countId, binId))?.let { runCatching { json.decodeFromString(BinDraft.serializer(), it) }.getOrNull() }
+        getWork(draftKey(countId, binId))?.let { runCatching { json.decodeFromString(BinDraft.serializer(), it) }.getOrNull() }
 
     fun saveDraft(draft: BinDraft) =
-        if (draft.lines.isEmpty()) secureStore.remove(draftKey(draft.countId, draft.binId))
-        else put(draftKey(draft.countId, draft.binId), json.encodeToString(BinDraft.serializer(), draft))
+        if (draft.lines.isEmpty()) removeWork(draftKey(draft.countId, draft.binId))
+        else putWork(draftKey(draft.countId, draft.binId), json.encodeToString(BinDraft.serializer(), draft))
 
     /** Bins of [countId] with lines on this device not finished yet. */
     fun draftLines(countId: String, bins: List<String>): Map<String, Int> =
@@ -447,7 +449,7 @@ class BinCountRepository @Inject constructor(
             claimId = claimId,
         )
         updateOutbox { it + sub }
-        secureStore.remove(draftKey(countId, bin.binId))
+        removeWork(draftKey(countId, bin.binId))
         sendSoon()
     }
 
@@ -549,12 +551,32 @@ class BinCountRepository @Inject constructor(
     private fun updateOutbox(change: (List<BinSubmission>) -> List<BinSubmission>) {
         val next = change(_outbox.value)
         _outbox.value = next
-        if (next.isEmpty()) secureStore.remove(OUTBOX_KEY)
-        else put(OUTBOX_KEY, json.encodeToString(ListSerializer(BinSubmission.serializer()), next))
+        if (next.isEmpty()) removeWork(OUTBOX_KEY)
+        else putWork(OUTBOX_KEY, json.encodeToString(ListSerializer(BinSubmission.serializer()), next))
+    }
+
+    /**
+     * Counted lines not yet with the middleware - each bin's draft and the outbox - in a file of their own,
+     * each write on disk before the scan goes on (user, 8 Dec 2026: "make bin draft save like the others").
+     * The shared settings file wrote them a moment later, so a crash in that moment lost the last scan; a
+     * small file of its own keeps the write quick. Drafts from before are still read there and moved on the next save.
+     */
+    private fun getWork(key: String): String? =
+        runCatching { work.getString(key, null) }.getOrNull() ?: get(key)
+
+    private fun putWork(key: String, value: String) {
+        val saved = runCatching { work.edit().putString(key, value).commit() }.getOrDefault(false)
+        if (!saved) { put(key, value); return } // the old place rather than nowhere
+        if (get(key) != null) secureStore.remove(key)
+    }
+
+    private fun removeWork(key: String) {
+        runCatching { work.edit().remove(key).commit() }
+        if (get(key) != null) secureStore.remove(key)
     }
 
     private fun loadOutbox(): List<BinSubmission> =
-        get(OUTBOX_KEY)?.let { runCatching { json.decodeFromString(ListSerializer(BinSubmission.serializer()), it) }.getOrNull() }.orEmpty()
+        getWork(OUTBOX_KEY)?.let { runCatching { json.decodeFromString(ListSerializer(BinSubmission.serializer()), it) }.getOrNull() }.orEmpty()
 
     private fun get(key: String): String? = runCatching { secureStore.getString(key) }.getOrNull()
     private fun put(key: String, value: String) = secureStore.putString(key, value)
@@ -564,6 +586,7 @@ class BinCountRepository @Inject constructor(
 
     companion object {
         private const val OUTBOX_KEY = "bincount::outbox"
+        private const val WORK_FILE = "bincount_work"
         const val WORK_NAME = "bin-count-submit"
 
         /** Answers that will not change by sending again. */
