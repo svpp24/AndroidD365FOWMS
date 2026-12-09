@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, templateUrl } from '../api.js'
-import { Chip, Loaded } from '../components.jsx'
+import { Chip, Loaded, Pager } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { BIN_RE, NEW_COUNT_TYPE, binId, csvToBins, dueToIso, fileToCsv, typeLabel } from '../labels.js'
 
@@ -197,9 +197,8 @@ export function shortName(path) {
 
 /** Pick items (search, or paste item numbers) or whole categories of the store's items. */
 function ItemsStep({ company, store, picked, setPicked, cats, setCats, say, back, next }) {
-  const [mode, setMode] = useState('items')
-  const [q, setQ] = useState('')
-  const [hits, setHits] = useState(null)
+  // Item list (user, 9 Dec 2026: "list of items with multi selection and a search"), paste item numbers, or categories.
+  const [mode, setMode] = useState('list')
   const [pasted, setPasted] = useState('')
   const [catFilter, setCatFilter] = useState('')
   // Collapse (user, 3 Dec 2026): the categories opened; null until the list loads - then the top level is open.
@@ -207,7 +206,6 @@ function ItemsStep({ company, store, picked, setPicked, cats, setCats, say, back
   const categories = useLoad(() => api.itemCategories(company, store), [company, store])
   const has = (id) => picked.some((p) => p.itemId === id)
   const addItems = (list) => setPicked((prev) => [...prev, ...list.filter((i) => !prev.some((p) => p.itemId === i.itemId))])
-  const search = async () => { if (q.trim()) setHits(await api.searchItems(company, store, q.trim()).catch(() => [])) }
   const lookup = async () => {
     const ids = pasted.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean)
     if (!ids.length) return
@@ -224,17 +222,10 @@ function ItemsStep({ company, store, picked, setPicked, cats, setCats, say, back
 
   return (<><h1>Items</h1><p className="sub">Only these items are counted · {store}</p>
     <div className="card pad">
-      <div className="seg">{[['items', 'Select items'], ['cats', 'Select categories']].map(([k, l]) => <button key={k} className={mode === k ? 'on' : ''} onClick={() => setMode(k)}>{l}</button>)}</div>
-      {mode === 'items' && (<>
-        <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}><label className="field grow"><span>Search item number or name</span>
-          <input value={q} placeholder="e.g. 8000027 or vitamin" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} /></label>
-          <button className="btn p" onClick={search}>Search</button></div>
-        {hits && <div className="scroll mt"><table><thead><tr><th>Item</th><th>Name</th><th>Category</th><th /></tr></thead><tbody>
-          {hits.map((i) => <tr key={i.itemId}><td><b><span className="iid">{i.itemId}</span></b></td><td>{i.name}</td><td className="note">{i.category || '—'}</td>
-            <td>{has(i.itemId) ? <span className="note">Added</span> : <button className="btn" onClick={() => addItems([i])}>Add</button>}</td></tr>)}
-          {!hits.length && <tr><td colSpan="4" className="empty">No item of {store} matches.</td></tr>}
-        </tbody></table></div>}
-        <label className="mt block">Or paste item numbers (one per line, or separated by commas)<textarea rows="3" value={pasted} onChange={(e) => setPasted(e.target.value)} /></label>
+      <div className="seg">{[['list', 'Item list'], ['paste', 'Paste item numbers'], ['cats', 'Categories']].map(([k, l]) => <button key={k} className={mode === k ? 'on' : ''} onClick={() => setMode(k)}>{l}</button>)}</div>
+      {mode === 'list' && <ItemList company={company} store={store} picked={picked} setPicked={setPicked} has={has} addItems={addItems} say={say} />}
+      {mode === 'paste' && (<>
+        <label className="mt block">Item numbers, one per line or separated by commas<textarea rows="5" value={pasted} onChange={(e) => setPasted(e.target.value)} /></label>
         <button className="btn" onClick={lookup}>Add these items</button>
       </>)}
       {mode === 'cats' && (<Loaded q={categories}>{(list) => {
@@ -279,4 +270,53 @@ function ItemsStep({ company, store, picked, setPicked, cats, setCats, say, back
       <div className="acts mt"><button className="btn" onClick={back}>Back</button>{!empty && <button className="btn d" onClick={() => { setPicked([]); setCats([]) }}>Remove all</button>}
         <button className="btn p" disabled={empty} onClick={next}>Next: bins</button></div>
     </div></>)
+}
+
+/** The store's items to tick, one page at a time, with a search (user, 9 Dec 2026). */
+function ItemList({ company, store, picked, setPicked, has, addItems, say }) {
+  const [search, setSearch] = useState('')
+  const [query, setQuery] = useState('')
+  const [page, setPage] = useState(1)
+  const [size, setSize] = useState(50)
+  const [busy, setBusy] = useState(false)
+  const q = useLoad(() => api.listItems(company, store, { q: query, page, size }), [company, store, query, page, size], { keep: true })
+  const go = () => { setQuery(search.trim()); setPage(1) }
+  const drop = (ids) => setPicked((prev) => prev.filter((p) => !ids.includes(p.itemId)))
+  const flip = (i) => (has(i.itemId) ? drop([i.itemId]) : addItems([i]))
+  const allMatching = async (total) => {
+    setBusy(true)
+    const r = await api.listItems(company, store, { q: query, all: 1 }).catch(() => null)
+    setBusy(false)
+    if (!r) return say('The items could not be read. Try again.', true)
+    addItems(r.rows)
+    say(r.total > r.rows.length ? `${r.rows.length.toLocaleString()} of ${r.total.toLocaleString()} selected: a count takes at most ${r.max.toLocaleString()} items.` : `${total.toLocaleString()} item(s) selected.`, r.total > r.rows.length)
+  }
+  return (<>
+    <div className="pad pager-top" style={{ paddingLeft: 0, paddingRight: 0 }}>
+      <input className="search" type="search" placeholder="Search item number, name or category" value={search} aria-label="Search the items"
+        onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') go() }} />
+      <button className="btn" onClick={go}>Search</button>
+      {query && <button className="btn" onClick={() => { setSearch(''); setQuery(''); setPage(1) }}>Clear</button>}
+      <span className="grow" />
+      <span className="note">{picked.length.toLocaleString()} selected</span>
+      {picked.length > 0 && <button className="btn" onClick={() => setPicked([])}>Clear selection</button>}
+    </div>
+    <Loaded q={q}>{(pg) => {
+      const onPage = pg.rows.filter((i) => has(i.itemId)).length
+      const all = pg.rows.length > 0 && onPage === pg.rows.length
+      return (<>
+        <div className="scroll"><table><thead><tr>
+          <th style={{ width: 40 }}><input type="checkbox" aria-label="Select every item on this page" checked={all} ref={(el) => { if (el) el.indeterminate = onPage > 0 && !all }}
+            onChange={() => (all ? drop(pg.rows.map((i) => i.itemId)) : addItems(pg.rows))} /></th>
+          <th>Item</th><th>Name</th><th>Category</th></tr></thead><tbody>
+          {pg.rows.map((i) => <tr key={i.itemId} className={has(i.itemId) ? 'sel' : ''} onClick={() => flip(i)} style={{ cursor: 'pointer' }}>
+            <td><input type="checkbox" aria-label={`Select ${i.itemId}`} checked={has(i.itemId)} onChange={() => flip(i)} onClick={(e) => e.stopPropagation()} /></td>
+            <td><span className="iid">{i.itemId}</span></td><td>{i.name}</td><td className="note">{i.category || '—'}</td></tr>)}
+          {!pg.rows.length && <tr><td colSpan="4" className="empty">{query ? `No item of ${store} matches.` : `No items of ${store} in the item copy yet.`}</td></tr>}
+        </tbody></table></div>
+        <Pager page={pg.page} pages={pg.pages} total={pg.total} size={pg.size} sizes={[25, 50, 100, 250]} label="items" onPage={setPage} onSize={(n) => { setSize(n); setPage(1) }} />
+        {pg.total > pg.rows.length && <div className="acts"><button className="btn" disabled={busy} onClick={() => allMatching(pg.total)}>{busy ? 'Selecting…' : `Select all ${pg.total.toLocaleString()} ${query ? 'matching' : 'items'}`}</button></div>}
+      </>)
+    }}</Loaded>
+  </>)
 }

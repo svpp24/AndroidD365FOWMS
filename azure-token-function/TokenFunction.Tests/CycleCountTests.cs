@@ -265,4 +265,13 @@ public class CycleCountTests
         catalog.Missing = true;
         Assert.Equal(409, (await Call("GET", "items?store=S0104&q=vit")).Status);
     }
+    [Fact]
+    public void The_item_list_matches_number_name_or_category_in_item_order()
+    {
+        // User, 9 Dec 2026: a list of the store's items to tick, with a search.
+        CatalogItem[] items = [new("B2", "Soap bar", "Home > Laundry"), new("A1", "Baked beans", "Food > Tins"), new("C3", "Fabric soft", "Home > Laundry"), new("a1", "dup", "")];
+        Assert.Equal(["A1", "B2", "C3"], ItemPicks.Matching(items, "").Select(i => i.ItemId));
+        Assert.Equal(["B2", "C3"], ItemPicks.Matching(items, "laundry").Select(i => i.ItemId));
+        Assert.Equal(["A1"], ItemPicks.Matching(items, "beans").Select(i => i.ItemId));
+    }
 }

@@ -48,6 +48,19 @@ public static class ItemPicks
             .ThenBy(i => i.ItemId, StringComparer.OrdinalIgnoreCase).Take(max).ToList();
     }
 
+    /// <summary>
+    /// The store's items as a list to tick (user, 9 Dec 2026: "list of items with multi selection and a search"): those
+    /// whose number, name or category holds the text (every item with no text), in item number order.
+    /// </summary>
+    public static List<CatalogItem> Matching(IEnumerable<CatalogItem> items, string text)
+    {
+        var q = (text ?? "").Trim();
+        return items.Where(i => q.Length == 0 || i.ItemId.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || i.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || (i.Category ?? "").Contains(q, StringComparison.OrdinalIgnoreCase))
+            .DistinctBy(i => i.ItemId, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(i => i.ItemId, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
     /// <summary>The store's items among the item numbers given, and the numbers it doesn't have.</summary>
     public static (IReadOnlyList<CatalogItem> Found, IReadOnlyList<string> NotFound) Lookup(IEnumerable<CatalogItem> items, IEnumerable<string> ids)
     {

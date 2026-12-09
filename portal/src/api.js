@@ -100,6 +100,8 @@ export const api = {
   itemCategories: (company, store) => call('GET', '/item-categories', { company, query: { store } }),
   searchItems: (company, store, q) => call('GET', '/items', { company, query: { store, q } }),
   lookupItems: (company, store, ids) => call('POST', '/items/lookup', { company, body: { store, ids } }),
+  // The store's items as a list to tick (9 Dec 2026): one page, or every match with all: 1.
+  listItems: (company, store, query) => call('GET', '/items/list', { company, query: { store, ...query } }),
   cyclePreview: (company, store, items, categories) => call('POST', '/items/preview', { company, body: { store, items, categories } }),
   count: (company, id) => call('GET', cp(id), { company }),
   version: (company, id, bin, n) => call('GET', `${cp(id)}/bins/${enc(bin)}/versions/${n}`, { company }),

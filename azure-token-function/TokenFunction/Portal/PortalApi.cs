@@ -765,6 +765,17 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 return Ok(ItemPicks.Categories(all).Select(x => new { category = x.Category, items = x.Items }).ToList());
             case ("items", "", "GET"):
                 return Ok(ItemPicks.Search(all, req.Query.GetValueOrDefault("q") ?? "").Select(ItemJson).ToList());
+            // The item list (9 Dec 2026): one page of the matching items, or every match (up to MaxItems) for "Select all matching".
+            case ("items", "list", "GET"):
+            {
+                var match = ItemPicks.Matching(all, req.Query.GetValueOrDefault("q") ?? "");
+                if (req.Query.GetValueOrDefault("all") == "1")
+                    return Ok(new { rows = match.Take(ItemPicks.MaxItems).Select(ItemJson).ToList(), total = match.Count, max = ItemPicks.MaxItems });
+                var size = int.TryParse(req.Query.GetValueOrDefault("size"), out var z) && z is >= 10 and <= 500 ? z : 50;
+                var pages = Math.Max(1, (match.Count + size - 1) / size);
+                var page = Math.Clamp(int.TryParse(req.Query.GetValueOrDefault("page"), out var pg) ? pg : 1, 1, pages);
+                return Ok(new { rows = match.Skip((page - 1) * size).Take(size).Select(ItemJson).ToList(), total = match.Count, page, pages, size });
+            }
             case ("items", "lookup", "POST"):
             {
                 var (found, notFound) = ItemPicks.Lookup(all, Strings(b["ids"]));
