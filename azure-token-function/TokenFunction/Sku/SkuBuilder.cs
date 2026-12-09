@@ -156,9 +156,10 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         {
             // A saved schedule: every SyncMinutes since the last read (or the last one queued), full every FullHours.
             var last = new[] { SkuStore.ParseTime(b.LastIncrementalUtc), SkuStore.ParseTime(b.LastFullUtc), SkuStore.ParseTime(b.ScheduledUtc) }.Max();
-            var fullDue = saved.FullHours > 0 && Now - SkuStore.ParseTime(b.LastFullUtc) >= TimeSpan.FromHours(saved.FullHours)
+            // With a time of day (9 Dec 2026): at that time, every so many days.
+            var fullDue = saved.FullHours > 0 && Now >= Hub.RunTimes.Next(Known(SkuStore.ParseTime(b.LastFullUtc)), TimeSpan.FromHours(saved.FullHours), saved.FullAt)
                 && Now - SkuStore.ParseTime(b.ScheduledUtc) >= TimeSpan.FromMinutes(SkuSchedule.MinMinutes);
-            var syncDue = saved.SyncMinutes > 0 && Now - last >= TimeSpan.FromMinutes(saved.SyncMinutes);
+            var syncDue = saved.SyncMinutes > 0 && Now >= Hub.RunTimes.Next(Known(last), TimeSpan.FromMinutes(saved.SyncMinutes), saved.SyncAt);
             if (fullDue || syncDue)
             {
                 await store.EnqueueAsync(root, fullDue ? "full" : "incremental", "", "schedule", Now, ct);
@@ -940,6 +941,9 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         return null;
     }
 
+    /// <summary>Never run (MinValue) as null, for RunTimes.</summary>
+    private static DateTimeOffset? Known(DateTimeOffset t) => t == DateTimeOffset.MinValue ? null : t;
+
     /// <summary>When the next read and the next full read are due (empty: off).</summary>
     private object NextReads(SkuBase? b, SkuSchedule? saved)
     {
@@ -955,8 +959,8 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
         var last = new[] { SkuStore.ParseTime(b.LastIncrementalUtc), lastFull }.Max();
         return new
         {
-            sync = saved.SyncMinutes > 0 && last > DateTimeOffset.MinValue ? O(last.AddMinutes(saved.SyncMinutes)) : "",
-            full = saved.FullHours > 0 && lastFull > DateTimeOffset.MinValue ? O(lastFull.AddHours(saved.FullHours)) : "",
+            sync = saved.SyncMinutes > 0 && last > DateTimeOffset.MinValue ? O(Hub.RunTimes.Next(last, TimeSpan.FromMinutes(saved.SyncMinutes), saved.SyncAt)!.Value) : "",
+            full = saved.FullHours > 0 && lastFull > DateTimeOffset.MinValue ? O(Hub.RunTimes.Next(lastFull, TimeSpan.FromHours(saved.FullHours), saved.FullAt)!.Value) : "",
         };
     }
 
@@ -1016,8 +1020,8 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
                 bytes = b.Parts.Values.SelectMany(p => p).Sum(p => p.Bytes), lines = Lines(b.Parts.Values.SelectMany(p => p)),
             },
             schedule = saved is null
-                ? new { saved = false, readHourUtc = _o.ReadHourUtc, fullReadDays = _o.FullReadDays, syncMinutes = 1440, fullHours = _o.FullReadDays * 24, mastersMinutes = (int)SkuLookups.MastersEvery.TotalMinutes }
-                : new { saved = true, readHourUtc = _o.ReadHourUtc, fullReadDays = _o.FullReadDays, syncMinutes = saved.SyncMinutes, fullHours = saved.FullHours, mastersMinutes = saved.MastersMinutes },
+                ? new { saved = false, readHourUtc = _o.ReadHourUtc, fullReadDays = _o.FullReadDays, syncMinutes = 1440, fullHours = _o.FullReadDays * 24, mastersMinutes = (int)SkuLookups.MastersEvery.TotalMinutes, syncAt = (int?)null, fullAt = (int?)null, mastersAt = (int?)null }
+                : new { saved = true, readHourUtc = _o.ReadHourUtc, fullReadDays = _o.FullReadDays, syncMinutes = saved.SyncMinutes, fullHours = saved.FullHours, mastersMinutes = saved.MastersMinutes, syncAt = saved.SyncAt, fullAt = saved.FullAt, mastersAt = saved.MastersAt },
             nextUtc = NextReads(b, saved),
             masters = masters is null ? null : new { checkedUtc = masters["checked"]?.ToString() ?? "", vendors = SkuStore.Long(masters["vendors"]) ?? 0, everyMinutes = saved?.MastersMinutes ?? (int)SkuLookups.MastersEvery.TotalMinutes },
             stores = stores.Stores.Select(s => new { warehouse = s.Key, group = SkuStore.GroupOf(s.Value), assortments = s.Value,

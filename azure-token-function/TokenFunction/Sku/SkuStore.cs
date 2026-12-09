@@ -48,7 +48,8 @@ public sealed class SkuBase
 /// approved vendors / return reasons every MastersMinutes. 0 switches that periodic run off. Not saved:
 /// the nightly read at SKU_READ_HOUR_UTC as before.
 /// </summary>
-public sealed record SkuSchedule(int SyncMinutes, int FullHours, int MastersMinutes)
+/// SyncAt / FullAt / MastersAt (9 Dec 2026): with every whole days, the time of day, minutes after midnight UTC; null any time.
+public sealed record SkuSchedule(int SyncMinutes, int FullHours, int MastersMinutes, int? SyncAt = null, int? FullAt = null, int? MastersAt = null)
 {
     public const int MinMinutes = 15, MaxMinutes = 7 * 24 * 60, MaxFullHours = 30 * 24;
 
@@ -57,7 +58,9 @@ public sealed record SkuSchedule(int SyncMinutes, int FullHours, int MastersMinu
         SyncMinutes != 0 && (SyncMinutes < MinMinutes || SyncMinutes > MaxMinutes) ? $"Sync every: 0 (off) or {MinMinutes} to {MaxMinutes} minutes."
         : FullHours < 0 || FullHours > MaxFullHours ? $"Full sync every: 0 (off) or 1 to {MaxFullHours} hours."
         : MastersMinutes != 0 && (MastersMinutes < MinMinutes || MastersMinutes > MaxMinutes) ? $"Warehouses and vendors every: 0 (off) or {MinMinutes} to {MaxMinutes} minutes."
-        : null;
+        : Hub.RunTimes.AtProblem("Sync every", TimeSpan.FromMinutes(SyncMinutes), SyncAt)
+        ?? Hub.RunTimes.AtProblem("Full sync every", TimeSpan.FromHours(FullHours), FullAt)
+        ?? Hub.RunTimes.AtProblem("Warehouses and vendors every", TimeSpan.FromMinutes(MastersMinutes), MastersAt);
 
     public static string PathOf(string root) => $"{root}/schedule.json";
 }

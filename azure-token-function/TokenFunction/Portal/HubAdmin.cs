@@ -238,7 +238,9 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
     private static async Task<PortalAnswer> SaveCopyScheduleAsync(D365Copies copies, PortalCaller c, string set, JsonObject body, CancellationToken ct)
     {
         static int Int(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? i : int.TryParse(Str(n), out i) ? i : -1;
-        var problem = await copies.SaveScheduleAsync(set, c.Company, new CopySchedule(Int(body["syncMinutes"]), Int(body["fullHours"])), ct);
+        // A time of day, minutes after midnight UTC (9 Dec 2026): blank or missing is any time; anything else not a number is -1 (refused).
+        static int? At(JsonNode? n) => n is null || n.ToString().Length == 0 ? null : n is JsonValue v && v.TryGetValue<int>(out var i) ? i : int.TryParse(n.ToString(), out i) ? i : -1;
+        var problem = await copies.SaveScheduleAsync(set, c.Company, new CopySchedule(Int(body["syncMinutes"]), Int(body["fullHours"]), At(body["syncAt"]), At(body["fullAt"])), ct);
         return problem is null ? Ok((await copies.StatusAsync(c.Company, ct)).First(s => s.Set == set)) : Fail(400, "BAD_SCHEDULE", problem);
     }
 

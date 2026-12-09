@@ -27,7 +27,8 @@ public sealed record CopyStatus(string Set, string Label, string Company, int Ro
 /// A copy's own schedule (user, 3 Dec 2026: "I should be able to configure sync for each"): a sync
 /// every SyncMinutes, a full sync every FullHours; 0 switches that periodic run off (on demand still works).
 /// </summary>
-public sealed record CopySchedule(int SyncMinutes = 60, int FullHours = 24)
+/// SyncAt / FullAt (9 Dec 2026): with every whole days, the time of day it runs, minutes after midnight UTC; null any time.
+public sealed record CopySchedule(int SyncMinutes = 60, int FullHours = 24, int? SyncAt = null, int? FullAt = null)
 {
     public const int MinSyncMinutes = 15, MaxSyncMinutes = 7 * 24 * 60, MaxFullHours = 30 * 24;
     public static readonly CopySchedule Default = new();
@@ -36,7 +37,8 @@ public sealed record CopySchedule(int SyncMinutes = 60, int FullHours = 24)
     public string? Problem() =>
         SyncMinutes != 0 && (SyncMinutes < MinSyncMinutes || SyncMinutes > MaxSyncMinutes) ? $"Sync every: 0 (off) or {MinSyncMinutes} to {MaxSyncMinutes} minutes."
         : FullHours < 0 || FullHours > MaxFullHours ? $"Full sync every: 0 (off) or 1 to {MaxFullHours} hours."
-        : null;
+        : RunTimes.AtProblem("Sync every", TimeSpan.FromMinutes(SyncMinutes), SyncAt)
+        ?? RunTimes.AtProblem("Full sync every", TimeSpan.FromHours(FullHours), FullAt);
 }
 
 public sealed class CopyFile<T>
@@ -228,11 +230,16 @@ public sealed class D365Copies(D365Hub live, IBlobs blobs, Func<DateTimeOffset>?
         var lastSync = Time(f?.LastSyncUtc ?? "");
         // A full sync is also a sync: the next sync counts from whichever ran last.
         var lastAny = lastFull is { } a && (lastSync is not { } b || a > b) ? lastFull : lastSync;
-        // Blank: switched off. Never run: due now. Otherwise slightly early, so a run every 15 minutes doesn't skip a slot.
-        static string Next(DateTimeOffset? last, TimeSpan every) =>
-            every <= TimeSpan.Zero ? "" : last is { } l ? (l + every - TimeSpan.FromMinutes(5)).UtcDateTime.ToString("o") : DateTimeOffset.MinValue.UtcDateTime.ToString("o");
+        // Blank: switched off. Never run: due now. Otherwise slightly early, so a run every 15 minutes doesn't skip a
+        // slot - except at a time of day, which the 15-minute run reaches on the dot.
+        static string Next(DateTimeOffset? last, TimeSpan every, int? at)
+        {
+            if (RunTimes.Next(last, every, at) is not { } next) return "";
+            var timed = at is not null && RunTimes.WholeDays(every);
+            return (next == DateTimeOffset.MinValue || timed ? next : next - TimeSpan.FromMinutes(5)).UtcDateTime.ToString("o");
+        }
         return new CopyStatus(set, Label(set), set == Workers ? "ALL" : company.ToUpperInvariant(), f?.Rows.Count ?? 0,
-            f?.LastSyncUtc ?? "", f?.LastFullUtc ?? "", Next(lastAny, TimeSpan.FromMinutes(schedule.SyncMinutes)), Next(lastFull, TimeSpan.FromHours(schedule.FullHours)),
+            f?.LastSyncUtc ?? "", f?.LastFullUtc ?? "", Next(lastAny, TimeSpan.FromMinutes(schedule.SyncMinutes), schedule.SyncAt), Next(lastFull, TimeSpan.FromHours(schedule.FullHours), schedule.FullAt),
             f?.LastError ?? "", f?.LastErrorUtc ?? "", running, schedule);
     }
 

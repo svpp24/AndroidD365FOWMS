@@ -582,8 +582,10 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             {
                 var body = JsonNode.Parse(req.Body.Length == 0 ? "{}" : req.Body) as JsonObject;
                 static int Int(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) ? i : int.TryParse(n?.ToString(), out i) ? i : -1;
+                // A time of day, minutes after midnight UTC (9 Dec 2026): blank or missing is any time; anything else not a number is -1 (refused).
+                static int? AtOf(JsonNode? n) => n is null || n.ToString().Length == 0 ? null : n is JsonValue v && v.TryGetValue<int>(out var i) ? i : int.TryParse(n.ToString(), out i) ? i : -1;
                 var problem = await sku.SaveScheduleAsync(defaultResource(), c.Company,
-                    new Sku.SkuSchedule(Int(body?["syncMinutes"]), Int(body?["fullHours"]), Int(body?["mastersMinutes"])), ct);
+                    new Sku.SkuSchedule(Int(body?["syncMinutes"]), Int(body?["fullHours"]), Int(body?["mastersMinutes"]), AtOf(body?["syncAt"]), AtOf(body?["fullAt"]), AtOf(body?["mastersAt"])), ct);
                 return problem is null ? Ok(await sku.StatusAsync(defaultResource(), c.Company, ct)) : Fail(400, "BAD_SCHEDULE", problem);
             }
             // Clear sync data (2 Dec 2026): the middleware's copies deleted; the next read starts afresh.

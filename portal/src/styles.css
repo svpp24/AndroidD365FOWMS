@@ -575,3 +575,6 @@ tr.off td{color:#8d8d8d}
 .tabs button{border:0;border-bottom:3px solid transparent;background:none;padding:10px 16px;font:inherit;font-size:14px;color:#525252;cursor:pointer;white-space:normal;margin-bottom:-1px}
 .tabs button:hover{color:#161616;background:#e8e8e8}
 .tabs button.on{border-bottom-color:#00203e;color:#161616;font-weight:600}
+/* Every whole days: the time it runs (9 Dec 2026). */
+.everat{display:flex;align-items:center;gap:8px;margin-top:6px}.everat span{color:var(--muted)}.everat input{height:32px;padding:0 8px;border:0;border-bottom:1px solid var(--line2,#8d8d8d);background:var(--field,#f4f4f4);font:inherit}
+.linkbtn{border:0;background:none;padding:0;color:var(--link,#0f62fe);font:inherit;cursor:pointer}

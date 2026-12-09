@@ -150,9 +150,12 @@ public sealed class SkuLookups(ISkuD365 d365, SkuStore store, ILogger logger, Fu
     public async Task RefreshMastersAsync(string resource, string company, bool force, CancellationToken ct)
     {
         var root = SkuStore.Root(resource, company);
-        var every = await store.ReadAsync<SkuSchedule>(SkuSchedule.PathOf(root), ct) is { } saved ? TimeSpan.FromMinutes(saved.MastersMinutes) : MastersEvery;
+        var saved = await store.ReadAsync<SkuSchedule>(SkuSchedule.PathOf(root), ct);
+        var every = saved is not null ? TimeSpan.FromMinutes(saved.MastersMinutes) : MastersEvery;
         if (!force && every <= TimeSpan.Zero) return; // switched off: only when asked
-        if (!force && await store.ReadJsonAsync(Lookup(root, "masters.json"), ct) is { } m && Now - SkuStore.ParseTime(m["checked"]?.ToString()) < every) return;
+        // With a time of day (9 Dec 2026): at that time, every so many days.
+        if (!force && await store.ReadJsonAsync(Lookup(root, "masters.json"), ct) is { } m
+            && Now < Hub.RunTimes.Next(SkuStore.ParseTime(m["checked"]?.ToString()), every, saved?.MastersAt)) return;
         var req = new JsonObject { ["DataAreaId"] = company };
         // Warehouses (WAREHOUSES feed).
         var wh = await d365.CallAsync(resource, "getSkuPage", new JsonObject { ["DataAreaId"] = company, ["Feed"] = "WAREHOUSES", ["AfterKey"] = "", ["ChangedSinceUtc"] = "", ["PageSize"] = 5000, ["Warehouse"] = "" }, ct);
