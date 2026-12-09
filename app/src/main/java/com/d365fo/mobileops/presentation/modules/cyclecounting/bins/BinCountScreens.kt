@@ -46,6 +46,7 @@ import com.d365fo.mobileops.data.bincount.BinCountDetail
 import com.d365fo.mobileops.data.bincount.BinCountRepository
 import com.d365fo.mobileops.data.bincount.BinDraft
 import com.d365fo.mobileops.data.bincount.BinDraftLine
+import com.d365fo.mobileops.data.bincount.BinLineDto
 import com.d365fo.mobileops.data.bincount.BinSubmission
 import com.d365fo.mobileops.data.bincount.CountBin
 import com.d365fo.mobileops.data.bincount.RecountBin
@@ -541,6 +542,8 @@ data class BinCountBinState(
     val busy: Boolean = false,
     val message: String? = null,
     val error: String? = null,
+    /** The lines saved so far came back from the middleware (8 Dec 2026): said until the next change. */
+    val carried: String? = null,
     /** Submitted or marked empty: the screen closes. */
     val finished: Boolean = false,
     /** This bin can't be counted here: another worker holds it, it is counted, or it was released. */
@@ -617,10 +620,15 @@ class BinCountBinViewModel @Inject constructor(
                 val earlier = claimId
                 claimId = r.data.claimId
                 if (r.data.scanned) _state.update { it.copy(scanned = true) }
-                if (earlier.isNotBlank() && earlier != claimId && _state.value.lines.isNotEmpty()) {
+                val here = _state.value.lines
+                if (earlier.isNotBlank() && earlier != claimId && here.isNotEmpty()) {
                     // Released in the portal since these lines were counted - the supervisor decided about them.
                     released()
-                } else if (_state.value.lines.isNotEmpty()) {
+                } else if (r.data.lines.isNotEmpty() && (here.isEmpty() || r.data.otherDevice)) {
+                    // Counted so far on another handheld, or on this one before it lost its copy (user, 8 Dec 2026):
+                    // carry on from those lines, so what is sent next never has fewer than the middleware holds.
+                    carryOn(r.data.lines, fromOtherDevice = r.data.otherDevice, replaced = here.size)
+                } else if (here.isNotEmpty()) {
                     save(_state.value.lines)
                 }
             }
@@ -650,6 +658,37 @@ class BinCountBinViewModel @Inject constructor(
         repository.dropDraft(countId, binId)
         claimId = ""
         block("Bin released", "Bin $binId was released - by your supervisor in the portal, or after an hour with nothing counted. The lines on this handheld were not sent.")
+    }
+
+    /** The bin's lines as the middleware holds them become this handheld's, with item names from the device's item copy. */
+    private suspend fun carryOn(saved: List<BinLineDto>, fromOtherDevice: Boolean, replaced: Int) {
+        val names = mutableMapOf<String, String>()
+        for (id in saved.map { it.itemId }.distinct()) {
+            val found = runCatching { items.findItem(id, warehouse, offline = true) }.getOrNull()
+            (found as? NetworkResult.Success)?.data?.itemName?.takeIf { it.isNotBlank() }?.let { names[id] = it }
+        }
+        val lines = saved.mapIndexed { i, l ->
+            BinDraftLine(
+                lineId = java.util.UUID.randomUUID().toString(), itemId = l.itemId, itemName = names[l.itemId].orEmpty(),
+                configId = l.configId, sizeId = l.sizeId, colorId = l.colorId, styleId = l.styleId,
+                batchId = l.batchId, serialId = l.serialId, quantity = l.quantity, unitId = l.unitId,
+                countedAt = System.currentTimeMillis() - (saved.size - i),
+            )
+        }
+        val location = saved.firstOrNull { it.locationId.isNotBlank() }?.locationId
+        _state.update {
+            it.copy(
+                location = it.location.ifBlank { location.orEmpty() },
+                scanned = true,
+                carried = when {
+                    !fromOtherDevice -> "${lines.size} line(s) counted earlier in this bin are back."
+                    replaced > 0 -> "This bin was carried on on another handheld: its ${lines.size} line(s) are here now, in place of the $replaced on this one."
+                    else -> "${lines.size} line(s) counted in this bin on another handheld are here. Carry on counting."
+                },
+            )
+        }
+        repository.saveDraft(BinDraft(countId, binId, lines, claimId))
+        _state.update { it.copy(lines = lines) }
     }
 
     /** The lines so far to the middleware, a moment after the last change - the supervisor sees them. */
@@ -760,7 +799,7 @@ class BinCountBinViewModel @Inject constructor(
     fun remove(line: BinDraftLine) = save(_state.value.lines.filterNot { it.lineId == line.lineId })
 
     private fun save(lines: List<BinDraftLine>) {
-        _state.update { it.copy(lines = lines, scanned = it.scanned || lines.isNotEmpty()) }
+        _state.update { it.copy(lines = lines, scanned = it.scanned || lines.isNotEmpty(), carried = null) }
         repository.saveDraft(BinDraft(countId, binId, lines, claimId))
         sendProgress()
     }
@@ -819,6 +858,7 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
         counter = state.lines.size.takeIf { it > 0 }?.let { if (it == 1) "1 line" else "$it lines" },
         band = when {
             state.error != null -> BandState(BandKind.Bad, "Check", state.error)
+            state.carried != null -> BandState(BandKind.Info, "Carried on", state.carried)
             state.scanned && state.lines.isEmpty() && pending == null -> BandState(
                 BandKind.Warn,
                 "No lines",

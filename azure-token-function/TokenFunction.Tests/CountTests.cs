@@ -176,6 +176,23 @@ public class CountTests
     }
 
     [Fact]
+    public async Task Another_handheld_of_the_same_worker_gets_the_lines_saved_so_far()
+    {
+        // User, 8 Dec 2026: a bin's count carries on on another device instead of being sent over with fewer lines.
+        var (svc, _, _) = New();
+        var id = await Released(svc, "F01");
+        var c = Claim(await svc.ClaimBinAsync(Co, id, "F01", Worker(), default, "PHONE-1"));
+        Assert.True((await svc.SaveProgressAsync(Co, id, "F01", c, [L("40115", 4), L("40116", 2)], "PHONE-1", Worker(), default)).Success);
+        object? Get(CountResult r, string name) => r.Payload!.GetType().GetProperty(name)!.GetValue(r.Payload);
+        var same = await svc.ClaimBinAsync(Co, id, "F01", Worker(), default, "PHONE-1");
+        Assert.Equal(false, Get(same, "OtherDevice"));
+        var other = await svc.ClaimBinAsync(Co, id, "F01", Worker(), default, "PHONE-2");
+        Assert.Equal(true, Get(other, "OtherDevice"));
+        Assert.Equal(["40115", "40116"], ((IEnumerable<CountLine>)Get(other, "Lines")!).Select(l => l.ItemId));
+        Assert.Equal(c, Claim(other));
+    }
+
+    [Fact]
     public async Task Leaving_an_untouched_bin_frees_it_but_not_one_with_lines()
     {
         var (svc, _, _) = New();

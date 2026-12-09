@@ -243,7 +243,12 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
     /// A worker opens a bin: it is theirs until they submit it, leave it untouched, or a supervisor
     /// releases it in the portal (user, 1 Dec 2026). Anyone else is refused with BIN_LOCKED.
     /// </summary>
-    public async Task<CountResult> ClaimBinAsync(string company, string countId, string binId, Actor who, CancellationToken ct)
+    /// <remarks>
+    /// The same worker on another handheld (user, 8 Dec 2026: carry on a bin's count on another device): the answer holds
+    /// the lines saved so far, and OtherDevice says they came from another handheld, so that one carries on from them
+    /// instead of sending fewer lines over them.
+    /// </remarks>
+    public async Task<CountResult> ClaimBinAsync(string company, string countId, string binId, Actor who, CancellationToken ct, string deviceId = "")
     {
         for (var attempt = 0; ; attempt++)
         {
@@ -266,7 +271,11 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             if (b.State == BinStates.NotStarted) b.State = BinStates.Counting;
             try { await store.SaveBinAsync(company, countId, b, ct); }
             catch (ConcurrencyException) when (attempt < 4) { continue; } // someone opened it at the same moment: read again
-            return CountResult.Ok(new { b.BinId, b.State, b.ClaimedBy, b.ClaimId, Scanned = b.ProgressAt is not null || b.ProgressLines > 0 });
+            var progress = b.ProgressLines > 0 ? await store.GetLinesAsync(company, countId, b.BinId, 0, ct) : [];
+            var otherDevice = progress.Count > 0 && b.ProgressDevice.Length > 0 && deviceId.Length > 0
+                && !b.ProgressDevice.Equals(deviceId, StringComparison.OrdinalIgnoreCase);
+            return CountResult.Ok(new { b.BinId, b.State, b.ClaimedBy, b.ClaimId, Scanned = b.ProgressAt is not null || b.ProgressLines > 0,
+                Lines = progress, OtherDevice = otherDevice });
         }
     }
 

@@ -128,6 +128,10 @@ data class BinClaim(
     @SerialName("ClaimId") val claimId: String = "",
     /** Something was already scanned in this bin (progress sent): it can no longer be marked empty. */
     @SerialName("Scanned") val scanned: Boolean = false,
+    /** The lines saved so far for this bin (user, 8 Dec 2026: carry on a bin's count on another handheld). */
+    @SerialName("Lines") val lines: List<BinLineDto> = emptyList(),
+    /** Those lines were saved from another handheld: this one carries on from them. */
+    @SerialName("OtherDevice") val otherDevice: Boolean = false,
 )
 
 @Serializable

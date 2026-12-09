@@ -47,7 +47,7 @@ public sealed class CountBinApi(CountService counts, Push.PushService? push = nu
                     // The location to recount in: the bin's own, else where it was counted last (an "All locations" count).
                     v.Header.CountId, b.BinId, Location = b.Location.Length > 0 ? b.Location : b.Latest?.Location ?? "", b.Description, b.RecountAskedBy, Recount = b.Versions.Count,
                 })).ToList()),
-            "claimBin" => await counts.ClaimBinAsync(company, S("CountId"), S("BinId"), who, ct),
+            "claimBin" => await counts.ClaimBinAsync(company, S("CountId"), S("BinId"), who, ct, session.DeviceId),
             "submitBin" => await Submit(company, S("CountId"), S("BinId"), S("SubmissionId"), S("Empty").Equals("true", StringComparison.OrdinalIgnoreCase),
                 S("LinesJson"), session.DeviceId, who, ct, S("ClaimId"), S("Location")),
             "saveProgress" => Lines(S("LinesJson"), out var progress) is { } bad ? bad
