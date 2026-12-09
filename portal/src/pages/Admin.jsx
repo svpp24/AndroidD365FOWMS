@@ -95,13 +95,15 @@ export function StoresPage({ company }) {
   const users = u.data || []
   return (<><h1>Stores · {company}</h1>
     <Loaded q={q}>{(stores) => (
-      <div className="card scroll"><table><thead><tr><th>Store</th><th>Portal users</th></tr></thead><tbody>
+      <div className="card scroll"><table><thead><tr><th>Store</th><th>Name</th><th>Portal users</th></tr></thead><tbody>
         {stores.map((s) => {
-          if (u.data === undefined) return <tr key={s.id}><td><Chip>{s.id}</Chip></td><td><span className="note">Loading…</span></td></tr>
+          // The store's name from the middleware's copy of D365FO's store names (user, 9 Dec 2026).
+          const name = <td>{s.name || <span className="note">not known</span>}</td>
+          if (u.data === undefined) return <tr key={s.id}><td><Chip>{s.id}</Chip></td>{name}<td><span className="note">Loading…</span></td></tr>
           const who = users.filter((u) => u.active !== false && u.countSupervisor && !u.portalAdmin && (u.warehouses || []).some((w) => (typeof w === 'string' ? w : w.id) === s.id)).map((u) => u.userId)
-          return <tr key={s.id}><td><Chip>{s.id}</Chip></td><td>{who.join(', ') || <span className="note">Admins only</span>}</td></tr>
+          return <tr key={s.id}><td><Chip>{s.id}</Chip></td>{name}<td>{who.join(', ') || <span className="note">Admins only</span>}</td></tr>
         })}
-        {!stores.length && <tr><td colSpan="2" className="empty">No stores yet.</td></tr>}
+        {!stores.length && <tr><td colSpan="3" className="empty">No stores yet.</td></tr>}
       </tbody></table></div>
     )}</Loaded></>)
 }
