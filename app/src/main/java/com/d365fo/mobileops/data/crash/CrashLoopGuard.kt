@@ -4,7 +4,7 @@ import android.content.Context
 
 /**
  * Notices the app stopping again and again at start, and sends it to the recovery screen instead
- * of the screen that keeps failing - so unsent work can still be saved to D365FO or a file before
+ * of the screen that keeps failing - so unsent work can still be saved online or to a file before
  * anyone thinks of reinstalling (29 Oct).
  *
  * Plain SharedPreferences, written with commit() from the crash handler: it has to work when the
