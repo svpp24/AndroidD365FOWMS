@@ -574,6 +574,23 @@ public class CountTests
     }
 
     [Fact]
+    public async Task Post_now_answers_at_once_and_posts_in_the_background()
+    {
+        // User, 9 Dec 2026: Post now locked the portal while a large journal posted.
+        var (svc, d365, _) = New();
+        var id = await Released(svc, "F01");
+        await svc.SubmitBinAsync(Co, id, "F01", "s1", false, [L("40115", 3)], "d1", Worker(), default);
+        await svc.AcceptAllAsync(Co, id, Sup, default);
+        await svc.CreateJournalAsync(Co, id, Sup, default);
+        Assert.True((await svc.StartPostingAsync(Co, id, Sup, default)).Success);
+        for (var i = 0; i < 100 && (await svc.ViewAsync(Co, id, default))!.State != CountStates.Posted; i++) await Task.Delay(20);
+        var h = (await svc.ViewAsync(Co, id, default))!;
+        Assert.Equal(CountStates.Posted, h.State);
+        Assert.False(h.Header.PostRequested);
+        Assert.Equal(h.Header.JournalId, d365.Posted.Single());
+    }
+
+    [Fact]
     public async Task A_posted_count_can_not_be_cancelled()
     {
         var (svc, d365, _) = New();

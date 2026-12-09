@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../api.js'
 import { Confirm, CountLogCard, LoadError, Loaded, Pager, Pill } from '../components.jsx'
 import { useLoad } from '../hooks.js'
@@ -9,7 +9,11 @@ const dimsOf = (l) => DIMS.map((d) => l[d]).filter(Boolean).join(' · ')
 const keyOf = (l) => [l.itemId, ...DIMS.map((d) => l[d] || '')].join('|')
 
 export default function Journal({ company, route, go, run }) {
-  const q = useLoad(() => api.count(company, route.id), [company, route.id], { refreshMs: 20000 })
+  // Read every 5 s while D365FO posts in the background (9 Dec 2026), else every 20 s.
+  const [posting, setPosting] = useState(false)
+  const q = useLoad(() => api.count(company, route.id), [company, route.id], { refreshMs: posting ? 5000 : 20000 })
+  const nowPosting = !!q.data?.count?.postRequested && !q.data?.count?.posted
+  useEffect(() => { setPosting(nowPosting) }, [nowPosting])
   const [logStamp, setLogStamp] = useState(0)
   const log = { reload: () => setLogStamp((n) => n + 1) }
   // Lines one page at a time (user, 4 Dec 2026): size blank = the company's Lines per page.
@@ -51,7 +55,7 @@ export default function Journal({ company, route, go, run }) {
         {c.state === 'JournalWaiting' && c.journalStopped && <div className="err mb acts"><span className="grow"><b>Not written to D365FO: it refused the journal {c.journalTries} times, so it is no longer tried automatically.</b>{c.journalError ? ` D365FO said: ${c.journalError}` : ''} Fix the problem in D365FO, then press Write again.</span>
           <button className="btn" disabled={busy} onClick={() => act(() => api.journal(company, c.countId), 'Journal written to D365FO.')}>Write again</button></div>}
         {c.state === 'JournalWaiting' && !c.journalStopped && <div className="warn mb">{many ? `Writing to D365FO: ${parts.filter((p) => p.journalId).length} of ${parts.length} journals written. The rest follow in the background.` : 'Not in D365FO yet.'}{c.journalError ? ` D365FO said: ${c.journalError}` : ''}{c.journalNextTry ? ` Next try: ${when(c.journalNextTry)}.` : ''}</div>}
-        {c.postRequested && !posted && <div className="info mb">Posting: {parts.filter((p) => p.posted).length} of {parts.length} journals posted. The rest are posted in the background.</div>}
+        {c.postRequested && !posted && <div className="info mb">{many ? `Posting in D365FO: ${parts.filter((p) => p.posted).length} of ${parts.length} journals posted. The rest follow in the background.` : `Posting ${c.journalId} in D365FO. You can keep working; this page updates when it is done.`}</div>}
         {c.state !== 'JournalWaiting' && c.journalError && <div className="err mb">D365FO said: {c.journalError}</div>}
         <div className="titlerow"><h1>{c.countId}{c.journalId ? ` · ${c.journalId}` : ''}</h1><Pill s={c.state} />{c.hold && <span className="st grey">On hold</span>}</div>
         <p className="sub">{posted ? `Posted ${when(c.posted)}` : c.hold ? 'On hold' : 'Not posted'}</p>
@@ -61,7 +65,7 @@ export default function Journal({ company, route, go, run }) {
           <span className="grow" />
           {!posted && written && <>
             <button className="btn" disabled={busy} onClick={() => act(() => api.hold(company, c.countId, !c.hold), c.hold ? 'Released for posting.' : 'On hold.')}>{c.hold ? 'Release' : 'Hold'}</button>
-            {canPost && <button className="btn p" disabled={busy || !allowed || c.hold || lost.length > 0} onClick={() => setAsk({ title: many ? `Post ${parts.length} journals?` : `Post journal ${c.journalId}?`, text: `D365FO posts ${many ? 'them' : 'it'} now and the on-hand changes by the variance.${many ? ' Large counts finish in the background.' : ''} This cannot be undone.`, yes: 'Post now', no: 'Not now', danger: false, run: () => act(() => api.post(company, c.countId), many ? 'Posted.' : `${c.journalId} posted.`) })}>Post now</button>}
+            {canPost && <button className="btn p" disabled={busy || !allowed || c.hold || lost.length > 0} onClick={() => setAsk({ title: many ? `Post ${parts.length} journals?` : `Post journal ${c.journalId}?`, text: `D365FO posts ${many ? 'them' : 'it'} in the background and the on-hand changes by the variance. You can keep working; this page shows when ${many ? 'each journal is' : 'it is'} posted. This cannot be undone.`, yes: 'Post now', no: 'Not now', danger: false, run: () => act(() => api.post(company, c.countId), (r) => (r?.started === false ? 'Already posted.' : 'Posting started. This page shows when it is done.')) })}>Post now</button>}
           </>}</header>
           {!posted && written && canPost && posting?.allowed === false && <div className="warn mb">Posting {posting.typeText} journals from the portal is off in D365FO (Inventory hub parameters). Post {c.journalId} in D365FO.</div>}
           {!posted && written && canPost && posting?.reachable !== false && (posting?.allowed === null || posting?.allowed === undefined) && <div className="warn mb">D365FO's Inventory hub parameters could not be read, so posting is not offered. Reload to try again.</div>}

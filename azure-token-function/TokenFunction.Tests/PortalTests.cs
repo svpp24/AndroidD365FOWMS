@@ -341,7 +341,10 @@ public class PortalTests
         await w.Call("POST", "signin", new { userId = "HOADMIN", pin = "pass1234" });
         Assert.True((await w.Call("GET", "me")).Body!["user"]!["companies"]!["BSP"]!["canPost"]!.GetValue<bool>());
         Assert.Equal(200, (await w.Call("POST", $"counts/{id}/post")).Status);
-        Assert.Contains((await w.Call("GET", "log")).Body!["rows"]!.AsArray(), r => r!["what"]!.GetValue<string>().Contains("posted"));
+        // Posted in the background (9 Dec 2026): the answer comes at once, the log shows it shortly after.
+        bool Posted(JsonNode? log) => log!["rows"]!.AsArray().Any(r => r!["what"]!.GetValue<string>().Contains("posted"));
+        for (var i = 0; i < 100 && !Posted((await w.Call("GET", "log")).Body); i++) await Task.Delay(20);
+        Assert.True(Posted((await w.Call("GET", "log")).Body));
         Assert.Contains("Bin,Location", (await w.Call("GET", "bins-template")).Body!.GetValue<string>());
     }
 

@@ -1045,6 +1045,35 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
     public async Task<CountResult> PostAsync(string company, string countId, Actor who, CancellationToken ct) =>
         await PostPartsAsync(company, countId, who, ct, RequestBudget, asked: true);
 
+    /// <summary>
+    /// The portal's Post now (user, 9 Dec 2026: "it locks the screen, which could make the user wait longer for large
+    /// journals"): checks the count can be posted, marks it to post, and posts in the background - the journal timer
+    /// (every minute) carries on if this run stops. The page shows each journal as it is posted, and an error if D365FO refuses.
+    /// </summary>
+    public async Task<CountResult> StartPostingAsync(string company, string countId, Actor who, CancellationToken ct)
+    {
+        var peek = await store.GetCountAsync(company, StoreOf(countId), countId, ct);
+        if (peek is null) return NotFound(countId);
+        if (peek.JournalId.Length == 0) return CountResult.No("NO_JOURNAL", "There is no journal yet.");
+        if (peek.Posted is not null) return CountResult.Ok(new { Started = false });
+        if (peek.Hold) return CountResult.No("ON_HOLD", "The journal is on hold. Release it first.");
+        if (await PostingAllowedAsync(peek, ct) is { } refused) return refused;
+        var r = await UpdateHeader(company, countId, who, ct, (_, h) =>
+        {
+            if (h.Hold) return CountResult.No("ON_HOLD", "The journal is on hold. Release it first.");
+            h.PostRequested = true;
+            h.JournalError = "";
+            return null;
+        }, "Posting asked");
+        if (!r.Success) return r;
+        _ = Task.Run(async () =>
+        {
+            try { await PostPartsAsync(company, countId, who, CancellationToken.None, TimerBudget, asked: true); }
+            catch (Exception e) { logger.LogWarning(e, "Posting {Company}/{CountId} in the background stopped; the journal timer carries on", company, countId); }
+        }, CancellationToken.None);
+        return CountResult.Ok(new { Started = true });
+    }
+
     private async Task<CountResult> PostPartsAsync(string company, string countId, Actor who, CancellationToken ct, TimeSpan budget, bool asked)
     {
         var peek = await store.GetCountAsync(company, StoreOf(countId), countId, ct);
@@ -1081,6 +1110,9 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             x.Journals = journals;
             if (all) x.Posted = Now;
             x.PostRequested = !all && error.Length == 0 && (asked || x.PostRequested);
+            // Shown on the journal page: Post now no longer waits for the answer (9 Dec 2026).
+            if (error.Length > 0) x.JournalError = $"Not posted: {error}";
+            else if (x.JournalError.StartsWith("Not posted: ", StringComparison.Ordinal)) x.JournalError = "";
         }, ct);
         if (error.Length > 0) return CountResult.No("POST_FAILED", error);
         return all ? CountResult.Ok() : CountResult.No("POSTING", $"{journals.Count(p => p.Posted is not null)} of {journals.Count} journals posted; the rest are posted in the background.");

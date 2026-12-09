@@ -445,7 +445,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             case "post":
                 // Only users given "Can post journals" (Users page); D365FO's parameters decide the rest (CountService.PostAsync).
                 if (!c.Access.CanPost) return Fail(403, "NO_POST_RIGHT", "You can't post journals. Ask an admin for \"Can post journals\".");
-                return Result(await counts.PostAsync(c.Company, countId, c.Actor, ct), conflict: true);
+                return Result(await counts.StartPostingAsync(c.Company, countId, c.Actor, ct), conflict: true);
             case "rewrite-journal":
                 return Result(await counts.RewriteMissingAsync(c.Company, countId, c.Actor, ct), conflict: true);
             case "hold":
