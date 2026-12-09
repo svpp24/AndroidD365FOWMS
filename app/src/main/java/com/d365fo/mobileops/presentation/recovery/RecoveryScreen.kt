@@ -62,7 +62,7 @@ data class WorkSaveState(
     val message: String? = null,
 )
 
-/** Saving unsent work: to D365FO, or to a PIN-protected file - and reading such a file back. */
+/** Saving unsent work: online (the middleware), or to a PIN-protected file - and reading such a file back. */
 @HiltViewModel
 class WorkSaveViewModel @Inject constructor(
     private val unsentWork: UnsentWork,
@@ -122,7 +122,7 @@ class WorkSaveViewModel @Inject constructor(
 /**
  * Shown instead of the app after it stopped [com.d365fo.mobileops.data.crash.CrashLoopGuard.CRASHES]
  * times in a row: nothing else is started, so whatever keeps failing can't fail again. The worker
- * saves the unsent work (to D365FO, or a file), then tries the app again.
+ * saves the unsent work (online (the middleware), or a file), then tries the app again.
  */
 @Composable
 fun RecoveryScreen(
@@ -161,7 +161,7 @@ fun RecoveryScreen(
 }
 
 /**
- * "Save to D365FO" and "Save to a file" (and "Restore from a file") - on the recovery screen and
+ * "Save online" (the middleware) and "Save to a file" (and "Restore from a file") - on the recovery screen and
  * in Settings. A file asks for a PIN first; the system's file picker says where it goes.
  */
 @Composable
@@ -210,7 +210,7 @@ fun WorkSaveButtons(viewModel: WorkSaveViewModel = hiltViewModel(), showImport: 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
         if (showBackup) {
             SquareOutlinedButton(onClick = viewModel::backUp, enabled = !state.busy, modifier = Modifier.fillMaxWidth().heightIn(min = WarehouseDimens.MinTouchTarget)) {
-                Text(if (state.busy) "Working…" else "Save to D365FO")
+                Text(if (state.busy) "Working…" else "Save online")
             }
         }
         SquareOutlinedButton(onClick = { pinFor = PinPurpose.EXPORT }, enabled = !state.busy, modifier = Modifier.fillMaxWidth().heightIn(min = WarehouseDimens.MinTouchTarget)) {
@@ -228,7 +228,7 @@ private enum class PinPurpose { EXPORT, IMPORT }
 
 /**
  * Settings > Unsent work in the Focus list style (user, 15 Nov 2026): a band that says what is
- * waiting and when D365FO last got a copy - or what the last action did - then the three ways to
+ * waiting and when the middleware last got a copy - or what the last action did - then the three ways to
  * keep a copy as rows. A file still asks for a PIN first.
  */
 @Composable
@@ -269,7 +269,7 @@ fun UnsentWorkPanel(viewModel: WorkSaveViewModel = hiltViewModel()) {
         com.d365fo.mobileops.presentation.common.focus.BandKind.Info,
         state.unsent ?: "Nothing unsent on this device",
         when {
-            waiting -> "Not in D365FO yet - waiting for a connection"
+            waiting -> "Not saved online yet - waiting for a connection"
             lastBackup != null -> "Copy saved online at " + com.d365fo.mobileops.util.Formatters.clockTime(lastBackup!!)
             else -> null
         },
@@ -319,7 +319,7 @@ fun UnsentWorkPanel(viewModel: WorkSaveViewModel = hiltViewModel()) {
     )
     androidx.compose.material3.HorizontalDivider(color = colors.divider)
     com.d365fo.mobileops.presentation.common.focus.FocusListRow(
-        title = "Save to D365FO",
+        title = "Save online",
         icon = androidx.compose.material.icons.Icons.Filled.CloudUpload,
         subtitle = "Sign in on any device to get it back.",
         chevron = true,

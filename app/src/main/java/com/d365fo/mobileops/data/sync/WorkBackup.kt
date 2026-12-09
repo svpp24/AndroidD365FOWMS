@@ -74,7 +74,7 @@ interface WorkBackupDao {
     fun observeChanges(): Flow<Long>
 }
 
-/** The kinds of work, as stored in D365FO (HSMobileOpsDeviceWork.Kind). */
+/** The kinds of work, as the middleware keeps them (the names of D365FO's old HSMobileOpsDeviceWork.Kind). */
 object WorkKind {
     const val POSTING = "POSTING"
     const val REFUSED = "REFUSED"
@@ -130,24 +130,24 @@ data class RestoreResult(val restored: Int, val notes: List<String>) {
 }
 
 /**
- * A copy of this device's unsent work in D365FO (HSMobileOpsDeviceWorkSvc), so a broken, lost or
+ * A copy of this device's unsent work in the middleware (once HSMobileOpsDeviceWorkSvc in D365FO), so a broken, lost or
  * reinstalled handheld loses nothing (29 Oct: "how can we recover the stored data").
  *
  * Offline first: work is always captured here, and this device's copy stays the one that counts.
  * Whenever it changes, what changed is sent once there is a connection - new or changed items and
  * the keys of removed ones (performance plan, phase 5: was the whole set after every pause in
  * scanning). The whole set still goes the first time, after a failed send, once a day, and when
- * D365FO's count of what it holds disagrees - see [backUpNow]. The same set twice is not sent
- * again, and a set D365FO couldn't take is retried every [RETRY_MS]. What D365FO holds for this
+ * the middleware's count of what it holds disagrees - see [backUpNow]. The same set twice is not sent
+ * again, and a set the middleware couldn't take is retried every [RETRY_MS]. What the middleware holds for this
  * device is exactly what was last sent, so posted or discarded work drops off it.
  *
  * After sign-in, [savedElsewhere] finds the worker's work saved from another device (or an
  * earlier install of this one) and [restore] brings it here: postings keep their idempotency
- * keys, so one D365FO already has is not posted twice.
+ * keys, so one the middleware already has is not posted twice.
  *
  * A local wipe (new connection, device setup code, deactivation, Delete all app data) never
- * takes the D365FO copy with it: [keepBeforeWipe] saves the latest set, then this device backs
- * up under a new backup ID. The old copy stays in D365FO under the previous one, and after
+ * takes the middleware's copy with it: [keepBeforeWipe] saves the latest set, then this device backs
+ * up under a new backup ID. The old copy stays in the middleware under the previous one, and after
  * sign-in it is offered back like work from another device (15 Nov 2026: a device setup wiped
  * a job and a count journal, and the emptied device's next backup deleted their D365FO copy).
  */
@@ -174,12 +174,12 @@ class WorkBackup @Inject constructor(
 
     private val _lastBackupAt = MutableStateFlow(secureStore.getString(KEY_LAST_AT)?.toLongOrNull())
 
-    /** When D365FO last confirmed this device's set; null before the first time. */
+    /** When the middleware last confirmed this device's set; null before the first time. */
     val lastBackupAt: StateFlow<Long?> = _lastBackupAt.asStateFlow()
 
     private val _waiting = MutableStateFlow(false)
 
-    /** The current set hasn't reached D365FO yet (offline, or it couldn't take it). */
+    /** The current set has not reached the middleware yet (offline, or it couldn't take it). */
     val waiting: StateFlow<Boolean> = _waiting.asStateFlow()
 
     @OptIn(FlowPreview::class)
@@ -201,8 +201,8 @@ class WorkBackup @Inject constructor(
     }
 
     /**
-     * Sends this device's set when it differs from the last one D365FO took - only what changed
-     * since then, or the whole set (see the class doc). True when D365FO has it.
+     * Sends this device's set when it differs from the last one the middleware took - only what changed
+     * since then, or the whole set (see the class doc). True when the middleware has it.
      */
     suspend fun backUpNow(): Boolean = lock.withLock {
         val company = company() ?: return@withLock false
@@ -210,7 +210,7 @@ class WorkBackup @Inject constructor(
         val itemsJson = json.encodeToString(ListSerializer(DeviceWorkItemDto.serializer()), items)
         val hash = sha256("$company|$itemsJson")
         if (hash == secureStore.getString(KEY_HASH)) {
-            // D365FO already has exactly this set: its copy is current as of now (the band said
+            // The middleware already has exactly this set: its copy is current as of now (the band said
             // the time of the earlier save, which read as if this one had not happened).
             val now = System.currentTimeMillis()
             secureStore.putString(KEY_LAST_AT, now.toString())
@@ -229,11 +229,11 @@ class WorkBackup @Inject constructor(
             val removed = WorkDelta.removed(itemHashes, sent)
             sendWork(company, changed, json.encodeToString(ListSerializer(DeviceWorkItemDto.serializer()), changed), complete = false, removed = removed)
                 ?.let { delta ->
-                    // D365FO's count disagrees (or it predates the count): it may hold more or
+                    // The middleware's count disagrees (or it predates the count): it may hold more or
                     // less than this device thinks - send the whole set, which settles it.
                     if (delta.held == WorkDelta.held(items)) delta
                     else {
-                        Timber.w("work backup: D365FO holds %s item(s), this device %d - sending the whole set", delta.held, WorkDelta.held(items))
+                        Timber.w("work backup: the middleware holds %s item(s), this device %d - sending the whole set", delta.held, WorkDelta.held(items))
                         sendWork(company, items, itemsJson, complete = true)
                     }
                 }
@@ -248,7 +248,7 @@ class WorkBackup @Inject constructor(
             Timber.i("work backup: %d item(s) on the device, %d sent (%s)", items.size, answer.sent, if (answer.full) "whole set" else "changes")
             true
         } else {
-            // Unknown what D365FO took: the next send is the whole set.
+            // Unknown what the middleware took: the next send is the whole set.
             secureStore.remove(KEY_SENT_ITEMS)
             _waiting.value = true
             false
@@ -257,7 +257,7 @@ class WorkBackup @Inject constructor(
 
     private class Sent(val full: Boolean, val sent: Int, val held: Int?)
 
-    /** One syncWork call; null when D365FO didn't take it. */
+    /** One syncWork call; null when the middleware didn't take it. */
     private suspend fun sendWork(
         company: String,
         items: List<DeviceWorkItemDto>,
@@ -279,7 +279,7 @@ class WorkBackup @Inject constructor(
         return Sent(full = complete, sent = items.size + removed.size, held = answer.held)
     }
 
-    /** Item key -> hash of what D365FO last took from this device, or null: then the whole set goes. */
+    /** Item key -> hash of what the middleware last took from this device, or null: then the whole set goes. */
     private fun sentItems(company: String): Map<String, String>? =
         secureStore.getString(KEY_SENT_ITEMS)?.let { WorkDelta.decodeSent(json, it, company + "|" + backupDeviceId()) }
 

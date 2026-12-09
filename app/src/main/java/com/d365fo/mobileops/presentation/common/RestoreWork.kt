@@ -67,7 +67,7 @@ data class RestoreState(
 
 /**
  * After sign-in: work this worker left on another device, or on an earlier install of this app,
- * saved in D365FO by [WorkBackup] - offered once on Home to bring here, or to let go.
+ * saved in the middleware by [WorkBackup] - offered once on Home to bring here, or to let go.
  */
 @HiltViewModel
 class RestoreWorkViewModel @Inject constructor(
@@ -144,7 +144,7 @@ fun RestoreWorkCard(modifier: Modifier = Modifier, viewModel: RestoreWorkViewMod
         AlertDialog(
             onDismissRequest = { confirmDiscard = false },
             title = { Text("Remove saved work?") },
-            text = { Text("Deleted from D365FO for good.") },
+            text = { Text("Deleted from the server for good.") },
             confirmButton = {
                 DialogButtonRow(
                     dismiss = {
