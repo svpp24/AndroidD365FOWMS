@@ -191,7 +191,6 @@ fun BinCountItemsScreen(onBack: () -> Unit, viewModel: BinCountItemsViewModel = 
         band = when {
             state.error != null -> BandState(BandKind.Bad, "Not loaded", state.error)
             state.loading && state.rows.isEmpty() -> BandState(BandKind.Info, "Loading", "Reading the items of ${state.countId}")
-            state.deviceOnly -> BandState(BandKind.Warn, "Offline", "Only the lines on this device")
             else -> null
         },
     ) {

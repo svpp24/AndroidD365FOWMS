@@ -195,6 +195,8 @@ class HubMessagingService : FirebaseMessagingService() {
         val countId = d["countId"].orEmpty()
         watch.markSeen(d["store"].orEmpty(), d["kind"].orEmpty(), countId, d["bins"].orEmpty())
         binCounts.markChanged()
+        // Every open count comes to the device now, so it can be counted offline (user, 10 Dec 2026).
+        binCounts.downloadSoon()
         val open = when (d["kind"]) {
             "recount" -> "recount"
             "count" -> if (countId.isNotBlank()) "count:$countId" else "counts"

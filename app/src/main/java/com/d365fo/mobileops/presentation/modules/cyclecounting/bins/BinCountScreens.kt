@@ -101,6 +101,12 @@ data class BinCountListState(
     /** Not answered: the list is the device's saved copy. */
     val saved: Boolean = false,
     val outbox: List<BinSubmission> = emptyList(),
+    /** Counts whose details are on the device (upper case): only these open (user, 10 Dec 2026). */
+    val downloaded: Set<String> = emptySet(),
+    /** Downloading the counts' details now. */
+    val downloading: Boolean = false,
+    /** A count tapped before it was downloaded. */
+    val notReady: String? = null,
 ) {
     val waiting: Int get() = outbox.count { it.refused.isEmpty() }
     val refused: List<BinSubmission> get() = outbox.filter { it.refused.isNotEmpty() }
@@ -120,6 +126,21 @@ class BinCountListViewModel @Inject constructor(
 
     init {
         viewModelScope.launch { repository.outbox.collect { list -> _state.update { it.copy(outbox = list) } } }
+        viewModelScope.launch { repository.downloaded.collect { set -> _state.update { it.copy(downloaded = set) } } }
+    }
+
+    /** Opens a count only once its details are on the device, so counting can go on offline. */
+    fun open(countId: String, onCount: (String) -> Unit) {
+        if (repository.isDownloaded(countId)) { _state.update { it.copy(notReady = null) }; onCount(countId) }
+        else _state.update { it.copy(notReady = countId) }
+    }
+
+    private fun download(wh: String) {
+        _state.update { it.copy(downloading = true) }
+        viewModelScope.launch {
+            runCatching { repository.downloadOpen(wh) }
+            _state.update { it.copy(downloading = false, notReady = it.notReady?.takeUnless { id -> repository.isDownloaded(id) }) }
+        }
     }
 
     fun refresh() {
@@ -135,9 +156,14 @@ class BinCountListViewModel @Inject constructor(
                 }
             } else {
                 when (val r = repository.counts(wh)) {
-                    is NetworkResult.Success -> _state.update { it.copy(loading = false, counts = r.data, saved = false) }
+                    is NetworkResult.Success -> {
+                        repository.noteDownloaded(r.data.map { it.countId })
+                        _state.update { it.copy(loading = false, counts = r.data, saved = false) }
+                        download(wh)
+                    }
                     is NetworkResult.Error -> {
                         val cached = repository.cachedCounts(wh)
+                        repository.noteDownloaded(cached.orEmpty().map { it.countId })
                         _state.update {
                             if (cached != null && r.failure.retryable) it.copy(loading = false, counts = cached, saved = true)
                             else it.copy(loading = false, error = r.failure.message)
@@ -169,8 +195,13 @@ fun BinCountListScreen(
         counter = if (state.loading) null else (if (state.recount) state.recounts.size else state.counts.size).toString(),
         band = when {
             state.error != null -> BandState(BandKind.Bad, "Not loaded", state.error)
+            state.notReady != null -> BandState(
+                BandKind.Warn,
+                "Not downloaded yet",
+                if (state.saved) "${state.notReady} opens once this device is online and has downloaded it."
+                else "${state.notReady} opens as soon as it has downloaded.",
+            )
             state.loading -> BandState(BandKind.Info, "Loading", "Asking for the counts of $store")
-            state.saved -> BandState(BandKind.Warn, "Offline", "Showing the copy saved on this device")
             state.waiting > 0 -> BandState(BandKind.Info, "Waiting to send", binsText(state.waiting) + " counted on this device")
             state.recount && state.recounts.isEmpty() -> BandState(BandKind.Info, "Nothing to recount", "No bins sent back in $store")
             !state.recount && state.counts.isEmpty() -> BandState(BandKind.Info, "Nothing to count", "No counts released for $store")
@@ -218,6 +249,7 @@ fun BinCountListScreen(
             } else {
                 ListTaskBox("Choose a count", TaskIcons.Pick)
                 state.counts.forEach { c ->
+                    val ready = c.countId.uppercase() in state.downloaded
                     FocusListRow(
                         title = c.countId,
                         titleIsCode = true,
@@ -230,12 +262,14 @@ fun BinCountListScreen(
                             c.due.takeIf { it.isNotBlank() }?.let { "Due ${dueLabel(it)}" },
                         ).joinToString(" · "),
                         tag = when {
+                            !ready && (state.downloading || state.loading) -> "Downloading…" to com.d365fo.mobileops.presentation.common.focus.TagKind.Info
+                            !ready -> "Not downloaded" to com.d365fo.mobileops.presentation.common.focus.TagKind.Violet
                             c.toRecount > 0 -> "${c.toRecount} to recount" to com.d365fo.mobileops.presentation.common.focus.TagKind.Violet
                             c.toCount > 0 -> "${c.toCount} of ${c.bins} to count" to com.d365fo.mobileops.presentation.common.focus.TagKind.Info
                             else -> "Counted" to com.d365fo.mobileops.presentation.common.focus.TagKind.Ok
                         },
-                        chevron = true,
-                        onClick = { onCount(c.countId) },
+                        chevron = ready,
+                        onClick = { viewModel.open(c.countId, onCount) },
                     )
                 }
             }
@@ -339,6 +373,28 @@ class BinCountViewModel @Inject constructor(
                 }
                 NetworkResult.Loading -> Unit
             }
+            autoPick()
+        }
+    }
+
+    private var autoLocation = false
+    private var autoBin = false
+
+    /**
+     * One location, or one bin to count there: chosen for the worker (user, 10 Dec 2026: "if it is one location or
+     * one bin no for the user to choose it"). Once each per visit, so Back from the bin doesn't open it again.
+     */
+    private fun autoPick() {
+        val s = _state.value
+        if (s.detail == null) return
+        if (!autoLocation && s.needsLocation && s.location.isBlank()) {
+            val withBins = s.locations.filter { s.toCountIn(it) > 0 }
+            if (withBins.size == 1) { autoLocation = true; setLocation(withBins.single()) }
+        }
+        val now = _state.value
+        if (!autoBin && !now.needsLocation) {
+            val bin = now.toCountHere.singleOrNull()
+            if (bin != null && now.lockedBy(bin) == null) { autoBin = true; _state.update { it.copy(error = null, open = bin.binId) } }
         }
     }
 
@@ -398,7 +454,8 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
     LaunchedEffect(state.open) { state.open?.let { viewModel.opened(); onBin(state.countId, it, state.location) } }
     val detail = state.detail
     val total = detail?.bins?.size ?: 0
-    val inLocation = state.location.isNotBlank() && !state.needsLocation
+    // One location: chosen for the worker, so Back leaves the count rather than showing a list of one.
+    val inLocation = state.location.isNotBlank() && !state.needsLocation && state.locations.count { state.toCountIn(it) > 0 || it.equals(state.location, true) } > 1
     androidx.activity.compose.BackHandler(enabled = inLocation) { viewModel.leaveLocation() }
     FocusScreen(
         title = state.countId,
@@ -408,7 +465,6 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
         band = when {
             state.error != null -> BandState(BandKind.Bad, if (detail == null) "Not loaded" else "Check", state.error)
             state.loading && detail == null -> BandState(BandKind.Info, "Loading", "Reading the bins of ${state.countId}")
-            state.saved -> BandState(BandKind.Warn, "Offline", "Counting from the copy saved on this device")
             detail != null && state.toCount.isEmpty() -> BandState(BandKind.Ok, "All bins counted", "The supervisor reviews ${state.countId}")
             state.needsLocation && state.location.isNotBlank() -> BandState(BandKind.Ok, "${state.location} counted", "Scan the next location")
             else -> null
@@ -567,6 +623,7 @@ class BinCountBinViewModel @Inject constructor(
     private val scannerBridge: HidScannerBridge,
     private val scanFeedback: ScanFeedback,
     private val syncStatus: SyncStatusProvider,
+    private val itemUnits: com.d365fo.mobileops.data.repository.ItemUnitRepository,
     workerSession: WorkerSessionRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
@@ -774,10 +831,46 @@ class BinCountBinViewModel @Inject constructor(
     fun pickVariant(variant: OrderVariant) = _state.update { s -> s.copy(pending = s.pending?.copy(variant = variant)) }
     fun cancelPending() = _state.update { it.copy(pending = null) }
 
+    /**
+     * The item's units for the count pad (user, 10 Dec 2026: "units to choose ... case will be 6 pcs"): from
+     * D365FO through the middleware, or the device's unit copy offline. The inventory unit is chosen to start with.
+     */
+    fun loadUnits() {
+        val p = _state.value.pending ?: return
+        if (p.unitsLoaded) return
+        _state.update { s -> s.copy(pending = s.pending?.copy(unitsLoaded = true, unit = p.unit.ifBlank { p.item.inventUnit })) }
+        viewModelScope.launch {
+            val v = p.variant ?: OrderVariant()
+            val list = runCatching {
+                itemUnits.unitsFor(
+                    p.item.itemId,
+                    com.d365fo.mobileops.domain.model.ProductVariant(
+                        v.configId.ifBlank { null }, v.sizeId.ifBlank { null }, v.colorId.ifBlank { null }, v.styleId.ifBlank { null },
+                    ),
+                    emptyList(),
+                )
+            }.getOrDefault(emptyList())
+            _state.update { s ->
+                val now = s.pending
+                if (now == null || now.item.itemId != p.item.itemId) s else s.copy(pending = now.copy(units = list))
+            }
+        }
+    }
+
+    fun setUnit(unit: String) = _state.update { s -> s.copy(pending = s.pending?.copy(unit = unit)) }
+
+    /** The typed number in the inventory unit, or null when it can't be converted. */
+    fun inInventoryUnit(pending: PendingCount, text: String): java.math.BigDecimal? {
+        val n = text.toBigDecimalOrNull() ?: return null
+        val inv = pending.item.inventUnit
+        if (pending.unit.isBlank() || pending.unit.equals(inv, ignoreCase = true) || inv.isBlank()) return n
+        return com.d365fo.mobileops.domain.model.UnitConversion.parse(text, pending.units, pending.unit, inv).getOrNull()?.quantity
+    }
+
     fun confirmQuantity(text: String) {
         val s = _state.value
         val pending = s.pending ?: return
-        val qty = text.toDoubleOrNull()?.takeIf { it >= 0 } ?: return
+        val qty = inInventoryUnit(pending, text)?.toDouble()?.takeIf { it >= 0 } ?: return
         val variant = pending.variant ?: OrderVariant()
         val line = BinDraftLine(
             lineId = UUID.randomUUID().toString(),
@@ -788,7 +881,15 @@ class BinCountBinViewModel @Inject constructor(
             quantity = qty, unitId = pending.item.inventUnit, countedAt = System.currentTimeMillis(),
         )
         save(listOf(line) + s.lines)
-        _state.update { it.copy(pending = null, message = "${line.itemId} · ${qtyText(qty)}") }
+        val entered = text.toDoubleOrNull()
+        val inUnit = pending.unit.isNotBlank() && !pending.unit.equals(pending.item.inventUnit, ignoreCase = true) && entered != null
+        _state.update {
+            it.copy(
+                pending = null,
+                message = if (inUnit) "${line.itemId} · ${qtyText(entered!!)} ${pending.unit} = ${qtyText(qty)} ${pending.item.inventUnit}"
+                else "${line.itemId} · ${qtyText(qty)}",
+            )
+        }
     }
 
     fun setLineQuantity(line: BinDraftLine, quantity: Double) {
@@ -924,7 +1025,23 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
             }
         },
         overlay = if (padOpen) { {
+            LaunchedEffect(pending!!.item.itemId, pending.variant) { viewModel.loadUnits() }
+            val inv = pending.item.inventUnit
+            fun factor(u: String) = pending.units.firstOrNull { it.unitId.equals(u, ignoreCase = true) }?.factor?.stripTrailingZeros()
             QuantityPadSheet(
+                units = (listOf(inv) + pending.units.map { it.unitId }).filter { it.isNotBlank() }.distinctBy { it.uppercase() },
+                unit = pending.unit.ifBlank { inv },
+                onUnit = viewModel::setUnit,
+                unitLabel = { u ->
+                    val f = factor(u)
+                    if (u.equals(inv, ignoreCase = true) || f == null || f.compareTo(java.math.BigDecimal.ONE) == 0) u else "$u (${f.toPlainString()} $inv)"
+                },
+                math = { typed ->
+                    val u = pending.unit.ifBlank { inv }
+                    val f = factor(u)
+                    if (typed.isEmpty() || u.equals(inv, ignoreCase = true) || f == null) null
+                    else viewModel.inInventoryUnit(pending, typed)?.let { "$typed $u × ${f.toPlainString()} $inv = ${it.stripTrailingZeros().toPlainString()} $inv" }
+                },
                 initial = if (pending!!.item.serialActive) "1" else "",
                 onSet = viewModel::confirmQuantity,
                 onDismiss = viewModel::cancelPending,
@@ -1073,6 +1190,11 @@ data class PendingCount(
     val variant: OrderVariant? = null,
     val batchId: String = "",
     val serialId: String = "",
+    /** The item's units with their factor to the inventory unit; the inventory unit is factor 1. */
+    val units: List<com.d365fo.mobileops.domain.model.ItemUnit> = emptyList(),
+    /** The unit being counted in; blank is the inventory unit. */
+    val unit: String = "",
+    val unitsLoaded: Boolean = false,
 ) {
     val needsVariant: Boolean get() = item.hasProductDimensions && variant == null
     val needsBatch: Boolean get() = item.batchActive && batchId.isBlank()

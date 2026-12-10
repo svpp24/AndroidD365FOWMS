@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -325,6 +326,59 @@ class BinCountRepository @Inject constructor(
 
     fun markChanged() { _changed.tryEmit(Unit) }
 
+    private val downloadLock = Mutex()
+    private val _downloaded = MutableStateFlow<Set<String>>(emptySet())
+    /**
+     * The open counts whose bins, locations and items are on this device (upper case), so they can be counted
+     * offline (user, 10 Dec 2026: "download all open counts on push"; a count opens only once it is here).
+     */
+    val downloaded: StateFlow<Set<String>> = _downloaded.asStateFlow()
+
+    /** Marks the counts whose details are already on the device (after a restart the set starts empty). */
+    fun noteDownloaded(countIds: List<String>) {
+        val here = countIds.map { it.uppercase() }.filter { cachedCount(it) != null }
+        if (here.isNotEmpty()) _downloaded.update { it + here }
+    }
+
+    /** Whether this count's details are on the device. */
+    fun isDownloaded(countId: String): Boolean =
+        countId.uppercase() in _downloaded.value || cachedCount(countId) != null
+
+    /**
+     * Downloads every open count of the store, one after another (a cycle count of 1,000 items is about 15 KB).
+     * Counts already on the device are read again, so bins added or sent back show. False when not all came.
+     */
+    suspend fun downloadOpen(warehouseId: String): Boolean = downloadLock.withLock {
+        if (warehouseId.isBlank()) return@withLock true
+        noteDownloaded(cachedCounts(warehouseId).orEmpty().map { it.countId })
+        val list = when (val r = counts(warehouseId)) {
+            is NetworkResult.Success -> r.data
+            else -> return@withLock false
+        }
+        var all = true
+        for (c in list) {
+            if (count(c.countId) is NetworkResult.Success) _downloaded.update { it + c.countId.uppercase() }
+            else all = false
+        }
+        all
+    }
+
+    /** Downloads the open counts now, and leaves a WorkManager job to finish when the device is offline. */
+    fun downloadSoon() {
+        val wh = workerSession.session.value?.selected?.warehouseId.orEmpty()
+        if (wh.isBlank()) return
+        scope.launch { runCatching { downloadOpen(wh) }.onFailure { Timber.w(it, "count download failed") } }
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            DOWNLOAD_WORK,
+            ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<CountDownloadWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                .setInputData(androidx.work.workDataOf(CountDownloadWorker.WAREHOUSE to wh))
+                .build(),
+        )
+    }
+
     fun company(): String = companyProvider()?.takeIf { it.isNotBlank() }?.uppercase().orEmpty()
     fun userName(): String = workerSession.session.value?.userName.orEmpty()
 
@@ -592,10 +646,26 @@ class BinCountRepository @Inject constructor(
         private const val OUTBOX_KEY = "bincount::outbox"
         private const val WORK_FILE = "bincount_work"
         const val WORK_NAME = "bin-count-submit"
+        const val DOWNLOAD_WORK = "bin-count-download"
 
         /** Answers that will not change by sending again. */
         private val FINAL_CODES = setOf("BIN_DELETED", "BIN_RELEASED", "COUNT_CANCELLED", "NO_COUNT", "NO_LINES", "EMPTY_WITH_LINES", "BAD_LINE", "INVALID_REQUEST")
     }
+}
+
+/** Downloads the store's open counts once there is a connection (a push came, or Counts opened); retried with backoff. */
+@HiltWorker
+class CountDownloadWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
+    private val repository: BinCountRepository,
+) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val wh = inputData.getString(WAREHOUSE).orEmpty()
+        return if (runCatching { repository.downloadOpen(wh) }.getOrDefault(false)) Result.success() else Result.retry()
+    }
+
+    companion object { const val WAREHOUSE = "warehouse" }
 }
 
 /** Sends the bins waiting in the outbox once there is a connection; retried with backoff. */

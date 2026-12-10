@@ -65,6 +65,14 @@ fun BoxScope.QuantityPadSheet(
     /** "Enter the count", with what is counted under it (user, 17 Nov 2026); null shows "QUANTITY". */
     title: String? = null,
     subtitle: List<String> = emptyList(),
+    /** Units to count in (user, 10 Dec 2026): chips when there is more than one. */
+    units: List<String> = emptyList(),
+    unit: String = "",
+    onUnit: (String) -> Unit = {},
+    /** A chip's text, e.g. "Case (6 Pcs)". */
+    unitLabel: (String) -> String = { it },
+    /** The sum for what is typed, e.g. "2 Case × 6 Pcs = 12 Pcs"; null shows nothing. */
+    math: (String) -> String? = { null },
 ) {
     var entry by remember(initial) { mutableStateOf(initial) }
     var replaceNext by remember(initial) { mutableStateOf(initial.isNotEmpty()) }
@@ -100,6 +108,15 @@ fun BoxScope.QuantityPadSheet(
                 Text(line, style = FocusType.rowDetail, color = if (i == 0) FocusColors.ink else FocusColors.muted)
             }
         }
+        if (units.size > 1) {
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            ) {
+                units.forEach { u -> FocusChip(unitLabel(u), selected = u.equals(unit, ignoreCase = true), onClick = { onUnit(u) }) }
+            }
+        }
         Text(
             entry.ifEmpty { "0" },
             style = FocusType.padNumber,
@@ -107,6 +124,9 @@ fun BoxScope.QuantityPadSheet(
             textAlign = TextAlign.End,
             modifier = Modifier.fillMaxWidth(),
         )
+        math(entry.trimEnd('.'))?.let { sum ->
+            Text(sum, style = FocusType.rowDetail, color = FocusColors.navy, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth())
+        }
         val canSet = entry.isNotEmpty() && entry.trimEnd('.').isNotEmpty()
         val rows = buildList {
             add(listOf("1", "2", "3"))
