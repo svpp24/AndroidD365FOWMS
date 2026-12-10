@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Count pad - unit cards with 10 units</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  :root{--navy:#00203E;--teal:#00A5A4;--orange:#EA6A12;--ink:#161616;--muted:#525252;--key:#F4F4F4;--line:#E0E0E0;--bg:#DDE1E6;--pick:#FFF6EF}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);font-family:'IBM Plex Sans',sans-serif;color:var(--ink)}
+  header{padding:28px 32px 8px}
+  h1{margin:0 0 6px;font-weight:600;font-size:26px}
+  header p{margin:0 0 6px;color:var(--muted);max-width:1000px;line-height:1.5}
+  .grid{display:flex;flex-wrap:wrap;gap:32px;padding:20px 32px 48px}
+  .opt{width:340px}
+  .opt h2{font-size:17px;margin:0 0 4px;font-weight:600}
+  .opt .why{font-size:13px;color:var(--muted);margin:0 0 12px;line-height:1.45;min-height:74px}
+  .phone{width:340px;height:680px;background:#8D9AA6;border:8px solid #161616;border-radius:28px;overflow:hidden;position:relative}
+  .sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-top:3px solid var(--teal);padding:14px 14px 14px}
+  .t{font-weight:600;font-size:18px;color:var(--navy)}
+  .s1{font-size:13px}
+  .num{font-family:'IBM Plex Mono',monospace;font-size:46px;font-weight:600;color:var(--navy);text-align:right;line-height:1.1}
+  .sum{font-size:13px;color:var(--navy);text-align:right;margin-bottom:6px}.sum b{font-weight:600}
+  .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .pad div{background:var(--key);height:38px;display:flex;align-items:center;justify-content:center;font-size:19px;font-weight:600}
+  .set{background:var(--orange);color:#fff;text-align:center;font-weight:600;height:40px;line-height:40px;margin-top:6px}
+  .card{border:2px solid var(--line);padding:6px 4px;text-align:center;background:#fff}
+  .card .u{font-weight:700;font-size:14px;line-height:1.2}.card .f{font-size:11px;color:var(--muted)}
+  .card svg{display:block;margin:0 auto 3px}
+  .card.on{border-color:var(--orange);background:var(--pick)}
+  .card.more{border-style:dashed;color:var(--navy)}
+  .lbl{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--muted);text-transform:uppercase;margin:8px 0 4px}
+  /* 1 scroll strip */
+  .strip{display:flex;gap:6px;overflow:hidden;margin:8px -14px 2px 0;position:relative}
+  .strip .card{flex:0 0 86px}
+  .fade{position:absolute;right:0;top:0;bottom:0;width:40px;background:linear-gradient(90deg,rgba(255,255,255,0),#fff)}
+  .pos{font-size:11px;color:var(--muted);text-align:right;margin-top:2px}
+  /* 2 grid all */
+  .g5{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:8px 0 2px}
+  .g5 .card{padding:5px 2px}.g5 .card .u{font-size:12px}.g5 .card .f{font-size:10px}
+  /* 3 favourites + more */
+  .g4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0 2px}
+  /* 5 overlay */
+  .overlay{position:absolute;left:0;right:0;bottom:0;top:120px;background:#fff;border-top:3px solid var(--teal);padding:14px;z-index:2;box-shadow:0 -6px 20px rgba(0,0,0,.25)}
+  .g3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .g3 .card{padding:8px 4px}
+  .search{border:1px solid var(--line);padding:8px 10px;font-size:13px;color:var(--muted);margin:8px 0}
+  .btn2{border:1px solid var(--navy);color:var(--navy);text-align:center;font-weight:600;height:40px;line-height:40px;margin-top:8px}
+  .chosen{display:flex;gap:8px;align-items:center;margin:8px 0 2px}
+  .chosen .card{flex:1;display:flex;align-items:center;gap:10px;text-align:left;padding:8px 10px}
+  .chosen .card svg{margin:0}
+  .chosen .chg{font-size:13px;font-weight:600;color:var(--navy);border:1px solid var(--navy);padding:14px 10px;white-space:nowrap}
+  /* 6 groups */
+  .grp{display:flex;border-bottom:1px solid var(--line);margin:8px 0 6px}
+  .grp div{flex:1;text-align:center;font-size:12px;padding:6px 0;color:var(--muted);border-bottom:3px solid transparent}
+  .grp div.on{color:var(--navy);font-weight:600;border-bottom-color:var(--teal)}
+  .grp div small{display:block;font-size:10px}
+  .g3s{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  /* 7 two rows scroll */
+  .rows2{display:grid;grid-auto-flow:column;grid-template-rows:repeat(2,auto);grid-auto-columns:84px;gap:6px;overflow:hidden;margin:8px -14px 2px 0;position:relative}
+  .note{font-size:12px;color:var(--muted);margin-top:8px;padding:8px;background:#F4F4F4;border-left:3px solid var(--teal)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Count pad: option C with 10 units</h1>
+  <p>Same item, now with 10 unit conversions: Pieces (inventory unit), Pair 2, Pack 6, Inner 12, Box 24, Tray 36, Case 48, Carton 96, Layer 480, Pallet 2,400. The worker picked Pack and typed 2, so the line saves as 12 Pieces. Units are always shown smallest to biggest. Icons grow with the unit size.</p>
+  <p>Each design also works with 2 or 3 units: it simply shows fewer cards, with no extra controls.</p>
+</header>
+<div class="grid" id="grid"></div>
+
+<script>
+const U=[['Pieces',1],['Pair',2],['Pack',6],['Inner',12],['Box',24],['Tray',36],['Case',48],['Carton',96],['Layer',480],['Pallet',2400]];
+const PICK='Pack';
+function icon(i,on){const c=on?'#EA6A12':'#00203E';const s=['<rect x="9" y="3" width="8" height="18"/>','<rect x="5" y="4" width="7" height="16"/><rect x="14" y="4" width="7" height="16"/>','<rect x="2" y="6" width="6" height="14"/><rect x="10" y="6" width="6" height="14"/><rect x="18" y="6" width="6" height="14"/>','<rect x="3" y="5" width="20" height="15"/><path d="M9 5v15M17 5v15"/>','<rect x="3" y="7" width="20" height="14"/><path d="M3 7l4-4h12l4 4"/>','<rect x="2" y="12" width="22" height="8"/><path d="M6 12V7M11 12V7M16 12V7M21 12V7"/>','<rect x="2" y="6" width="22" height="15"/><path d="M2 11h22M13 6v15"/>','<rect x="2" y="4" width="22" height="17"/><path d="M2 9h22M8 4v5M18 4v5"/>','<rect x="2" y="14" width="22" height="6"/><rect x="2" y="7" width="22" height="6"/>','<rect x="3" y="4" width="20" height="12"/><path d="M1 18h24M4 18v3M13 18v3M22 18v3"/>'][i];return `<svg width="26" height="24" viewBox="0 0 26 24" fill="none" stroke="${c}" stroke-width="1.8">${s}</svg>`}
+const f=n=>n.toLocaleString('en');
+function card(i,opts={}){const [u,n]=U[i];const on=u===PICK;return `<div class="card${on?' on':''}">${opts.noicon?'':icon(i,on)}<div class="u">${u}</div><div class="f">${n===1?'1':f(n)+' Pieces'}</div></div>`}
+const head=`<div class="t">Enter the count</div><div class="s1">CHP-1003 · Sta Soft Fabric Softener 2Ltr</div>`;
+const pad=`<div class="pad"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div><div>8</div><div>9</div><div>.</div><div>0</div><div>⌫</div></div><div class="set">Set</div>`;
+const num=`<div class="num">2</div><div class="sum">2 Pack × 6 Pieces = <b>12 Pieces</b></div>`;
+const opts=[
+['C1. One row that scrolls sideways','All 10 cards in one row; swipe for the rest. The fade on the right shows there are more. The chosen card stays in view. Same height as with 3 units.',
+ `${head}<div class="strip">${U.map((_,i)=>card(i)).join('')}<div class="fade"></div></div><div class="pos">Pack · 3 of 10 · swipe for more</div>${num}${pad}`],
+['C2. Every unit, small cards','Two rows of five small cards: every unit visible, nothing hidden. Tight on a 5-inch handheld; icons kept, text smaller.',
+ `${head}<div class="g5">${U.map((_,i)=>card(i)).join('')}</div>${num}${pad}`],
+['C3. Three most used, then More','The three units this worker or store uses most for the item, plus a More card that opens all 10 (C5). With 4 units or fewer, all show and there is no More.',
+ `${head}<div class="lbl">Most used</div><div class="g4">${card(0)}${card(2)}${card(4)}<div class="card more"><svg width="26" height="24" viewBox="0 0 26 24" fill="none" stroke="#00203E" stroke-width="1.8"><circle cx="6" cy="12" r="2"/><circle cx="13" cy="12" r="2"/><circle cx="20" cy="12" r="2"/></svg><div class="u">More</div><div class="f">7 units</div></div></div>${num}${pad}`],
+['C4. Two rows that scroll','Two rows of cards that scroll sideways: 6 in view, swipe for the other 4. A middle way between C1 and C2.',
+ `${head}<div class="rows2">${U.map((_,i)=>card(i)).join('')}<div class="fade"></div></div><div class="pos">swipe for 4 more</div>${num}${pad}`],
+['C5. Chosen unit, tap to change','The pad shows only the chosen unit as one wide card. Change opens a sheet with all units in a grid (shown on top here). Calmest pad; one extra tap to switch.',
+ `${head}<div class="chosen"><div class="card on">${icon(2,true)}<div><div class="u">Pack</div><div class="f">6 Pieces each</div></div></div><div class="chg">Change</div></div>${num}${pad}
+  <div class="overlay"><div class="t">Count in</div><div class="s1">CHP-1003 · 10 units</div><div class="search">Find a unit…</div><div class="g3">${U.map((_,i)=>card(i)).join('')}</div><div class="btn2">Close</div></div>`],
+['C6. Groups: single, pack, bulk','Units sorted into three groups by size. Each group fits in one row of three or four cards. Two taps for a far unit, but each tap is easy.',
+ `${head}<div class="grp"><div>Single<small>Pieces, Pair</small></div><div class="on">Packs<small>Pack – Tray</small></div><div>Bulk<small>Case – Pallet</small></div></div><div class="g4">${card(2)}${card(3)}${card(4)}${card(5)}</div>${num}${pad}`],
+['C7. From the barcode, cards to correct','Scanning a pack or box barcode picks that unit for the worker (the unit comes with the barcode in D365FO). The cards are only there to correct it: C1 strip, chosen one first.',
+ `${head}<div class="note">Scanned the Pack barcode: counting in Pack.</div><div class="strip">${card(2)}${[0,1,3,4,5,6,7,8,9].map(i=>card(i)).join('')}<div class="fade"></div></div>${num}${pad}`],
+];
+document.getElementById('grid').innerHTML=opts.map(([h,w,b])=>`<div class="opt"><h2>${h}</h2><p class="why">${w}</p><div class="phone"><div class="sheet">${b}</div></div></div>`).join('');
+</script>
+</body>
+</html>
