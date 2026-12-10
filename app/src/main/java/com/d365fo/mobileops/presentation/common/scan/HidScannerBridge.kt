@@ -76,6 +76,7 @@ class HidScannerBridge @Inject constructor() {
                 // GS (0x1D) is how a scanner sends GS1's FNC1 separator - keep it for Gs1Parser.
                 if (char.isLetterOrDigit() || char in ALLOWED_SYMBOLS || char == '\u001D') {
                     if (buffer.length < MAX_BARCODE_LENGTH) buffer.append(char)
+                    armIdleFinish()
                     true
                 } else {
                     // Modifier and navigation keys pass through untouched.
@@ -85,7 +86,21 @@ class HidScannerBridge @Inject constructor() {
         }
     }
 
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val idleFinish = Runnable {
+        // A wedge left on factory settings may send no Enter or Tab after the barcode (user,
+        // 10 Dec 2026: scanners must work with no set-up). A burst this fast and this long that
+        // then stops is a scan: no person types MIN_IDLE_SCAN_LENGTH keys under 100 ms apart.
+        if (System.currentTimeMillis() - lastKeyAt >= IDLE_FINISH_MS && buffer.length >= MIN_IDLE_SCAN_LENGTH) emitBuffered()
+    }
+
+    private fun armIdleFinish() {
+        main.removeCallbacks(idleFinish)
+        main.postDelayed(idleFinish, IDLE_FINISH_MS)
+    }
+
     private fun emitBuffered() {
+        main.removeCallbacks(idleFinish)
         val value = buffer.toString()
         buffer.setLength(0)
         if (value.isBlank()) return
@@ -181,6 +196,9 @@ class HidScannerBridge @Inject constructor() {
         const val MAX_BARCODE_LENGTH = 256
         /** Wedges type far faster than a human; 100 ms comfortably separates the two. */
         const val INTER_KEY_TIMEOUT_MS = 100L
+        /** No Enter after a burst: this long quiet ends the scan. */
+        const val IDLE_FINISH_MS = 150L
+        const val MIN_IDLE_SCAN_LENGTH = 4
         const val VIRTUAL_DEVICE_ID = -1
         /**
          * Every symbol GS1 allows in an element value (GS1 General Specifications, character set 82),

@@ -18,6 +18,13 @@
          hides the app from tablets, Chromebooks and XR. The app still runs portrait there. -->
     <uses-feature android:name="android.hardware.screen.portrait" android:required="false" />
 
+    <!-- Honeywell scanner service, found at run time to set up scanning (ScannerAutoSetup). -->
+    <queries>
+        <intent>
+            <action android:name="com.honeywell.aidc.action.ACTION_CLAIM_SCANNER" />
+        </intent>
+    </queries>
+
     <application
         android:name=".D365MobileApp"
         android:allowBackup="false"

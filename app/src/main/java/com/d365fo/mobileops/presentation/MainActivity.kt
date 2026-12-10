@@ -183,9 +183,11 @@ class MainActivity : ComponentActivity() {
             sessionGuard.touch()
             scannerBridge.submitBroadcastScan(barcode)
         }
+        com.d365fo.mobileops.presentation.common.scan.ScannerAutoSetup.onForeground(this)
     }
 
     override fun onStop() {
+        com.d365fo.mobileops.presentation.common.scan.ScannerAutoSetup.onBackground(this)
         scanReceiver?.let(::unregisterReceiver)
         scanReceiver = null
         super.onStop()
