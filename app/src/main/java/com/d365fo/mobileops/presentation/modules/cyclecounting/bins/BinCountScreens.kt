@@ -1032,10 +1032,8 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
                 units = (listOf(inv) + pending.units.map { it.unitId }).filter { it.isNotBlank() }.distinctBy { it.uppercase() },
                 unit = pending.unit.ifBlank { inv },
                 onUnit = viewModel::setUnit,
-                unitLabel = { u ->
-                    val f = factor(u)
-                    if (u.equals(inv, ignoreCase = true) || f == null || f.compareTo(java.math.BigDecimal.ONE) == 0) u else "$u (${f.toPlainString()} $inv)"
-                },
+                inventoryUnit = inv,
+                unitFactor = { u -> if (u.equals(inv, ignoreCase = true)) java.math.BigDecimal.ONE else factor(u) },
                 math = { typed ->
                     val u = pending.unit.ifBlank { inv }
                     val f = factor(u)

@@ -2,6 +2,7 @@ package com.d365fo.mobileops.presentation.common.focus
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,12 +67,14 @@ fun BoxScope.QuantityPadSheet(
     /** "Enter the count", with what is counted under it (user, 17 Nov 2026); null shows "QUANTITY". */
     title: String? = null,
     subtitle: List<String> = emptyList(),
-    /** Units to count in (user, 10 Dec 2026): chips when there is more than one. */
+    /** Units to count in (user, 10 Dec 2026): a row of cards that scrolls sideways (mock C1) when there is more than one. */
     units: List<String> = emptyList(),
     unit: String = "",
     onUnit: (String) -> Unit = {},
-    /** A chip's text, e.g. "Case (6 Pcs)". */
-    unitLabel: (String) -> String = { it },
+    /** The inventory unit: first card, and what the factors are in. */
+    inventoryUnit: String = "",
+    /** How many inventory units one [unit] holds; null when not known. */
+    unitFactor: (String) -> java.math.BigDecimal? = { null },
     /** The sum for what is typed, e.g. "2 Case × 6 Pcs = 12 Pcs"; null shows nothing. */
     math: (String) -> String? = { null },
 ) {
@@ -108,15 +112,7 @@ fun BoxScope.QuantityPadSheet(
                 Text(line, style = FocusType.rowDetail, color = if (i == 0) FocusColors.ink else FocusColors.muted)
             }
         }
-        if (units.size > 1) {
-            androidx.compose.foundation.layout.FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            ) {
-                units.forEach { u -> FocusChip(unitLabel(u), selected = u.equals(unit, ignoreCase = true), onClick = { onUnit(u) }) }
-            }
-        }
+        if (units.size > 1) UnitCards(units, unit, onUnit, inventoryUnit, unitFactor)
         Text(
             entry.ifEmpty { "0" },
             style = FocusType.padNumber,
@@ -161,6 +157,63 @@ fun BoxScope.QuantityPadSheet(
                     primary = true,
                     enabled = canSet,
                     modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The units as cards in one row that scrolls sideways (user, 10 Dec 2026: option C1 of
+ * docs/mocks/count-pad-unit-cards-10.html): the inventory unit first, then smallest to biggest, each with
+ * its picture ([UnitIcons]), its own name and how many inventory units it holds. The chosen one is kept in view.
+ */
+@Composable
+private fun UnitCards(
+    units: List<String>,
+    unit: String,
+    onUnit: (String) -> Unit,
+    inventoryUnit: String,
+    unitFactor: (String) -> java.math.BigDecimal?,
+) {
+    val isInv = { u: String -> inventoryUnit.isNotBlank() && u.equals(inventoryUnit, ignoreCase = true) }
+    val ordered = remember(units, inventoryUnit) {
+        units.filter(isInv) + units.filterNot(isInv).sortedBy { unitFactor(it)?.toDouble() ?: Double.MAX_VALUE }
+    }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val chosen = ordered.indexOfFirst { it.equals(unit, ignoreCase = true) }
+    LaunchedEffect(chosen) { if (chosen >= 0) listState.animateScrollToItem(chosen) }
+    androidx.compose.foundation.lazy.LazyRow(
+        state = listState,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+    ) {
+        items(ordered.size) { i ->
+            val u = ordered[i]
+            val on = i == chosen
+            val factor = unitFactor(u)?.stripTrailingZeros()
+            val inv = isInv(u)
+            val colour = if (on) FocusColors.action else FocusColors.navy
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .width(88.dp)
+                    .border(2.dp, if (on) FocusColors.action else FocusColors.divider)
+                    .background(if (on) FocusColors.action.copy(alpha = 0.07f) else FocusColors.surface)
+                    .clickable(role = Role.Button) { onUnit(u) }
+                    .padding(vertical = 8.dp, horizontal = 4.dp),
+            ) {
+                Icon(
+                    UnitIcons.vector(UnitIcons.pictureOf(u, factor?.toDouble(), inv)),
+                    contentDescription = null,
+                    tint = colour,
+                )
+                Text(u, style = FocusType.rowTitle, color = FocusColors.ink, textAlign = TextAlign.Center)
+                Text(
+                    if (inv || factor == null) "1" else "${factor.toPlainString()} $inventoryUnit",
+                    style = FocusType.rowDetail,
+                    color = FocusColors.muted,
+                    textAlign = TextAlign.Center,
                 )
             }
         }

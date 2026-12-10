@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Count pad - unit icons for any unit name</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  :root{--navy:#00203E;--teal:#00A5A4;--orange:#EA6A12;--ink:#161616;--muted:#525252;--key:#F4F4F4;--line:#E0E0E0;--bg:#DDE1E6;--pick:#FFF6EF}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);font-family:'IBM Plex Sans',sans-serif;color:var(--ink)}
+  header,section{padding:24px 32px 4px}
+  h1{margin:0 0 6px;font-weight:600;font-size:26px}
+  h2{margin:0 0 8px;font-weight:600;font-size:19px}
+  p{margin:0 0 8px;color:var(--muted);max-width:1000px;line-height:1.5}
+  table{border-collapse:collapse;background:#fff;font-size:14px;margin:6px 0 10px}
+  th{background:#E8EBEF;text-align:left;padding:10px 14px;font-weight:600}
+  td{padding:8px 14px;border-top:1px solid var(--line);vertical-align:middle}
+  td code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#F4F4F4;padding:1px 5px;margin:0 2px 2px 0;display:inline-block}
+  .ic{width:44px;text-align:center}
+  .grid{display:flex;flex-wrap:wrap;gap:32px;padding:16px 32px 48px}
+  .opt{width:340px}.opt h3{font-size:16px;margin:0 0 4px;font-weight:600}.opt .why{font-size:13px;color:var(--muted);margin:0 0 10px;line-height:1.45;min-height:56px}
+  .phone{width:340px;height:420px;background:#8D9AA6;border:8px solid #161616;border-radius:28px;overflow:hidden;position:relative}
+  .sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-top:3px solid var(--teal);padding:14px}
+  .t{font-weight:600;font-size:18px;color:var(--navy)}.s1{font-size:13px}
+  .strip{display:flex;gap:6px;overflow:hidden;margin:8px -14px 2px 0;position:relative}
+  .card{flex:0 0 86px;border:2px solid var(--line);padding:6px 4px;text-align:center;background:#fff}
+  .card .u{font-weight:700;font-size:14px;line-height:1.2;word-break:break-word}.card .f{font-size:11px;color:var(--muted)}
+  .card svg{display:block;margin:0 auto 3px}
+  .card.on{border-color:var(--orange);background:var(--pick)}
+  .badge{width:30px;height:24px;margin:0 auto 3px;border:1.8px solid var(--navy);font:600 10px 'IBM Plex Mono',monospace;color:var(--navy);display:flex;align-items:center;justify-content:center}
+  .card.on .badge{border-color:var(--orange);color:var(--orange)}
+  .fade{position:absolute;right:0;top:0;bottom:0;width:40px;background:linear-gradient(90deg,rgba(255,255,255,0),#fff)}
+  .num{font-family:'IBM Plex Mono',monospace;font-size:46px;font-weight:600;color:var(--navy);text-align:right;line-height:1.1}
+  .sum{font-size:13px;color:var(--navy);text-align:right;margin-bottom:6px}.sum b{font-weight:600}
+  .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.pad div{background:var(--key);height:38px;display:flex;align-items:center;justify-content:center;font-size:19px;font-weight:600}
+  .step{display:inline-block;background:var(--navy);color:#fff;font-weight:600;font-size:12px;padding:2px 8px;margin-right:6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Unit icons for any unit name</h1>
+  <p>Every company names its units differently: ea, Nos, PCS, PC, Pieces, Ctn, CS, 1X6, Strip… The card always shows the unit's own name from D365FO exactly as it is. Only the picture is chosen, in three steps. Nobody sets anything up.</p>
+</header>
+
+<section>
+  <h2><span class="step">1</span>Known names</h2>
+  <p>The unit name, ignoring capitals, dots and spaces, is looked up in a short list of common names.</p>
+  <table id="aliases"><tr><th class="ic">Icon</th><th>Picture</th><th>Names that get it</th></tr></table>
+
+  <h2><span class="step">2</span>Unknown names: picture by size</h2>
+  <p>A name not on the list (InsUnit, M+1, FOC, Strip, Bundle…) gets its picture from how many inventory units it holds, so bigger units always look bigger.</p>
+  <table id="sizes"><tr><th class="ic">Icon</th><th>Holds (in inventory units)</th><th>Example</th></tr></table>
+
+  <h2><span class="step">3</span>Weight, length and other non-count units</h2>
+  <p>Units that are not a count (kg, g, GMS, L, ml, m) get a scale or measure picture, and their factor shows with decimals.</p>
+  <table id="measures"><tr><th class="ic">Icon</th><th>Picture</th><th>Names that get it</th></tr></table>
+</section>
+
+<section>
+  <h2>How it looks on the count pad (C1)</h2>
+  <p>Four real-looking items. The inventory unit is always first; the rest go smallest to biggest.</p>
+</section>
+<div class="grid" id="phones"></div>
+
+<script>
+const P={
+ single:'<rect x="9" y="3" width="8" height="18"/>',
+ pair:'<rect x="5" y="4" width="7" height="16"/><rect x="14" y="4" width="7" height="16"/>',
+ pack:'<rect x="2" y="6" width="6" height="14"/><rect x="10" y="6" width="6" height="14"/><rect x="18" y="6" width="6" height="14"/>',
+ strip:'<rect x="2" y="8" width="22" height="9"/><circle cx="7" cy="12.5" r="2"/><circle cx="13" cy="12.5" r="2"/><circle cx="19" cy="12.5" r="2"/>',
+ inner:'<rect x="3" y="5" width="20" height="15"/><path d="M9 5v15M17 5v15"/>',
+ box:'<rect x="3" y="7" width="20" height="14"/><path d="M3 7l4-4h12l4 4"/>',
+ tray:'<rect x="2" y="12" width="22" height="8"/><path d="M6 12V7M11 12V7M16 12V7M21 12V7"/>',
+ case:'<rect x="2" y="6" width="22" height="15"/><path d="M2 11h22M13 6v15"/>',
+ carton:'<rect x="2" y="4" width="22" height="17"/><path d="M2 9h22M8 4v5M18 4v5"/>',
+ layer:'<rect x="2" y="14" width="22" height="6"/><rect x="2" y="7" width="22" height="6"/>',
+ pallet:'<rect x="3" y="4" width="20" height="12"/><path d="M1 18h24M4 18v3M13 18v3M22 18v3"/>',
+ bundle:'<path d="M4 6h18M4 12h18M4 18h18"/><path d="M9 3v18M17 3v18" stroke-dasharray="2 2"/>',
+ weight:'<path d="M6 20h14l-2-11H8z"/><circle cx="13" cy="6" r="2.5"/>',
+ volume:'<path d="M8 3h10M9 3v5l-3 5v8h14v-8l-3-5V3"/>',
+ length:'<rect x="2" y="9" width="22" height="7"/><path d="M6 9v3M10 9v4M14 9v3M18 9v4M22 9v3"/>',
+ gift:'<rect x="3" y="9" width="20" height="12"/><path d="M3 13h20M13 9v12M13 9c-3-5-7-3-5 0M13 9c3-5 7-3 5 0"/>',
+};
+const icon=(k,on)=>`<svg width="26" height="24" viewBox="0 0 26 24" fill="none" stroke="${on?'#EA6A12':'#00203E'}" stroke-width="1.8">${P[k]}</svg>`;
+const ALIAS=[
+ ['single','One piece',['ea','each','pcs','pc','piece','pieces','nos','no','unit','units','u','1x1','btl','bottle','can','tin','jar','sachet']],
+ ['pair','Pair',['pr','pair','pairs','2pk']],
+ ['pack','Pack',['pk','pack','pkt','packet','1x6','6pk','multipack','shrink','sw']],
+ ['strip','Strip / blister',['strip','blister','bls','card']],
+ ['inner','Inner',['inner','inn','ip']],
+ ['box','Box',['bx','box','boxes']],
+ ['tray','Tray',['tray','tr','tra']],
+ ['case','Case',['cs','case','cases']],
+ ['carton','Carton',['ctn','crt','carton','cartons','outer']],
+ ['bundle','Bundle / bale',['bdl','bundle','bale','roll']],
+ ['layer','Layer',['layer','lyr','tier']],
+ ['pallet','Pallet',['plt','pal','pallet','skid']],
+ ['gift','Free of charge',['foc','free']],
+];
+const MEAS=[['weight','Weight',['kg','kgs','g','gm','gms','gram','grams','mg','lb','lbs','ton','t']],['volume','Volume',['l','ltr','litre','liter','ml','cl','gal']],['length','Length',['m','mtr','meter','metre','cm','mm','ft','in','yd']]];
+const SIZES=[['single','1','Item counted in its own unit (the inventory unit)'],['pack','2 to 11','InsUnit = 4, M+1 = 2'],['box','12 to 99','Bundle = 50 (if not a known name)'],['carton','100 to 999','Outer = 120'],['pallet','1,000 and more','Load = 2,000']];
+const norm=s=>s.toLowerCase().replace(/[\s._\-]/g,'');
+function pick(name,factor,isInv){const n=norm(name);for(const [k,,names] of ALIAS) if(names.includes(n)) return k;for(const [k,,names] of MEAS) if(names.includes(n)) return k;if(isInv||factor===1) return 'single';if(!factor) return null;return factor<12?'pack':factor<100?'box':factor<1000?'carton':'pallet'}
+document.getElementById('aliases').insertAdjacentHTML('beforeend',ALIAS.map(([k,l,ns])=>`<tr><td class="ic">${icon(k)}</td><td>${l}</td><td>${ns.map(x=>'<code>'+x+'</code>').join('')}</td></tr>`).join(''));
+document.getElementById('sizes').insertAdjacentHTML('beforeend',SIZES.map(([k,r,e])=>`<tr><td class="ic">${icon(k)}</td><td>${r}</td><td>${e}</td></tr>`).join('')+`<tr><td class="ic"><div class="badge">M+1</div></td><td>No factor known</td><td>The first letters of the name in a box (rare: D365FO always has a factor for units it can convert)</td></tr>`);
+document.getElementById('measures').insertAdjacentHTML('beforeend',MEAS.map(([k,l,ns])=>`<tr><td class="ic">${icon(k)}</td><td>${l}</td><td>${ns.map(x=>'<code>'+x+'</code>').join('')}</td></tr>`).join(''));
+const f=n=>n.toLocaleString('en',{maximumFractionDigits:3});
+const ITEMS=[
+ ['Item counted in ea','CHP-2001 · Panado Tablets 24s','ea',[['ea',1],['Strip',6],['BX',24],['CTN',288]],'BX',2],
+ ['Item counted in Nos','CHP-2002 · Hex Bolt M8','Nos',[['Nos',1],['Pkt',10],['Box',100],['InsUnit',4]],'Pkt',3],
+ ['Unknown names only','CHP-2003 · Promo Soap 3-for-2','PC',[['PC',1],['M+1',2],['1X6',6],['FOC',1],['Bale',40],['Load',2000]],'M+1',5],
+ ['Counted by weight','CHP-2004 · Loose Rice','kg',[['kg',1],['GMS',0.001],['Bag',10],['PLT',1000]],'Bag',4],
+];
+document.getElementById('phones').innerHTML=ITEMS.map(([h,item,inv,units,on,typed])=>{
+ const sorted=[units[0],...units.slice(1).sort((a,b)=>a[1]-b[1])];
+ const cards=sorted.map(([u,fac],i)=>{const k=pick(u,fac,i===0);const sel=u===on;return `<div class="card${sel?' on':''}">${k?icon(k,sel):`<div class="badge">${u.slice(0,3)}</div>`}<div class="u">${u}</div><div class="f">${i===0?'1':f(fac)+' '+inv}</div></div>`}).join('');
+ const fac=units.find(x=>x[0]===on)[1];
+ return `<div class="opt"><h3>${h}</h3><p class="why">${sorted.map(([u],i)=>u+' → '+(pick(u,sorted[i][1],i===0)||'letters')).join(' · ')}</p><div class="phone"><div class="sheet"><div class="t">Enter the count</div><div class="s1">${item}</div><div class="strip">${cards}<div class="fade"></div></div><div class="num">${typed}</div><div class="sum">${typed} ${on} × ${f(fac)} ${inv} = <b>${f(typed*fac)} ${inv}</b></div><div class="pad"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div></div></div></div></div>`}).join('');
+</script>
+</body>
+</html>
