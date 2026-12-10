@@ -80,9 +80,18 @@ class OemScannerReceiver(
          */
         private const val SUNMI_DATA_CODE_RECEIVED = "com.sunmi.scanner.ACTION_DATA_CODE_RECEIVED"
 
-        private val ACTIONS = listOf(SUNMI_DATA_CODE_RECEIVED)
+        /**
+         * Zebra DataWedge "Intent output" (user, 10 Dec 2026). The action is ours: the customer's
+         * DataWedge profile for this app sets Intent action to this value and Intent delivery to
+         * Broadcast intent. The barcode extra is DataWedge's documented
+         * `com.symbol.datawedge.data_string` (also what Microsoft's Warehouse Management app reads).
+         * Untested on a Zebra device yet.
+         */
+        const val DATAWEDGE_SCAN = "com.d365fo.mobileops.SCAN"
 
-        private val KNOWN_BARCODE_EXTRAS = listOf("data", "code", "barcode", "scannerdata")
+        private val ACTIONS = listOf(SUNMI_DATA_CODE_RECEIVED, DATAWEDGE_SCAN)
+
+        private val KNOWN_BARCODE_EXTRAS = listOf("com.symbol.datawedge.data_string", "data", "code", "barcode", "scannerdata")
 
         /**
          * Registers for the foreground lifetime of the caller. Returns the receiver so it can be

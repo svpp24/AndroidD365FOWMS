@@ -67,6 +67,11 @@ class HidScannerBridge @Inject constructor() {
             }
 
             else -> {
+                // GS1 FNC1 typed as Ctrl+] (ASCII 29) by wedges that cannot type GS itself.
+                if (event.isCtrlPressed && event.keyCode == KeyEvent.KEYCODE_RIGHT_BRACKET) {
+                    if (buffer.length < MAX_BARCODE_LENGTH) buffer.append('\u001D')
+                    return true
+                }
                 val char = event.unicodeChar.toChar()
                 // GS (0x1D) is how a scanner sends GS1's FNC1 separator - keep it for Gs1Parser.
                 if (char.isLetterOrDigit() || char in ALLOWED_SYMBOLS || char == '\u001D') {
@@ -156,11 +161,15 @@ class HidScannerBridge @Inject constructor() {
     }
 
     /**
-     * A wedge reports itself as a keyboard on a non-virtual device. The virtual check is
-     * what keeps the soft keyboard from being mistaken for a scanner.
+     * A wedge reports itself as a keyboard on a non-virtual device - or, like Zebra's DataWedge
+     * keystroke output and other vendors' "keyboard wedge" modes, injects keys on the virtual
+     * device (user, 10 Dec 2026: work as Microsoft's Warehouse Management app does, which takes
+     * keystroke scans on most devices with no set-up). The on-screen keyboard is still never taken
+     * for a scanner: keys an input method sends carry FLAG_SOFT_KEYBOARD, injected scans do not.
      */
     private fun isFromScanner(event: KeyEvent): Boolean {
-        if (event.deviceId == VIRTUAL_DEVICE_ID) return false
+        if (event.flags and KeyEvent.FLAG_SOFT_KEYBOARD != 0) return false
+        if (event.deviceId == VIRTUAL_DEVICE_ID) return true
         val device = InputDevice.getDevice(event.deviceId) ?: return false
         return device.sources and InputDevice.SOURCE_KEYBOARD == InputDevice.SOURCE_KEYBOARD &&
             device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
@@ -173,7 +182,14 @@ class HidScannerBridge @Inject constructor() {
         /** Wedges type far faster than a human; 100 ms comfortably separates the two. */
         const val INTER_KEY_TIMEOUT_MS = 100L
         const val VIRTUAL_DEVICE_ID = -1
-        val ALLOWED_SYMBOLS = setOf('-', '_', '.', '/', '+', ' ', '(', ')')
+        /**
+         * Every symbol GS1 allows in an element value (GS1 General Specifications, character set 82),
+         * plus ']' for the AIM identifier a scanner may put first (]C1, ]d2, ]Q3), and space.
+         */
+        val ALLOWED_SYMBOLS = setOf(
+            '-', '_', '.', '/', '+', ' ', '(', ')', ']',
+            '!', '"', '%', '&', '\'', '*', ',', ':', ';', '<', '=', '>', '?',
+        )
         /**
          * See [justScanned]. Widened from an initial 500ms after a live repro showed the
          * phantom back invocation landing ~1s after the scan - the earlier window was too
