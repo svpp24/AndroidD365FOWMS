@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Count pad - unit picker options</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  :root{--navy:#00203E;--teal:#00A5A4;--orange:#EA6A12;--ink:#161616;--muted:#525252;--cap:#6F6F6F;--key:#F4F4F4;--line:#E0E0E0;--sel:#E5EEF6;--bg:#DDE1E6}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);font-family:'IBM Plex Sans',sans-serif;color:var(--ink)}
+  header{padding:28px 32px 8px}
+  h1{margin:0 0 6px;font-weight:600;font-size:26px}
+  header p{margin:0;color:var(--muted);max-width:980px;line-height:1.5}
+  .grid{display:flex;flex-wrap:wrap;gap:32px;padding:24px 32px 48px}
+  .opt{width:340px}
+  .opt h2{font-size:17px;margin:0 0 4px;font-weight:600}
+  .opt .why{font-size:13px;color:var(--muted);margin:0 0 12px;line-height:1.45;min-height:56px}
+  .tag{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;margin-left:6px;vertical-align:2px}
+  .tag.now{background:#DEFBE6;color:#0E6027}.tag.new{background:#FFF1E6;color:#8A3800}
+  .phone{width:340px;height:640px;background:#8D9AA6;border:8px solid #161616;border-radius:28px;overflow:hidden;position:relative}
+  .sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-top:3px solid var(--teal);padding:16px}
+  .t{font-weight:600;font-size:18px;color:var(--navy)}
+  .s1{font-size:13px;color:var(--ink)}.s2{font-size:13px;color:var(--muted)}
+  .num{font-family:'IBM Plex Mono',monospace;font-size:52px;font-weight:600;color:var(--navy);text-align:right;line-height:1.1}
+  .sum{font-size:13px;color:var(--navy);text-align:right;margin-bottom:6px}
+  .sum b{font-weight:600}
+  .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .pad div{background:var(--key);height:40px;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:600}
+  .set{background:var(--orange);color:#fff;text-align:center;font-weight:600;height:42px;line-height:42px;margin-top:6px}
+  /* A chips */
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}
+  .chip{border:1px solid var(--line);padding:8px 12px;font-size:13px;font-weight:600}
+  .chip.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+  /* B segmented */
+  .seg{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--navy);margin:10px 0 2px}
+  .seg div{text-align:center;padding:7px 2px;font-size:13px;font-weight:600;color:var(--navy);border-left:1px solid var(--navy)}
+  .seg div:first-child{border-left:0}.seg div small{display:block;font-weight:400;font-size:11px}
+  .seg div.on{background:var(--navy);color:#fff}
+  /* C cards */
+  .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:10px 0 2px}
+  .card{border:2px solid var(--line);padding:8px 6px;text-align:center}
+  .card .u{font-weight:700;font-size:15px}.card .f{font-size:11px;color:var(--muted)}
+  .card svg{display:block;margin:0 auto 4px}
+  .card.on{border-color:var(--orange);background:#FFF6EF}
+  /* D inline unit */
+  .numrow{display:flex;align-items:center;justify-content:flex-end;gap:10px}
+  .drop{border:1px solid var(--navy);padding:6px 10px;font-weight:600;color:var(--navy);font-size:15px;white-space:nowrap}
+  .list{border:1px solid var(--line);margin-top:4px;font-size:14px}
+  .list div{padding:8px 10px;border-top:1px solid var(--line)}.list div:first-child{border-top:0}
+  .list div.on{background:var(--sel);font-weight:600}
+  /* E tabs */
+  .tabs{display:flex;border-bottom:1px solid var(--line);margin:8px 0 2px}
+  .tabs div{flex:1;text-align:center;padding:8px 2px;font-size:13px;color:var(--muted);border-bottom:3px solid transparent}
+  .tabs div.on{color:var(--navy);font-weight:600;border-bottom-color:var(--teal)}
+  /* F toggle button */
+  .cyc{display:flex;align-items:center;gap:8px;justify-content:flex-end}
+  .cycbtn{background:var(--navy);color:#fff;font-weight:600;padding:8px 12px;font-size:15px}
+  .dots{display:flex;gap:4px;justify-content:flex-end;margin-top:2px}.dots i{width:6px;height:6px;background:var(--line);display:block}.dots i.on{background:var(--navy)}
+  /* G mixed */
+  .mix{margin:8px 0 2px;border:1px solid var(--line)}
+  .mrow{display:grid;grid-template-columns:1fr 70px 82px;align-items:center;padding:6px 10px;border-top:1px solid var(--line);font-size:14px}
+  .mrow:first-child{border-top:0}.mrow .q{font-family:'IBM Plex Mono',monospace;font-size:20px;font-weight:600;text-align:right;color:var(--navy)}
+  .mrow .e{text-align:right;color:var(--muted);font-size:12px}.mrow.on{background:var(--sel);box-shadow:inset 3px 0 var(--teal)}
+  .mtot{display:flex;justify-content:space-between;padding:8px 10px;background:var(--navy);color:#fff;font-weight:600;font-size:14px}
+  /* H unit keys */
+  .pad.k4{grid-template-columns:repeat(4,1fr)}
+  .pad .uk{font-size:12px;background:#fff;border:1px solid var(--line);flex-direction:column;line-height:1.1}
+  .pad .uk small{font-weight:400;font-size:10px;color:var(--muted)}
+  .pad .uk.on{background:var(--navy);color:#fff;border-color:var(--navy)}.pad .uk.on small{color:#cfd8e2}
+  /* I stepper */
+  .big{border:1px solid var(--line);display:flex;align-items:center;margin:10px 0 2px}
+  .big .arrow{width:44px;height:52px;display:flex;align-items:center;justify-content:center;font-size:22px;color:var(--navy);background:var(--key)}
+  .big .mid{flex:1;text-align:center}.big .mid b{display:block;font-size:18px;color:var(--navy)}.big .mid span{font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Count pad: unit picker options</h1>
+  <p>The same moment in each option: counting CHP-1003 (Sta Soft Fabric Softener 2Ltr). Its units are Pieces (inventory unit), Pack = 6 Pieces and Box = 24 Pieces. The worker picked Pack and typed 2, so the line saves as 12 Pieces. Option A is what is built today. Options marked "new behaviour" change how counting works, not just the look, and need your yes before building.</p>
+</header>
+<div class="grid">
+
+<!-- A -->
+<div class="opt"><h2>A. Wrapping chips <span class="tag now">built now</span></h2>
+<p class="why">Chips wrap onto a second row with 3 units. Fine for 2 units, ragged for 3 or more.</p>
+<div class="phone"><div class="sheet">
+  <div class="t">Enter the count</div><div class="s1">CHP-1003</div><div class="s2">Sta Soft Fabric Softener 2Ltr · Pieces</div>
+  <div class="chips"><div class="chip">Pieces</div><div class="chip">Box (24 Pieces)</div><div class="chip on">Pack (6 Pieces)</div></div>
+  <div class="num">2</div><div class="sum">2 Pack × 6 Pieces = <b>12 Pieces</b></div>
+  <div class="pad"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div><div>8</div><div>9</div><div>.</div><div>0</div><div>⌫</div></div>
+  <div class="set">Set</div>
+</div></div></div>
+
+<!-- B -->
+<div class="opt"><h2>B. Segmented bar</h2>
+<p class="why">One row, equal widths, ordered small to big. The factor sits under each name. Fits up to 4 units on a handheld.</p>
+<div class="phone"><div class="sheet">
+  <div class="t">Enter the count</div><div class="s1">CHP-1003</div><div class="s2">Sta Soft Fabric Softener 2Ltr</div>
+  <div class="seg"><div>Pieces<small>1</small></div><div class="on">Pack<small>6 Pieces</small></div><div>Box<small>24 Pieces</small></div></div>
+  <div class="num">2</div><div class="sum">2 Pack × 6 Pieces = <b>12 Pieces</b></div>
+  <div class="pad"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div><div>8</div><div>9</div><div>.</div><div>0</div><div>⌫</div></div>
+  <div class="set">Set</div>
+</div></div></div>
+
+<!-- C -->
+<div class="opt"><h2>C. Unit cards with icons</h2>
+<p class="why">Bigger targets with a picture of single, pack and box. Easiest to hit with gloves; uses more height.</p>
+<div class="phone"><div class="sheet">
+  <div class="t">Enter the count</div><div class="s1">CHP-1003 · Sta Soft Fabric Softener 2Ltr</div>
+  <div class="cards">
+    <div class="card"><svg width="22" height="26" viewBox="0 0 22 26"><rect x="6" y="2" width="10" height="22" fill="none" stroke="#00203E" stroke-width="2"/></svg><div class="u">Pieces</div><div class="f">1</div></div>
+    <div class="card on"><svg width="34" height="26" viewBox="0 0 34 26"><rect x="2" y="6" width="9" height="18" fill="none" stroke="#EA6A12" stroke-width="2"/><rect x="12" y="6" width="9" height="18" fill="none" stroke="#EA6A12" stroke-width="2"/><rect x="22" y="6" width="9" height="18" fill="none" stroke="#EA6A12" stroke-width="2"/></svg><div class="u">Pack</div><div class="f">6 Pieces</div></div>
+    <div class="card"><svg width="30" height="26" viewBox="0 0 30 26"><rect x="2" y="6" width="26" height="18" fill="none" stroke="#00203E" stroke-width="2"/><path d="M2 6 L8 1 H22 L28 6" fill="none" stroke="#00203E" stroke-width="2"/></svg><div class="u">Box</div><div class="f">24 Pieces</div></div>
+  </div>
+  <div class="num">2</div><div class="sum">2 Pack × 6 Pieces = <b>12 Pieces</b></div>
+  <div class="pad"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div><div>8</div><div>9</div><div>.</div><div>0</div><div>⌫</div></div>
+  <div class="set">Set</div>
+</div></div></div>
+
+<!-- D -->
+<div class="opt"><h2>D. Unit next to the number</h2>
+<p class="why">Reads like a sentence: "2 Pack". Tapping the unit opens a short list. Saves the most space; the unit is one extra tap away.</p>
+<div class="phone"><div class="sheet">
+  <div class="t">Enter the count</div><div class="s1">CHP-1003</div><div class="s2">Sta Soft Fabric Softener 2Ltr</div>
+  <div class="numrow" style="margin-top:8px"><div class="num">2</div><div class="drop">Pack ▾</div></div>
+  <div class="list"><div>Pieces</div><div class="on">Pack · 6 Pieces</div><div>Box · 24 Pieces</div></div>
+  <div class="sum" style="margin-top:6px">2 Pack × 6 Pieces = <b>12 Pieces</b></div>
+  <div class="pad"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div><div>8</div><div>9</div><div>.</div><div>0</div><div>⌫</div></div>
+  <div class="set">Set</div>
+</div></div></div>
+
+<!-- E -->
+<div class="opt"><h2>E. Tabs (portal style)</h2>
+<p class="why">Underlined tabs like the portal's. Light and tidy; the selected unit is less loud than in B or C.</p>
+<div class="phone"><div class="sheet">
+  <div class="t">Enter the count</div><div class="s1">CHP-1003</div><div class="s2">Sta Soft Fabric Softener 2Ltr</div>
+  <div class="tabs"><div>Pieces</div><div class="on">Pack ×6</div><div>Box ×24</div></div>
+  <div class="num">2</div><div class="sum">2 Pack × 6 Pieces = <b>12 Pieces</b></div>
+  <div class="pad"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div><div>8</div><div>9</div><div>.</div><div>0</div><div>⌫</div></div>
+  <div class="set">Set</div>
+</div></div></div>
+
+<!-- F -->
+<div class="opt"><h2>F. One unit button that cycles</h2>
+<p class="why">A single button beside the number: each tap moves Pieces → Pack → Box. Smallest of all; workers must learn to tap it.</p>
+<div class="phone"><div class="sheet">
+  <div class="t">Enter the count</div><div class="s1">CHP-1003</div><div class="s2">Sta Soft Fabric Softener 2Ltr</div>
+  <div class="cyc" style="margin-top:10px"><div class="num">2</div><div><div class="cycbtn">Pack ⇄</div><div class="dots"><i></i><i class="on"></i><i></i></div></div></div>
+  <div class="sum">2 Pack × 6 Pieces = <b>12 Pieces</b></div>
+  <div class="pad"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div><div>8</div><div>9</div><div>.</div><div>0</div><div>⌫</div></div>
+  <div class="set">Set</div>
+</div></div></div>
+
+<!-- G -->
+<div class="opt"><h2>G. Count every unit at once <span class="tag new">new behaviour</span></h2>
+<p class="why">For a shelf with full boxes, open packs and loose pieces: one number per unit, added up into one line. Tap a row, type, tap the next.</p>
+<div class="phone"><div class="sheet">
+  <div class="t">Enter the count</div><div class="s1">CHP-1003 · Sta Soft Fabric Softener 2Ltr</div>
+  <div class="mix">
+    <div class="mrow"><span>Box <span class="e">(24)</span></span><span class="q">1</span><span class="e">24 Pieces</span></div>
+    <div class="mrow on"><span>Pack <span class="e">(6)</span></span><span class="q">2</span><span class="e">12 Pieces</span></div>
+    <div class="mrow"><span>Pieces</span><span class="q">3</span><span class="e">3 Pieces</span></div>
+    <div class="mtot"><span>Total</span><span>39 Pieces</span></div>
+  </div>
+  <div class="pad" style="margin-top:8px"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div><div>8</div><div>9</div><div>.</div><div>0</div><div>⌫</div></div>
+  <div class="set">Set 39 Pieces</div>
+</div></div></div>
+
+<!-- H -->
+<div class="opt"><h2>H. Unit keys on the pad</h2>
+<p class="why">The units become a fourth column of keys, so thumbs never leave the pad. Works for up to 4 units.</p>
+<div class="phone"><div class="sheet">
+  <div class="t">Enter the count</div><div class="s1">CHP-1003</div><div class="s2">Sta Soft Fabric Softener 2Ltr</div>
+  <div class="num" style="margin-top:8px">2</div><div class="sum">2 Pack × 6 Pieces = <b>12 Pieces</b></div>
+  <div class="pad k4"><div>1</div><div>2</div><div>3</div><div class="uk">Pieces<small>1</small></div><div>4</div><div>5</div><div>6</div><div class="uk on">Pack<small>6 Pieces</small></div><div>7</div><div>8</div><div>9</div><div class="uk">Box<small>24 Pieces</small></div><div>.</div><div>0</div><div>⌫</div><div class="uk" style="opacity:.35"> </div></div>
+  <div class="set">Set</div>
+</div></div></div>
+
+<!-- I -->
+<div class="opt"><h2>I. Arrows either side of the unit</h2>
+<p class="why">A wide bar with ‹ and › to step through units, showing the name and factor big in the middle. Clear, one row, two taps to reach Box.</p>
+<div class="phone"><div class="sheet">
+  <div class="t">Enter the count</div><div class="s1">CHP-1003</div><div class="s2">Sta Soft Fabric Softener 2Ltr</div>
+  <div class="big"><div class="arrow">‹</div><div class="mid"><b>Pack</b><span>6 Pieces each · 2 of 3</span></div><div class="arrow">›</div></div>
+  <div class="num">2</div><div class="sum">2 Pack × 6 Pieces = <b>12 Pieces</b></div>
+  <div class="pad"><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div><div>8</div><div>9</div><div>.</div><div>0</div><div>⌫</div></div>
+  <div class="set">Set</div>
+</div></div></div>
+
+</div>
+</body>
+</html>
