@@ -82,8 +82,14 @@ const cp = (id) => `/counts/${enc(id)}`
 export const api = {
   // sign-in
   me: () => call('GET', '/me'),
+  // With MFA (13 Dec 2026) the password step answers { mfa: 'code' | 'setup', mfaToken, ... } and no session yet.
   signIn: async (userId, pin, newPin) => {
     const r = await call('POST', '/signin', { body: newPin ? { userId, pin, newPin } : { userId, pin } })
+    if (!r.mfa) { used(); writeTime(USED, usedAt); writeTime(SIGNED_IN, Date.now()) }
+    return r
+  },
+  signInCode: async (mfaToken, code) => {
+    const r = await call('POST', '/signin/mfa', { body: { mfaToken, code } })
     used(); writeTime(USED, usedAt); writeTime(SIGNED_IN, Date.now())
     return r
   },
@@ -143,6 +149,7 @@ export const api = {
   saveUser: (company, user) => call('POST', '/admin/users', { company, body: user }),
   setPin: (company, userId, pin, mustChange) => call('POST', `/admin/users/${enc(userId)}/pin`, { company, body: { pin, mustChange } }),
   unlock: (company, userId) => call('POST', `/admin/users/${enc(userId)}/unlock`, { company }),
+  resetMfa: (company, userId) => call('POST', `/admin/users/${enc(userId)}/reset-mfa`, { company }),
   userModules: (company, userId) => call('GET', `/admin/users/${enc(userId)}/modules`, { company }),
   saveUserModules: (company, userId, list) => call('POST', `/admin/users/${enc(userId)}/modules`, { company, body: list }),
 

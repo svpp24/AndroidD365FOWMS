@@ -196,6 +196,8 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
                 ("users", "POST") when p.Length == 2 => await SaveUserAsync(c, Obj(body), ct),
                 ("users", "POST") when At(3) == "pin" => await PinAsync(c, At(2), Obj(body), ct),
                 ("users", "POST") when At(3) == "unlock" => await UnlockAsync(At(2), ct),
+                // A lost phone (MFA, 13 Dec 2026): the user sets up an authenticator again at the next sign-in.
+                ("users", "POST") when At(3) == "reset-mfa" => await ResetMfaAsync(c, At(2), ct),
                 ("users", "GET") when At(3) == "modules" => await ModulesAsync(c, At(2), ct),
                 ("users", "POST") when At(3) == "modules" => await SaveModulesAsync(c, At(2), Arr(body), ct),
                 ("menus", "GET") => Ok((await stores.Menus.ListAsync(c.Company, ct)).Select(r => MenuJson(r.Value)).ToList()),
@@ -519,6 +521,15 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
         user.ModifiedBy = c.UserId;
         await users.SaveAsync(user, ct);
         await users.UnlockAsync(user.UserId, ct);
+        return Ok(new { });
+    }
+
+    private async Task<PortalAnswer> ResetMfaAsync(PortalCaller c, string id, CancellationToken ct)
+    {
+        // Users of this company, or the global admin (admin) when its phone is lost.
+        if (!id.Equals(UserDirectory.GlobalAdminId, StringComparison.OrdinalIgnoreCase) && await users.GetAsync(c.Company, id, ct) is null)
+            return Fail(404, "NO_USER", $"User {id} was not found.");
+        await users.ResetMfaAsync(id, ct);
         return Ok(new { });
     }
 

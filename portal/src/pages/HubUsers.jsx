@@ -140,6 +140,8 @@ function UserPanel({ company, run, user, isNew, menus, stores, allUsers = [], on
     if (r) onSaved(body.userId, body)
   }
   const unlock = async () => { setBusy(true); if (await run(() => api.unlock(company, user.userId), `${user.userId} unlocked.`)) reload(); setBusy(false) }
+  // A lost or new phone (MFA, 13 Dec 2026): the user scans a new QR code at their next portal sign-in.
+  const resetMfa = async () => { setBusy(true); await run(() => api.resetMfa(company, user.userId), `${user.userId} sets up the authenticator app again at their next portal sign-in.`); setBusy(false) }
 
   return (
     <div className="card">
@@ -204,6 +206,7 @@ function UserPanel({ company, run, user, isNew, menus, stores, allUsers = [], on
             <button className="btn" onClick={() => setDialog('pin')} disabled={busy}><Icon name="lock" size={18} /> Set password</button>
             <button className="btn" onClick={() => setDialog('modules')} disabled={busy}>Module access</button>
             {locked && <button className="btn" onClick={unlock} disabled={busy}>Unlock</button>}
+            {(user.portalAdmin || user.countSupervisor) && <button className="btn" onClick={resetMfa} disabled={busy}>Reset authenticator</button>}
           </>}
         </div>
         {locked && user.lockedUntil && <p className="note">Locked until {when(user.lockedUntil)} after wrong passwords.</p>}

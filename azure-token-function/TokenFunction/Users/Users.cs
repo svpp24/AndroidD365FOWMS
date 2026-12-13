@@ -70,6 +70,14 @@ public sealed class SignInState
     public int FailedAttempts { get; set; }
     public DateTimeOffset? LockedUntil { get; set; }
     public DateTimeOffset? LastSignIn { get; set; }
+    /// <summary>Portal MFA: the authenticator secret, sealed (Totp.Seal); blank = not set up.</summary>
+    public string TotpSecret { get; set; } = "";
+    /// <summary>A secret shown at set-up and not yet confirmed with a code.</summary>
+    public string TotpPending { get; set; } = "";
+    /// <summary>The last code's step: a code is accepted once.</summary>
+    public long TotpLastStep { get; set; }
+    /// <summary>The global admin's: which PORTAL_ADMIN_HASH the secret was set up under (setting a new password starts again).</summary>
+    public string TotpBinding { get; set; } = "";
 }
 
 /// <summary>A portal user after sign-in: the companies they may use, and in each their stores (or all).</summary>
@@ -96,8 +104,74 @@ public interface IUserStore
     Task SaveStateAsync(string userId, SignInState state, CancellationToken ct);
 }
 
-public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock = null, string? globalAdminHash = null)
+public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock = null, string? globalAdminHash = null, byte[]? mfaKey = null)
 {
+    // ---------- portal MFA (user, 13 Dec 2026: authenticator app) ----------
+
+    /// <summary>On when the middleware has its key (SESSION_KEY); every portal sign-in then needs a code.</summary>
+    public bool MfaOn => mfaKey is { Length: 32 };
+    public const string MfaIssuer = "Inventory hub";
+
+    private string Binding(string userId) => IsGlobalAdmin(userId.Trim())
+        ? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(globalAdminHash ?? "")))[..16] : "";
+
+    /// <summary>Has this user ID an authenticator set up?</summary>
+    public async Task<bool> MfaReadyAsync(string userId, CancellationToken ct)
+    {
+        var s = await store.GetStateAsync(userId.Trim(), ct);
+        return s.TotpSecret.Length > 0 && s.TotpBinding == Binding(userId);
+    }
+
+    /// <summary>A new secret for set-up (kept pending until a code from it is entered): the QR text and the key to type.</summary>
+    public async Task<(string Key, string Uri)> StartMfaSetupAsync(string userId, CancellationToken ct)
+    {
+        var secret = Totp.NewSecret();
+        var s = await store.GetStateAsync(userId.Trim(), ct);
+        s.TotpPending = Totp.Seal(mfaKey!, secret);
+        await store.SaveStateAsync(userId.Trim(), s, ct);
+        return (Totp.Base32(secret), Totp.Uri(MfaIssuer, userId.Trim().ToUpperInvariant(), secret));
+    }
+
+    /// <summary>
+    /// Checks a code: against the set-up secret, or the pending one (which it then confirms). A code is
+    /// accepted once. A wrong code counts towards the lock-out as a wrong password does.
+    /// </summary>
+    public async Task<bool> VerifyMfaAsync(string userId, string code, CancellationToken ct)
+    {
+        var id = userId.Trim();
+        var s = await store.GetStateAsync(id, ct);
+        var ready = s.TotpSecret.Length > 0 && s.TotpBinding == Binding(id);
+        var secret = Totp.Open(mfaKey!, ready ? s.TotpSecret : s.TotpPending);
+        var step = secret is null ? null : Totp.Match(secret, code, _clock());
+        if (step is null || step <= s.TotpLastStep)
+        {
+            await RecordFailureAsync(id, ct);
+            return false;
+        }
+        if (!ready)
+        {
+            s.TotpSecret = s.TotpPending;
+            s.TotpBinding = Binding(id);
+        }
+        s.TotpPending = "";
+        s.TotpLastStep = step.Value;
+        s.FailedAttempts = 0;
+        s.LockedUntil = null;
+        s.LastSignIn = _clock();
+        await store.SaveStateAsync(id, s, ct);
+        return true;
+    }
+
+    /// <summary>An admin's reset (lost phone): the user sets up an authenticator again at the next sign-in.</summary>
+    public async Task ResetMfaAsync(string userId, CancellationToken ct)
+    {
+        var s = await store.GetStateAsync(userId.Trim(), ct);
+        s.TotpSecret = ""; s.TotpPending = ""; s.TotpBinding = "";
+        await store.SaveStateAsync(userId.Trim(), s, ct);
+    }
+
+    public async Task<bool> LockedAsync(string userId, CancellationToken ct) => (await store.GetStateAsync(userId.Trim(), ct)).LockedUntil > _clock();
+
     public const int MaxFailedAttempts = 5;
     public static readonly TimeSpan Lockout = TimeSpan.FromMinutes(15);
     private const int HashLength = 32;

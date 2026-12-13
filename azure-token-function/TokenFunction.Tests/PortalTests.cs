@@ -29,9 +29,9 @@ public class PortalTests
         public DateTimeOffset? Now;
         public string? Idle;
 
-        public World()
+        public World(byte[]? mfaKey = null)
         {
-            Users = new UserDirectory(new MemoryUserStore());
+            Users = mfaKey is null ? new UserDirectory(new MemoryUserStore()) : new UserDirectory(new MemoryUserStore(), () => Now ?? DateTimeOffset.UtcNow, mfaKey: mfaKey);
             Counts = new CountService(Store, D365, NullLogger.Instance);
             Api = new PortalApi(Users, Counts, Store, new SessionTokens(Key), () => "https://contoso.operations.dynamics.com", clock: () => Now ?? DateTimeOffset.UtcNow, rowFiles: Blobs);
         }
@@ -122,6 +122,75 @@ public class PortalTests
         Assert.Equal(200, (await w.Call("GET", "me")).Status);
         w.Now = w.Now.Value.AddMinutes(29);
         Assert.Equal(200, (await w.Call("GET", "me")).Status);
+    }
+
+    [Fact]
+    public async Task With_MFA_the_password_opens_the_authenticator_step_and_only_a_right_code_signs_in()
+    {
+        var w = new World(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)) { Now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000) };
+        await w.Push("BSP", "SAHMED", true, "S0104");
+
+        // First sign-in: set-up. No session until a code from the new key is entered.
+        var (status, body) = await w.Call("POST", "signin", new { userId = "SAHMED", pin = "pass1234" });
+        Assert.Equal((200, "setup"), (status, body!["mfa"]!.ToString()));
+        Assert.Null(w.Cookie);
+        Assert.StartsWith("otpauth://totp/Inventory%20hub:SAHMED?secret=", body["uri"]!.ToString());
+        var secret = Base32Decode(body["key"]!.ToString());
+        var token = body["mfaToken"]!.ToString();
+        Assert.Equal(401, (await w.Call("POST", "signin/mfa", new { mfaToken = token, code = "000000" == Totp.Code(secret, Totp.Step(w.Now.Value)) ? "111111" : "000000" })).Status);
+        Assert.Equal(401, (await w.Call("POST", "signin/mfa", new { mfaToken = "forged", code = Totp.Code(secret, Totp.Step(w.Now.Value)) })).Status);
+        Assert.Equal(200, (await w.Call("POST", "signin/mfa", new { mfaToken = token, code = Totp.Code(secret, Totp.Step(w.Now.Value)) })).Status);
+        Assert.NotNull(w.Cookie);
+        Assert.Equal(200, (await w.Call("GET", "me")).Status);
+        await w.Call("POST", "signout");
+
+        // Next sign-in: just the code. The same code is not taken twice.
+        w.Now = w.Now.Value.AddSeconds(5);
+        (status, body) = await w.Call("POST", "signin", new { userId = "SAHMED", pin = "pass1234" });
+        Assert.Equal("code", body!["mfa"]!.ToString());
+        token = body["mfaToken"]!.ToString();
+        Assert.Equal(401, (await w.Call("POST", "signin/mfa", new { mfaToken = token, code = Totp.Code(secret, Totp.Step(w.Now.Value)) })).Status);
+        w.Now = w.Now.Value.AddSeconds(30);
+        Assert.Equal(200, (await w.Call("POST", "signin/mfa", new { mfaToken = token, code = Totp.Code(secret, Totp.Step(w.Now.Value)) })).Status);
+
+        // The step expires after 5 minutes; 5 wrong codes lock the user out.
+        await w.Call("POST", "signout");
+        (_, body) = await w.Call("POST", "signin", new { userId = "SAHMED", pin = "pass1234" });
+        token = body!["mfaToken"]!.ToString();
+        w.Now = w.Now.Value.AddMinutes(6);
+        Assert.Equal("MFA_EXPIRED", (await w.Call("POST", "signin/mfa", new { mfaToken = token, code = Totp.Code(secret, Totp.Step(w.Now.Value)) })).Body!["errorCode"]!.ToString());
+        (_, body) = await w.Call("POST", "signin", new { userId = "SAHMED", pin = "pass1234" });
+        token = body!["mfaToken"]!.ToString();
+        var wrong = Totp.Code(secret, Totp.Step(w.Now.Value) + 5);
+        for (var i = 0; i < 4; i++) Assert.Equal(401, (await w.Call("POST", "signin/mfa", new { mfaToken = token, code = wrong })).Status);
+        Assert.Equal(403, (await w.Call("POST", "signin/mfa", new { mfaToken = token, code = wrong })).Status);
+        Assert.Equal(403, (await w.Call("POST", "signin/mfa", new { mfaToken = token, code = Totp.Code(secret, Totp.Step(w.Now.Value)) })).Status);
+
+        // A lost phone: an admin's reset means set-up again.
+        await w.Users.UnlockAsync("SAHMED", default);
+        await w.Users.ResetMfaAsync("SAHMED", default);
+        Assert.Equal("setup", (await w.Call("POST", "signin", new { userId = "SAHMED", pin = "pass1234" })).Body!["mfa"]!.ToString());
+    }
+
+    private static byte[] Base32Decode(string s)
+    {
+        const string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        var bytes = new List<byte>();
+        int buffer = 0, bits = 0;
+        foreach (var c in s)
+        {
+            buffer = (buffer << 5) | chars.IndexOf(c); bits += 5;
+            if (bits >= 8) { bytes.Add((byte)(buffer >> (bits - 8))); bits -= 8; }
+        }
+        return [.. bytes];
+    }
+
+    [Fact]
+    public async Task Totp_matches_the_RFC_6238_test_vector()
+    {
+        // RFC 6238 appendix B, SHA-1, T = 59 s: 94287082 (8 digits) -> 287082 for 6.
+        Assert.Equal("287082", Totp.Code("12345678901234567890"u8.ToArray(), 59 / 30));
+        await Task.CompletedTask;
     }
 
     [Fact]

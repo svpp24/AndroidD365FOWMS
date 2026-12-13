@@ -55,7 +55,18 @@ builder.Services.AddSingleton(sp => new Lazy<SessionTokens>(() => new SessionTok
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Users.UserDirectory>(() => new HsMobileOps.TokenFunction.Users.UserDirectory(
     new HsMobileOps.TokenFunction.Users.TableUserStore(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)),
     // PORTAL_ADMIN_HASH: the global admin's password hash ("iterations:salt:hash"), set by setup.ps1 / set-portal-admin.ps1.
-    globalAdminHash: Environment.GetEnvironmentVariable("PORTAL_ADMIN_HASH"))));
+    globalAdminHash: Environment.GetEnvironmentVariable("PORTAL_ADMIN_HASH"),
+    // Portal MFA (13 Dec 2026): authenticator secrets sealed under a key derived from SESSION_KEY.
+    mfaKey: MfaKey(Environment.GetEnvironmentVariable("SESSION_KEY")))));
+static byte[]? MfaKey(string? sessionKey)
+{
+    try
+    {
+        var key = Convert.FromBase64String(sessionKey ?? "");
+        return key.Length >= 32 ? System.Security.Cryptography.HMACSHA256.HashData(key, "hsmo-portal-mfa"u8.ToArray()) : null;
+    }
+    catch (FormatException) { return null; }
+}
 // Push to the handhelds (Push/Push.cs): off until FCM_PROJECT_ID + FCM_WIF_PROVIDER + FCM_SERVICE_ACCOUNT_EMAIL
 // (keyless) or FCM_SERVICE_ACCOUNT (a key), and FCM_ANDROID_APPS and FCM_API_KEY are set.
 builder.Services.AddHttpClient("fcm", c => c.Timeout = TimeSpan.FromSeconds(30));

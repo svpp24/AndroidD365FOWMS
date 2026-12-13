@@ -75,6 +75,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         string At(int i) => i < p.Length ? Uri.UnescapeDataString(p[i]) : "";
 
         if (m == "POST" && At(0) == "signin" && p.Length == 1) return await SignIn(req, ct);
+        if (m == "POST" && At(0) == "signin" && At(1) == "mfa" && p.Length == 2) return await SignInCode(req, ct);
         if (m == "POST" && At(0) == "signout" && p.Length == 1)
             return new PortalAnswer(200, new Dictionary<string, string> { ["Content-Type"] = "application/json", ["Set-Cookie"] = Cookie("", TimeSpan.Zero) }, Ok(new { success = true }).Body);
         if (m == "GET" && At(0) == "bins-template")
@@ -687,8 +688,39 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             ? await users.ChangePinAndSignInAsync(b["userId"]?.ToString() ?? "", b["pin"]?.ToString() ?? "", newPin, ct)
             : await users.SignInAsync(b["userId"]?.ToString() ?? "", b["pin"]?.ToString() ?? "", ct);
         if (r.User is null) return Fail(r.ErrorCode == "LOCKED_OUT" ? 403 : 401, r.ErrorCode, r.Message);
+        // MFA (user, 13 Dec 2026): the password only opens the second step; the session comes with the code.
+        if (users.MfaOn)
+        {
+            var mfaToken = sessions.Issue("mfa:" + r.User.UserId, "mfa", _clock(), MfaStepLimit).Token;
+            if (await users.MfaReadyAsync(r.User.UserId, ct)) return Ok(new { success = true, mfa = "code", mfaToken });
+            var (key, uri) = await users.StartMfaSetupAsync(r.User.UserId, ct);
+            return Ok(new { success = true, mfa = "setup", mfaToken, key, uri, issuer = UserDirectory.MfaIssuer });
+        }
         return new PortalAnswer(200, new Dictionary<string, string> { ["Content-Type"] = "application/json", ["Set-Cookie"] = SessionCookie(r.User.UserId, _clock(), _clock()) },
             Ok(new { success = true, user = UserJson(r.User) }).Body);
+    }
+
+    /// <summary>The time from a right password to its authenticator code.</summary>
+    public static readonly TimeSpan MfaStepLimit = TimeSpan.FromMinutes(5);
+
+    /// <summary>The second step: the authenticator code for the user the password step vouched for.</summary>
+    private async Task<PortalAnswer> SignInCode(PortalRequest req, CancellationToken ct)
+    {
+        if (!users.MfaOn) return Fail(404, "NOT_FOUND", "No such call.");
+        var b = JsonNode.Parse(string.IsNullOrWhiteSpace(req.Body) ? "{}" : req.Body) as JsonObject ?? [];
+        var s = sessions.Check(b["mfaToken"]?.ToString(), _clock());
+        if (s is null || !s.DeviceId.StartsWith("mfa:", StringComparison.Ordinal) || s.Resource != "mfa")
+            return Fail(401, "MFA_EXPIRED", "That took too long. Enter your user ID and password again.");
+        var userId = s.DeviceId["mfa:".Length..];
+        if (await users.LockedAsync(userId, ct)) return Fail(403, "LOCKED_OUT", "Too many wrong codes or passwords. Try again in 15 minutes, or ask an admin to unlock you.");
+        if (!await users.VerifyMfaAsync(userId, b["code"]?.ToString() ?? "", ct))
+            return await users.LockedAsync(userId, ct)
+                ? Fail(403, "LOCKED_OUT", "Too many wrong codes. Try again in 15 minutes, or ask an admin to unlock you.")
+                : Fail(401, "MFA_WRONG", "That code is not right. Enter the 6-digit code your authenticator app shows now.");
+        var user = await users.CurrentAsync(userId, ct);
+        if (user is null) return Fail(401, "NOT_SIGNED_IN", "You no longer have portal access.");
+        return new PortalAnswer(200, new Dictionary<string, string> { ["Content-Type"] = "application/json", ["Set-Cookie"] = SessionCookie(user.UserId, _clock(), _clock()) },
+            Ok(new { success = true, user = UserJson(user) }).Body);
     }
 
     /// <summary>The signed-in user and when they signed in ("portal@unix seconds"; a session from before the 12-hour limit: now).</summary>

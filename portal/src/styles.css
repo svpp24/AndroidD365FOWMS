@@ -418,6 +418,9 @@ th.sortable{cursor:pointer;user-select:none}th.sortable:hover{background:var(--h
 .si-card .err,.si-card .warn{margin-top:16px}
 .si-card .btn{margin-top:24px}
 @media (max-width:600px){.si-card{padding:64px 20px 24px}}
+.si-qr{margin:16px auto 0;width:200px;min-height:200px}
+.si-key{display:block;margin-top:4px;word-break:break-all;font-size:14px;color:var(--ink,#161616)}
+.si-card .btn.si-back{margin-top:8px}
 /* Loading screen before the session check */
 .signin{min-height:100vh;display:grid;place-items:center;background:var(--page)}
 
