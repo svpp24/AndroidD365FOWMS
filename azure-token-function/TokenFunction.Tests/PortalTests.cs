@@ -139,7 +139,9 @@ public class PortalTests
         var token = body["mfaToken"]!.ToString();
         Assert.Equal(401, (await w.Call("POST", "signin/mfa", new { mfaToken = token, code = "000000" == Totp.Code(secret, Totp.Step(w.Now.Value)) ? "111111" : "000000" })).Status);
         Assert.Equal(401, (await w.Call("POST", "signin/mfa", new { mfaToken = "forged", code = Totp.Code(secret, Totp.Step(w.Now.Value)) })).Status);
-        Assert.Equal(200, (await w.Call("POST", "signin/mfa", new { mfaToken = token, code = Totp.Code(secret, Totp.Step(w.Now.Value)) })).Status);
+        var done = await w.Call("POST", "signin/mfa", new { mfaToken = token, code = Totp.Code(secret, Totp.Step(w.Now.Value)) });
+        Assert.Equal(200, done.Status);
+        Assert.Equal("BSP", done.Body!["user"]!["defaultCompany"]!.ToString());
         Assert.NotNull(w.Cookie);
         Assert.Equal(200, (await w.Call("GET", "me")).Status);
         await w.Call("POST", "signout");
