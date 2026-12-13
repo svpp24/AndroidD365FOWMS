@@ -37,6 +37,18 @@
   Optional, hazard counts from an outside system: -HazardClients (the calling apps' client IDs) and
   -HazardAudience (the token audience those apps ask for, e.g. this middleware's app ID URI).
 
+  Security (portal hardening, 13 Dec 2026):
+  - No storage keys: the Function App reaches its storage account, and takes its deployments, with its
+    managed identity; the AzureWebJobsStorage and DEPLOYMENT_STORAGE_CONNECTION_STRING connection
+    strings are removed.
+  - Secrets in Key Vault: SESSION_KEY (and FCM_API_KEY when given) live in the Key Vault kv<name> and the
+    app settings only point at them (@Microsoft.KeyVault references).
+  Both need role assignments, so an Owner (or User Access Administrator) runs this; with less, the
+  script warns and leaves those settings as they are.
+  - Kudu (the SCM deploy site): -DeployIps limits it to those addresses (CIDR, e.g. 203.0.113.10/32).
+    The app and portal stay open to all, as handhelds work over mobile data. Later re-runs must come
+    from one of those addresses (or list the new one in -DeployIps).
+
   Storage: the item sync cache (hsmo-sku) and the hub's files (hsmo-hub) are blob containers the
   code makes itself in the Function App's storage account; tables likewise. Blob soft delete (14 days),
   container soft delete and versioning are turned on; old versions go after 14 days (item sync files
@@ -83,7 +95,8 @@ param(
     [string] $AlertEmail,
     [ValidateRange(0.1, 100)] [double] $LogsDailyCapGb = 1,
     [ValidateSet('Basic', 'Full')] [string] $AvailabilityTest = 'Basic',
-    [switch] $SetPortalAdminPassword
+    [switch] $SetPortalAdminPassword,
+    [string[]] $DeployIps
 )
 $ErrorActionPreference = 'Stop'
 # The az CLI itself: a function named Az would otherwise call itself (PowerShell names ignore case).
@@ -104,16 +117,18 @@ function SetSettings {
 }
 # Monitoring pieces: a failure is reported and the rest carries on (they can be made in the Azure portal).
 function TryAz { & $azCli @args -o none; if ($LASTEXITCODE -ne 0) { Write-Warning "Not made: az $($args[0..3] -join ' ') $($args[[array]::IndexOf($args, '-n') + 1]) - see the error above." } }
-# True when the identity may write blobs in the account (already, or granted now).
-function Grant-BackupAccess([string] $principalId, [string] $scope) {
+# True when the principal has the role at the scope (already, or granted now).
+function Grant-Role([string] $principalId, [string] $role, [string] $scope, [string] $type = 'ServicePrincipal') {
     $ErrorActionPreference = 'Continue'
     $has = & $azCli role assignment list --scope $scope --fill-principal-name false -o tsv `
-        --query "[?principalId=='$principalId' && roleDefinitionName=='Storage Blob Data Contributor'] | length(@)" 2>$null
+        --query "[?principalId=='$principalId' && roleDefinitionName=='$role'] | length(@)" 2>$null
     if ($LASTEXITCODE -eq 0 -and $has -ne '0') { return $true }
-    & $azCli role assignment create --assignee-object-id $principalId --assignee-principal-type ServicePrincipal `
-        --role 'Storage Blob Data Contributor' --scope $scope -o none 2>$null
+    & $azCli role assignment create --assignee-object-id $principalId --assignee-principal-type $type `
+        --role $role --scope $scope -o none 2>$null
     return ($LASTEXITCODE -eq 0)
 }
+function Grant-BackupAccess([string] $principalId, [string] $scope) { Grant-Role $principalId 'Storage Blob Data Contributor' $scope }
+foreach ($ip in $DeployIps) { if ($ip -notmatch '^\d{1,3}(\.\d{1,3}){3}(/\d{1,2})?$') { throw "-DeployIps: $ip is not an IPv4 address or CIDR range." } }
 if ($AlertEmail -and $AlertEmail -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') { throw "-AlertEmail is not an email address." }
 
 $tenant = Az account show --query tenantId -o tsv
@@ -235,6 +250,50 @@ if ($HazardClients) {
     SetSettings "HAZARD_API_CLIENTS=$($HazardClients -join ',')" "HAZARD_API_AUDIENCE=$HazardAudience"
 }
 
+# No storage keys (13 Dec 2026): the identity reaches the app's storage account (blobs, queues, tables)
+# and takes deployments from it; then the connection strings go.
+$storageId = Az storage account show -n $storage -g $ResourceGroup --query id -o tsv
+$storageRoles = @('Storage Blob Data Owner', 'Storage Queue Data Contributor', 'Storage Table Data Contributor')
+if (@($storageRoles | Where-Object { -not (Grant-Role $principal $_ $storageId) }).Count -eq 0) {
+    SetSettings "AzureWebJobsStorage__accountName=$storage"
+    Az functionapp deployment config set -n $Name -g $ResourceGroup --deployment-storage-auth-type SystemAssignedIdentity -o none
+    [void](Exists functionapp config appsettings delete -n $Name -g $ResourceGroup --setting-names AzureWebJobsStorage DEPLOYMENT_STORAGE_CONNECTION_STRING)
+    Write-Host "Storage: reached with the Function App's identity; no connection strings." 
+} else {
+    Write-Warning "Could not give the Function App's identity the storage roles (needs Owner or User Access Administrator). The storage connection strings stay until an Owner re-runs this script."
+}
+
+# Secrets in Key Vault (13 Dec 2026): the values move into kv<name>; the app settings point at them.
+$vault = ('kv' + $plain).Substring(0, [Math]::Min(24, $plain.Length + 2))
+if (-not (Exists keyvault show -n $vault -g $ResourceGroup)) {
+    Az keyvault create -n $vault -g $ResourceGroup -l $Location --enable-rbac-authorization true --retention-days 90 -o none
+}
+$vaultId = Az keyvault show -n $vault -g $ResourceGroup --query id -o tsv
+$me = & $azCli ad signed-in-user show --query id -o tsv 2>$null
+$canWrite = $me -and (Grant-Role $me 'Key Vault Secrets Officer' $vaultId 'User')
+$canRead = Grant-Role $principal 'Key Vault Secrets User' $vaultId
+if ($canWrite -and $canRead) {
+    foreach ($sec in @(@{ Setting = 'SESSION_KEY'; Secret = 'session-key' }, @{ Setting = 'FCM_API_KEY'; Secret = 'fcm-api-key' })) {
+        $value = Az functionapp config appsettings list -n $Name -g $ResourceGroup --query "[?name=='$($sec.Setting)'].value | [0]" -o tsv
+        if (-not $value -or $value.StartsWith('@Microsoft.KeyVault(')) { continue }
+        # Through a file: the value never appears on a command line or the screen. A new role can take a minute to apply.
+        $file = Join-Path ([IO.Path]::GetTempPath()) ("hsmo-secret-" + [guid]::NewGuid().ToString('N'))
+        [IO.File]::WriteAllText($file, $value, (New-Object Text.UTF8Encoding $false)); $value = $null
+        try {
+            $stored = $false
+            for ($try = 0; $try -lt 12 -and -not $stored; $try++) {
+                & $azCli keyvault secret set --vault-name $vault -n $sec.Secret --file $file --encoding utf-8 -o none 2>$null
+                $stored = ($LASTEXITCODE -eq 0); if (-not $stored) { Start-Sleep -Seconds 10 }
+            }
+        } finally { Remove-Item $file -ErrorAction SilentlyContinue }
+        if (-not $stored) { Write-Warning "$($sec.Setting) could not be put in $vault; it stays a plain app setting."; continue }
+        SetSettings "$($sec.Setting)=@Microsoft.KeyVault(VaultName=$vault;SecretName=$($sec.Secret))"
+    }
+    Write-Host "Secrets: SESSION_KEY$(if ($FirebaseApiKey) { ' and FCM_API_KEY' }) in Key Vault $vault."
+} else {
+    Write-Warning "Could not set the Key Vault roles on $vault (needs Owner or User Access Administrator). SESSION_KEY and FCM_API_KEY stay plain app settings until an Owner re-runs this script."
+}
+
 # Backups: the hsmo-backup container in a second account (own resource group, delete lock), reached
 # with the Function App's identity only (no account keys), or in the app's own account (-BackupStorage Same).
 if ($BackupStorage -eq 'Same') {
@@ -339,6 +398,30 @@ if ($AlertEmail) {
 $zip = Join-Path $PSScriptRoot 'token-function.zip'
 if (-not (Test-Path $zip)) { & (Join-Path $PSScriptRoot 'publish.ps1') }
 Az functionapp deployment source config-zip -n $Name -g $ResourceGroup --src $zip -o none
+
+# Kudu (13 Dec 2026): the deploy site only from -DeployIps; the app and the portal stay open to all.
+# Without -DeployIps an earlier lock is kept as it is.
+if ($DeployIps) {
+    $old = @(Az functionapp config access-restriction show -n $Name -g $ResourceGroup --query "scmIpSecurityRestrictions[?starts_with(name || '', 'hsmo-deploy')].name" -o tsv)
+    foreach ($rule in $old) { if ($rule) { Az functionapp config access-restriction remove -n $Name -g $ResourceGroup --scm-site true --rule-name $rule -o none } }
+    for ($i = 0; $i -lt $DeployIps.Count; $i++) {
+        Az functionapp config access-restriction add -n $Name -g $ResourceGroup --scm-site true --rule-name "hsmo-deploy-$($i + 1)" `
+            --action Allow --ip-address $DeployIps[$i] --priority (100 + $i) -o none
+    }
+    $siteId = Az functionapp show -n $Name -g $ResourceGroup --query id -o tsv
+    Az resource update --ids "$siteId/config/web" --set properties.scmIpSecurityRestrictionsUseMain=false properties.scmIpSecurityRestrictionsDefaultAction=Deny -o none
+    Write-Host "Kudu: only from $($DeployIps -join ', ')."
+} else {
+    $locked = Az resource show --ids "$(Az functionapp show -n $Name -g $ResourceGroup --query id -o tsv)/config/web" --query properties.scmIpSecurityRestrictionsDefaultAction -o tsv
+    if ($locked -ne 'Deny') { Write-Host 'Kudu (deploy site) is open to all addresses. Re-run with -DeployIps <your address>/32 to limit it.' -ForegroundColor Yellow }
+}
+
+# Key Vault references resolve when the app starts; a role given minutes ago may not have applied yet.
+$refs = & $azCli rest --method get --url "https://management.azure.com$(Az functionapp show -n $Name -g $ResourceGroup --query id -o tsv)/config/configreferences/appsettings?api-version=2022-03-01" `
+    --query "value[?properties.status != 'Resolved'].name" -o tsv 2>$null
+if ($LASTEXITCODE -eq 0 -and $refs) {
+    Write-Warning "Key Vault references not resolved yet ($($refs -join ', ')). In 5 minutes run: az functionapp restart -n $Name -g $ResourceGroup"
+}
 
 $url = "https://$hostName"
 Write-Host ""
