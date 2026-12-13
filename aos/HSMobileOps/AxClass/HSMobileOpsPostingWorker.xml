@@ -37,6 +37,44 @@ class HSMobileOpsPostingWorker extends RunBaseBatch
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>startNow</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Starts the warehouse's posting task now, in its own batch job, unless one for that warehouse
+    /// is already waiting or running (it takes the new posting too): postings stay one at a time per
+    /// warehouse. Best effort - the 5-minute HSMobileOpsProcessPendingBatch still picks up anything left.
+    /// </summary>
+    public static void startNow(DataAreaId _company, InventLocationId _warehouse)
+    {
+        BatchJob    batchJob;
+        BatchHeader batchHeader;
+        str         caption = strFmt('Mobile ops: post %1 %2', _company, _warehouse);
+
+        select firstOnly RecId from batchJob
+            where batchJob.Caption == caption
+               && (batchJob.Status == BatchStatus::Waiting
+                || batchJob.Status == BatchStatus::Ready
+                || batchJob.Status == BatchStatus::Executing);
+        if (batchJob.RecId)
+        {
+            return;
+        }
+        try
+        {
+            batchHeader = BatchHeader::construct();
+            batchHeader.parmCaption(caption);
+            batchHeader.addTask(HSMobileOpsPostingWorker::newTask(_company, _warehouse));
+            batchHeader.save();
+        }
+        catch
+        {
+            // The 5-minute batch run posts it instead.
+        }
+    }
+]]></Source>
+			</Method>
+			<Method>
 				<Name>parmCompany</Name>
 				<Source><![CDATA[
 

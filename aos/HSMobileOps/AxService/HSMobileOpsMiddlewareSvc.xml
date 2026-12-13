@@ -22,6 +22,10 @@
 			<Method>retryPosting</Method>
 		</AxServiceOperation>
 		<AxServiceOperation>
+			<Name>setPostingCallback</Name>
+			<Method>setPostingCallback</Method>
+		</AxServiceOperation>
+		<AxServiceOperation>
 			<Name>cancelPosting</Name>
 			<Method>cancelPosting</Method>
 		</AxServiceOperation>

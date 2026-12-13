@@ -230,6 +230,41 @@ class HSMobileOpsMiddlewareService
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>setPostingCallback</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Where the company's posting outcomes are reported to the middleware, and the key they are
+    /// signed with (HSMobileOpsPostingReport). Sent by the middleware itself once a day; an empty
+    /// Url stops the reports (the middleware then asks for outcomes).
+    /// </summary>
+    [Wrappable(false), Hookable(false)]
+    public HSMobileOpsMiddlewareResponse setPostingCallback(HSMobileOpsMiddlewareRequest _request)
+    {
+        HSMobileOpsMiddlewareResponse response = HSMobileOpsMiddlewareService::checkCompany(_request);
+
+        if (response.parmErrorCode())
+        {
+            return response;
+        }
+        if (_request.parmUrl() && (subStr(_request.parmUrl(), 1, 8) != 'https://' || strLen(_request.parmUrl()) > 255))
+        {
+            return HSMobileOpsMiddlewareService::refuse(response, 'INVALID_REQUEST', 'Url must be https and at most 255 characters.');
+        }
+        if (_request.parmUrl() && (strLen(_request.parmKey()) < 40 || strLen(_request.parmKey()) > 100))
+        {
+            return HSMobileOpsMiddlewareService::refuse(response, 'INVALID_REQUEST', 'Key must be a base64 key of 32 bytes or more.');
+        }
+        changecompany (_request.parmDataAreaId())
+        {
+            HSMobileOpsPostingCallback::setFor(_request.parmUrl(), _request.parmUrl() ? _request.parmKey() : '');
+        }
+        response.parmSuccess(true);
+        return response;
+    }
+]]></Source>
+			</Method>
+			<Method>
 				<Name>cleanUp</Name>
 				<Source><![CDATA[
 

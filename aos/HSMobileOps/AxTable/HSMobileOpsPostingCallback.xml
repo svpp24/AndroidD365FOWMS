@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsPostingCallback</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Where D365FO reports a handheld posting's outcome to the middleware, and the key it signs the
+/// report with (user, 13 Dec 2026: the middleware starts postings without waiting; D365FO reports
+/// the GRN or the error back). One row per company, written only by the middleware itself through
+/// HSMobileOpsMiddlewareSvc/setPostingCallback; no form, menu or data entity shows it. No row:
+/// nothing is reported and the middleware asks for outcomes instead (getQueueStatus).
+/// </summary>
+public class HSMobileOpsPostingCallback extends common
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>find</Name>
+				<Source><![CDATA[
+
+    /// <summary>The current company's report URL and key; an empty buffer when none was given.</summary>
+    public static HSMobileOpsPostingCallback find(boolean _forUpdate = false)
+    {
+        HSMobileOpsPostingCallback callback;
+
+        callback.selectForUpdate(_forUpdate);
+        select firstOnly callback;
+        return callback;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>setFor</Name>
+				<Source><![CDATA[
+
+    /// <summary>Saves the report URL and key for the current company (replacing what was there).</summary>
+    public static void setFor(str _url, str _key)
+    {
+        HSMobileOpsPostingCallback callback;
+
+        ttsbegin;
+        callback = HSMobileOpsPostingCallback::find(true);
+        callback.Url        = _url;
+        callback.SigningKey = _key;
+        callback.SetUtc     = DateTimeUtil::utcNow();
+        if (callback.RecId)
+        {
+            callback.update();
+        }
+        else
+        {
+            callback.insert();
+        }
+        ttscommit;
+    }
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+	<Label>Mobile ops posting reports</Label>
+	<TitleField1>Url</TitleField1>
+	<CacheLookup>None</CacheLookup>
+	<Fields>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>Url</Name>
+			<Label>Report URL</Label>
+			<StringSize>255</StringSize>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>SigningKey</Name>
+			<Label>Signing key</Label>
+			<StringSize>100</StringSize>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldUtcDateTime">
+			<Name>SetUtc</Name>
+			<Label>Set</Label>
+		</AxTableField>
+	</Fields>
+	<FullTextIndexes />
+	<Indexes />
+	<Mappings />
+	<Relations />
+	<StateMachines />
+</AxTable>

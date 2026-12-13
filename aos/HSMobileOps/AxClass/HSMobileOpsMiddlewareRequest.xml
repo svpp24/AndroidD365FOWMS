@@ -22,6 +22,8 @@ class HSMobileOpsMiddlewareRequest
     int postedDays;
     int failedDays;
     int countStageDays;
+    str url;
+    str signingKey;
 }
 ]]></Declaration>
 		<Methods>
@@ -128,6 +130,32 @@ class HSMobileOpsMiddlewareRequest
     {
         callerJson = _value;
         return callerJson;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmUrl</Name>
+				<Source><![CDATA[
+
+    /// <summary>setPostingCallback: where D365FO reports posting outcomes (https only).</summary>
+    [DataMemberAttribute('Url')]
+    public str parmUrl(str _value = url)
+    {
+        url = _value;
+        return url;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmKey</Name>
+				<Source><![CDATA[
+
+    /// <summary>setPostingCallback: the key the reports are signed with (base64), made by the middleware.</summary>
+    [DataMemberAttribute('Key')]
+    public str parmKey(str _value = signingKey)
+    {
+        signingKey = _value;
+        return signingKey;
     }
 ]]></Source>
 			</Method>

@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsPostingReport</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// Reports a posting's outcome to the middleware (user, 13 Dec 2026): Registered with the GRN,
+/// Failed with the error, or Cancelled. POST {Url} with
+/// {"Company","IdempotencyKey","Status","GrnId","ErrorMessage","Utc"}, header X-HSMO-Signature =
+/// base64 HMAC-SHA256 of the body under the key the middleware gave (HSMobileOpsPostingCallback).
+/// Called after the outcome is committed, never inside a transaction. Best effort: a report that
+/// does not arrive costs nothing, because the middleware asks about any posting it has not heard of.
+/// </summary>
+internal final class HSMobileOpsPostingReport
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>send</Name>
+				<Source><![CDATA[
+
+    public static void send(RecId _queueRecId)
+    {
+        HSMobileOpsPostQueue       postQueue;
+        HSMobileOpsPostingCallback callback;
+        str                        body;
+        str                        signature;
+
+        select firstOnly postQueue
+            where postQueue.RecId == _queueRecId;
+        if (!postQueue.RecId || !postQueue.IdempotencyKey)
+        {
+            return;
+        }
+        changecompany(postQueue.DataAreaId)
+        {
+            callback = HSMobileOpsPostingCallback::find();
+        }
+        if (!callback.Url || !callback.SigningKey)
+        {
+            return;
+        }
+
+        body = strFmt('{"Company":"%1","IdempotencyKey":"%2","Status":"%3","GrnId":"%4","ErrorMessage":"%5","Utc":"%6Z"}',
+            HSMobileOpsPostingReport::json(postQueue.DataAreaId),
+            HSMobileOpsPostingReport::json(postQueue.IdempotencyKey),
+            HSMobileOpsPostingReport::json(postQueue.Status),
+            HSMobileOpsPostingReport::json(postQueue.GrnId),
+            HSMobileOpsPostingReport::json(postQueue.ErrorMessage),
+            DateTimeUtil::toStr(DateTimeUtil::utcNow()));
+
+        try
+        {
+            System.Text.Encoding utf8 = System.Text.Encoding::get_UTF8();
+            System.Byte[] bytes = utf8.GetBytes(body);
+            System.Security.Cryptography.HMACSHA256 hmac = new System.Security.Cryptography.HMACSHA256(System.Convert::FromBase64String(callback.SigningKey));
+            signature = System.Convert::ToBase64String(hmac.ComputeHash(bytes));
+
+            // Synchronous and short: a non-2xx answer or no answer in 10 seconds throws, and is let go.
+            System.Net.HttpWebRequest request = System.Net.WebRequest::Create(callback.Url);
+            request.Method        = 'POST';
+            request.ContentType   = 'application/json';
+            request.Timeout       = 10000;
+            request.ContentLength = bytes.Length;
+            request.Headers.Add('X-HSMO-Signature', signature);
+            System.IO.Stream stream = request.GetRequestStream();
+            stream.Write(bytes, 0, bytes.Length);
+            stream.Close();
+            System.Net.WebResponse response = request.GetResponse();
+            response.Close();
+        }
+        catch (Exception::CLRError)
+        {
+            // Not reached: the middleware asks for the outcome instead.
+        }
+        catch
+        {
+        }
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>json</Name>
+				<Source><![CDATA[
+
+    /// <summary>A text as the inside of a JSON string.</summary>
+    private static str json(str _text)
+    {
+        str s = _text;
+
+        s = strReplace(s, '\\', '\\\\');
+        s = strReplace(s, '"', '\\"');
+        s = strReplace(s, '\n', '\\n');
+        s = strReplace(s, '\r', '\\r');
+        s = strReplace(s, '\t', '\\t');
+        return s;
+    }
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

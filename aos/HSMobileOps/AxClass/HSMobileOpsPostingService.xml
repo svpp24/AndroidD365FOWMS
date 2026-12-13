@@ -497,6 +497,12 @@ class HSMobileOpsPostingService
         // A Failed row is said whatever the setting: without ProcessNow it read as accepted.
         if (!_request.parmProcessNow() && postQueue.Status != HSMobileOpsPostQueue::statusFailed())
         {
+            // Nobody waits for it (the middleware hands every posting over this way): the
+            // warehouse's posting task starts now rather than at the next 5-minute run.
+            if (postQueue.Status == HSMobileOpsPostQueue::statusPending())
+            {
+                HSMobileOpsPostingWorker::startNow(postQueue.DataAreaId, postQueue.Warehouse);
+            }
             return;
         }
         if (postQueue.Status == HSMobileOpsPostQueue::statusPending()
@@ -800,6 +806,10 @@ class HSMobileOpsPostingService
             postQueue.update();
         }
         ttscommit;
+        if (!problem)
+        {
+            HSMobileOpsPostingReport::send(_recId);
+        }
 
         return problem;
     }
@@ -1231,6 +1241,8 @@ class HSMobileOpsPostingService
         postQueue.ProcessedUtc = DateTimeUtil::utcNow();
         postQueue.update();
         ttscommit;
+        // The middleware hears the outcome at once (it asks about any report that does not arrive).
+        HSMobileOpsPostingReport::send(_queueRecId);
     }
 ]]></Source>
 			</Method>
@@ -2024,6 +2036,8 @@ class HSMobileOpsPostingService
         postQueue.ProcessedUtc = DateTimeUtil::utcNow();
         postQueue.update();
         ttscommit;
+        // The middleware hears the outcome at once (it asks about any report that does not arrive).
+        HSMobileOpsPostingReport::send(_queueRecId);
     }
 ]]></Source>
 			</Method>
