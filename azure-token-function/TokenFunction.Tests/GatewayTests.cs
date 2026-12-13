@@ -83,6 +83,27 @@ public class GatewayTests
     }
 
     [Fact]
+    public async Task Live_stock_answers_are_kept_ten_seconds_and_identical_questions_share_one_call()
+    {
+        var (cloud, tokens, sessions, session) = await SetUp();
+        var now = Fixture.Now;
+        var gw = new Gateway(tokens, sessions, new HttpClient(cloud), NullLogger.Instance, () => At(now));
+        const string path = "HSMobileOpsServiceGroup/HSMobileOpsInquirySvc/getOnHand";
+        Assert.Equal(200, (await gw.ForwardAsync(Post(session, path), default)).Status);
+        Assert.Equal(200, (await gw.ForwardAsync(Post(session, path), default)).Status);           // repeat scan: kept
+        Assert.Single(cloud.GatewayCalls);
+        await gw.ForwardAsync(Post(session, path, """{"_request":{"ItemId":"40116"}}"""), default); // another item: asked
+        Assert.Equal(2, cloud.GatewayCalls.Count);
+        now += 10;                                                                                    // kept 10 s only
+        await gw.ForwardAsync(Post(session, path), default);
+        Assert.Equal(3, cloud.GatewayCalls.Count);
+        // Not a live operation: never kept.
+        await gw.ForwardAsync(Post(session, "HSMobileOpsServiceGroup/HSMobileOpsReceivingSvc/getPurchaseOrder"), default);
+        await gw.ForwardAsync(Post(session, "HSMobileOpsServiceGroup/HSMobileOpsReceivingSvc/getPurchaseOrder"), default);
+        Assert.Equal(5, cloud.GatewayCalls.Count);
+    }
+
+    [Fact]
     public async Task The_gateway_refuses_without_a_good_session_or_outside_the_allow_list()
     {
         var (cloud, tokens, sessions, session) = await SetUp();

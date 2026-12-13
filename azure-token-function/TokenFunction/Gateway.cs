@@ -64,6 +64,22 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
     public static readonly TimeSpan LookupWait = TimeSpan.FromSeconds(15);
 
     /// <summary>
+    /// What stays live (user, 1 Dec 2026: on-hand and price are asked of D365FO at the moment, nothing
+    /// stored; plan step 2, 13 Dec 2026). Everything else the app calls is answered from the
+    /// middleware's copies and outbox. Answers are kept <see cref="LiveKeep"/> for repeat scans.
+    /// </summary>
+    public static readonly HashSet<string> LiveOperations = new(StringComparer.Ordinal)
+    {
+        "HSMobileOpsInquirySvc/getOnHand", "HSMobileOpsInquirySvc/getLocationOnHand",
+        "HSMobileOpsInquirySvc/validateBatch", "HSMobileOpsInquirySvc/validateSerial", "HSMobileOpsInquirySvc/validateLocation",
+        "HSMobileOpsPriceCheckSvc/checkPrice", "HSMobileOpsOrderCreateSvc/getStock", "HSMobileOpsOrderCreateSvc/priceLines",
+    };
+
+    public static readonly TimeSpan LiveKeep = TimeSpan.FromSeconds(10);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTimeOffset At, GatewayAnswer Answer)> _live = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Task<GatewayAnswer>> _liveRunning = new();
+
+    /// <summary>
     /// Single operations passed on, of services that are not all reachable: the licence file.
     /// </summary>
     public static readonly HashSet<string> ForwardOperations = new(StringComparer.Ordinal)
@@ -119,6 +135,7 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
 
         string token;
         byte[]? serviceBody = null;
+        string? liveKey = null;
         try
         {
             var device = await ServerTiming.Time("device", () => tokens.DeviceStateAsync(session.DeviceId, ct));
@@ -159,7 +176,10 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
             // Who the call is for: the middleware says, never the device.
             if (req.Kind == "services")
             {
-                serviceBody = await ServerTiming.Time("caller", async () => await WithCallerAsync(await Read(req.Body, ct), session, ct));
+                var rawBody = await Read(req.Body, ct);
+                if (LiveOperations.Contains(req.Path[ServicesPrefix.Length..]))
+                    liveKey = session.Resource + "|" + req.Path + "|" + Encoding.UTF8.GetString(rawBody);
+                serviceBody = await ServerTiming.Time("caller", async () => await WithCallerAsync(rawBody, session, ct));
                 if (serviceBody is null)
                     return Error(400, "INVALID_REQUEST", "The body must be {\"_request\": {...}}.");
             }
@@ -175,6 +195,27 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
             return Error(503, "D365_UNAVAILABLE", "Not available right now - try again shortly.");
         }
 
+        if (liveKey is null) return await SendAsync(req, session, serviceBody, token, ct);
+        // Stock, price and checks (plan step 2): live, but one D365FO call answers every identical
+        // question asked at the same moment, and its answer is kept LiveKeep for repeat scans.
+        var now = _clock();
+        if (_live.TryGetValue(liveKey, out var kept) && now - kept.At < LiveKeep) return kept.Answer;
+        var running = _liveRunning.GetOrAdd(liveKey, _ => SendAsync(req, session, serviceBody, token, CancellationToken.None));
+        try
+        {
+            var answer = await running.WaitAsync(ct);
+            if (answer.Status == 200) _live[liveKey] = (_clock(), answer);
+            if (_live.Count > 5000) foreach (var old in _live.Where(e => _clock() - e.Value.At >= LiveKeep).Select(e => e.Key).ToList()) _live.TryRemove(old, out _);
+            return answer;
+        }
+        finally
+        {
+            if (running.IsCompleted) _liveRunning.TryRemove(new KeyValuePair<string, Task<GatewayAnswer>>(liveKey, running));
+        }
+    }
+
+    private async Task<GatewayAnswer> SendAsync(GatewayRequest req, Session session, byte[]? serviceBody, string token, CancellationToken ct)
+    {
         var target = session.Resource + (req.Kind == "services" ? "/api/services/" : "/data/") + req.Path + req.Query;
         using var message = new HttpRequestMessage(new HttpMethod(req.Method), target);
         if (serviceBody is not null)
@@ -193,7 +234,8 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
         message.Headers.TryAddWithoutValidation("X-HSMO-Device", session.DeviceId);
 
         HttpResponseMessage response;
-        var lookup = req.Kind == "services" && req.Path.Split('/') is { Length: > 1 } parts && LookupServices.Contains(parts[1]);
+        var lookup = req.Kind == "services" && req.Path.Split('/') is { Length: > 1 } parts
+            && (LookupServices.Contains(parts[1]) || LiveOperations.Contains(req.Path[ServicesPrefix.Length..]));
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
         if (lookup) wait.CancelAfter(LookupWait);
         try
