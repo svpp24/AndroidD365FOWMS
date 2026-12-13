@@ -355,7 +355,10 @@ public sealed class TokenService(
     /// <summary>Seconds a D365FO call may take; the HTTP client itself waits up to <see cref="LongCallSeconds"/>.</summary>
     public const int CallSeconds = 60, LongCallSeconds = 900;
     /// <summary>Calls that write or post a journal part, or read a store's whole on-hand page.</summary>
-    private static readonly HashSet<string> LongOperations = new(StringComparer.OrdinalIgnoreCase) { "writeJournal", "postJournal", "getOnHand", "getStoreOnHand" };
+    private static readonly HashSet<string> LongOperations = new(StringComparer.OrdinalIgnoreCase) { "writeJournal", "postJournal", "getOnHand", "getStoreOnHand",
+        // The outbox's hand-overs (Postings/Outbox.cs): staging locks the order's lines; creations run inline.
+        "postProductReceipt", "postTransferShipment", "postTransferReceipt",
+        "createPurchaseOrder", "createTransferOrder", "createPurchaseReturn", "confirmPurchaseOrder" };
 
     private static CancellationTokenSource Within(CancellationToken ct, int seconds)
     {

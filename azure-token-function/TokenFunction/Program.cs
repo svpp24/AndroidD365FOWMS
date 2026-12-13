@@ -144,6 +144,17 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Backup.Ba
     HsMobileOps.TokenFunction.Backup.AzureBackupFiles.BackupFromSettings(Environment.GetEnvironmentVariable),
     sp.GetRequiredService<ILoggerFactory>().CreateLogger("Backup"),
     int.TryParse(Environment.GetEnvironmentVariable("BACKUP_KEEP_DAYS"), out var keep) ? keep : 35)));
+// Plan steps 5-6: postings and order creations through the middleware's outbox (Postings/Outbox.cs).
+builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Postings.Outbox>(() => new HsMobileOps.TokenFunction.Postings.Outbox(
+    new HsMobileOps.TokenFunction.Hub.TableRows<HsMobileOps.TokenFunction.Postings.Posting>(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable),
+        "HsmoPostings", HsMobileOps.TokenFunction.Postings.Posting.Columns),
+    new HsMobileOps.TokenFunction.Sku.D365Sku(sp.GetRequiredService<Lazy<TokenService>>().Value),
+    sp.GetRequiredService<ILoggerFactory>().CreateLogger("Outbox"),
+    sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Orders.OrderCopy>>().Value)));
+builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Postings.Callback>(() => new HsMobileOps.TokenFunction.Postings.Callback(
+    HsMobileOps.TokenFunction.Hub.AzureBlobs.FromSettings(Environment.GetEnvironmentVariable),
+    new HsMobileOps.TokenFunction.Sku.D365Sku(sp.GetRequiredService<Lazy<TokenService>>().Value),
+    sp.GetRequiredService<ILoggerFactory>().CreateLogger("PostingReports"))));
 // Plan step 3: the open-order answers kept in the middleware (Orders/OrderCopy.cs).
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Orders.OrderCopy>(() => new HsMobileOps.TokenFunction.Orders.OrderCopy(
     HsMobileOps.TokenFunction.Hub.AzureBlobs.FromSettings(Environment.GetEnvironmentVariable),
@@ -160,7 +171,8 @@ builder.Services.AddSingleton(sp => new Lazy<Gateway>(() => new Gateway(
     app: AppApi(sp),
     sku: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Sku.SkuCache>>().Value,
     lookups: sp.GetRequiredService<HsMobileOps.TokenFunction.Sku.SkuLookups>(),
-    orders: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Orders.OrderCopy>>().Value)));
+    orders: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Orders.OrderCopy>>().Value,
+    outbox: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Postings.Outbox>>().Value)));
 
 builder.Build().Run();
 

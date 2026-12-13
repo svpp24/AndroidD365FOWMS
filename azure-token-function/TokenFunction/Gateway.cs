@@ -26,7 +26,7 @@ public sealed record GatewayRequest(
 public sealed record GatewayAnswer(int Status, IReadOnlyDictionary<string, string> Headers, byte[] Body);
 
 public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpClient http, ILogger logger, Func<DateTimeOffset>? clock = null,
-    Counting.CountBinApi? countBins = null, Hub.AppApi? app = null, Sku.SkuCache? sku = null, Sku.SkuLookups? lookups = null, Orders.OrderCopy? orders = null)
+    Counting.CountBinApi? countBins = null, Hub.AppApi? app = null, Sku.SkuCache? sku = null, Sku.SkuLookups? lookups = null, Orders.OrderCopy? orders = null, Postings.Outbox? outbox = null)
 {
     public const string ServicesPrefix = "HSMobileOpsServiceGroup/";
 
@@ -182,8 +182,15 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
                 if (LiveOperations.Contains(req.Path[ServicesPrefix.Length..]))
                     liveKey = session.Resource + "|" + req.Path + "|" + Encoding.UTF8.GetString(rawBody);
                 serviceBody = await ServerTiming.Time("caller", async () => await WithCallerAsync(rawBody, session, ct));
-                // Open orders (plan step 3): D365FO's answers kept in the middleware, fresh 5 minutes.
                 var operation = req.Path[ServicesPrefix.Length..];
+                // Postings and order creations (plan steps 5-6): into the middleware's outbox, answered at once.
+                if (outbox is not null && serviceBody is not null && Postings.Outbox.Handles(operation)
+                    && System.Text.Json.Nodes.JsonNode.Parse(serviceBody)?["_request"] is System.Text.Json.Nodes.JsonObject postRequest)
+                {
+                    var outboxAnswer = await ServerTiming.Time("outbox", () => outbox.HandleAsync(session.Resource, operation, postRequest, ct));
+                    return new GatewayAnswer(200, new Dictionary<string, string> { ["Content-Type"] = "application/json" }, Encoding.UTF8.GetBytes(outboxAnswer.ToJsonString()));
+                }
+                // Open orders (plan step 3): D365FO's answers kept in the middleware, fresh 5 minutes.
                 if (orders is not null && serviceBody is not null && Orders.OrderCopy.Handles(operation)
                     && System.Text.Json.Nodes.JsonNode.Parse(serviceBody)?["_request"] is System.Text.Json.Nodes.JsonObject orderRequest)
                 {
