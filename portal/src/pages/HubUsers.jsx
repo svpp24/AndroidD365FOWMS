@@ -48,11 +48,14 @@ export function HubUsersPage({ company, run, store }) {
   const panel = useRef(null)
   const pick = (u) => { setSel(u); setTimeout(() => panel.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 30) }
   const reload = () => list.reload()
+  const [adminMfa, setAdminMfa] = useState(false)
 
   return (<>
     <PageHead caption={`${company} · people`} title="Users">
+      <button className="btn" onClick={() => setAdminMfa(true)}><Icon name="lock" size={18} /> Global admin</button>
       <button className="btn o" onClick={() => pick(BLANK)}><Icon name="plus" size={18} /> New user</button>
     </PageHead>
+    {adminMfa && <GlobalAdminMfa company={company} run={run} onClose={() => setAdminMfa(false)} />}
     <Loaded q={list}>{(pg) => {
       const n = (k) => pg.counts?.[k] ?? 0
       const isNew = sel === BLANK
@@ -91,6 +94,29 @@ export function HubUsersPage({ company, run, store }) {
       )
     }}</Loaded>
   </>)
+}
+
+/**
+ * The global admin (user ID admin) has no user record, so it is not in the list (user, 13 Dec 2026: "admin does
+ * not have a user record how can we reset mfa"). Any portal admin can reset its authenticator here, as for a user.
+ */
+function GlobalAdminMfa({ company, run, onClose }) {
+  const [busy, setBusy] = useState(false)
+  const reset = async () => {
+    setBusy(true)
+    const ok = await run(() => api.resetMfa(company, 'admin'), 'The global admin (admin) sets up the authenticator app again at its next portal sign-in.')
+    setBusy(false)
+    if (ok) onClose()
+  }
+  return (
+    <Modal title="Global admin · admin" onClose={onClose} busy={busy} actions={<>
+      <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+      <button className="btn p" onClick={reset} disabled={busy}>{busy ? 'Resetting…' : 'Reset authenticator'}</button>
+    </>}>
+      <p className="mtext">The global admin signs in with user ID <b>admin</b> and has no user record, so it is not in the users list.</p>
+      <p className="mtext">If its phone is lost, reset its authenticator here. At the next sign-in as admin, the portal shows a new QR code to scan. The old authenticator and its recovery codes stop working.</p>
+    </Modal>
+  )
 }
 
 function UserPanel({ company, run, user, isNew, menus, stores, allUsers = [], onSaved, onClose, reload }) {

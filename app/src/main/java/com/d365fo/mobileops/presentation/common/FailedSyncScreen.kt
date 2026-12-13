@@ -629,8 +629,10 @@ private fun FailureCard(
             ),
             lead = { com.d365fo.mobileops.presentation.common.components.LeadDot(com.d365fo.mobileops.presentation.common.components.Lead.Bad, icon = Icons.Filled.Warning) },
             below = {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                // Side by side when both labels fit whole, else stacked: a narrow card broke "Acknowledge"
+                // across two lines (user, 13 Dec 2026). SideBySideOrStacked measures each button's longest word.
+                SideBySideOrStacked(
+                    spacing = 8.dp,
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 ) {
                     // Acknowledged cards stay listed (Resubmit still works) but must look seen - and
@@ -639,21 +641,54 @@ private fun FailureCard(
                         com.d365fo.mobileops.presentation.common.components.DockOutlinedButton(
                             onClick = onAcknowledge,
                             text = "Acknowledge",
-                            modifier = Modifier.weight(1f),
+                            
                         )
                     } else {
                         com.d365fo.mobileops.presentation.common.components.CancelOutlinedButton(
                             onClick = { confirmRemove = true },
-                            modifier = Modifier.weight(1f),
+                            
                         ) { Text("Remove") }
                     }
                     com.d365fo.mobileops.presentation.common.components.GradientButton(
                         onClick = onResubmit,
-                        modifier = Modifier.weight(1f),
+                        
                     ) { Text("Resubmit") }
                 }
             },
         )
+    }
+}
+
+/**
+ * Two or more buttons at equal widths on one line when every label fits there without breaking a word
+ * (each button's min intrinsic width - its longest word plus padding), else one under the other at full
+ * width. Text is never cut or split mid-word (no-truncation rule).
+ */
+@Composable
+private fun SideBySideOrStacked(
+    spacing: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    androidx.compose.ui.layout.Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val gap = spacing.roundToPx()
+        val n = measurables.size
+        if (n == 0) return@Layout layout(constraints.minWidth, 0) {}
+        val width = constraints.maxWidth
+        val each = (width - gap * (n - 1)) / n
+        val fits = measurables.all { it.minIntrinsicWidth(constraints.maxHeight) <= each }
+        if (fits) {
+            val height = measurables.maxOf { it.minIntrinsicHeight(each) }
+            val placeables = measurables.map { it.measure(androidx.compose.ui.unit.Constraints.fixed(each, height)) }
+            layout(width, height) { placeables.forEachIndexed { i, p -> p.placeRelative(i * (each + gap), 0) } }
+        } else {
+            val placeables = measurables.map { it.measure(androidx.compose.ui.unit.Constraints(minWidth = width, maxWidth = width)) }
+            val height = placeables.sumOf { it.height } + gap * (n - 1)
+            layout(width, height) {
+                var y = 0
+                placeables.forEach { p -> p.placeRelative(0, y); y += p.height + gap }
+            }
+        }
     }
 }
 
