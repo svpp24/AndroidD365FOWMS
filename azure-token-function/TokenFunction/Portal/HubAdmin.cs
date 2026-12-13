@@ -18,12 +18,39 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
     /// <summary>
     /// The handheld's modules, in HSMobileOpsModule's order. PO_LINES, TRANSFERS_BY_STORE and
     /// PICKED_SERIALS are left out: the app has no screen for them (1 Dec 2026), so they are not
-    /// switched, put on menus or given as rights.
+    /// switched, put on menus or given as rights. ON_HAND (13 Dec 2026, user) is Home's On-hand card:
+    /// the middleware's own module, not in HSMobileOpsModule - D365FO never sees it.
     /// </summary>
     public static readonly string[] Modules =
     [
-        "PO_RECEIVING", "TRANSFER_SHIP", "TRANSFER_RECEIVE", "INVENTORY_COUNT", "LOCATION_INQUIRY", "PO_OF_TODAY", "TRANSFER_ORDERS", "PO_CREATE", "TO_CREATE", "PO_CONFIRM", "PURCHASE_RETURN", "ITEMS_BY_CATEGORY", "PRICE_CHECK",
+        OnHand, "PO_RECEIVING", "TRANSFER_SHIP", "TRANSFER_RECEIVE", "INVENTORY_COUNT", "LOCATION_INQUIRY", "PO_OF_TODAY", "TRANSFER_ORDERS", "PO_CREATE", "TO_CREATE", "PO_CONFIRM", "PURCHASE_RETURN", "ITEMS_BY_CATEGORY", "PRICE_CHECK",
     ];
+
+    /// <summary>Home's On-hand card as a module (user, 13 Dec 2026): allowed unless a right or a switch says no.</summary>
+    public const string OnHand = "ON_HAND";
+
+    /// <summary>
+    /// A menu saved before ON_HAND existed ([HubMenu.OnHandChosen] false) keeps its On-hand card: it is
+    /// shown with an ON_HAND line first. Once the menu is saved again its own lines decide.
+    /// </summary>
+    public static IEnumerable<HubMenuLine> LinesShown(HubMenu m)
+    {
+        var lines = m.Lines.OrderBy(l => l.LineNum).ToList();
+        if (m.OnHandChosen || lines.Any(l => l.LineType != "SubMenu" && l.Module == OnHand)) return lines;
+        var first = lines.Count == 0 ? 1m : Math.Min(lines[0].LineNum, 1m) - 1m;
+        return lines.Prepend(new HubMenuLine { LineNum = first, LineType = "Module", Module = OnHand, Label = OnHand });
+    }
+
+    /// <summary>
+    /// The rights the app is sent: a worker with rows but none for ON_HAND gets it allowed, so the app's
+    /// allow list (any rows = only the allowed ones show) never hides On-hand for want of a row.
+    /// </summary>
+    public static IEnumerable<ModuleRight> RightsForApp(IEnumerable<ModuleRight> rows)
+    {
+        var list = rows.Where(m => m.Module.Length > 0).ToList();
+        if (list.Count > 0 && list.All(m => m.Module != OnHand)) list.Add(new ModuleRight { Module = OnHand, Allowed = true });
+        return list;
+    }
 
     public static readonly string[] FeedbackStatuses = ["New", "InProgress", "Done", "WontDo"];
 
@@ -569,7 +596,7 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
     private static JsonObject MenuJson(HubMenu m) => new()
     {
         ["menuId"] = m.MenuId, ["name"] = m.Name, ["isDefault"] = m.IsDefault,
-        ["lines"] = new JsonArray(m.Lines.OrderBy(l => l.LineNum).Select(l =>
+        ["lines"] = new JsonArray(LinesShown(m).Select(l =>
         {
             var o = new JsonObject();
             foreach (var (k, v) in l.Extra ?? []) o[k] = JsonNode.Parse(v.GetRawText());
@@ -609,7 +636,7 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
         var id = Str(b["menuId"]);
         if (id.Length == 0 || id.Length > 20) return Fail(400, "INVALID_REQUEST", "Enter a menu ID of up to 20 characters.");
         var all = (await stores.Menus.ListAsync(c.Company, ct)).Select(r => r.Value).ToDictionary(x => x.MenuId, StringComparer.OrdinalIgnoreCase);
-        var menu = new HubMenu { MenuId = all.TryGetValue(id, out var old) ? old.MenuId : id, Name = Str(b["name"]), IsDefault = Bool(b["isDefault"]) };
+        var menu = new HubMenu { MenuId = all.TryGetValue(id, out var old) ? old.MenuId : id, Name = Str(b["name"]), IsDefault = Bool(b["isDefault"]), OnHandChosen = true };
         var n = 0m;
         foreach (var x in (b["lines"] as JsonArray ?? []).OfType<JsonObject>())
         {

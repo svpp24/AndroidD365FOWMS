@@ -105,6 +105,7 @@ class HomeAccessViewModel @Inject constructor(
             com.d365fo.mobileops.domain.model.blockedWorkflows(
                 allowed = permissions.filter { it.allowed }.map { it.workflow }.toSet(),
                 hasRows = permissions.isNotEmpty(),
+                denied = permissions.filterNot { it.allowed }.map { it.workflow }.toSet(),
             ) + switchedOff.keys
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())

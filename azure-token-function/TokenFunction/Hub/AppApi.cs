@@ -200,7 +200,7 @@ public sealed class AppUserServices(UserDirectory users, DeviceRegistry registry
         response["MustChangePassword"] = user.MustChangePassword || UserDirectory.PasswordProblem(password).Length > 0;
         var warehouses = await WarehousesAsync(user, ct);
         response["Warehouses"] = warehouses;
-        response["ModulePermissions"] = new JsonArray(user.Modules.Select(m => (JsonNode)new JsonObject { ["Module"] = m.Module, ["IsAllowed"] = m.Allowed }).ToArray());
+        response["ModulePermissions"] = new JsonArray(Portal.HubAdmin.RightsForApp(user.Modules).Select(m => (JsonNode)new JsonObject { ["Module"] = m.Module, ["IsAllowed"] = m.Allowed }).ToArray());
         if (warehouses.Count == 0) return Fail(response, "NO_WAREHOUSE", "No warehouse is assigned to this user");
 
         // The device's last worker and warehouse - never stops the sign-in.
@@ -328,7 +328,7 @@ public sealed class AppUserServices(UserDirectory users, DeviceRegistry registry
                 if (!menus.TryGetValue(id, out var m) || !visited.Add(m.MenuId) || depth > 20) return;
                 var lines = new JsonArray();
                 var subs = new List<string>();
-                foreach (var l in m.Lines.OrderBy(l => l.LineNum))
+                foreach (var l in Portal.HubAdmin.LinesShown(m))
                 {
                     if (l.LineType == "SubMenu")
                     {
@@ -374,7 +374,7 @@ public sealed class AppUserServices(UserDirectory users, DeviceRegistry registry
             response["ErrorCode"] = "USER_NOT_FOUND";
             return response;
         }
-        response["Permissions"] = new JsonArray(user.Modules.Where(m => m.Module.Length > 0)
+        response["Permissions"] = new JsonArray(Portal.HubAdmin.RightsForApp(user.Modules)
             .Select(m => (JsonNode)new JsonObject { ["Module"] = m.Module, ["IsAllowed"] = m.Allowed }).ToArray());
         response["Success"] = true;
         return response;

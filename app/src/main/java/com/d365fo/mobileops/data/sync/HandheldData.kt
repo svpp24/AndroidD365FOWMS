@@ -175,6 +175,7 @@ class ActiveSyncKinds @Inject constructor(
         val blocked = com.d365fo.mobileops.domain.model.blockedWorkflows(
             allowed = rows.filter { it.allowed }.map { it.workflow }.toSet(),
             hasRows = rows.isNotEmpty(),
+            denied = rows.filterNot { it.allowed }.map { it.workflow }.toSet(),
         ) + switches.disabled.value.keys
         menus.load(user)
         val open = (menus.menu.value?.let(::workflowsOn) ?: WarehouseWorkflow.entries.toSet()) - blocked

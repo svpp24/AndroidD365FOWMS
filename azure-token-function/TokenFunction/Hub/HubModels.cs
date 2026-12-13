@@ -54,6 +54,11 @@ public sealed class HubMenu
     public string MenuId { get; set; } = "";
     public string Name { get; set; } = "";
     public bool IsDefault { get; set; }
+    /// <summary>
+    /// Saved since ON_HAND became a module (13 Dec 2026): its lines decide whether On-hand shows. False
+    /// (older menus) = shown with an ON_HAND line first - see HubAdmin.LinesShown.
+    /// </summary>
+    public bool OnHandChosen { get; set; }
     public List<HubMenuLine> Lines { get; set; } = [];
 }
 

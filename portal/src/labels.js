@@ -151,7 +151,7 @@ export function csvToBins(csv) {
 // HSMobileOpsModule symbol -> label (the enum's labels in D365FO). Unknown modules show their symbol.
 // What the handheld calls each module: the Home row, then the entry inside it (user, 1 Dec 2026).
 export const MODULES = {
-  PO_RECEIVING: 'Receive › Purchase orders', TRANSFER_RECEIVE: 'Receive › Transfers', TRANSFER_SHIP: 'Ship › Transfers',
+  ON_HAND: 'On-hand (Home card)', PO_RECEIVING: 'Receive › Purchase orders', TRANSFER_RECEIVE: 'Receive › Transfers', TRANSFER_SHIP: 'Ship › Transfers',
   INVENTORY_COUNT: 'Count', PO_CREATE: 'Create › Purchase order', PO_CONFIRM: 'Create › Purchase order: confirm',
   TO_CREATE: 'Create › Transfer order', PURCHASE_RETURN: 'Create › Return to vendor', LOCATION_INQUIRY: 'Enquiry › Location enquiry',
   PO_OF_TODAY: 'Enquiry › Purchase orders', TRANSFER_ORDERS: 'Enquiry › Transfer orders', PRICE_CHECK: 'Enquiry › Price check',

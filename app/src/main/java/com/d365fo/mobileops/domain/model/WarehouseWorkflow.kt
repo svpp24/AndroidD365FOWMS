@@ -12,6 +12,8 @@ package com.d365fo.mobileops.domain.model
  * something every layer needs to share.
  */
 enum class WarehouseWorkflow(val label: String) {
+    /** Home's On-hand card (user, 13 Dec 2026): a module of the middleware's own, not a Home row. */
+    ON_HAND("On-hand"),
     PO_RECEIVING("PO receiving"),
     TRANSFER_SHIP("Transfer — Ship"),
     TRANSFER_RECEIVE("Transfer — Receive"),
@@ -36,6 +38,12 @@ enum class WarehouseWorkflow(val label: String) {
      * HSMobileOpsOrderCreateService::mayCreate.
      */
     val requiresExplicitAllow: Boolean get() = this == PO_CREATE || this == TO_CREATE || this == PO_CONFIRM || this == PURCHASE_RETURN
+
+    /**
+     * On-hand is the other way round (13 Dec 2026): only a row saying not allowed blocks it, so a
+     * worker whose rows predate the module (or a middleware that sends none) keeps the card.
+     */
+    val blockedOnlyWhenDenied: Boolean get() = this == ON_HAND
 }
 
 /**
@@ -45,7 +53,12 @@ enum class WarehouseWorkflow(val label: String) {
  * no rows at all keeps every normal module, so nobody loses access before an admin sets them up.
  * The order modules ([WarehouseWorkflow.requiresExplicitAllow]) always need an Allowed row.
  */
-fun blockedWorkflows(allowed: Set<WarehouseWorkflow>, hasRows: Boolean): Set<WarehouseWorkflow> =
+fun blockedWorkflows(
+    allowed: Set<WarehouseWorkflow>,
+    hasRows: Boolean,
+    denied: Set<WarehouseWorkflow> = emptySet(),
+): Set<WarehouseWorkflow> =
     WarehouseWorkflow.entries.filter { workflow ->
-        workflow !in allowed && (hasRows || workflow.requiresExplicitAllow)
+        if (workflow.blockedOnlyWhenDenied) workflow in denied
+        else workflow !in allowed && (hasRows || workflow.requiresExplicitAllow)
     }.toSet()
