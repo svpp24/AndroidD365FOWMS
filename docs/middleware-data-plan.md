@@ -78,9 +78,11 @@ Still passed straight to D365FO by `Gateway.cs`: 11 services, about 50 operation
    refusals kept for Activity and the portal's Failed postings. Counting already posts this way
    (CountService.PostPartsAsync); the same pattern is used. D365FO's own queue
    (HSMobileOpsPostingWorker) stays for app versions that still post directly until forwarding is off.
-   Risk to measure first: a 1,000-line GRN takes minutes in one D365FO call (about 0.4 s a line),
-   longer than an HTTP call can wait. If measured so, the middleware asks D365FO to start the posting
-   and then checks on it, rather than holding one call open.
+   **How a posting runs (user, 13 Dec 2026):** the middleware starts the posting in D365FO and does
+   not wait. D365FO posts in its own background task (a GRN is never split) and, when done, writes the
+   result back to the middleware: the GRN/PO/TO number, or the error. The middleware updates the
+   work's status for the app's Activity and the portal. A posting that reports nothing back within a
+   set time is checked on by the middleware, so a lost report never leaves work stuck.
 5. **D365FO is never stressed.** One read at a time per feed, changes-only, every new query
    measured on the dev VM first.
 6. Each step ends deployed on dev, tested on the emulator, committed, and paused for review.
