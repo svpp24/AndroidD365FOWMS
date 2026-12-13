@@ -85,6 +85,12 @@ public sealed class SignInState
     public List<string> RecoveryCodes { get; set; } = [];
     /// <summary>The one-time offer to create recovery codes was shown (users who set up MFA before they existed).</summary>
     public bool RecoveryOffered { get; set; }
+    /// <summary>
+    /// Wrong MFA codes (6-digit or recovery) in a row, across sign-ins (user, 13 Dec 2026). Kept apart from
+    /// FailedAttempts because a right password resets that one: someone with the password could otherwise try
+    /// codes for ever, 4 at a time. Reset only by a right code, an admin's Unlock or Reset authenticator.
+    /// </summary>
+    public int MfaFailedAttempts { get; set; }
 }
 
 /// <summary>A portal user after sign-in: the companies they may use, and in each their stores (or all).</summary>
@@ -170,11 +176,12 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
                 if (CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(h), wanted)) hit = h;
             if (hit is null)
             {
-                await RecordFailureAsync(id, ct);
+                await RecordMfaFailureAsync(id, ct);
                 return new(false);
             }
             s.RecoveryCodes.Remove(hit);
             s.FailedAttempts = 0;
+            s.MfaFailedAttempts = 0;
             s.LockedUntil = null;
             s.LastSignIn = _clock();
             await store.SaveStateAsync(id, s, ct);
@@ -184,7 +191,7 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
         var step = secret is null ? null : Totp.Match(secret, code, _clock());
         if (step is null || step <= s.TotpLastStep)
         {
-            await RecordFailureAsync(id, ct);
+            await RecordMfaFailureAsync(id, ct);
             return new(false);
         }
         if (!ready)
@@ -198,6 +205,7 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
         s.TotpPending = "";
         s.TotpLastStep = step.Value;
         s.FailedAttempts = 0;
+        s.MfaFailedAttempts = 0;
         s.LockedUntil = null;
         s.LastSignIn = _clock();
         await store.SaveStateAsync(id, s, ct);
@@ -217,7 +225,7 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
         var step = secret is null ? null : Totp.Match(secret, code, _clock());
         if (step is null)
         {
-            await RecordFailureAsync(id, ct);
+            await RecordMfaFailureAsync(id, ct);
             return false;
         }
         s.TotpSecret = s.TotpPending;
@@ -225,6 +233,7 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
         s.TotpPending = "";
         s.TotpLastStep = step.Value;
         s.FailedAttempts = 0;
+        s.MfaFailedAttempts = 0;
         s.LockedUntil = null;
         await store.SaveStateAsync(id, s, ct);
         return true;
@@ -235,7 +244,7 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
     {
         var s = await store.GetStateAsync(userId.Trim(), ct);
         s.TotpSecret = ""; s.TotpPending = ""; s.TotpBinding = "";
-        s.RecoveryCodes = []; s.RecoveryOffered = false;
+        s.RecoveryCodes = []; s.RecoveryOffered = false; s.MfaFailedAttempts = 0;
         await store.SaveStateAsync(userId.Trim(), s, ct);
     }
 
@@ -500,6 +509,7 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
         Forget();
         var s = await store.GetStateAsync(userId.Trim(), ct);
         s.FailedAttempts = 0;
+        s.MfaFailedAttempts = 0;
         s.LockedUntil = null;
         await store.SaveStateAsync(userId.Trim(), s, ct);
     }
@@ -517,6 +527,19 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
     }
 
     public Task SaveStateAsync(string userId, SignInState state, CancellationToken ct) => store.SaveStateAsync(userId.Trim(), state, ct);
+
+    /// <summary>
+    /// A wrong MFA code: 5 in a row lock the user ID for 15 minutes, as wrong passwords do, but counted on their own so
+    /// a right password in between does not start the count again. The count starts again after a lock-out.
+    /// </summary>
+    public async Task<SignInState> RecordMfaFailureAsync(string userId, CancellationToken ct)
+    {
+        var state = await store.GetStateAsync(userId.Trim(), ct);
+        state.MfaFailedAttempts++;
+        if (state.MfaFailedAttempts >= MaxFailedAttempts) { state.LockedUntil = _clock() + Lockout; state.MfaFailedAttempts = 0; }
+        await store.SaveStateAsync(userId.Trim(), state, ct);
+        return state;
+    }
 
     /// <summary>A wrong PIN (handheld or portal): 5 lock the user ID for 15 minutes. Answers the state after it.</summary>
     public async Task<SignInState> RecordFailureAsync(string userId, CancellationToken ct)

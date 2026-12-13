@@ -225,11 +225,10 @@ public class PortalTests
         Assert.Equal(200, (await SignInWith(w, "SAHMED", codes[1].ToLowerInvariant())).Status);
         await w.Call("POST", "signout");
 
-        // Wrong recovery codes lock the user out as wrong 6-digit codes do: the fifth in a row.
-        var (_, step) = await w.Call("POST", "signin", new { userId = "SAHMED", pin = "pass1234" });
-        var token = step!["mfaToken"]!.ToString();
-        for (var i = 0; i < 4; i++) Assert.Equal(401, (await w.Call("POST", "signin/mfa", new { mfaToken = token, code = "ABCDE-FGHJK" })).Status);
-        Assert.Equal(403, (await w.Call("POST", "signin/mfa", new { mfaToken = token, code = "ABCDE-FGHJK" })).Status);
+        // Wrong recovery codes lock the user out as wrong 6-digit codes do: the fifth in a row, each after a new
+        // (right) password - a right password does not start the count of wrong codes again.
+        for (var i = 0; i < 4; i++) Assert.Equal(401, (await SignInWith(w, "SAHMED", "ABCDE-FGHJK")).Status);
+        Assert.Equal(403, (await SignInWith(w, "SAHMED", "ABCDE-FGHJK")).Status);
         // Locked: even a right code waits.
         var (_, again) = await w.Call("POST", "signin", new { userId = "SAHMED", pin = "pass1234" });
         Assert.Equal("LOCKED_OUT", again!["errorCode"]!.ToString());
@@ -308,6 +307,39 @@ public class PortalTests
         await w.Call("POST", "signout");
         w.Now = w.Now.Value.AddSeconds(30);
         Assert.False((await SignInWith(w, "SAHMED", Totp.Code(secret, Totp.Step(w.Now.Value)))).Body!["offerRecoveryCodes"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task Wrong_codes_across_sign_ins_with_the_right_password_lock_and_only_a_right_code_or_unlock_starts_again()
+    {
+        var w = new World(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)) { Now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000) };
+        await w.Push("BSP", "SAHMED", true, "S0104");
+        var (secret, _) = await SetUpMfa(w, "SAHMED");
+        string Wrong() => Totp.Code(secret, Totp.Step(w.Now!.Value) + 5);
+        string Right() => Totp.Code(secret, Totp.Step(w.Now!.Value));
+
+        // 3 wrong codes, each after a right password; then a right code: the count starts again.
+        for (var i = 0; i < 3; i++) Assert.Equal(401, (await SignInWith(w, "SAHMED", Wrong())).Status);
+        w.Now = w.Now!.Value.AddSeconds(30);
+        Assert.Equal(200, (await SignInWith(w, "SAHMED", Right())).Status);
+        await w.Call("POST", "signout");
+        Assert.Equal(0, (await w.Users.StateAsync("SAHMED", default)).MfaFailedAttempts);
+
+        // 5 wrong codes over 5 sign-ins lock the user ID: the password step then says so too.
+        for (var i = 0; i < 4; i++) Assert.Equal(401, (await SignInWith(w, "SAHMED", Wrong())).Status);
+        Assert.Equal(403, (await SignInWith(w, "SAHMED", Wrong())).Status);
+        Assert.Equal("LOCKED_OUT", (await w.Call("POST", "signin", new { userId = "SAHMED", pin = "pass1234" })).Body!["errorCode"]!.ToString());
+
+        // An admin's Unlock clears both counts: 4 more wrong codes do not lock.
+        var s = await w.Users.StateAsync("SAHMED", default);
+        s.MfaFailedAttempts = 3;
+        await w.Users.SaveStateAsync("SAHMED", s, default);
+        await w.Users.UnlockAsync("SAHMED", default);
+        Assert.Equal(0, (await w.Users.StateAsync("SAHMED", default)).MfaFailedAttempts);
+        for (var i = 0; i < 4; i++) Assert.Equal(401, (await SignInWith(w, "SAHMED", Wrong())).Status);
+        // Reset authenticator clears it as well.
+        await w.Users.ResetMfaAsync("SAHMED", default);
+        Assert.Equal(0, (await w.Users.StateAsync("SAHMED", default)).MfaFailedAttempts);
     }
 
     [Fact]
