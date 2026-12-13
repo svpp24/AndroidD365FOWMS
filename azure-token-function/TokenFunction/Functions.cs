@@ -31,6 +31,9 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
     Lazy<Hub.ID365Hub> d365, Lazy<Orders.OrderCopy> orders, Lazy<Postings.Outbox> outbox, Lazy<Postings.Callback> callback)
 {
     /// <summary>D365FO's report of a posting's outcome, signed with the key the middleware gave it (Postings/Outbox.cs).</summary>
+    public const string PortalCsp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+        + "font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
     [Function("postingResult")]
     public async Task<HttpResponseData> PostingResult(
         [HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "postings/result")] HttpRequestData req, CancellationToken ct)
@@ -196,6 +199,13 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
         response.Headers.Add("Cache-Control", isFile && rel.StartsWith("assets/", StringComparison.Ordinal) ? "public, max-age=31536000, immutable" : "no-cache");
         response.Headers.Add("X-Content-Type-Options", "nosniff");
         response.Headers.Add("Referrer-Policy", "no-referrer");
+        // Portal hardening (13 Dec 2026): the portal runs only its own files (fonts bundled, pictures from
+        // its own API, the setup QR a data: image) and is never shown inside another site's frame.
+        response.Headers.Add("Content-Security-Policy", PortalCsp);
+        response.Headers.Add("X-Frame-Options", "DENY");
+        response.Headers.Add("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+        response.Headers.Add("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()");
+        response.Headers.Add("Cross-Origin-Opener-Policy", "same-origin");
         // Text files go gzipped, compressed once per file and kept: the portal's script is ~380 KB, ~110 KB gzipped.
         var ext = Path.GetExtension(file).ToLowerInvariant();
         if (ext is ".js" or ".css" or ".html" or ".svg" or ".json" && AcceptsGzip(req))
