@@ -28,8 +28,16 @@ namespace HsMobileOps.TokenFunction;
 public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonces, Lazy<SessionTokens> sessions, Lazy<Gateway> gateway,
     Lazy<Counting.CountService> counts, Lazy<Portal.PortalApi> portal, ILogger<Functions> logger, Lazy<Sku.SkuBuilder> skuBuilder,
     Lazy<Cleanup.CleanupService> cleanup, Lazy<Users.UserDirectory> users, Lazy<Counting.HazardApi> hazard, Lazy<HsMobileOps.TokenFunction.Backup.BackupService> backup,
-    Lazy<Hub.ID365Hub> d365)
+    Lazy<Hub.ID365Hub> d365, Lazy<Orders.OrderCopy> orders)
 {
+    /// <summary>Every 5 minutes: the open-order answers in use read again, one at a time (Orders/OrderCopy.cs).</summary>
+    [Function("orderRefresh")]
+    public async Task OrderRefresh([TimerTrigger("0 2-59/5 * * * *")] TimerInfo timer, CancellationToken ct)
+    {
+        var n = await orders.Value.RefreshAsync(TimeSpan.FromMinutes(4), ct);
+        if (n > 0) logger.LogInformation("order copy: {Answers} answer(s) read again", n);
+    }
+
     [Function("register")]
     public Task<HttpResponseData> Register(
         [HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "register")] HttpRequestData req, CancellationToken ct) =>

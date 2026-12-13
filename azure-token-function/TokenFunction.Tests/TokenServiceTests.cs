@@ -51,6 +51,8 @@ internal sealed class FakeCloud : HttpMessageHandler
     public List<string> D365Calls { get; } = [];
     public HashSet<string> ThrottledApps { get; set; } = [];
     public List<string> GatewayCalls { get; } = [];
+    /// <summary>D365FO answers 503 to every passed-on call.</summary>
+    public bool Down { get; set; }
     /// <summary>The _request of each service call the gateway passed on, in order.</summary>
     public List<JsonObject> GatewayRequests { get; } = [];
     /// <summary>The middleware's own registry and D365FO licence (since v2 devices are the hub's, not D365FO's).</summary>
@@ -73,6 +75,7 @@ internal sealed class FakeCloud : HttpMessageHandler
         {
             // A device's call the gateway passed on: echoed back.
             GatewayCalls.Add(request.Method + " " + url);
+            if (Down) return Json(HttpStatusCode.ServiceUnavailable, new JsonObject { ["Message"] = "down" });
             GatewayRequests.Add(JsonNode.Parse(body)!["_request"]!.AsObject());
             var r = Json(HttpStatusCode.OK, new JsonObject { ["Success"] = true, ["Echo"] = JsonNode.Parse(body)!["_request"]!.DeepClone() });
             if (url.EndsWith("/busy")) { r.StatusCode = HttpStatusCode.TooManyRequests; r.Headers.Add("Retry-After", "7"); }

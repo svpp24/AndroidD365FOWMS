@@ -144,6 +144,11 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Backup.Ba
     HsMobileOps.TokenFunction.Backup.AzureBackupFiles.BackupFromSettings(Environment.GetEnvironmentVariable),
     sp.GetRequiredService<ILoggerFactory>().CreateLogger("Backup"),
     int.TryParse(Environment.GetEnvironmentVariable("BACKUP_KEEP_DAYS"), out var keep) ? keep : 35)));
+// Plan step 3: the open-order answers kept in the middleware (Orders/OrderCopy.cs).
+builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Orders.OrderCopy>(() => new HsMobileOps.TokenFunction.Orders.OrderCopy(
+    HsMobileOps.TokenFunction.Hub.AzureBlobs.FromSettings(Environment.GetEnvironmentVariable),
+    new HsMobileOps.TokenFunction.Sku.D365Sku(sp.GetRequiredService<Lazy<TokenService>>().Value),
+    sp.GetRequiredService<ILoggerFactory>().CreateLogger("Orders"))));
 builder.Services.AddSingleton(sp => new Lazy<Gateway>(() => new Gateway(
     sp.GetRequiredService<Lazy<TokenService>>().Value,
     sp.GetRequiredService<Lazy<SessionTokens>>().Value,
@@ -154,7 +159,8 @@ builder.Services.AddSingleton(sp => new Lazy<Gateway>(() => new Gateway(
         sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.ID365Hub>>().Value),
     app: AppApi(sp),
     sku: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Sku.SkuCache>>().Value,
-    lookups: sp.GetRequiredService<HsMobileOps.TokenFunction.Sku.SkuLookups>())));
+    lookups: sp.GetRequiredService<HsMobileOps.TokenFunction.Sku.SkuLookups>(),
+    orders: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Orders.OrderCopy>>().Value)));
 
 builder.Build().Run();
 

@@ -26,7 +26,7 @@ public sealed record GatewayRequest(
 public sealed record GatewayAnswer(int Status, IReadOnlyDictionary<string, string> Headers, byte[] Body);
 
 public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpClient http, ILogger logger, Func<DateTimeOffset>? clock = null,
-    Counting.CountBinApi? countBins = null, Hub.AppApi? app = null, Sku.SkuCache? sku = null, Sku.SkuLookups? lookups = null)
+    Counting.CountBinApi? countBins = null, Hub.AppApi? app = null, Sku.SkuCache? sku = null, Sku.SkuLookups? lookups = null, Orders.OrderCopy? orders = null)
 {
     public const string ServicesPrefix = "HSMobileOpsServiceGroup/";
 
@@ -136,6 +136,8 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
         string token;
         byte[]? serviceBody = null;
         string? liveKey = null;
+        string? orderKey = null;
+        Orders.OrderAnswer? orderCopy = null;
         try
         {
             var device = await ServerTiming.Time("device", () => tokens.DeviceStateAsync(session.DeviceId, ct));
@@ -180,6 +182,19 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
                 if (LiveOperations.Contains(req.Path[ServicesPrefix.Length..]))
                     liveKey = session.Resource + "|" + req.Path + "|" + Encoding.UTF8.GetString(rawBody);
                 serviceBody = await ServerTiming.Time("caller", async () => await WithCallerAsync(rawBody, session, ct));
+                // Open orders (plan step 3): D365FO's answers kept in the middleware, fresh 5 minutes.
+                var operation = req.Path[ServicesPrefix.Length..];
+                if (orders is not null && serviceBody is not null && Orders.OrderCopy.Handles(operation)
+                    && System.Text.Json.Nodes.JsonNode.Parse(serviceBody)?["_request"] is System.Text.Json.Nodes.JsonObject orderRequest)
+                {
+                    orderKey = Orders.OrderCopy.Key(session.Resource, operation, orderRequest);
+                    orderCopy = await ServerTiming.Time("orders", () => orders.GetAsync(orderKey, ct));
+                    if (orderCopy is not null && orders.IsFresh(orderCopy))
+                    {
+                        orders.Asked(orderKey);
+                        return CopyAnswer(orderCopy, false);
+                    }
+                }
                 if (serviceBody is null)
                     return Error(400, "INVALID_REQUEST", "The body must be {\"_request\": {...}}.");
             }
@@ -189,12 +204,27 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
         {
             return Error(429, "BUSY", "The middleware is busy. Try again shortly.", e.RetryAfter);
         }
+        catch (UnavailableException e) when (orderCopy is not null)
+        {
+            logger.LogWarning("{Event} gateway {Path}: no D365FO token, order copy answered: {Error}", AlertEvents.D365Unreachable, req.Path, e.Message);
+            return CopyAnswer(orderCopy, true);
+        }
         catch (UnavailableException e)
         {
             logger.LogWarning("{Event} gateway {Path}: no D365FO token: {Error}", AlertEvents.D365Unreachable, req.Path, e.Message);
             return Error(503, "D365_UNAVAILABLE", "Not available right now - try again shortly.");
         }
 
+        if (orderKey is not null && orders is not null)
+        {
+            var asked = await SendAsync(req, session, serviceBody, token, ct);
+            var orderRequest = (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(serviceBody!)!["_request"]!;
+            if (asked.Status == 200 && await orders.PutAsync(orderKey, session.Resource, req.Path[ServicesPrefix.Length..], orderRequest, asked.Body, ct))
+                return asked;
+            // D365FO slow or down: the last copy, so work goes on.
+            if (orderCopy is not null && (asked.Status >= 500 || asked.Status == 429)) return CopyAnswer(orderCopy, true);
+            return asked;
+        }
         if (liveKey is null) return await SendAsync(req, session, serviceBody, token, ct);
         // Stock, price and checks (plan step 2): live, but one D365FO call answers every identical
         // question asked at the same moment, and its answer is kept LiveKeep for repeat scans.
@@ -235,7 +265,8 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
 
         HttpResponseMessage response;
         var lookup = req.Kind == "services" && req.Path.Split('/') is { Length: > 1 } parts
-            && (LookupServices.Contains(parts[1]) || LiveOperations.Contains(req.Path[ServicesPrefix.Length..]));
+            && (LookupServices.Contains(parts[1]) || LiveOperations.Contains(req.Path[ServicesPrefix.Length..])
+                || Orders.OrderCopy.Handles(req.Path[ServicesPrefix.Length..]));
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
         if (lookup) wait.CancelAfter(LookupWait);
         try
@@ -265,6 +296,14 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
                 logger.LogWarning("gateway {Path} device={Device}: D365FO answered {Status}", req.Path, session.DeviceId, (int)response.StatusCode);
             return new GatewayAnswer((int)response.StatusCode, headers, body);
         }
+    }
+
+    /// <summary>A kept order answer; X-HSMO-Copy says how old it is when D365FO could not be asked.</summary>
+    private static GatewayAnswer CopyAnswer(Orders.OrderAnswer copy, bool stale)
+    {
+        var headers = new Dictionary<string, string> { ["Content-Type"] = "application/json" };
+        if (stale) headers["X-HSMO-Copy"] = "stale; at=" + copy.At.ToString("o");
+        return new GatewayAnswer(200, headers, Encoding.UTF8.GetBytes(copy.Answer));
     }
 
     /// <summary>The empty caller: no worker. D365FO answers "not signed in" wherever it needs one.</summary>
