@@ -111,6 +111,28 @@ Still passed straight to D365FO by `Gateway.cs`: 11 services, about 50 operation
 
 7. **Forwarding off.** The generic forwarding in Gateway.cs is removed; anything unknown is refused.
 
+### Status, 13 Dec 2026
+| Step | State | Commit |
+|---|---|---|
+| 1 Items, units, warehouses | Done earlier (Sku/SkuLookups.cs, SkuCache); the emulator scan made no item calls to D365FO | 55b7c72 |
+| 2 Stock and price live | Built, tests pass; not on dev yet | a63a698 |
+| 3 Open-orders copy | Built, tests pass; not on dev yet | e5a8dd9 |
+| 4 Vendor copies | Already done by SkuLookups; priceLines stays live | 55b7c72 |
+| 5-6 Outbox, every posting through it | Middleware built, tests pass (Postings/Outbox.cs). D365FO part written, not deployed: HSMobileOpsPostingReport, HSMobileOpsPostingCallback, setPostingCallback, start-now task | a950fa3, ee5f11b |
+| 7 Forwarding off | Every reachable D365FO operation is named (Gateway.ForwardOperations); OData GET only. No app version since 30 Nov calls a refused one | this commit |
+
+How a posting runs now: the app's call is saved in table HsmoPostings and answered at once
+(QueueStatus Pending). The middleware hands it to D365FO with ProcessNow=false, so D365FO only
+stages it and starts the warehouse's posting task. D365FO posts it in its batch and reports the
+outcome (GRN or error) to /api/postings/result, signed with the key the middleware gave it.
+A posting not heard about after 2 minutes is asked about (getQueueStatus, 40 at a time). While
+D365FO can't be reached the posting waits in the middleware, tried again after 1, 2, 5, 10, 30
+minutes, then hourly. Order creations answer RETRY ("Saved - being created") until D365FO has
+answered; the app already resends on RETRY and then gets the PO/TO number.
+
+Still to do: deploy the AOS part and the middleware to dev once the VM is up, then test a receipt,
+a transfer ship/receive and a PO create on the emulator.
+
 ## Measured before each step
 - the D365FO query time and reads for each new feed (dev VM, sys.dm_exec_query_stats);
 - the app's answer time before and after (Server-Timing);

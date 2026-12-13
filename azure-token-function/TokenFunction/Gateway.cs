@@ -2,8 +2,8 @@
 // here and is passed on (docs/middleware-spec.md, phase 1) - except what the middleware answers
 // itself: bin counts (Counting/CountBinApi.cs) and the hub's own services (Hub/AppApi.cs).
 //
-//   /api/services/{path}  ->  {D365FO}/api/services/{path}   only the services in ForwardServices
-//   /api/data/{path}      ->  {D365FO}/data/{path}           the OData entities the app reads
+//   /api/services/{path}  ->  {D365FO}/api/services/{path}   only the operations in ForwardOperations
+//   /api/data/{path}      ->  {D365FO}/data/{path}           the OData entities the app reads, GET only
 //
 // Every service call passed on carries _request.CallerJson: who the middleware vouches the call is
 // for (Hub/AppApi.cs CallerJsonAsync, docs/middleware-v2.md). Whatever the device put there is
@@ -39,17 +39,13 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
     };
 
     /// <summary>
-    /// The D365FO services the app still calls through the gateway, every operation. Nothing else is
-    /// passed on: HSMobileOpsMiddlewareSvc, HSMobileOpsCountJournalSvc and HSMobileOpsDeviceSetupSvc are
-    /// the middleware's own and never reachable from a device.
+    /// Plan step 7 (13 Dec 2026): no D365FO service is passed on as a whole any more. Every operation a
+    /// device may reach is named in <see cref="ForwardOperations"/>, and each is answered by the middleware
+    /// (copies, outbox) or asked of D365FO by it for a reason: live stock and price, a copy not built yet
+    /// or missed, the order line pick. Anything else is NOT_ALLOWED. HSMobileOpsMiddlewareSvc,
+    /// HSMobileOpsCountJournalSvc and HSMobileOpsDeviceSetupSvc are the middleware's own, never a device's.
     /// </summary>
-    public static readonly HashSet<string> ForwardServices = new(StringComparer.Ordinal)
-    {
-        // The old D365FO counting, search and import services were removed (1 Dec 2026): counts are the middleware's.
-        "HSMobileOpsInquirySvc", "HSMobileOpsItemSvc", "HSMobileOpsOrderCreateSvc", "HSMobileOpsPostingSvc", "HSMobileOpsPriceCheckSvc",
-        "HSMobileOpsPurchListSvc", "HSMobileOpsReceivingSvc", "HSMobileOpsSkuPageSvc", "HSMobileOpsTransferListSvc", "HSMobileOpsTransferSvc",
-        "HSMobileOpsUnitSvc",
-    };
+    public static IEnumerable<string> ForwardServices => ForwardOperations.Select(o => o[..o.IndexOf('/')]).Distinct();
 
     /// <summary>
     /// Lookups: a worker waits on these, so D365FO gets <see cref="LookupWait"/>, not the long wait postings
@@ -79,11 +75,31 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTimeOffset At, GatewayAnswer Answer)> _live = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Task<GatewayAnswer>> _liveRunning = new();
 
-    /// <summary>
-    /// Single operations passed on, of services that are not all reachable: the licence file.
-    /// </summary>
+    /// <summary>The operations a device may reach in D365FO's services (the app's own list, ApiServices), and why.</summary>
     public static readonly HashSet<string> ForwardOperations = new(StringComparer.Ordinal)
     {
+        // Live (LiveOperations): asked at the moment, kept 10 seconds.
+        "HSMobileOpsInquirySvc/getOnHand", "HSMobileOpsInquirySvc/getLocationOnHand", "HSMobileOpsInquirySvc/validateBatch",
+        "HSMobileOpsInquirySvc/validateSerial", "HSMobileOpsInquirySvc/validateLocation", "HSMobileOpsPriceCheckSvc/checkPrice",
+        "HSMobileOpsOrderCreateSvc/getStock", "HSMobileOpsOrderCreateSvc/priceLines",
+        // The item, unit and vendor copy (Sku/SkuLookups.cs); D365FO only until the copy is built.
+        "HSMobileOpsItemSvc/getItem", "HSMobileOpsItemSvc/getBarcode", "HSMobileOpsItemSvc/getWarehouses", "HSMobileOpsUnitSvc/getItemUnits",
+        "HSMobileOpsOrderCreateSvc/getOrderItem", "HSMobileOpsOrderCreateSvc/listVendors", "HSMobileOpsOrderCreateSvc/listApprovedVendorRules",
+        "HSMobileOpsOrderCreateSvc/listVendorItems", "HSMobileOpsOrderCreateSvc/listReturnReasons",
+        // The item sync (Sku/SkuCache.cs).
+        "HSMobileOpsSkuPageSvc/getSkuPage", "HSMobileOpsSkuPageSvc/getSkuSnapshot", "HSMobileOpsSkuPageSvc/getSkuSnapshotPart",
+        // Open orders (Orders/OrderCopy.cs): kept 5 minutes, read on miss.
+        "HSMobileOpsPurchListSvc/getOpenOrders", "HSMobileOpsPurchListSvc/getOrdersForDate", "HSMobileOpsReceivingSvc/getPurchaseOrder",
+        "HSMobileOpsReceivingSvc/getLinesForItem", "HSMobileOpsOrderCreateSvc/getPurchaseOrder", "HSMobileOpsOrderCreateSvc/listPurchaseOrdersToConfirm",
+        "HSMobileOpsTransferListSvc/listTransferOrders", "HSMobileOpsTransferSvc/getTransferOrder", "HSMobileOpsTransferSvc/getLinesForItem",
+        // The outbox (Postings/Outbox.cs): saved and answered by the middleware, handed to D365FO by it.
+        "HSMobileOpsPostingSvc/postProductReceipt", "HSMobileOpsPostingSvc/postTransferShipment", "HSMobileOpsPostingSvc/postTransferReceipt",
+        "HSMobileOpsPostingSvc/getQueueStatus", "HSMobileOpsPostingSvc/processPending",
+        "HSMobileOpsOrderCreateSvc/createPurchaseOrder", "HSMobileOpsOrderCreateSvc/createTransferOrder",
+        "HSMobileOpsOrderCreateSvc/createPurchaseReturn", "HSMobileOpsOrderCreateSvc/confirmPurchaseOrder",
+        // Passed on as it is: a transfer line picked while the worker stands at it (answers at once, never kept).
+        "HSMobileOpsPostingSvc/pickTransferLine",
+        // The licence file (also the hub's own, Hub/AppApi.cs).
         "HSMobileOpsLicenseSvc/getLicense",
     };
 
@@ -108,7 +124,7 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
             var parts = path[ServicesPrefix.Length..].Split('/');
             if (parts.Length != 2 || !parts.All(p => p.Length > 0 && p.All(char.IsAsciiLetterOrDigit))) return false;
             return Hub.AppApi.Handles(path) || path.StartsWith(Counting.CountBinApi.Prefix, StringComparison.Ordinal)
-                || ForwardServices.Contains(parts[0]) || ForwardOperations.Contains(parts[0] + "/" + parts[1]);
+                || ForwardOperations.Contains(parts[0] + "/" + parts[1]);
         }
         if (kind == "data")
         {
@@ -128,7 +144,7 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
         var session = sessions.Check(auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? auth[7..].Trim() : null, _clock());
         if (session is null)
             return Error(401, "SESSION_INVALID", "The middleware session is missing or has expired. Get a new one from /api/session.");
-        if (!Allowed(req.Kind, req.Path))
+        if (!Allowed(req.Kind, req.Path) || (req.Kind == "data" && req.Method is not ("GET" or "HEAD")))
             return Error(404, "NOT_ALLOWED", "The middleware does not pass this call on.");
         if (tokens.Allowed(session.Resource) is null)
             return Error(403, "UNKNOWN_ENVIRONMENT", "This middleware does not serve that D365FO environment.");

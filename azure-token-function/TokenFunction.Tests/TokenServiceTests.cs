@@ -78,7 +78,7 @@ internal sealed class FakeCloud : HttpMessageHandler
             if (Down) return Json(HttpStatusCode.ServiceUnavailable, new JsonObject { ["Message"] = "down" });
             GatewayRequests.Add(JsonNode.Parse(body)!["_request"]!.AsObject());
             var r = Json(HttpStatusCode.OK, new JsonObject { ["Success"] = true, ["Echo"] = JsonNode.Parse(body)!["_request"]!.DeepClone() });
-            if (url.EndsWith("/busy")) { r.StatusCode = HttpStatusCode.TooManyRequests; r.Headers.Add("Retry-After", "7"); }
+            if (url.EndsWith("/busy") || url.EndsWith("/pickTransferLine")) { r.StatusCode = HttpStatusCode.TooManyRequests; r.Headers.Add("Retry-After", "7"); }
             return r;
         }
         if (url.Contains("login.microsoftonline.com"))

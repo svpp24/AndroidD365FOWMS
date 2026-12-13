@@ -207,9 +207,11 @@ public class GatewayTests
     public async Task D365FO_answers_pass_back_unchanged_and_a_deactivated_device_is_stopped()
     {
         var (cloud, tokens, sessions, session) = await SetUp();
-        var busy = await Gw(cloud, tokens, sessions).ForwardAsync(Post(session, "HSMobileOpsServiceGroup/HSMobileOpsInquirySvc/busy"), default);
+        var busy = await Gw(cloud, tokens, sessions).ForwardAsync(Post(session, "HSMobileOpsServiceGroup/HSMobileOpsPostingSvc/pickTransferLine"), default);
         Assert.Equal(429, busy.Status);
         Assert.Equal("7", busy.Headers["Retry-After"]);
+        // Plan step 7: an operation not named is refused, a D365FO service is no longer passed on whole.
+        Assert.Equal(404, (await Gw(cloud, tokens, sessions).ForwardAsync(Post(session, "HSMobileOpsServiceGroup/HSMobileOpsInquirySvc/busy"), default)).Status);
         // Deactivated in the portal: refused, session or not.
         cloud.Hub.Deactivate("dev-1");
         var later = Fixture.Now + 31;
