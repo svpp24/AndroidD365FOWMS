@@ -41,3 +41,66 @@ asks D365FO itself.
 - No data loss: postings are written to the outbox before "Saved" is answered; a resend is harmless (submission id, as for bin counts).
 - No business data in logs.
 - Changes are read light: one request at a time per feed, gzip, resumable, as for items.
+
+---
+
+# Plan, 13 Dec 2026: moving the other processes
+
+## Where things stand
+The middleware answers itself: users, sign-in, sessions, devices, menus, feedback, sign-in log,
+licence, device work, and all counting (bin counts, hazard, wall to wall, journals). The item copy
+(hsmo-sku) and small copies (workers, warehouses, stores, locations) exist but the app's item and
+order calls do not use them yet.
+
+Still passed straight to D365FO by `Gateway.cs`: 11 services, about 50 operations, and 11 OData entities.
+
+| Process | App calls (all forwarded today) |
+|---|---|
+| Items and units | ItemSvc getItem, getBarcode, getWarehouses; UnitSvc getItemUnits; SkuSvc/SkuPageSvc getSkuPage, getSkuSnapshot(Part); OData ReleasedProductsV2, ProductBarcodesV3, TrackingDimensionGroups, Warehouses, WarehouseLocations, Companies |
+| Receiving (PO) | PurchListSvc getOpenOrders, getOrdersForDate; ReceivingSvc getPurchaseOrder, getLinesForItem; PostingSvc postProductReceipt; OData PurchaseOrderHeadersV2, PurchaseOrderLinesV2, ProductReceiptLinesV2 |
+| Transfers | TransferListSvc listTransferOrders; TransferSvc getTransferOrder, getLinesForItem; PostingSvc pickTransferLine, postTransferShipment, postTransferReceipt |
+| Order creation | OrderCreateSvc listVendors, listVendorItems, listApprovedVendorRules, listReturnReasons, priceLines, getOrderItem, getStock, getPurchaseOrder, listPurchaseOrdersToConfirm, createPurchaseOrder, createTransferOrder, createPurchaseReturn, confirmPurchaseOrder |
+| Stock and price | InquirySvc getOnHand, getLocationOnHand, validateBatch, validateSerial, validateLocation; PriceCheckSvc checkPrice; OData WarehousesOnHand, ItemSerialNumbers |
+| Posting state | PostingSvc processPending, getQueueStatus |
+
+## Design rules for every step
+1. **Same paths, same answers.** The middleware answers the exact path and JSON shape the app
+   already calls. No app change is needed for most steps, and every app version already in stores
+   moves to the middleware at the same moment (no forced updates). Forwarding is switched off per
+   operation only once its handler is live.
+2. **A copy never blocks work.** If something is not in the copy yet (a PO raised two minutes ago),
+   the middleware reads that one record from D365FO, answers, and adds it to the copy.
+3. **Postings are never lost.** The middleware writes the posting to its own outbox (Table Storage)
+   before answering "Saved". A resend with the same submission id is ignored.
+4. **D365FO keeps posting the way it does now.** The outbox hands each posting to D365FO's existing
+   queue (HSMobileOpsPostingWorker, one worker per warehouse, a GRN never split). The middleware
+   only adds holding work while D365FO is down, retries, and keeps the result (number or refusal)
+   for the app's Activity and the portal's Failed postings.
+5. **D365FO is never stressed.** One read at a time per feed, changes-only, every new query
+   measured on the dev VM first.
+6. Each step ends deployed on dev, tested on the emulator, committed, and paused for review.
+
+## Steps
+1. **Items and units from the copy** (read only, lowest risk). getItem, getBarcode, getItemUnits,
+   getOrderItem, getWarehouses and the item sync pages served from hsmo-sku and the warehouse copy.
+   Item sync no longer touches D365FO per device: one company read feeds every handheld.
+2. **Stock and price, live through the middleware.** On-hand, location on-hand, getStock, price
+   check and batch/serial/location checks become middleware handlers that ask D365FO, with a 15 s
+   limit and a clear "D365FO not reachable" answer. Short cache (seconds) for repeated scans of the
+   same item. Nothing stored.
+3. **Open-orders copy and receiving.** POs of warehouses with handhelds: one full read, then
+   changes every 5 minutes, plus rule 2 for anything newer. Receiving reads (open orders, PO, lines
+   for item) come from it. postProductReceipt goes through the outbox. After the GRN posts, the
+   copy's received quantities update so the next worker sees what is left.
+4. **Transfers.** Same as receiving for TOs from or to warehouses with handhelds: list, order,
+   lines; pick, ship and receive through the outbox.
+5. **Order creation.** Vendor, vendor item, approved-vendor rule, return reason and purchase price
+   copies (changes nightly, plus hourly). Create PO, create TO, purchase return and confirm PO go
+   through the outbox: "Saved" at once, the PO/TO/return number follows in Activity.
+6. **Forwarding off.** With every operation answered by a handler, the generic forwarding in
+   Gateway.cs is removed. Anything unknown is refused.
+
+## Measured before each step
+- the D365FO query time and reads for each new feed (dev VM, sys.dm_exec_query_stats);
+- the app's answer time before and after (Server-Timing);
+- the Table Storage size per company for each copy.
