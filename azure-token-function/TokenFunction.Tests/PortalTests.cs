@@ -54,7 +54,7 @@ public class PortalTests
         /// <summary>A portal user, saved as the portal's Users page saves one.</summary>
         public Task Push(string company, string id, bool admin, params string[] stores) => Users.SaveAsync(new HubUser
         {
-            Company = company, UserId = id, Name = id, PasswordHash = UserDirectory.Hash("pass1234", Salt, 1000), PasswordSalt = Salt, HashIterations = 1000,
+            Company = company, UserId = id, Name = id, PasswordHash = UserDirectory.Hash("pass1234", Salt, 1000, sha256: false), PasswordSalt = Salt, HashIterations = 1000,
             Active = true, CountSupervisor = true, PortalAdmin = admin, Warehouses = stores.ToList(),
         }, default);
     }

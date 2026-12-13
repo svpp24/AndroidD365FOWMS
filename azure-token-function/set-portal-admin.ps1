@@ -40,11 +40,12 @@ $first = Read-Plain 'Global admin password (at least 8 characters)'
 if ($first.Length -lt 8) { throw 'The password must be at least 8 characters.' }
 if ((Read-Plain 'Type it again') -cne $first) { throw 'The two passwords differ. Nothing was changed.' }
 
-$iterations = 100000
+# PBKDF2-HMAC-SHA256, 600,000 rounds (portal hardening, 13 Dec 2026); the middleware still reads older values.
+$iterations = 600000
 $salt = New-Object byte[] 16
 [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($salt)
-$derive = New-Object Security.Cryptography.Rfc2898DeriveBytes($first, $salt, $iterations)
-$hash = "{0}:{1}:{2}" -f $iterations, [Convert]::ToBase64String($salt), [Convert]::ToBase64String($derive.GetBytes(32))
+$derive = New-Object Security.Cryptography.Rfc2898DeriveBytes($first, $salt, $iterations, [Security.Cryptography.HashAlgorithmName]::SHA256)
+$hash = "sha256:{0}:{1}:{2}" -f $iterations, [Convert]::ToBase64String($salt), [Convert]::ToBase64String($derive.GetBytes(32))
 $derive.Dispose(); $first = $null
 
 # Through a JSON file, so the value never appears on a command line or the screen.

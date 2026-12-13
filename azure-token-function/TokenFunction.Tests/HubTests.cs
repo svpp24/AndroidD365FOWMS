@@ -59,7 +59,7 @@ public class HubTests
             };
             u.PasswordSalt = Salt;
             u.HashIterations = 1000;
-            u.PasswordHash = UserDirectory.Hash(pin, Salt, 1000);
+            u.PasswordHash = UserDirectory.Hash(pin, Salt, 1000, sha256: false);
             await Users.SaveAsync(u, default);
         }
 

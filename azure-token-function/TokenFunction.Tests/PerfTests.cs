@@ -57,7 +57,7 @@ public class PerfTests
         const string salt = "AAECAwQFBgcICQoLDA0ODw==";
         await users.SaveAsync(new HubUser
         {
-            Company = "BSP", UserId = "SUP", Name = "SUP", PasswordHash = UserDirectory.Hash("pass1234", salt, 1000), PasswordSalt = salt, HashIterations = 1000,
+            Company = "BSP", UserId = "SUP", Name = "SUP", PasswordHash = UserDirectory.Hash("pass1234", salt, 1000, sha256: false), PasswordSalt = salt, HashIterations = 1000,
             Active = true, CountSupervisor = true, PortalAdmin = true, Warehouses = ["S0104"],
         }, default);
         string? cookie = null;

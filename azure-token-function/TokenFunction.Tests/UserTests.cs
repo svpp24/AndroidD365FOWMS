@@ -12,7 +12,7 @@ public class UserTests
 
     private static HubUser User(string id, string pin, bool portal = true, bool admin = false, bool active = true, string[]? wh = null, bool mustChange = false) => new()
     {
-        UserId = id, Name = id + " name", PasswordHash = UserDirectory.Hash(pin, Salt, 1000), PasswordSalt = Salt,
+        UserId = id, Name = id + " name", PasswordHash = UserDirectory.Hash(pin, Salt, 1000, sha256: false), PasswordSalt = Salt,
         HashIterations = 1000, Active = active, MustChangePassword = mustChange, CountSupervisor = portal || admin, AllowDeviceLogin = true, PortalAdmin = admin,
         DefaultWarehouse = "S0104", Warehouses = (wh ?? ["S0104", "S0117"]).ToList(),
         Modules = [new ModuleRight { Module = "PO_RECEIVING", Allowed = true }],
@@ -35,8 +35,8 @@ public class UserTests
     {
         // HSMobileOpsPassword::hash = Rfc2898DeriveBytes(password, salt, iterations).GetBytes(32), base64.
         var expected = Convert.ToBase64String(Rfc2898DeriveBytes.Pbkdf2("1234"u8.ToArray(), Convert.FromBase64String(Salt), 1000, HashAlgorithmName.SHA1, 32));
-        Assert.Equal(expected, UserDirectory.Hash("1234", Salt, 1000));
-        Assert.Equal("", UserDirectory.Hash("", Salt, 1000));
+        Assert.Equal(expected, UserDirectory.Hash("1234", Salt, 1000, sha256: false));
+        Assert.Equal("", UserDirectory.Hash("", Salt, 1000, sha256: false));
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public class UserTests
     public async Task The_global_admin_signs_in_with_the_setup_password_and_no_user_record()
     {
         var store = new MemoryUserStore();
-        var hash = $"1000:{Salt}:{UserDirectory.Hash("S3cret!pw", Salt, 1000)}";
+        var hash = $"1000:{Salt}:{UserDirectory.Hash("S3cret!pw", Salt, 1000, sha256: false)}";
         var dir = new UserDirectory(store, () => now, globalAdminHash: hash);
         await Seed(dir, "BSP", User("SAHMED", "pass1234"));
         await Seed(dir, "BSR", User("OTHER", "pass1234", portal: false));
@@ -167,4 +167,18 @@ public class UserTests
         Assert.Equal("INVALID_CREDENTIALS", (await dir.SignInAsync("OLDPIN", "1234", default)).ErrorCode);
     }
 
+    [Fact]
+    public async Task An_older_SHA1_hash_is_made_again_with_SHA256_at_the_next_sign_in()
+    {
+        var dir = Dir(out var store);
+        await Seed(dir, "BSP", User("RMOHAN", "pass1234"));
+        Assert.Equal("", (await dir.SignInAsync("RMOHAN", "pass1234", default)).ErrorCode);
+        var u = (await store.FindAsync("RMOHAN", default)).Single();
+        Assert.Equal((UserDirectory.Sha256, UserDirectory.DefaultIterations), (u.HashAlgorithm, u.HashIterations));
+        Assert.NotEqual(Salt, u.PasswordSalt);
+        Assert.False(UserDirectory.NeedsRehash(u));
+        // The same password still signs in, and a wrong one still doesn't.
+        Assert.Equal("", (await dir.SignInAsync("RMOHAN", "pass1234", default)).ErrorCode);
+        Assert.Equal("INVALID_CREDENTIALS", (await dir.SignInAsync("RMOHAN", "pass12345", default)).ErrorCode);
+    }
 }

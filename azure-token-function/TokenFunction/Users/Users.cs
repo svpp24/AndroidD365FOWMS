@@ -19,6 +19,8 @@ public sealed class HubUser
     public string PasswordHash { get; set; } = "";
     public string PasswordSalt { get; set; } = "";
     public int HashIterations { get; set; }
+    /// <summary>"SHA256" (PBKDF2-HMAC-SHA256, from 13 Dec 2026); blank = the older SHA-1 hashes, made again at the next sign-in.</summary>
+    public string HashAlgorithm { get; set; } = "";
     public bool Active { get; set; }
     public bool MustChangePassword { get; set; }
     /// <summary>Portal: every store, the counting pages and the admin pages.</summary>
@@ -101,14 +103,30 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
     private const int HashLength = 32;
     private readonly Func<DateTimeOffset> _clock = clock ?? (() => DateTimeOffset.UtcNow);
 
-    /// <summary>PBKDF2 exactly as HSMobileOpsPassword::hash: Rfc2898DeriveBytes(password, salt, iterations), SHA-1, 32 bytes, base64.</summary>
-    public static string Hash(string pin, string saltBase64, int iterations)
+    /// <summary>
+    /// PBKDF2, 32 bytes, base64. New passwords: HMAC-SHA256 with <see cref="DefaultIterations"/> (portal
+    /// hardening, 13 Dec 2026). <paramref name="sha256"/> false only checks the older SHA-1 hashes
+    /// (HSMobileOpsPassword::hash), each made again with SHA-256 when its user next signs in.
+    /// </summary>
+    public static string Hash(string pin, string saltBase64, int iterations, bool sha256 = true)
     {
         if (pin.Length == 0 || saltBase64.Length == 0 || iterations <= 0) return "";
-#pragma warning disable SYSLIB0060 // the stored hashes were made with the SHA-1 default; matching them needs the same
-        using var derive = new Rfc2898DeriveBytes(pin, Convert.FromBase64String(saltBase64), iterations);
-#pragma warning restore SYSLIB0060
-        return Convert.ToBase64String(derive.GetBytes(HashLength));
+        var salt = Convert.FromBase64String(saltBase64);
+        return Convert.ToBase64String(sha256
+            ? Rfc2898DeriveBytes.Pbkdf2(pin, salt, iterations, HashAlgorithmName.SHA256, HashLength)
+            : Rfc2898DeriveBytes.Pbkdf2(pin, salt, iterations, HashAlgorithmName.SHA1, HashLength));
+    }
+
+    /// <summary>A hash older or weaker than today's: made again from the password at a successful sign-in.</summary>
+    public static bool NeedsRehash(HubUser u) => u.HashAlgorithm != Sha256 || u.HashIterations < DefaultIterations;
+    public const string Sha256 = "SHA256";
+
+    /// <summary>Makes the hash again with today's settings, keeping everything else (MustChangePassword too).</summary>
+    public static void Rehash(HubUser u, string pin)
+    {
+        var mustChange = u.MustChangePassword;
+        SetPin(u, pin);
+        u.MustChangePassword = mustChange;
     }
 
     public static bool Verify(string pin, HubUser u)
@@ -117,7 +135,7 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
         string candidate;
         try
         {
-            candidate = Hash(pin, u.PasswordSalt, u.HashIterations);
+            candidate = Hash(pin, u.PasswordSalt, u.HashIterations, u.HashAlgorithm == Sha256);
         }
         catch (FormatException)
         {
@@ -162,6 +180,12 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
 
         var all = await store.FindAsync(id, ct);
         var matched = all.Where(u => u.Active && Verify(pin, u)).ToList();
+        if (matched.Where(NeedsRehash).ToList() is { Count: > 0 } older)
+        {
+            foreach (var u in older) Rehash(u, pin);
+            Forget();
+            await store.UpsertAsync(older, ct);
+        }
         if (matched.Count == 0)
         {
             state.FailedAttempts++;
@@ -261,17 +285,20 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
 
     private bool IsGlobalAdmin(string id) => id.Equals(GlobalAdminId, StringComparison.OrdinalIgnoreCase) && GlobalAdminConfigured;
 
-    private (int Iterations, string Salt, string Hash)? ParseGlobalAdmin()
+    /// <summary>PORTAL_ADMIN_HASH: "sha256:iterations:salt:hash" (set-portal-admin.ps1 from 13 Dec 2026) or the older "iterations:salt:hash" (SHA-1).</summary>
+    private (int Iterations, string Salt, string Hash, bool Sha256)? ParseGlobalAdmin()
     {
         var parts = (globalAdminHash ?? "").Trim().Split(':');
-        return parts.Length == 3 && int.TryParse(parts[0], out var n) && n >= 1000 && parts[1].Length > 0 && parts[2].Length > 0 ? (n, parts[1], parts[2]) : null;
+        var sha256 = parts.Length == 4 && parts[0].Equals("sha256", StringComparison.OrdinalIgnoreCase);
+        if (sha256) parts = parts[1..];
+        return parts.Length == 3 && int.TryParse(parts[0], out var n) && n >= 1000 && parts[1].Length > 0 && parts[2].Length > 0 ? (n, parts[1], parts[2], sha256) : null;
     }
 
     private bool VerifyGlobalAdmin(string pin)
     {
         if (ParseGlobalAdmin() is not { } g) return false;
         string candidate;
-        try { candidate = Hash(pin, g.Salt, g.Iterations); }
+        try { candidate = Hash(pin, g.Salt, g.Iterations, g.Sha256); }
         catch (FormatException) { return false; }
         return CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(candidate), Encoding.ASCII.GetBytes(g.Hash));
     }
@@ -318,15 +345,17 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
         return state;
     }
 
-    /// <summary>A new PIN as HSMobileOpsPassword sets one: a fresh 16-byte salt, 120000 iterations.</summary>
+    /// <summary>A new password: a fresh 16-byte salt, PBKDF2-HMAC-SHA256, <see cref="DefaultIterations"/>.</summary>
     public static void SetPin(HubUser user, string pin)
     {
         user.PasswordSalt = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
         user.HashIterations = DefaultIterations;
+        user.HashAlgorithm = Sha256;
         user.PasswordHash = Hash(pin, user.PasswordSalt, user.HashIterations);
     }
 
-    public const int DefaultIterations = 120_000;
+    /// <summary>OWASP's figure for PBKDF2-HMAC-SHA256 (was 120,000 with SHA-1).</summary>
+    public const int DefaultIterations = 600_000;
 
     /// <summary>HSMobileOpsPassword::policyFailure: digits only, 3 to 128. Blank when fine.</summary>
     /// <summary>The password rule (user, 6 Dec 2026, replacing digit PINs): 8 to 128 characters, at least one letter and one digit.</summary>

@@ -155,6 +155,12 @@ public sealed class AppUserServices(UserDirectory users, DeviceRegistry registry
             await users.RecordFailureAsync(user.UserId, ct);
             return Fail(response, "INVALID_CREDENTIALS", "That user name and password do not match");
         }
+        // Older SHA-1 hashes are made again with SHA-256 at the first sign-in that proves the password.
+        if (UserDirectory.NeedsRehash(user))
+        {
+            UserDirectory.Rehash(user, password);
+            await users.SaveAsync(user, ct);
+        }
         // Handhelds only for users given "Allow device login" (user, 2 Dec 2026) - checked after the PIN,
         // so it doesn't tell anyone which IDs exist.
         if (!user.AllowDeviceLogin)

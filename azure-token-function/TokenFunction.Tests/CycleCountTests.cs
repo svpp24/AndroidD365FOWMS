@@ -230,7 +230,7 @@ public class CycleCountTests
         var users = new UserDirectory(new MemoryUserStore());
         await users.SaveAsync(new HubUser
         {
-            Company = "BSP", UserId = "SAHMED", Name = "Sara", PasswordHash = UserDirectory.Hash("pass1234", salt, 1000), PasswordSalt = salt, HashIterations = 1000,
+            Company = "BSP", UserId = "SAHMED", Name = "Sara", PasswordHash = UserDirectory.Hash("pass1234", salt, 1000, sha256: false), PasswordSalt = salt, HashIterations = 1000,
             Active = true, CountSupervisor = true, PortalAdmin = false, Warehouses = ["S0104"],
         }, default);
         var api = new PortalApi(users, svc, store, new SessionTokens(Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 7)).ToArray())), () => D365, catalog: catalog);
