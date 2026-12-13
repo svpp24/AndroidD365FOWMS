@@ -78,6 +78,13 @@ public sealed class SignInState
     public long TotpLastStep { get; set; }
     /// <summary>The global admin's: which PORTAL_ADMIN_HASH the secret was set up under (setting a new password starts again).</summary>
     public string TotpBinding { get; set; } = "";
+    /// <summary>
+    /// Recovery codes (user, 13 Dec 2026: "yes add recovery codes"): the way in when the phone is lost. Only a
+    /// keyed hash of each unused code is kept (UserDirectory.RecoveryHash); a code is taken out when it is used.
+    /// </summary>
+    public List<string> RecoveryCodes { get; set; } = [];
+    /// <summary>The one-time offer to create recovery codes was shown (users who set up MFA before they existed).</summary>
+    public bool RecoveryOffered { get; set; }
 }
 
 /// <summary>A portal user after sign-in: the companies they may use, and in each their stores (or all).</summary>
@@ -136,39 +143,141 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
     /// Checks a code: against the set-up secret, or the pending one (which it then confirms). A code is
     /// accepted once. A wrong code counts towards the lock-out as a wrong password does.
     /// </summary>
-    public async Task<bool> VerifyMfaAsync(string userId, string code, CancellationToken ct)
+    public async Task<bool> VerifyMfaAsync(string userId, string code, CancellationToken ct) => (await CheckMfaAsync(userId, code, false, ct)).Ok;
+
+    /// <summary>
+    /// A checked code. ByRecoveryCode: a recovery code was used up (RecoveryCodesLeft are left). SetUpNow: this
+    /// code confirmed a first set-up. OfferRecoveryCodes: set up before recovery codes existed and not yet offered them.
+    /// </summary>
+    public sealed record MfaResult(bool Ok, bool ByRecoveryCode = false, bool SetUpNow = false, int RecoveryCodesLeft = 0, bool OfferRecoveryCodes = false);
+
+    /// <summary>
+    /// <see cref="VerifyMfaAsync"/>, and with <paramref name="allowRecovery"/> a recovery code in place of the
+    /// 6-digit code once an authenticator is set up (user, 13 Dec 2026). A recovery code works once; a wrong
+    /// one counts towards the lock-out as a wrong 6-digit code does.
+    /// </summary>
+    public async Task<MfaResult> CheckMfaAsync(string userId, string code, bool allowRecovery, CancellationToken ct)
     {
         var id = userId.Trim();
         var s = await store.GetStateAsync(id, ct);
         var ready = s.TotpSecret.Length > 0 && s.TotpBinding == Binding(id);
+        if (allowRecovery && ready && NormalizeRecoveryCode(code) is { } recovery)
+        {
+            var wanted = Encoding.ASCII.GetBytes(RecoveryHash(recovery));
+            string? hit = null;
+            // Every stored code is compared, in fixed time, so the time taken says nothing about which matched.
+            foreach (var h in s.RecoveryCodes)
+                if (CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(h), wanted)) hit = h;
+            if (hit is null)
+            {
+                await RecordFailureAsync(id, ct);
+                return new(false);
+            }
+            s.RecoveryCodes.Remove(hit);
+            s.FailedAttempts = 0;
+            s.LockedUntil = null;
+            s.LastSignIn = _clock();
+            await store.SaveStateAsync(id, s, ct);
+            return new(true, ByRecoveryCode: true, RecoveryCodesLeft: s.RecoveryCodes.Count);
+        }
         var secret = Totp.Open(mfaKey!, ready ? s.TotpSecret : s.TotpPending);
         var step = secret is null ? null : Totp.Match(secret, code, _clock());
         if (step is null || step <= s.TotpLastStep)
         {
             await RecordFailureAsync(id, ct);
-            return false;
+            return new(false);
         }
         if (!ready)
         {
             s.TotpSecret = s.TotpPending;
             s.TotpBinding = Binding(id);
+            s.RecoveryCodes = [];
         }
+        var offer = ready && s.RecoveryCodes.Count == 0 && !s.RecoveryOffered;
+        if (offer) s.RecoveryOffered = true;
         s.TotpPending = "";
         s.TotpLastStep = step.Value;
         s.FailedAttempts = 0;
         s.LockedUntil = null;
         s.LastSignIn = _clock();
         await store.SaveStateAsync(id, s, ct);
+        return new(true, SetUpNow: !ready, RecoveryCodesLeft: s.RecoveryCodes.Count, OfferRecoveryCodes: offer);
+    }
+
+    /// <summary>
+    /// A signed-in user's new phone (user, 13 Dec 2026): a confirmed code from the new key (StartMfaSetupAsync) replaces
+    /// the set-up secret. Until then the old one keeps working, so leaving half way locks nobody out.
+    /// </summary>
+    public async Task<bool> ConfirmNewAuthenticatorAsync(string userId, string code, CancellationToken ct)
+    {
+        var id = userId.Trim();
+        var s = await store.GetStateAsync(id, ct);
+        var secret = s.TotpPending.Length > 0 ? Totp.Open(mfaKey!, s.TotpPending) : null;
+        // The last-step rule is the old key's: a new key's first code is new by definition.
+        var step = secret is null ? null : Totp.Match(secret, code, _clock());
+        if (step is null)
+        {
+            await RecordFailureAsync(id, ct);
+            return false;
+        }
+        s.TotpSecret = s.TotpPending;
+        s.TotpBinding = Binding(id);
+        s.TotpPending = "";
+        s.TotpLastStep = step.Value;
+        s.FailedAttempts = 0;
+        s.LockedUntil = null;
+        await store.SaveStateAsync(id, s, ct);
         return true;
     }
 
-    /// <summary>An admin's reset (lost phone): the user sets up an authenticator again at the next sign-in.</summary>
+    /// <summary>An admin's reset (lost phone): the user sets up an authenticator again at the next sign-in. Recovery codes go too.</summary>
     public async Task ResetMfaAsync(string userId, CancellationToken ct)
     {
         var s = await store.GetStateAsync(userId.Trim(), ct);
         s.TotpSecret = ""; s.TotpPending = ""; s.TotpBinding = "";
+        s.RecoveryCodes = []; s.RecoveryOffered = false;
         await store.SaveStateAsync(userId.Trim(), s, ct);
     }
+
+    // ---------- recovery codes (user, 13 Dec 2026) ----------
+
+    public const int RecoveryCodeCount = 10, RecoveryCodeLength = 10;
+    /// <summary>Letters and digits that can't be mistaken for each other (no 0/O, 1/I/L).</summary>
+    public const string RecoveryAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+    /// <summary>A new code shown as XXXXX-XXXXX (31^10, about 49 bits: guessing is stopped by the lock-out long before).</summary>
+    public static string NewRecoveryCode()
+    {
+        var c = new char[RecoveryCodeLength];
+        for (var i = 0; i < c.Length; i++) c[i] = RecoveryAlphabet[RandomNumberGenerator.GetInt32(RecoveryAlphabet.Length)];
+        return new string(c, 0, 5) + "-" + new string(c, 5, 5);
+    }
+
+    /// <summary>A recovery code as typed (with or without the dash or spaces, any case), or null when it can't be one.</summary>
+    public static string? NormalizeRecoveryCode(string? typed)
+    {
+        var s = new string((typed ?? "").Where(ch => ch != '-' && !char.IsWhiteSpace(ch)).ToArray()).ToUpperInvariant();
+        return s.Length == RecoveryCodeLength && s.All(RecoveryAlphabet.Contains) ? s : null;
+    }
+
+    /// <summary>
+    /// What is kept of a code: HMAC-SHA256 under the MFA key (from SESSION_KEY, as the sealed authenticator secrets are).
+    /// The codes are random, so a slow password hash adds nothing; the key means a copy of the table alone can't test guesses.
+    /// </summary>
+    private string RecoveryHash(string normalized) => Convert.ToBase64String(HMACSHA256.HashData(mfaKey!, Encoding.ASCII.GetBytes("recovery:" + normalized)));
+
+    /// <summary>Ten new codes, replacing any earlier ones; the plain codes are answered this once and never kept.</summary>
+    public async Task<IReadOnlyList<string>> NewRecoveryCodesAsync(string userId, CancellationToken ct)
+    {
+        var codes = Enumerable.Range(0, RecoveryCodeCount).Select(_ => NewRecoveryCode()).ToList();
+        var s = await store.GetStateAsync(userId.Trim(), ct);
+        s.RecoveryCodes = codes.Select(c => RecoveryHash(NormalizeRecoveryCode(c)!)).ToList();
+        s.RecoveryOffered = true;
+        await store.SaveStateAsync(userId.Trim(), s, ct);
+        return codes;
+    }
+
+    public async Task<int> RecoveryCodesLeftAsync(string userId, CancellationToken ct) => (await store.GetStateAsync(userId.Trim(), ct)).RecoveryCodes.Count;
 
     public async Task<bool> LockedAsync(string userId, CancellationToken ct) => (await store.GetStateAsync(userId.Trim(), ct)).LockedUntil > _clock();
 

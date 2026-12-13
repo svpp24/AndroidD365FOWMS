@@ -93,6 +93,11 @@ export const api = {
     used(); writeTime(USED, usedAt); writeTime(SIGNED_IN, Date.now())
     return r
   },
+  // The signed-in user's own MFA (13 Dec 2026): recovery codes and a new phone. `proof` = { code } or { freshToken }.
+  myMfa: () => call('GET', '/me/mfa'),
+  newRecoveryCodes: (proof) => call('POST', '/me/recovery-codes', { body: proof }),
+  newAuthenticator: (proof) => call('POST', '/me/authenticator', { body: proof }),
+  confirmAuthenticator: (code) => call('POST', '/me/authenticator/confirm', { body: { code } }),
   signOut: () => { try { localStorage.removeItem(SIGNED_IN) } catch { /* nothing kept */ } return call('POST', '/signout') },
 
   // counts

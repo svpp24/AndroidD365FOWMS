@@ -581,3 +581,13 @@ tr.off td{color:#8d8d8d}
 /* Every whole days: the time it runs (9 Dec 2026). */
 .everat{display:flex;align-items:center;gap:8px;margin-top:6px}.everat span{color:var(--muted)}.everat input{height:32px;padding:0 8px;border:0;border-bottom:1px solid var(--line2,#8d8d8d);background:var(--field,#f4f4f4);font:inherit}
 .linkbtn{border:0;background:none;padding:0;color:var(--link,#0f62fe);font:inherit;cursor:pointer}
+/* Recovery codes and Sign-in security (13 Dec 2026). The codes wrap; nothing is cut. */
+.fld{display:flex;flex-direction:column;gap:8px;margin:16px 0 0;color:var(--muted);font-size:12px;letter-spacing:.32px}
+.fld input{width:100%;min-width:0}
+.rc-list{list-style:none;margin:16px 0 0;padding:16px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 24px;background:var(--field,#f4f4f4);font-size:16px;line-height:24px;letter-spacing:.5px;overflow-wrap:anywhere}
+.rc-btns{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 8px}
+.rc-left{margin-top:16px}
+.si-card .rc-list{font-size:15px;gap:4px 16px}
+.hdr .mfa{height:45px;min-height:45px;border:0;background:transparent;color:var(--hdrT);padding:0 12px;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.hdr .mfa:hover{background:var(--hdrHover)}
+@media (max-width:700px){.rc-list{grid-template-columns:1fr}.hdr .mfa .lbl{display:none}}

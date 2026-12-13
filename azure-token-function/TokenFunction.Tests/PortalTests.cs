@@ -174,6 +174,152 @@ public class PortalTests
         Assert.Equal("setup", (await w.Call("POST", "signin", new { userId = "SAHMED", pin = "pass1234" })).Body!["mfa"]!.ToString());
     }
 
+    /// <summary>A user with MFA set up through the portal's own steps: the key, and the recovery codes shown at set-up.</summary>
+    private static async Task<(byte[] Secret, List<string> Codes)> SetUpMfa(World w, string id)
+    {
+        var (_, body) = await w.Call("POST", "signin", new { userId = id, pin = "pass1234" });
+        var secret = Base32Decode(body!["key"]!.ToString());
+        var done = await w.Call("POST", "signin/mfa", new { mfaToken = body["mfaToken"]!.ToString(), code = Totp.Code(secret, Totp.Step(w.Now!.Value)) });
+        Assert.Equal(200, done.Status);
+        await w.Call("POST", "signout");
+        return (secret, done.Body!["recoveryCodes"]!.AsArray().Select(x => x!.ToString()).ToList());
+    }
+
+    private static async Task<(int Status, JsonNode? Body)> SignInWith(World w, string id, string code)
+    {
+        var (_, body) = await w.Call("POST", "signin", new { userId = id, pin = "pass1234" });
+        return await w.Call("POST", "signin/mfa", new { mfaToken = body!["mfaToken"]!.ToString(), code });
+    }
+
+    [Fact]
+    public async Task Set_up_ends_with_ten_recovery_codes_and_only_their_keyed_hashes_are_kept()
+    {
+        var w = new World(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)) { Now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000) };
+        await w.Push("BSP", "SAHMED", true, "S0104");
+        var (_, codes) = await SetUpMfa(w, "SAHMED");
+        Assert.Equal(UserDirectory.RecoveryCodeCount, codes.Count);
+        Assert.Equal(codes.Count, codes.Distinct().Count());
+        Assert.All(codes, c => Assert.Matches("^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{5}-[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{5}$", c));
+        var state = await w.Users.StateAsync("SAHMED", default);
+        Assert.Equal(10, state.RecoveryCodes.Count);
+        var kept = System.Text.Json.JsonSerializer.Serialize(state);
+        Assert.All(codes, c => { Assert.DoesNotContain(c, kept); Assert.DoesNotContain(c.Replace("-", ""), kept); });
+    }
+
+    [Fact]
+    public async Task A_recovery_code_signs_in_once_typed_any_way_and_wrong_ones_count_towards_the_lock_out()
+    {
+        var w = new World(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)) { Now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000) };
+        await w.Push("BSP", "SAHMED", true, "S0104");
+        var (_, codes) = await SetUpMfa(w, "SAHMED");
+
+        // Lower case, no dash, spaces: all the same code.
+        var (status, body) = await SignInWith(w, "SAHMED", " " + codes[0].Replace("-", "").ToLowerInvariant() + " ");
+        Assert.Equal(200, status);
+        Assert.True(body!["recoveryUsed"]!.GetValue<bool>());
+        Assert.Equal(9, body["recoveryCodesLeft"]!.GetValue<int>());
+        Assert.NotNull(w.Cookie);
+        await w.Call("POST", "signout");
+        // Used up.
+        Assert.Equal(401, (await SignInWith(w, "SAHMED", codes[0])).Status);
+        Assert.Equal(200, (await SignInWith(w, "SAHMED", codes[1].ToLowerInvariant())).Status);
+        await w.Call("POST", "signout");
+
+        // Wrong recovery codes lock the user out as wrong 6-digit codes do: the fifth in a row.
+        var (_, step) = await w.Call("POST", "signin", new { userId = "SAHMED", pin = "pass1234" });
+        var token = step!["mfaToken"]!.ToString();
+        for (var i = 0; i < 4; i++) Assert.Equal(401, (await w.Call("POST", "signin/mfa", new { mfaToken = token, code = "ABCDE-FGHJK" })).Status);
+        Assert.Equal(403, (await w.Call("POST", "signin/mfa", new { mfaToken = token, code = "ABCDE-FGHJK" })).Status);
+        // Locked: even a right code waits.
+        var (_, again) = await w.Call("POST", "signin", new { userId = "SAHMED", pin = "pass1234" });
+        Assert.Equal("LOCKED_OUT", again!["errorCode"]!.ToString());
+    }
+
+    [Fact]
+    public async Task New_codes_need_a_code_or_the_fresh_token_and_replace_the_old_ones_and_a_reset_clears_them()
+    {
+        var w = new World(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)) { Now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000) };
+        await w.Push("BSP", "SAHMED", true, "S0104");
+        var (secret, codes) = await SetUpMfa(w, "SAHMED");
+        w.Now = w.Now!.Value.AddSeconds(30);
+        var (_, signedIn) = await SignInWith(w, "SAHMED", Totp.Code(secret, Totp.Step(w.Now.Value)));
+        var fresh = signedIn!["freshToken"]!.ToString();
+
+        // No code: asked for one (400, not 401 - the page must not sign out). A wrong code: 400.
+        Assert.Equal("MFA_CODE_NEEDED", (await w.Call("POST", "me/recovery-codes", new { })).Body!["errorCode"]!.ToString());
+        Assert.Equal((400, "MFA_WRONG"), await Code(w.Call("POST", "me/recovery-codes", new { code = "123456" == Totp.Code(secret, Totp.Step(w.Now.Value)) ? "654321" : "123456" })));
+        // A recovery code is not a way to make new recovery codes.
+        Assert.Equal(400, (await w.Call("POST", "me/recovery-codes", new { code = codes[2] })).Status);
+        // The fresh token from the sign-in works; a forged one doesn't.
+        Assert.Equal(400, (await w.Call("POST", "me/recovery-codes", new { freshToken = "forged" })).Status);
+        var made = await w.Call("POST", "me/recovery-codes", new { freshToken = fresh });
+        Assert.Equal(200, made.Status);
+        var newCodes = made.Body!["recoveryCodes"]!.AsArray().Select(x => x!.ToString()).ToList();
+        Assert.Equal(10, newCodes.Count);
+        Assert.Equal(10, (await w.Call("GET", "me/mfa")).Body!["recoveryCodesLeft"]!.GetValue<int>());
+        // With the next 6-digit code instead of the token.
+        w.Now = w.Now.Value.AddSeconds(30);
+        Assert.Equal(200, (await w.Call("POST", "me/recovery-codes", new { code = Totp.Code(secret, Totp.Step(w.Now.Value)) })).Status);
+        await w.Call("POST", "signout");
+        await w.Users.UnlockAsync("SAHMED", default);
+        // The first set's codes stopped working when new ones were made.
+        Assert.Equal(401, (await SignInWith(w, "SAHMED", codes[3])).Status);
+
+        // An admin's reset clears them: set-up again, and no recovery code signs in.
+        await w.Users.ResetMfaAsync("SAHMED", default);
+        Assert.Empty((await w.Users.StateAsync("SAHMED", default)).RecoveryCodes);
+        var (_, body) = await w.Call("POST", "signin", new { userId = "SAHMED", pin = "pass1234" });
+        Assert.Equal("setup", body!["mfa"]!.ToString());
+        Assert.Equal(401, (await w.Call("POST", "signin/mfa", new { mfaToken = body["mfaToken"]!.ToString(), code = newCodes[0] })).Status);
+    }
+
+    private static async Task<(int, string)> Code(Task<(int Status, JsonNode? Body)> call) { var (s, b) = await call; return (s, b!["errorCode"]!.ToString()); }
+
+    [Fact]
+    public async Task After_a_recovery_code_the_user_moves_to_a_new_phone_and_the_old_key_works_until_confirmed()
+    {
+        var w = new World(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)) { Now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000) };
+        await w.Push("BSP", "SAHMED", true, "S0104");
+        var (oldSecret, codes) = await SetUpMfa(w, "SAHMED");
+        var (_, signedIn) = await SignInWith(w, "SAHMED", codes[0]);
+        var started = await w.Call("POST", "me/authenticator", new { freshToken = signedIn!["freshToken"]!.ToString() });
+        Assert.Equal(200, started.Status);
+        var newSecret = Base32Decode(started.Body!["key"]!.ToString());
+        Assert.Equal(400, (await w.Call("POST", "me/authenticator/confirm", new { code = Totp.Code(oldSecret, Totp.Step(w.Now!.Value)) })).Status);
+        Assert.Equal(200, (await w.Call("POST", "me/authenticator/confirm", new { code = Totp.Code(newSecret, Totp.Step(w.Now.Value)) })).Status);
+        await w.Call("POST", "signout");
+        w.Now = w.Now.Value.AddSeconds(30);
+        Assert.Equal(401, (await SignInWith(w, "SAHMED", Totp.Code(oldSecret, Totp.Step(w.Now.Value)))).Status);
+        Assert.Equal(200, (await SignInWith(w, "SAHMED", Totp.Code(newSecret, Totp.Step(w.Now.Value)))).Status);
+    }
+
+    [Fact]
+    public async Task Users_set_up_before_recovery_codes_are_offered_them_once()
+    {
+        var w = new World(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)) { Now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000) };
+        await w.Push("BSP", "SAHMED", true, "S0104");
+        var (secret, _) = await SetUpMfa(w, "SAHMED");
+        // As a user set up before 13 Dec 2026: no codes, never offered.
+        var s = await w.Users.StateAsync("SAHMED", default);
+        s.RecoveryCodes = []; s.RecoveryOffered = false;
+        await w.Users.SaveStateAsync("SAHMED", s, default);
+        w.Now = w.Now!.Value.AddSeconds(30);
+        Assert.True((await SignInWith(w, "SAHMED", Totp.Code(secret, Totp.Step(w.Now.Value)))).Body!["offerRecoveryCodes"]!.GetValue<bool>());
+        await w.Call("POST", "signout");
+        w.Now = w.Now.Value.AddSeconds(30);
+        Assert.False((await SignInWith(w, "SAHMED", Totp.Code(secret, Totp.Step(w.Now.Value)))).Body!["offerRecoveryCodes"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public void Recovery_codes_are_read_with_or_without_the_dash_and_in_any_case()
+    {
+        Assert.Equal("ABCDEFGHJK", UserDirectory.NormalizeRecoveryCode("abcde-fghjk"));
+        Assert.Equal("ABCDEFGHJK", UserDirectory.NormalizeRecoveryCode(" ABCDE FGHJK "));
+        Assert.Null(UserDirectory.NormalizeRecoveryCode("123456"));
+        Assert.Null(UserDirectory.NormalizeRecoveryCode("ABCDE-FGHJ0")); // 0 is not in the alphabet
+        Assert.Null(UserDirectory.NormalizeRecoveryCode(null));
+    }
+
     private static byte[] Base32Decode(string s)
     {
         const string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";

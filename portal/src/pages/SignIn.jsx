@@ -3,6 +3,7 @@ import QRCode from 'qrcode'
 import { api } from '../api.js'
 import { Icon } from '../components.jsx'
 import logo from '../assets/app-logo.png'
+import { RecoveryCodes } from './MyMfa.jsx'
 
 /** Passwords replace PINs (user, 6 Dec 2026): the middleware's rule, checked here first so the form can say so at once. */
 export const PASSWORD_RULE = 'At least 8 characters, with at least one letter and one digit. It works on the handhelds too.'
@@ -29,14 +30,26 @@ export default function SignIn({ onSignIn, notice }) {
 
   const restart = () => { setMfa(null); setCode(''); setErr('') }
 
+  // Recovery codes (13 Dec 2026): a first set-up ends with them, shown here once before the portal opens.
+  const [shown, setShown] = useState(null) // the sign-in answer while its recovery codes are on screen
+  const after = (r) => onSignIn(r.user, {
+    fresh: r.freshToken ? { token: r.freshToken, until: Date.now() + 9 * 60 * 1000 } : null,
+    recoveryUsed: !!r.recoveryUsed, recoveryCodesLeft: r.recoveryCodesLeft ?? 0, offerRecoveryCodes: !!r.offerRecoveryCodes,
+  })
+
   const submitCode = async (e) => {
     e.preventDefault()
-    if (!/^\d{6}$/.test(code.replace(/\s/g, ''))) return setErr('Enter the 6-digit code from your authenticator app.')
+    const typed = code.trim()
+    // The 6-digit code, or (once set up) a recovery code: 10 letters and digits, with or without the dash.
+    const six = /^\d{6}$/.test(typed.replace(/\s/g, ''))
+    const recovery = mfa.kind === 'code' && /^[A-Za-z0-9]{10}$/.test(typed.replace(/[\s-]/g, ''))
+    if (!six && !recovery) return setErr(mfa.kind === 'code' ? 'Enter the 6-digit code from your authenticator app, or one of your recovery codes.' : 'Enter the 6-digit code from your authenticator app.')
     setBusy(true); setErr('')
     try {
-      const r = await api.signInCode(mfa.token, code.replace(/\s/g, ''))
+      const r = await api.signInCode(mfa.token, six ? typed.replace(/\s/g, '') : typed)
       setCode('')
-      onSignIn(r.user)
+      if (r.recoveryCodes?.length) return setShown(r)
+      after(r)
     } catch (ex) {
       setCode('')
       if (ex.errorCode === 'MFA_EXPIRED' || ex.errorCode === 'LOCKED_OUT') setMfa(null)
@@ -76,15 +89,24 @@ export default function SignIn({ onSignIn, notice }) {
       <div className="si-card">
         <div className="si-logo"><img src={logo} alt="" /></div>
         <div className="si-name">Inventory hub</div>
-        {mfa ? (
+        {shown ? (
+          <div className="si-rc">
+            <h1>Save your recovery codes</h1>
+            <p className="note">If you lose your phone, sign in with one of these instead of the 6-digit code.</p>
+            <RecoveryCodes userId={shown.user.userId} codes={shown.recoveryCodes} />
+            <button type="button" className="btn o wide" onClick={() => after(shown)}>I've saved them<Icon name="chev" size={16} /></button>
+          </div>
+        ) : mfa ? (
           <form onSubmit={submitCode}>
             <h1>{mfa.kind === 'setup' ? 'Set up your authenticator' : 'Enter your code'}</h1>
             {mfa.kind === 'setup' ? <>
               <p className="note">The portal asks for a code from an authenticator app (Microsoft Authenticator, Google Authenticator or similar) each time you sign in. In the app, add an account and scan this code:</p>
               <div className="qrbox si-qr">{qr ? <img src={qr} alt="QR code to add Inventory hub to your authenticator app" /> : null}</div>
               <p className="note">Can't scan it? Enter this key in the app instead: <span className="mono si-key">{mfa.key.match(/.{1,4}/g).join(' ')}</span></p>
-            </> : <p className="note">Open your authenticator app and enter the 6-digit code it shows for Inventory hub ({id.trim().toUpperCase()}).</p>}
-            <label>6-digit code<input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" maxLength={7} autoFocus /></label>
+            </> : <p className="note">Open your authenticator app and enter the 6-digit code it shows for Inventory hub ({id.trim().toUpperCase()}). Lost your phone? Enter one of your recovery codes instead.</p>}
+            {mfa.kind === 'setup'
+              ? <label>6-digit code<input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" maxLength={7} autoFocus /></label>
+              : <label>6-digit code or recovery code<input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} maxLength={14} autoFocus /></label>}
             {err && <div className="err" role="alert">{err}</div>}
             <button className="btn o wide" disabled={busy}>{busy ? 'Checking…' : mfa.kind === 'setup' ? 'Confirm and sign in' : 'Sign in'}<Icon name="chev" size={16} /></button>
             <button type="button" className="btn wide si-back" onClick={restart} disabled={busy}>Back</button>

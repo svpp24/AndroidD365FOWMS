@@ -3,6 +3,7 @@ import { api, setOnSignedOut, signedOutReason, sessionLeft, sessionEnded } from 
 import { CompanyPicker, Icon, Loading, Modal } from './components.jsx'
 import { store, useLoad } from './hooks.js'
 import SignIn from './pages/SignIn.jsx'
+import { MyMfaDialog } from './pages/MyMfa.jsx'
 import { Overview, CountsPage } from './pages/Overview.jsx'
 import NewCount from './pages/NewCount.jsx'
 import CountPage from './pages/CountPage.jsx'
@@ -74,7 +75,15 @@ export default function App() {
     toastTimer.current = setTimeout(() => setToast(null), bad ? 7000 : 3500)
   }, [])
 
-  const signedIn = (user) => { setCompanyState(pickCompany(user)); setSession({ checked: true, user }) }
+  // Sign-in security (recovery codes, 13 Dec 2026): opened from the header, and at once after a sign-in with a
+  // recovery code or for a user offered codes for the first time. mfaOn: the middleware has MFA (GET me/mfa answers).
+  const [mfa, setMfa] = useState({ on: false, open: false, fresh: null, note: null })
+  const signedIn = (user, how) => {
+    setCompanyState(pickCompany(user)); setSession({ checked: true, user })
+    const show = !!(how?.recoveryUsed || how?.offerRecoveryCodes)
+    setMfa({ on: !!how?.fresh, open: show, fresh: how?.fresh || null, note: show ? how : null })
+    if (!how?.fresh) api.myMfa().then(() => setMfa((m) => ({ ...m, on: true })), () => {})
+  }
 
   useEffect(() => {
     setOnSignedOut((reason) => setSession((s) => ({ checked: true, user: null, reason: reason || s.reason })))
@@ -204,6 +213,7 @@ export default function App() {
         )}
         <div className="user">
           <div className="who"><b>{user.name} · {user.userId}</b><small>{isAdmin ? 'Admin · ' : ''}{allStores ? 'all stores' : (access.stores || []).join(', ') || 'no stores'}</small></div>
+          {mfa.on && <button className="mfa" onClick={() => setMfa((m) => ({ ...m, open: true }))} title="Sign-in security"><Icon name="lock" size={16} /><span className="lbl">Sign-in security</span></button>}
           <button className="signout" onClick={signOut} title="Sign out"><span className="lbl">Sign out</span><Icon name="out" size={16} /></button>
         </div>
       </header>
@@ -220,6 +230,7 @@ export default function App() {
         </main>
       </div>
       {toast && <div className={`toast ${toast.bad ? 'bad' : ''}`} role="status" onClick={() => setToast(null)}>{toast.text}</div>}
+      {mfa.open && <MyMfaDialog user={user} fresh={mfa.fresh} note={mfa.note} onClose={() => setMfa((m) => ({ ...m, open: false, note: null }))} />}
     </div>
   )
 }

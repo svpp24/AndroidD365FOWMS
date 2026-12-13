@@ -98,6 +98,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
 
         PortalAnswer answer;
         if (m == "GET" && At(0) == "me" && p.Length == 1) answer = Ok(new { success = true, user = UserJson(user) });
+        else if (At(0) == "me") answer = await MyMfa(user.UserId, m, p.Skip(1).Select(Uri.UnescapeDataString).ToArray(), req, ct);
         else
         {
             var company = (req.Query.GetValueOrDefault("company") ?? "").Trim().ToUpperInvariant();
@@ -713,15 +714,68 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             return Fail(401, "MFA_EXPIRED", "That took too long. Enter your user ID and password again.");
         var userId = s.DeviceId["mfa:".Length..];
         if (await users.LockedAsync(userId, ct)) return Fail(403, "LOCKED_OUT", "Too many wrong codes or passwords. Try again in 15 minutes, or ask an admin to unlock you.");
-        if (!await users.VerifyMfaAsync(userId, b["code"]?.ToString() ?? "", ct))
+        // A recovery code in place of the 6-digit code (user, 13 Dec 2026), once an authenticator is set up.
+        var r = await users.CheckMfaAsync(userId, b["code"]?.ToString() ?? "", allowRecovery: true, ct);
+        if (!r.Ok)
             return await users.LockedAsync(userId, ct)
                 ? Fail(403, "LOCKED_OUT", "Too many wrong codes. Try again in 15 minutes, or ask an admin to unlock you.")
-                : Fail(401, "MFA_WRONG", "That code is not right. Enter the 6-digit code your authenticator app shows now.");
+                : Fail(401, "MFA_WRONG", "That code is not right. Enter the 6-digit code your authenticator app shows now, or one of your recovery codes.");
         var user = await users.CurrentAsync(userId, ct);
         if (user is null) return Fail(401, "NOT_SIGNED_IN", "You no longer have portal access.");
+        // A first set-up ends with the recovery codes, shown this once. The fresh token (kept by the page, not in the
+        // cookie) lets the user create codes or move to a new phone in the next minutes without another code.
+        var codes = r.SetUpNow ? await users.NewRecoveryCodesAsync(userId, ct) : null;
+        var fresh = sessions.Issue(FreshPrefix + user.UserId, FreshResource, _clock(), FreshLimit).Token;
         return new PortalAnswer(200, new Dictionary<string, string> { ["Content-Type"] = "application/json", ["Set-Cookie"] = SessionCookie(user.UserId, _clock(), _clock()) },
-            Ok(new { success = true, user = UserJson(user) }).Body);
+            Ok(new
+            {
+                success = true, user = UserJson(user), freshToken = fresh, recoveryCodes = codes,
+                recoveryUsed = r.ByRecoveryCode, recoveryCodesLeft = codes?.Count ?? r.RecoveryCodesLeft, offerRecoveryCodes = r.OfferRecoveryCodes,
+            }).Body);
     }
+
+    private const string FreshPrefix = "mfafresh:", FreshResource = "mfafresh";
+    /// <summary>How long after the code step the portal may change the user's MFA without asking for a code again.</summary>
+    public static readonly TimeSpan FreshLimit = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// The signed-in user's own MFA (user, 13 Dec 2026): GET me/mfa; POST me/recovery-codes (new codes, the old ones stop
+    /// working); POST me/authenticator (a new phone: a new key, the old one works until) POST me/authenticator/confirm.
+    /// Each change needs the current 6-digit code, or the fresh token from the code step. A wrong code answers 400, not
+    /// 401: the page must not take it for a lost session.
+    /// </summary>
+    private async Task<PortalAnswer> MyMfa(string userId, string m, string[] p, PortalRequest req, CancellationToken ct)
+    {
+        if (!users.MfaOn) return Fail(404, "NOT_FOUND", "No such call.");
+        string At(int i) => i < p.Length ? p[i] : "";
+        if (m == "GET" && At(0) == "mfa" && p.Length == 1)
+            return Ok(new { ready = await users.MfaReadyAsync(userId, ct), recoveryCodesLeft = await users.RecoveryCodesLeftAsync(userId, ct) });
+        if (m != "POST") return Fail(404, "NOT_FOUND", "No such call.");
+        var b = JsonNode.Parse(string.IsNullOrWhiteSpace(req.Body) ? "{}" : req.Body) as JsonObject ?? [];
+        if (await users.LockedAsync(userId, ct)) return Fail(403, "LOCKED_OUT", "Too many wrong codes or passwords. Try again in 15 minutes, or ask an admin to unlock you.");
+        if (At(0) == "authenticator" && At(1) == "confirm" && p.Length == 2)
+            return await users.ConfirmNewAuthenticatorAsync(userId, b["code"]?.ToString() ?? "", ct)
+                ? Ok(new { recoveryCodesLeft = await users.RecoveryCodesLeftAsync(userId, ct) })
+                : await WrongCode(userId, "That code is not right. Enter the 6-digit code the authenticator app on your new phone shows now.", ct);
+        if (!(At(0) == "recovery-codes" || At(0) == "authenticator") || p.Length != 1) return Fail(404, "NOT_FOUND", "No such call.");
+        if (!await users.MfaReadyAsync(userId, ct)) return Fail(409, "MFA_NOT_SET_UP", "Set up your authenticator first: sign out and sign in again.");
+        var fresh = sessions.Check(b["freshToken"]?.ToString(), _clock());
+        var proven = fresh is not null && fresh.DeviceId == FreshPrefix + userId && fresh.Resource == FreshResource;
+        if (!proven)
+        {
+            var code = b["code"]?.ToString() ?? "";
+            if (code.Trim().Length == 0) return Fail(400, "MFA_CODE_NEEDED", "Enter the 6-digit code your authenticator app shows now.");
+            if (!(await users.CheckMfaAsync(userId, code, allowRecovery: false, ct)).Ok)
+                return await WrongCode(userId, "That code is not right. Enter the 6-digit code your authenticator app shows now. Each code works once, so after a sign-in wait for the next one.", ct);
+        }
+        if (At(0) == "recovery-codes") return Ok(new { recoveryCodes = await users.NewRecoveryCodesAsync(userId, ct) });
+        var (key, uri) = await users.StartMfaSetupAsync(userId, ct);
+        return Ok(new { key, uri, issuer = UserDirectory.MfaIssuer });
+    }
+
+    private async Task<PortalAnswer> WrongCode(string userId, string message, CancellationToken ct) => await users.LockedAsync(userId, ct)
+        ? Fail(403, "LOCKED_OUT", "Too many wrong codes. Try again in 15 minutes, or ask an admin to unlock you.")
+        : Fail(400, "MFA_WRONG", message);
 
     /// <summary>The signed-in user and when they signed in ("portal@unix seconds"; a session from before the 12-hour limit: now).</summary>
     private (string UserId, DateTimeOffset Started)? SignedIn(string? cookieHeader)
