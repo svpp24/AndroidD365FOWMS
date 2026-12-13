@@ -63,10 +63,11 @@ internal final class HSMobileOpsPostingReport
             request.ContentType   = 'application/json';
             request.Timeout       = 10000;
             request.ContentLength = bytes.Length;
-            request.Headers.Add('X-HSMO-Signature', signature);
-            System.IO.Stream stream = request.GetRequestStream();
-            stream.Write(bytes, 0, bytes.Length);
-            stream.Close();
+            System.Net.WebHeaderCollection headers = request.get_Headers();
+            headers.Add('X-HSMO-Signature', signature);
+            System.IO.Stream requestBody = request.GetRequestStream();
+            requestBody.Write(bytes, 0, bytes.Length);
+            requestBody.Close();
             System.Net.WebResponse response = request.GetResponse();
             response.Close();
         }
