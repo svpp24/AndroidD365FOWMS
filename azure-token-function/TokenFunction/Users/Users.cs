@@ -153,7 +153,7 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
 
     /// <summary>
     /// A checked code. ByRecoveryCode: a recovery code was used up (RecoveryCodesLeft are left). SetUpNow: this
-    /// code confirmed a first set-up. OfferRecoveryCodes: set up before recovery codes existed and not yet offered them.
+    /// code confirmed a first set-up. OfferRecoveryCodes: set up, but no recovery codes left (never created, or all used).
     /// </summary>
     public sealed record MfaResult(bool Ok, bool ByRecoveryCode = false, bool SetUpNow = false, int RecoveryCodesLeft = 0, bool OfferRecoveryCodes = false);
 
@@ -200,8 +200,9 @@ public sealed class UserDirectory(IUserStore store, Func<DateTimeOffset>? clock 
             s.TotpBinding = Binding(id);
             s.RecoveryCodes = [];
         }
-        var offer = ready && s.RecoveryCodes.Count == 0 && !s.RecoveryOffered;
-        if (offer) s.RecoveryOffered = true;
+        // Offered at every sign-in while the user has no codes (user, 13 Dec 2026: "keep offering recovery codes"),
+        // so a missed or closed offer - or the last code used up - comes back until codes exist.
+        var offer = ready && s.RecoveryCodes.Count == 0;
         s.TotpPending = "";
         s.TotpLastStep = step.Value;
         s.FailedAttempts = 0;

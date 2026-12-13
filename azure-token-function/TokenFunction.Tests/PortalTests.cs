@@ -293,19 +293,23 @@ public class PortalTests
     }
 
     [Fact]
-    public async Task Users_set_up_before_recovery_codes_are_offered_them_once()
+    public async Task Users_without_recovery_codes_are_offered_them_at_every_sign_in_until_they_have_some()
     {
         var w = new World(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)) { Now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000) };
         await w.Push("BSP", "SAHMED", true, "S0104");
         var (secret, _) = await SetUpMfa(w, "SAHMED");
-        // As a user set up before 13 Dec 2026: no codes, never offered.
+        // As a user set up before 13 Dec 2026: no codes.
         var s = await w.Users.StateAsync("SAHMED", default);
         s.RecoveryCodes = []; s.RecoveryOffered = false;
         await w.Users.SaveStateAsync("SAHMED", s, default);
+        for (var i = 0; i < 2; i++)
+        {
+            w.Now = w.Now!.Value.AddSeconds(30);
+            Assert.True((await SignInWith(w, "SAHMED", Totp.Code(secret, Totp.Step(w.Now.Value)))).Body!["offerRecoveryCodes"]!.GetValue<bool>());
+            await w.Call("POST", "signout");
+        }
+        await w.Users.NewRecoveryCodesAsync("SAHMED", default);
         w.Now = w.Now!.Value.AddSeconds(30);
-        Assert.True((await SignInWith(w, "SAHMED", Totp.Code(secret, Totp.Step(w.Now.Value)))).Body!["offerRecoveryCodes"]!.GetValue<bool>());
-        await w.Call("POST", "signout");
-        w.Now = w.Now.Value.AddSeconds(30);
         Assert.False((await SignInWith(w, "SAHMED", Totp.Code(secret, Totp.Step(w.Now.Value)))).Body!["offerRecoveryCodes"]!.GetValue<bool>());
     }
 
