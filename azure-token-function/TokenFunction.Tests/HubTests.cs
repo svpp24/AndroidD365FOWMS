@@ -255,8 +255,10 @@ public class HubTests
         var menu = (await w.Call(s, "HSMobileOpsMenuSvc/getMenu", new { DataAreaId = "bsp", UserName = "002" })).Body;
         Assert.Equal("STORE", menu["RootMenuId"]!.ToString());
         Assert.Equal(["STORE", "COUNT"], menu["Menus"]!.AsArray().Select(m => m!["MenuId"]!.ToString()).ToArray());
-        Assert.Equal(["MODULE", "MENU", "MENU"], menu["Menus"]![0]!["Lines"]!.AsArray().Select(l => l!["LineType"]!.ToString()).ToArray());
-        Assert.Equal("BACK", menu["Menus"]![1]!["Lines"]![0]!["CountLocationId"]!.ToString());
+        // Menus saved before ON_HAND existed keep Home's On-hand card: an ON_HAND line comes first (13 Dec 2026).
+        Assert.Equal(["MODULE", "MODULE", "MENU", "MENU"], menu["Menus"]![0]!["Lines"]!.AsArray().Select(l => l!["LineType"]!.ToString()).ToArray());
+        Assert.Equal(["ON_HAND", "PRICE_CHECK"], menu["Menus"]![0]!["Lines"]!.AsArray().Take(2).Select(l => l!["Module"]!.ToString()).ToArray());
+        Assert.Equal("BACK", menu["Menus"]![1]!["Lines"]![1]!["CountLocationId"]!.ToString());
         Assert.Equal("MAIN", (await w.Call(s, "HSMobileOpsMenuSvc/getMenu", new { DataAreaId = "bsp", UserName = "005" })).Body["RootMenuId"]!.ToString());
 
         var wh = (await w.Call(s, "HSMobileOpsUserWarehouseSvc/getUserWarehouses", new { DataAreaId = "bsp", UserId = "005" })).Body;
@@ -406,7 +408,11 @@ public class HubTests
         var (status, body) = await w.Call(s, "HSMobileOpsOrderCreateSvc/getModulePermissions", new { DataAreaId = "bsp", UserName = "002" });
         Assert.Equal(200, status);
         Assert.True(body["Success"]!.GetValue<bool>());
-        Assert.Equal("""[{"Module":"PO_CREATE","IsAllowed":false},{"Module":"PO_RECEIVING","IsAllowed":true}]""", body["Permissions"]!.ToJsonString());
+        // No ON_HAND row: sent as allowed, so the app's allow list never hides On-hand for want of a row.
+        Assert.Equal("""[{"Module":"PO_CREATE","IsAllowed":false},{"Module":"PO_RECEIVING","IsAllowed":true},{"Module":"ON_HAND","IsAllowed":true}]""", body["Permissions"]!.ToJsonString());
+        await Tweak(w, "002", u => u.Modules.Add(new ModuleRight { Module = "ON_HAND", Allowed = false }));
+        Assert.Equal("""[{"Module":"PO_CREATE","IsAllowed":false},{"Module":"PO_RECEIVING","IsAllowed":true},{"Module":"ON_HAND","IsAllowed":false}]""",
+            (await w.Call(s, "HSMobileOpsOrderCreateSvc/getModulePermissions", new { DataAreaId = "bsp", UserName = "002" })).Body["Permissions"]!.ToJsonString());
         foreach (var field in new[] { "ErrorCode", "Message", "DocumentNumber", "Vendors", "Lines", "Orders", "Reasons", "Actions", "HasMore" })
             Assert.True(body.ContainsKey(field), field);
         Assert.Equal("USER_NOT_FOUND", Code((await w.Call(s, "HSMobileOpsOrderCreateSvc/getModulePermissions", new { DataAreaId = "bsp", UserName = "nobody" })).Body));
@@ -620,7 +626,9 @@ public class HubTests
         Assert.Equal(200, (await w.Portal_("POST", "admin/users/010/modules", "[{\"module\":\"PO_CREATE\",\"allowed\":false}]")).Status);
         Assert.Equal(400, (await w.Portal_("POST", "admin/users/010/modules", "[{\"module\":\"NOPE\",\"allowed\":false}]")).Status);
         var mods = (await w.Portal_("GET", "admin/users/010/modules")).Body!.AsArray();
-        Assert.Equal(13, mods.Count);
+        Assert.Equal(14, mods.Count);
+        Assert.Equal("ON_HAND", mods[0]!["module"]!.ToString());
+        Assert.True(mods[0]!["allowed"]!.GetValue<bool>());
         Assert.False(mods.Single(m => m!["module"]!.ToString() == "PO_CREATE")!["allowed"]!.GetValue<bool>());
 
         Assert.Equal(200, (await w.Portal_("POST", "admin/menus", new { menuId = "COUNT", name = "Counting", isDefault = false,
@@ -632,6 +640,14 @@ public class HubTests
         var count = menus.Single(m => m!["menuId"]!.ToString() == "COUNT")!;
         Assert.Equal(("box", "Count"), (count["lines"]![0]!["icon"]!.ToString(), count["lines"]![0]!["label"]!.ToString())); // unknown fields kept
         Assert.Equal("COUNT - Counting", menus.Single(m => m!["menuId"]!.ToString() == "MAIN")!["lines"]![0]!["label"]!.ToString());
+        // Saved from the portal: its own lines decide - no ON_HAND line, so no On-hand card.
+        Assert.DoesNotContain(count["lines"]!.AsArray(), l => l!["module"]!.ToString() == "ON_HAND");
+        await w.Hub.Stores.Menus.SaveAsync("BSP", "OLD", new HubMenu { MenuId = "OLD", Name = "Old", Lines = [new() { LineNum = 1, Module = "PRICE_CHECK" }] }, default);
+        var old = (await w.Portal_("GET", "admin/menus")).Body!.AsArray().Single(m => m!["menuId"]!.ToString() == "OLD")!;
+        Assert.Equal(["ON_HAND", "PRICE_CHECK"], old["lines"]!.AsArray().Select(l => l!["module"]!.ToString()).ToArray());
+        Assert.Equal(200, (await w.Portal_("POST", "admin/menus", new { menuId = "OLD", name = "Old", lines = new object[] { new { lineNum = 1, kind = "Module", module = "PRICE_CHECK" } } })).Status);
+        Assert.Equal(["PRICE_CHECK"], (await w.Portal_("GET", "admin/menus")).Body!.AsArray().Single(m => m!["menuId"]!.ToString() == "OLD")!["lines"]!.AsArray().Select(l => l!["module"]!.ToString()).ToArray());
+        Assert.Equal(200, (await w.Portal_("POST", "admin/menus/OLD/delete")).Status);
 
         // Delete menu (7 Dec 2026): refused while the default, opened from another menu, or a user's.
         string Code((int Status, JsonNode? Body, PortalAnswer Raw) a) => a.Body?["errorCode"]?.ToString() ?? a.Status.ToString();

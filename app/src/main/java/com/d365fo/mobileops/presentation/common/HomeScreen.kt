@@ -327,6 +327,7 @@ fun HomeScreen(
         onSignOut = onSignOut?.let { { confirmSignOut = true } },
         onChangeWarehouse = onChangeWarehouse,
         onScanOpen = onScanOpen,
+        onHand = onHandShown(handheldMenu, blockedWorkflows),
     )
 }
 

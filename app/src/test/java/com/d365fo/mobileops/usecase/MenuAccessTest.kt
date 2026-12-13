@@ -1,6 +1,13 @@
 package com.d365fo.mobileops.usecase
 
+import com.d365fo.mobileops.domain.model.HandheldMenu
+import com.d365fo.mobileops.domain.model.MenuDefinition
+import com.d365fo.mobileops.domain.model.MenuEntry
 import com.d365fo.mobileops.domain.model.WarehouseWorkflow
+import com.d365fo.mobileops.domain.model.WarehouseWorkflow.ON_HAND
+import com.d365fo.mobileops.domain.model.WarehouseWorkflow.PRICE_CHECK
+import com.d365fo.mobileops.presentation.common.onHandShown
+import com.d365fo.mobileops.presentation.common.visibleModules
 import com.d365fo.mobileops.domain.model.WarehouseWorkflow.PO_CONFIRM
 import com.d365fo.mobileops.domain.model.WarehouseWorkflow.PURCHASE_RETURN
 import com.d365fo.mobileops.domain.model.WarehouseWorkflow.PO_CREATE
@@ -28,15 +35,48 @@ class MenuAccessTest {
 
         val blocked = blockedWorkflows(allowed = allowed, hasRows = true)
 
-        assertThat(blocked).isEqualTo(WarehouseWorkflow.entries.toSet() - allowed)
+        assertThat(blocked).isEqualTo(WarehouseWorkflow.entries.toSet() - allowed - ON_HAND)
         assertThat(blocked).contains(PO_RECEIVING)
     }
 
     @Test
-    fun `rows that are all not-allowed block everything`() {
+    fun `rows that are all not-allowed block everything but On-hand without its own row`() {
         val blocked = blockedWorkflows(allowed = emptySet(), hasRows = true)
 
-        assertThat(blocked).isEqualTo(WarehouseWorkflow.entries.toSet())
+        assertThat(blocked).isEqualTo(WarehouseWorkflow.entries.toSet() - ON_HAND)
+    }
+
+    @Test
+    fun `On-hand is blocked only by a row saying not allowed`() {
+        assertThat(blockedWorkflows(allowed = emptySet(), hasRows = false)).doesNotContain(ON_HAND)
+        assertThat(blockedWorkflows(allowed = setOf(PO_RECEIVING), hasRows = true)).doesNotContain(ON_HAND)
+        assertThat(blockedWorkflows(allowed = setOf(PO_RECEIVING), hasRows = true, denied = setOf(ON_HAND))).contains(ON_HAND)
+    }
+
+    private fun menuOf(vararg home: MenuEntry, sub: List<MenuEntry> = emptyList()) = HandheldMenu(
+        rootId = "HOME",
+        menus = mapOf(
+            "HOME" to MenuDefinition("HOME", "Home", home.toList()),
+            "SUB" to MenuDefinition("SUB", "Sub", sub),
+        ),
+    )
+
+    @Test
+    fun `On-hand shows with no menu, or when the menu has it, and never as a tile`() {
+        val withIt = menuOf(MenuEntry.Module(ON_HAND), MenuEntry.Module(PRICE_CHECK))
+        val inSub = menuOf(MenuEntry.Module(PRICE_CHECK), MenuEntry.SubMenu("SUB"), sub = listOf(MenuEntry.Module(ON_HAND)))
+        val without = menuOf(MenuEntry.Module(PRICE_CHECK))
+
+        assertThat(onHandShown(null, emptySet())).isTrue()
+        assertThat(onHandShown(withIt, emptySet())).isTrue()
+        assertThat(onHandShown(inSub, emptySet())).isTrue()
+        assertThat(onHandShown(without, emptySet())).isFalse()
+        assertThat(onHandShown(withIt, setOf(ON_HAND))).isFalse()
+        assertThat(onHandShown(null, setOf(ON_HAND))).isFalse()
+        // Not a Home row or Enquiry tile, and a sub-menu holding only On-hand is no dead folder.
+        assertThat(visibleModules(withIt, emptySet()).map { it.workflow }).containsExactly(PRICE_CHECK)
+        assertThat(visibleModules(inSub, emptySet()).map { it.workflow }).containsExactly(PRICE_CHECK)
+        assertThat(visibleModules(null, emptySet()).map { it.workflow }).doesNotContain(ON_HAND)
     }
 
     @Test

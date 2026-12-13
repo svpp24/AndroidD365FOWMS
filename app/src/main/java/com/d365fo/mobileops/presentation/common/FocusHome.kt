@@ -87,6 +87,8 @@ internal fun FocusHome(
     onSignOut: (() -> Unit)?,
     onChangeWarehouse: () -> Unit,
     onScanOpen: (HomeScanViewModel.Open) -> Unit,
+    /** Home's On-hand card (13 Dec 2026): off when the worker's menu, rights or a switch leave it out. */
+    onHand: Boolean = true,
     sessionViewModel: WarehouseSwitcherViewModel = hiltViewModel(),
     scanViewModel: HomeScanViewModel = hiltViewModel(),
 ) {
@@ -122,11 +124,17 @@ internal fun FocusHome(
         }
     }
     val latestModules by rememberUpdatedState(modules)
+    val latestOnHand by rememberUpdatedState(onHand)
     val latestScanOpen by rememberUpdatedState(onScanOpen)
     LaunchedEffect(scanViewModel) {
         scanViewModel.open.collect { open ->
             // Modules switched off for this worker stay shut, from a scan too.
-            if (open.workflow != null && latestModules.none { it.workflow == open.workflow }) {
+            val shut = when (open.workflow) {
+                null -> false
+                WarehouseWorkflow.ON_HAND -> !latestOnHand
+                else -> latestModules.none { it.workflow == open.workflow }
+            }
+            if (shut && open.workflow != null) {
                 notAvailable = BandState(BandKind.Bad, "Not available to you", open.workflow.label + " · nothing opened")
                 scanViewModel.notAvailableSound()
                 return@collect
@@ -186,6 +194,7 @@ internal fun FocusHome(
         onSignOut = onSignOut,
         onChangeWarehouse = if (session?.warehouses.orEmpty().size > 1) onChangeWarehouse else null,
         restoreCard = { RestoreWorkCard(modifier = it) },
+        onHand = onHand,
     )
 }
 
@@ -236,6 +245,8 @@ internal fun FocusHomeLayout(
     onPanelSubmit: ((String) -> Unit)? = null,
     onFeedback: (() -> Unit)? = null,
     userLabel: String = initials,
+    /** Draw the On-hand card - false when ON_HAND is off for this worker (13 Dec 2026). */
+    onHand: Boolean = true,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Column(
@@ -324,11 +335,13 @@ internal fun FocusHomeLayout(
 
         val area = LocalHomeArea.current
         if (area != null) {
-            HomeOnHandPanel(
-                icon = Icons.Filled.Inventory2,
-                onSubmit = onPanelSubmit,
-                modifier = Modifier.padding(horizontal = FocusDimens.side).padding(top = 4.dp, bottom = 8.dp).tourTarget("tab_onhand"),
-            )
+            if (onHand) {
+                HomeOnHandPanel(
+                    icon = Icons.Filled.Inventory2,
+                    onSubmit = onPanelSubmit,
+                    modifier = Modifier.padding(horizontal = FocusDimens.side).padding(top = 4.dp, bottom = 8.dp).tourTarget("tab_onhand"),
+                )
+            }
             restoreCard(Modifier.padding(horizontal = FocusDimens.side, vertical = 4.dp))
             val selected = LocalHomeSelected.current
             Row(Modifier.fillMaxWidth().tourTarget("tiles")) {
@@ -358,14 +371,16 @@ internal fun FocusHomeLayout(
         }
 
         // The On-hand card stays put; only what is below it scrolls (user, 16 Nov 2026).
-        HomeOnHandPanel(
-            icon = Icons.Filled.Inventory2,
-            onSubmit = onPanelSubmit,
-            modifier = Modifier
-                .padding(horizontal = FocusDimens.side)
-                .padding(top = 4.dp)
-                .tourTarget("tab_onhand"),
-        )
+        if (onHand) {
+            HomeOnHandPanel(
+                icon = Icons.Filled.Inventory2,
+                onSubmit = onPanelSubmit,
+                modifier = Modifier
+                    .padding(horizontal = FocusDimens.side)
+                    .padding(top = 4.dp)
+                    .tourTarget("tab_onhand"),
+            )
+        }
         Column(
             modifier = Modifier
                 .padding(top = 8.dp)

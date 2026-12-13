@@ -31,6 +31,9 @@ data class HandheldMenu(val rootId: String, val menus: Map<String, MenuDefinitio
         }
     }
 
+    /** Whether [workflow] is on this worker's menu: on Home or in a sub-menu below it. */
+    fun offers(workflow: WarehouseWorkflow): Boolean = hasVisible(rootId, { it == workflow }, emptySet())
+
     private fun hasVisible(menuId: String, isShown: (WarehouseWorkflow) -> Boolean, open: Set<String>): Boolean {
         val key = menuId.uppercase()
         if (key in open) return false

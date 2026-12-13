@@ -60,6 +60,8 @@ internal fun areaOf(workflow: WarehouseWorkflow?): ModuleArea? = when (workflow)
     WarehouseWorkflow.ITEMS_BY_CATEGORY, WarehouseWorkflow.PRICE_CHECK -> ModuleArea.ENQUIRY
     // Taken off the menu (user, 12 Nov); still in D365FO's module list, so a menu line may name them.
     WarehouseWorkflow.PO_LINES, WarehouseWorkflow.TRANSFERS_BY_STORE, WarehouseWorkflow.PICKED_SERIALS -> null
+    // Home's On-hand card, not a row (13 Dec 2026).
+    WarehouseWorkflow.ON_HAND -> null
     null -> null
 }
 
@@ -82,6 +84,14 @@ internal fun visibleModules(menu: HandheldMenu?, blocked: Set<WarehouseWorkflow>
     walk(menu.rootId)
     return out
 }
+
+/**
+ * Home's On-hand card (user, 13 Dec 2026): shown unless ON_HAND is blocked (rights or a switch) or
+ * the worker's menu leaves it out. The middleware puts an ON_HAND line on menus saved before the
+ * module existed, so only a menu saved without it hides the card. No menu: shown.
+ */
+internal fun onHandShown(menu: HandheldMenu?, blocked: Set<WarehouseWorkflow>): Boolean =
+    WarehouseWorkflow.ON_HAND !in blocked && (menu?.offers(WarehouseWorkflow.ON_HAND) ?: true)
 
 /** The modules of one area, for Home's sections and the Enquiry tab. */
 internal fun modulesIn(area: ModuleArea, modules: List<ModuleTile>): List<ModuleTile> =

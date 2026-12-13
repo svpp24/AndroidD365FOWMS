@@ -67,7 +67,7 @@ class HomeScanViewModel @Inject constructor(
     private suspend fun onRoute(route: ScanRoute) {
         val raw = route.identity.raw
         val target: Open? = when (route) {
-            is ScanRoute.OpenOnHand -> Open(Routes.ON_HAND, null, raw)
+            is ScanRoute.OpenOnHand -> Open(Routes.ON_HAND, WarehouseWorkflow.ON_HAND, raw)
             is ScanRoute.OpenPoReceiving -> Open(Routes.RECEIVE_FLOW, WarehouseWorkflow.PO_RECEIVING, raw)
             is ScanRoute.OpenTransfer -> when (route.direction) {
                 TransferDirection.SHIP -> Open(Routes.TRANSFER_SHIP, WarehouseWorkflow.TRANSFER_SHIP, raw)
