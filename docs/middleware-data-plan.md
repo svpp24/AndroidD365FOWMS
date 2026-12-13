@@ -118,8 +118,8 @@ Still passed straight to D365FO by `Gateway.cs`: 11 services, about 50 operation
 | 2 Stock and price live | Built, tests pass; not on dev yet | a63a698 |
 | 3 Open-orders copy | Built, tests pass; not on dev yet | e5a8dd9 |
 | 4 Vendor copies | Already done by SkuLookups; priceLines stays live | 55b7c72 |
-| 5-6 Outbox, every posting through it | Middleware built, tests pass (Postings/Outbox.cs). D365FO part written, not deployed: HSMobileOpsPostingReport, HSMobileOpsPostingCallback, setPostingCallback, start-now task | a950fa3, ee5f11b |
-| 7 Forwarding off | Every reachable D365FO operation is named (Gateway.ForwardOperations); OData GET only. No app version since 30 Nov calls a refused one | this commit |
+| 5-6 Outbox, every posting through it | On dev, PO create + receipt tested on the emulator (below). HSMobileOpsPostingReport, HSMobileOpsPostingCallback, setPostingCallback, start-now task | a950fa3, ee5f11b |
+| 7 Forwarding off | On dev. Every reachable D365FO operation is named (Gateway.ForwardOperations); OData GET only. No app version since 30 Nov calls a refused one | 0a14562 |
 
 How a posting runs now: the app's call is saved in table HsmoPostings and answered at once
 (QueueStatus Pending). The middleware hands it to D365FO with ProcessNow=false, so D365FO only
@@ -130,8 +130,14 @@ D365FO can't be reached the posting waits in the middleware, tried again after 1
 minutes, then hourly. Order creations answer RETRY ("Saved - being created") until D365FO has
 answered; the app already resends on RETRY and then gets the PO/TO number.
 
-Still to do: deploy the AOS part and the middleware to dev once the VM is up, then test a receipt,
-a transfer ship/receive and a PO create on the emulator.
+On dev since 13 Dec (AOS deployed + db sync, middleware deployed). Emulator test, T01 at CHFT:
+- PO create through the outbox: BSP-PO-000161771 created and confirmed by D365FO about a minute
+  after saving; the app showed it on its next resend (its retry timer, about 6 minutes in all).
+- Receipt of it (2 x CHP-1001 into STOCK): answered at once, staged by D365FO 16:57:12, claimed by
+  the warehouse task 7 s later, Registered with GRN BSP-000000061 at 16:59:12; the app's Activity
+  showed Registered with the GRN, answered from the outbox.
+Still to test: a transfer ship/receive. Dev has no App Insights connection, so the middleware's
+own log lines can't be read there.
 
 ## Measured before each step
 - the D365FO query time and reads for each new feed (dev VM, sys.dm_exec_query_stats);
