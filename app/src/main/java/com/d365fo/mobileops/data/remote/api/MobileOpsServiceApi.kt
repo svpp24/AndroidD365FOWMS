@@ -351,6 +351,25 @@ interface MobileOpsServiceApi {
         @Body body: com.d365fo.mobileops.data.remote.dto.OrderServiceRequest,
     ): Response<com.d365fo.mobileops.data.remote.dto.OrderServiceResponse>
 
+    /** Creates an inventory adjustment journal (idempotent on the key); not posted. */
+    @POST("HSMobileOpsServiceGroup/HSMobileOpsInventJournalSvc/createAdjustment")
+    suspend fun createAdjustment(
+        @Body body: com.d365fo.mobileops.data.remote.dto.OrderServiceRequest,
+    ): Response<com.d365fo.mobileops.data.remote.dto.OrderServiceResponse>
+
+    /** Creates a BOM journal assembling kits (idempotent on the key); not posted. */
+    @POST("HSMobileOpsServiceGroup/HSMobileOpsInventJournalSvc/createBomJournal")
+    suspend fun createBomJournal(
+        @Body body: com.d365fo.mobileops.data.remote.dto.OrderServiceRequest,
+    ): Response<com.d365fo.mobileops.data.remote.dto.OrderServiceResponse>
+
+    /** Kits with an active approved BOM, with their components. */
+    @POST("HSMobileOpsServiceGroup/HSMobileOpsInventJournalSvc/listBoms")
+    suspend fun listBoms(
+        @Body body: com.d365fo.mobileops.data.remote.dto.InventJournalRequest,
+        @Tag tag: IdempotentRead = IdempotentRead,
+    ): Response<com.d365fo.mobileops.data.remote.dto.InventJournalResponse>
+
     /** Approved, unconfirmed purchase orders of a warehouse - PO confirmation's list. */
     @POST("HSMobileOpsServiceGroup/HSMobileOpsOrderCreateSvc/listPurchaseOrdersToConfirm")
     suspend fun listPurchaseOrdersToConfirm(

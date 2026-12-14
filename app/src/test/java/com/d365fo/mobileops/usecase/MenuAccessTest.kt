@@ -10,6 +10,8 @@ import com.d365fo.mobileops.presentation.common.onHandShown
 import com.d365fo.mobileops.presentation.common.visibleModules
 import com.d365fo.mobileops.domain.model.WarehouseWorkflow.PO_CONFIRM
 import com.d365fo.mobileops.domain.model.WarehouseWorkflow.PURCHASE_RETURN
+import com.d365fo.mobileops.domain.model.WarehouseWorkflow.INVENTORY_ADJUSTMENT
+import com.d365fo.mobileops.domain.model.WarehouseWorkflow.BOM_JOURNAL
 import com.d365fo.mobileops.domain.model.WarehouseWorkflow.PO_CREATE
 import com.d365fo.mobileops.domain.model.WarehouseWorkflow.PO_RECEIVING
 import com.d365fo.mobileops.domain.model.WarehouseWorkflow.TO_CREATE
@@ -25,7 +27,16 @@ class MenuAccessTest {
     fun `a worker with no rows keeps every normal module, but not the order modules`() {
         val blocked = blockedWorkflows(allowed = emptySet(), hasRows = false)
 
-        assertThat(blocked).containsExactly(PO_CREATE, TO_CREATE, PO_CONFIRM, PURCHASE_RETURN)
+        assertThat(blocked).containsExactly(PO_CREATE, TO_CREATE, PO_CONFIRM, PURCHASE_RETURN, INVENTORY_ADJUSTMENT, BOM_JOURNAL)
+    }
+
+    @Test
+    fun `the journal modules open only with an Allowed row`() {
+        assertThat(blockedWorkflows(allowed = setOf(PO_RECEIVING), hasRows = true)).containsAtLeast(INVENTORY_ADJUSTMENT, BOM_JOURNAL)
+
+        val blocked = blockedWorkflows(allowed = setOf(INVENTORY_ADJUSTMENT, BOM_JOURNAL), hasRows = true)
+
+        assertThat(blocked).containsNoneOf(INVENTORY_ADJUSTMENT, BOM_JOURNAL)
     }
 
     @Test

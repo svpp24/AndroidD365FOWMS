@@ -36,6 +36,8 @@ data class OrderRequestBody(
     @SerialName("GroupByLocation") val groupByLocation: Boolean = false,
     @SerialName("Skip") val skip: Int = 0,
     @SerialName("Take") val take: Int = 0,
+    /** Inventory adjustment / BOM journal: shown on the journal (60 characters). */
+    @SerialName("Note") val note: String = "",
     /**
      * The lines as a JSON array string - AOS's JSON binding can't read a list of a custom class
      * on the way in (see HSMobileOpsOrderRequest.parmLines). Build it with [linesJson].
@@ -158,4 +160,36 @@ data class OrderSummaryDto(
     @SerialName("CreatedBy") val createdBy: String = "",
     @SerialName("CreatedDate") val createdDate: String = "",
     @SerialName("ConfirmationNumber") val confirmationNumber: String = "",
+)
+
+/** HSMobileOpsInventJournalSvc/listBoms: the request - the company only; kits are company-wide. */
+@Serializable
+data class InventJournalRequest(@SerialName("_request") val request: InventJournalRequestBody)
+
+@Serializable
+data class InventJournalRequestBody(@SerialName("DataAreaId") val dataAreaId: String)
+
+/** listBoms' answer: RowsJson is a JSON array of [BomKitDto]. */
+@Serializable
+data class InventJournalResponse(
+    @SerialName("Success") val success: Boolean = false,
+    @SerialName("ErrorCode") val errorCode: String = "",
+    @SerialName("Message") val message: String = "",
+    @SerialName("RowsJson") val rowsJson: String = "[]",
+)
+
+/** A kit with an active approved BOM, and what one of it uses. */
+@Serializable
+data class BomKitDto(
+    @SerialName("ItemId") val itemId: String = "",
+    @SerialName("ItemName") val itemName: String = "",
+    @SerialName("BOMId") val bomId: String = "",
+    @SerialName("Components") val components: List<BomPartDto> = emptyList(),
+)
+
+@Serializable
+data class BomPartDto(
+    @SerialName("ItemId") val itemId: String = "",
+    @SerialName("ItemName") val itemName: String = "",
+    @SerialName("Qty") val qty: Double = 0.0,
 )

@@ -180,6 +180,24 @@ data class CreatePurchaseReturnPayload(
     val lines: List<OrderLinePayload>,
 ) : SyncPayload
 
+/**
+ * An inventory adjustment (lines + found / - lost) or a BOM journal (lines = kits made) built on
+ * the handheld. D365FO creates the journal; a supervisor posts it from the portal.
+ */
+@Serializable
+@SerialName("create_invent_journal")
+data class CreateInventJournalPayload(
+    override val idempotencyKey: String,
+    override val dataAreaId: String,
+    val userName: String,
+    val deviceId: String,
+    /** True for a BOM journal, false for an adjustment. */
+    val bom: Boolean,
+    val warehouseId: String,
+    val note: String = "",
+    val lines: List<OrderLinePayload>,
+) : SyncPayload
+
 /** A transfer order built on the handheld, between two of the worker's warehouses. */
 @Serializable
 @SerialName("create_transfer_order")

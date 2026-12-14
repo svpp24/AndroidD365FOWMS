@@ -591,6 +591,8 @@ class WorkBackup @Inject constructor(
         SyncOperation.CREATE_TRANSFER_ORDER -> "New transfer"
         SyncOperation.CONFIRM_PURCHASE_ORDER -> "PO confirmation"
         SyncOperation.CREATE_PURCHASE_RETURN -> "Return"
+        SyncOperation.CREATE_ADJUSTMENT -> "Adjustment"
+        SyncOperation.CREATE_BOM_JOURNAL -> "Kit assembly"
         SyncOperation.SEND_FEEDBACK -> "Feedback"
         else -> op.name.lowercase().replace('_', ' ')
     }

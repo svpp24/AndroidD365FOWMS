@@ -1,0 +1,206 @@
+package com.d365fo.mobileops.presentation.modules.invjournal
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Warehouse
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.d365fo.mobileops.data.repository.BomKit
+import com.d365fo.mobileops.data.repository.DraftLine
+import com.d365fo.mobileops.domain.order.qtyText
+import com.d365fo.mobileops.presentation.common.components.DropdownField
+import com.d365fo.mobileops.presentation.common.components.DropdownOption
+import com.d365fo.mobileops.presentation.common.components.OutlinedTextField
+import com.d365fo.mobileops.presentation.common.focus.BandKind
+import com.d365fo.mobileops.presentation.common.focus.FocusButton
+import com.d365fo.mobileops.presentation.common.focus.FocusListRow
+import com.d365fo.mobileops.presentation.common.focus.FocusScreen
+import com.d365fo.mobileops.presentation.common.focus.FocusSearchField
+import com.d365fo.mobileops.presentation.common.focus.FocusTaskBox
+import com.d365fo.mobileops.presentation.common.focus.HoldToConfirmButton
+import com.d365fo.mobileops.presentation.common.focus.ListTaskBox
+import com.d365fo.mobileops.presentation.common.focus.TaskIcons
+import com.d365fo.mobileops.presentation.common.theme.FocusColors
+import com.d365fo.mobileops.presentation.common.theme.FocusType
+import com.d365fo.mobileops.presentation.modules.ordercreate.BusyLine
+import com.d365fo.mobileops.presentation.modules.ordercreate.CreatedOrderCard
+import com.d365fo.mobileops.presentation.modules.ordercreate.DiscardDialog
+import com.d365fo.mobileops.presentation.modules.ordercreate.ListCaption
+import com.d365fo.mobileops.presentation.modules.ordercreate.NumberDialog
+import com.d365fo.mobileops.presentation.modules.ordercreate.OrderLineCard
+import com.d365fo.mobileops.presentation.modules.ordercreate.OrderMenuItem
+import com.d365fo.mobileops.presentation.modules.ordercreate.OrderToolsMenu
+import com.d365fo.mobileops.presentation.modules.ordercreate.RemoveLineDialog
+import com.d365fo.mobileops.presentation.modules.ordercreate.savedTask
+import com.d365fo.mobileops.presentation.modules.stepflow.bandOf
+
+/**
+ * Assemble kit - see [BomCreateViewModel]: the warehouse and a note, then the kits made (tap one
+ * in the list or scan it) and how many. Hold to create; a supervisor posts the BOM journal.
+ */
+@Composable
+fun BomCreateScreen(onBack: () -> Unit, viewModel: BomCreateViewModel = hiltViewModel()) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val journals by viewModel.journals.collectAsStateWithLifecycle()
+    var confirmDiscard by remember { mutableStateOf(false) }
+    var filter by rememberSaveable { mutableStateOf("") }
+    val draft = state.draft
+    val title = "Assemble kit"
+
+    BomDialogs(state, viewModel)
+    if (confirmDiscard) {
+        DiscardDialog(what = "kit assembly", lines = draft.lines.size, onKeep = { confirmDiscard = false }, onDiscard = { confirmDiscard = false; viewModel.discard() })
+    }
+
+    if (!state.started) {
+        val submitted = state.submittedId?.let { id -> journals.firstOrNull { it.id == id } }
+        FocusScreen(
+            title = title,
+            onBack = onBack,
+            band = state.error?.let { bandOf(BandKind.Bad, it) },
+            actions = if (submitted != null) { {
+                FocusButton("Start another", onClick = viewModel::dismissResult, primary = true, modifier = Modifier.weight(1f))
+            } } else { {
+                FocusButton("Start", onClick = viewModel::start, primary = true, enabled = draft.warehouseId.isNotBlank(), modifier = Modifier.weight(1f))
+            } },
+        ) {
+            LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                if (submitted == null) {
+                    item(key = "task") { ListTaskBox("Choose the warehouse", TaskIcons.Place, step = true) }
+                    item(key = "setup") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                            Text("WAREHOUSE", style = FocusType.caption, color = FocusColors.caption)
+                            DropdownField(
+                                options = state.warehouses.map { DropdownOption(it.warehouseId, it.label) },
+                                selectedId = draft.warehouseId,
+                                placeholder = "Warehouse the kits are made in",
+                                onPick = viewModel::pickWarehouse,
+                            )
+                            Text("NOTE", style = FocusType.caption, color = FocusColors.caption)
+                            OutlinedTextField(
+                                value = draft.note,
+                                onValueChange = viewModel::setNote,
+                                singleLine = true,
+                                label = { Text("Shown on the journal (optional)") },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                } else {
+                    item(key = "saved") { FocusTaskBox(savedTask(submitted, "Kit assembly"), Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
+                }
+                val shown = if (submitted != null) listOf(submitted) else journals.take(3)
+                if (shown.isNotEmpty()) {
+                    item(key = "caption") { ListCaption("Your kit assemblies", "Newest") }
+                    items(shown, key = { it.id }) { CreatedOrderCard(it) }
+                }
+            }
+        }
+        return
+    }
+
+    // -- Step 2: the kits made, then the kits to choose from -------------------------------------
+    val kits = state.kits.orEmpty().filter { k ->
+        filter.isBlank() || k.itemId.contains(filter.trim(), ignoreCase = true) || k.itemName.contains(filter.trim(), ignoreCase = true)
+    }
+    var confirming by remember { mutableStateOf<DraftLine?>(null) }
+    confirming?.let { line -> RemoveLineDialog(line, onRemove = { confirming = null; viewModel.removeLine(line) }, onKeep = { confirming = null }) }
+    FocusScreen(
+        title = title,
+        onBack = onBack,
+        band = state.error?.takeIf { state.choosing == null }?.let { bandOf(BandKind.Bad, it) },
+        topBarTrailing = {
+            OrderToolsMenu(
+                listOfNotNull(
+                    OrderMenuItem("Reload kits", Icons.Default.Refresh, viewModel::loadKits),
+                    OrderMenuItem("Change warehouse", Icons.Default.Warehouse, viewModel::changeWarehouse).takeIf { draft.lines.isEmpty() },
+                    OrderMenuItem("Discard kit assembly", Icons.Default.Delete, { confirmDiscard = true }).takeIf { draft.lines.isNotEmpty() },
+                ),
+            )
+        },
+        actions = if (draft.lines.isEmpty()) null else { {
+            HoldToConfirmButton("Create", onConfirm = viewModel::create, enabled = !state.busy, modifier = Modifier.weight(1f))
+        } },
+    ) {
+        BusyLine(state.busy || state.loadingKits)
+        LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            if (draft.lines.isNotEmpty()) {
+                item(key = "made-caption") { ListCaption("Kits to make · ${draft.warehouseId}", draft.note.ifBlank { null }) }
+                items(draft.lines, key = { "l-" + it.id }) { line ->
+                    OrderLineCard(line, showPrice = false, currency = "", onRemove = { confirming = line }) { viewModel.editLine(line) }
+                }
+            } else {
+                item(key = "task") { ListTaskBox("Choose a kit or scan it", TaskIcons.Pick, step = true) }
+            }
+            item(key = "kits-caption") { ListCaption("Kits with a bill of materials", state.kits?.size?.toString()) }
+            item(key = "filter") {
+                FocusSearchField(value = filter, onValueChange = { filter = it }, placeholder = "Kit number or name", modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            }
+            when {
+                state.kits == null && state.loadingKits -> item(key = "loading") { Note("Loading the kits…") }
+                state.kits == null -> item(key = "none") { Note("The kits are not loaded. Reload them from the menu when online.") }
+                kits.isEmpty() -> item(key = "empty") { Note(if (filter.isBlank()) "No item has an active approved bill of materials." else "No kit matches \"$filter\".") }
+                else -> items(kits, key = { "k-" + it.itemId }) { kit ->
+                    FocusListRow(
+                        title = kit.itemId,
+                        titleIsCode = true,
+                        subtitle = listOf(kit.itemName, componentsText(kit)).filter { it.isNotBlank() }.joinToString("\n"),
+                        chevron = true,
+                        onClick = { viewModel.choose(kit) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Note(text: String) =
+    Text(text, style = FocusType.rowDetail, color = FocusColors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+
+/** "Uses 2 × CHP-1001, 1 × CHP-1002" - what one kit takes. */
+private fun componentsText(kit: BomKit): String =
+    if (kit.components.isEmpty()) "" else "Uses " + kit.components.joinToString(", ") { "${qtyText(it.qty)} × ${it.itemId}" }
+
+@Composable
+private fun BomDialogs(state: BomState, viewModel: BomCreateViewModel) {
+    state.choosing?.let { kit ->
+        NumberDialog(
+            title = "Kits to make",
+            subtitle = listOf(kit.itemId, kit.itemName, componentsText(kit)).filter { it.isNotBlank() }.joinToString(" · "),
+            initial = null,
+            rules = null,
+            confirmLabel = "Add line",
+            onConfirm = viewModel::addLine,
+            onDismiss = { viewModel.choose(null) },
+        )
+    }
+    state.editing?.let { line ->
+        NumberDialog(
+            title = "Kits to make",
+            subtitle = listOf(line.itemId, line.itemName).filter { it.isNotBlank() }.joinToString(" · "),
+            initial = line.qty,
+            rules = null,
+            confirmLabel = "Save",
+            onConfirm = { viewModel.changeQuantity(line, it) },
+            onDismiss = { viewModel.editLine(null) },
+            onRemove = { viewModel.removeLine(line) },
+        )
+    }
+}

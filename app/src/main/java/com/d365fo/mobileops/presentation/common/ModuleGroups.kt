@@ -36,6 +36,8 @@ internal enum class ModuleGroup(
             WarehouseWorkflow.PO_CREATE to "Purchase order",
             WarehouseWorkflow.TO_CREATE to "Transfer order",
             WarehouseWorkflow.PURCHASE_RETURN to "Return to vendor",
+            WarehouseWorkflow.INVENTORY_ADJUSTMENT to "Inventory adjustment",
+            WarehouseWorkflow.BOM_JOURNAL to "Assemble kit",
         ),
     ),
     ;

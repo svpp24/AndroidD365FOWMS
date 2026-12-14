@@ -36,6 +36,12 @@ enum class OrderKind {
 
     /** A return to a vendor; documentNumber is the return order, message names its packing slip. */
     RETURN,
+
+    /** An inventory adjustment journal; documentNumber is the journal. A supervisor posts it. */
+    ADJUSTMENT,
+
+    /** A BOM journal assembling kits; documentNumber is the journal. A supervisor posts it. */
+    BOM_JOURNAL,
 }
 
 /**

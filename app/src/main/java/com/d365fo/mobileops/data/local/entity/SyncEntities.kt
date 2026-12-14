@@ -30,6 +30,10 @@ enum class SyncOperation {
     SEND_FEEDBACK,
     /** Stock returned to a vendor - D365FO creates the return order and posts its packing slip. */
     CREATE_PURCHASE_RETURN,
+    /** An inventory adjustment journal - created (not posted) by D365FO when it syncs. */
+    CREATE_ADJUSTMENT,
+    /** A BOM journal assembling kits - created (not posted) by D365FO when it syncs. */
+    CREATE_BOM_JOURNAL,
 }
 
 /**

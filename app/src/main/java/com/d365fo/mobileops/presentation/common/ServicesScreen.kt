@@ -55,7 +55,7 @@ internal fun areaOf(workflow: WarehouseWorkflow?): ModuleArea? = when (workflow)
     WarehouseWorkflow.PO_RECEIVING, WarehouseWorkflow.TRANSFER_RECEIVE,
     WarehouseWorkflow.PO_CREATE, WarehouseWorkflow.PO_CONFIRM -> ModuleArea.INBOUND
     WarehouseWorkflow.TRANSFER_SHIP, WarehouseWorkflow.TO_CREATE, WarehouseWorkflow.PURCHASE_RETURN -> ModuleArea.OUTBOUND
-    WarehouseWorkflow.INVENTORY_COUNT -> ModuleArea.INVENTORY
+    WarehouseWorkflow.INVENTORY_COUNT, WarehouseWorkflow.INVENTORY_ADJUSTMENT, WarehouseWorkflow.BOM_JOURNAL -> ModuleArea.INVENTORY
     WarehouseWorkflow.LOCATION_INQUIRY, WarehouseWorkflow.PO_OF_TODAY, WarehouseWorkflow.TRANSFER_ORDERS,
     WarehouseWorkflow.ITEMS_BY_CATEGORY, WarehouseWorkflow.PRICE_CHECK -> ModuleArea.ENQUIRY
     // Taken off the menu (user, 12 Nov); still in D365FO's module list, so a menu line may name them.
@@ -172,7 +172,7 @@ internal fun harbourColor(module: ModuleTile): com.d365fo.mobileops.presentation
         WarehouseWorkflow.PO_RECEIVING, WarehouseWorkflow.PO_CREATE, WarehouseWorkflow.PO_CONFIRM -> c.Purple
         WarehouseWorkflow.TRANSFER_SHIP, WarehouseWorkflow.TRANSFER_RECEIVE, WarehouseWorkflow.TO_CREATE,
         WarehouseWorkflow.PURCHASE_RETURN -> c.Sienna
-        WarehouseWorkflow.INVENTORY_COUNT -> c.Green
+        WarehouseWorkflow.INVENTORY_COUNT, WarehouseWorkflow.INVENTORY_ADJUSTMENT, WarehouseWorkflow.BOM_JOURNAL -> c.Green
         null -> c.Petrol
         else -> if (areaOf(module.workflow) == ModuleArea.ENQUIRY) c.Blue else c.Petrol
     }

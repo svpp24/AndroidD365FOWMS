@@ -30,6 +30,10 @@ enum class WarehouseWorkflow(val label: String) {
     PURCHASE_RETURN("Purchase return"),
     ITEMS_BY_CATEGORY("Items by category"),
     PRICE_CHECK("Price check"),
+    /** An inventory adjustment (profit/loss) journal made on the handheld; a supervisor posts it (14 Dec 2026). */
+    INVENTORY_ADJUSTMENT("Inventory adjustment"),
+    /** A BOM journal that assembles kits; a supervisor posts it (14 Dec 2026). */
+    BOM_JOURNAL("Assemble kit"),
     ;
 
     /**
@@ -37,7 +41,8 @@ enum class WarehouseWorkflow(val label: String) {
      * every other module (absence-means-allowed). D365FO enforces the same - see
      * HSMobileOpsOrderCreateService::mayCreate.
      */
-    val requiresExplicitAllow: Boolean get() = this == PO_CREATE || this == TO_CREATE || this == PO_CONFIRM || this == PURCHASE_RETURN
+    val requiresExplicitAllow: Boolean get() = this == PO_CREATE || this == TO_CREATE || this == PO_CONFIRM || this == PURCHASE_RETURN ||
+        this == INVENTORY_ADJUSTMENT || this == BOM_JOURNAL
 
     /**
      * On-hand is the other way round (13 Dec 2026): only a row saying not allowed blocks it, so a

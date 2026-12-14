@@ -521,6 +521,8 @@ private fun operationLabel(operation: com.d365fo.mobileops.data.local.entity.Syn
     com.d365fo.mobileops.data.local.entity.SyncOperation.CONFIRM_PURCHASE_ORDER -> "PO confirmation"
     com.d365fo.mobileops.data.local.entity.SyncOperation.SEND_FEEDBACK -> "Feedback"
     com.d365fo.mobileops.data.local.entity.SyncOperation.CREATE_PURCHASE_RETURN -> "Return to vendor"
+    com.d365fo.mobileops.data.local.entity.SyncOperation.CREATE_ADJUSTMENT -> "Inventory adjustment"
+    com.d365fo.mobileops.data.local.entity.SyncOperation.CREATE_BOM_JOURNAL -> "Assemble kit"
 }
 
 @Composable

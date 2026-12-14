@@ -130,6 +130,10 @@ object Routes {
     const val PO_CREATE = "orders/po/create"
     const val TO_CREATE = "orders/to/create"
 
+    /** Inventory adjustment and Assemble kit journals - see presentation/modules/invjournal. */
+    const val ADJUSTMENT_CREATE = "journals/adjustment"
+    const val BOM_CREATE = "journals/bom"
+
     /** Return stock to a vendor - see ReturnCreateScreen. */
     const val PURCHASE_RETURN = "orders/return"
 
@@ -585,6 +589,14 @@ fun AppNavGraph(
                     com.d365fo.mobileops.presentation.modules.ordercreate.ReturnCreateScreen(onBack = { navController.popBackStackSafely() })
                 }
 
+                composable(Routes.ADJUSTMENT_CREATE) {
+                    com.d365fo.mobileops.presentation.modules.invjournal.AdjustmentCreateScreen(onBack = { navController.popBackStackSafely() })
+                }
+
+                composable(Routes.BOM_CREATE) {
+                    com.d365fo.mobileops.presentation.modules.invjournal.BomCreateScreen(onBack = { navController.popBackStackSafely() })
+                }
+
                 composable(Routes.TO_CREATE) {
                     ToCreateScreen(
                         onBack = { navController.popBackStackSafely() },
@@ -668,6 +680,8 @@ internal fun screenLabel(route: String?): String = when {
     route == Routes.PO_CREATE -> "PO creation"
     route == Routes.TO_CREATE -> "TO creation"
     route == Routes.PURCHASE_RETURN -> "Purchase return"
+    route == Routes.ADJUSTMENT_CREATE -> "Inventory adjustment"
+    route == Routes.BOM_CREATE -> "Assemble kit"
     route.startsWith("orders/po/confirm") -> "PO confirmation"
     route.startsWith("counting/") -> "Inventory count"
     route.startsWith(Routes.INQUIRY_LOCATION) -> "Location enquiry"

@@ -168,6 +168,21 @@ data class TransferDraft(
     val lines: List<DraftLine> = emptyList(),
 )
 
+/**
+ * An inventory adjustment or a BOM journal being built (14 Dec 2026). Adjustment lines carry the
+ * sign: + stock found, - stock lost. BOM lines are kits made, always above 0.
+ */
+@Serializable
+data class JournalDraft(
+    val warehouseId: String = "",
+    val note: String = "",
+    val lines: List<DraftLine> = emptyList(),
+)
+
+/** A kit with an active approved BOM in D365FO, and what one of it uses. */
+data class BomKit(val itemId: String, val itemName: String, val bomId: String, val components: List<BomPart>)
+data class BomPart(val itemId: String, val itemName: String, val qty: Double)
+
 /** A purchase order as PO confirmation shows it. */
 data class PurchaseOrderSummary(
     val purchId: String,
@@ -633,6 +648,12 @@ class OrderCreationRepository @Inject constructor(
     suspend fun saveReturnDraft(userName: String, draft: ReturnDraft) =
         dao.saveDraft(OrderDraftEntity(OrderKind.RETURN, userName, json.encodeToString(ReturnDraft.serializer(), draft), System.currentTimeMillis()))
 
+    suspend fun loadJournalDraft(kind: OrderKind, userName: String): JournalDraft? =
+        dao.draft(kind, userName)?.let { runCatching { json.decodeFromString(JournalDraft.serializer(), it.json) }.getOrNull() }
+
+    suspend fun saveJournalDraft(kind: OrderKind, userName: String, draft: JournalDraft) =
+        dao.saveDraft(OrderDraftEntity(kind, userName, json.encodeToString(JournalDraft.serializer(), draft), System.currentTimeMillis()))
+
     suspend fun discardDraft(kind: OrderKind, userName: String) = dao.deleteDraft(kind, userName)
 
     // -- Orders ------------------------------------------------------------------------------
@@ -698,6 +719,63 @@ class OrderCreationRepository @Inject constructor(
         queueAndSend(order, SyncOperation.CREATE_TRANSFER_ORDER, "${draft.fromWarehouseId}-${draft.toWarehouseId}", payload, userName, OrderKind.TRANSFER)
         return id
     }
+
+    // -- Inventory adjustment and BOM journal ------------------------------------------------
+
+    /**
+     * Saves and queues an inventory adjustment ([kind] ADJUSTMENT) or a BOM journal (BOM_JOURNAL)
+     * - sent at once when D365FO answers, else by the sync queue. D365FO creates the journal,
+     * unposted; a supervisor posts it from the portal. Returns its id (the idempotency key).
+     */
+    suspend fun submitJournal(kind: OrderKind, userName: String, draft: JournalDraft): String {
+        require(kind == OrderKind.ADJUSTMENT || kind == OrderKind.BOM_JOURNAL)
+        val bom = kind == OrderKind.BOM_JOURNAL
+        val id = UUID.randomUUID().toString()
+        val payload = com.d365fo.mobileops.data.sync.payload.CreateInventJournalPayload(
+            idempotencyKey = id,
+            dataAreaId = company(),
+            userName = userName,
+            deviceId = secureStore.deviceId(),
+            bom = bom,
+            warehouseId = draft.warehouseId,
+            note = draft.note.trim().take(60),
+            lines = draft.lines.map { it.toPayload() },
+        )
+        val order = CreatedOrderEntity(
+            id = id,
+            kind = kind,
+            status = CreatedOrderStatus.WAITING,
+            title = listOf(draft.warehouseId, draft.note.trim()).filter { it.isNotBlank() }.joinToString(" · "),
+            lineCount = draft.lines.size,
+            userName = userName,
+            createdAt = System.currentTimeMillis(),
+            updatedAt = System.currentTimeMillis(),
+        )
+        val operation = if (bom) SyncOperation.CREATE_BOM_JOURNAL else SyncOperation.CREATE_ADJUSTMENT
+        queueAndSend(order, operation, draft.warehouseId, payload, userName, kind)
+        return id
+    }
+
+    /** Kits with an active approved BOM - asked through the middleware, kept 5 minutes. */
+    suspend fun bomKits(): NetworkResult<List<BomKit>> =
+        listCache.get("boms:${company().lowercase()}", ttlMs = 300_000L) {
+            val request = com.d365fo.mobileops.data.remote.dto.InventJournalRequest(
+                com.d365fo.mobileops.data.remote.dto.InventJournalRequestBody(dataAreaId = company()),
+            )
+            when (val result = errorMapper.safeCall { api.listBoms(request) }) {
+                is NetworkResult.Success ->
+                    if (result.data.success) {
+                        val rows = runCatching {
+                            json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(com.d365fo.mobileops.data.remote.dto.BomKitDto.serializer()), result.data.rowsJson)
+                        }.getOrDefault(emptyList())
+                        NetworkResult.Success(rows.map { k -> BomKit(k.itemId, k.itemName, k.bomId, k.components.map { BomPart(it.itemId, it.itemName, it.qty) }) })
+                    } else {
+                        NetworkResult.Error(AppFailure.BusinessRule(result.data.message.ifBlank { "Could not list the kits (${result.data.errorCode})" }, d365ErrorCode = result.data.errorCode))
+                    }
+                is NetworkResult.Error -> result
+                NetworkResult.Loading -> NetworkResult.Error(AppFailure.Fatal("unexpected Loading"))
+            }
+        }
 
     // -- Purchase return -----------------------------------------------------------------------
 

@@ -50,6 +50,10 @@ object LineIcons {
     private const val BOX = "M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"
     private const val CART = "M3 4h2l2.4 11h10.8L20 8H6.2M9 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM17 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z"
     private const val MOVE = "M2 13l3.5-3 3.5 3v7H2zM15 13l3.5-3 3.5 3v7h-7zM8 6h8M13.5 3.5L16 6l-2.5 2.5"
+    /** Plus, minus and a slash - stock added or taken off (inventory adjustment). */
+    private const val ADJUST = "M5 7h6M8 4v6M13 17h6M5 20L19 4"
+    /** Stacked layers - parts made into a kit (assemble kit). */
+    private const val LAYERS = "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"
     private const val TAG = "M3 12V4h8l10 10-8 8zM7.5 7.5h.01"
     private const val SYNC = "M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"
     private const val USER = "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20a8 8 0 0 1 16 0"
@@ -93,6 +97,8 @@ object LineIcons {
     val Cart = line("Cart", CART, BADGE)
     val Move = line("Move", MOVE, BADGE)
     val Tag = line("Tag", TAG, BADGE)
+    val Adjust = line("Adjust", ADJUST, BADGE)
+    val Layers = line("Layers", LAYERS, BADGE)
 
     // Thin weight - bottom bar, settings rows, search field.
     val Home = line("Home", HOME, THIN)

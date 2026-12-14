@@ -71,6 +71,26 @@ class OrderSender @Inject constructor(
     }
 
     /**
+     * Sends a queued inventory adjustment or BOM journal. D365FO creates the journal, unposted:
+     * a supervisor posts it from the portal.
+     */
+    suspend fun sendJournal(p: com.d365fo.mobileops.data.sync.payload.CreateInventJournalPayload): NetworkResult<Unit> =
+        send(p.idempotencyKey, message = { "A supervisor posts it" }) {
+            val body = OrderServiceRequest(
+                OrderRequestBody(
+                    dataAreaId = p.dataAreaId,
+                    userName = p.userName,
+                    deviceId = p.deviceId,
+                    idempotencyKey = p.idempotencyKey,
+                    warehouseId = p.warehouseId,
+                    note = p.note,
+                    linesJson = linesJson(p.lines.map { it.toDto() }),
+                ),
+            )
+            if (p.bom) api.createBomJournal(body) else api.createAdjustment(body)
+        }
+
+    /**
      * Sends a queued return to a vendor. D365FO creates the return order, confirms it and posts
      * the packing slip; when the order was made but a later step failed, it is still CREATED here
      * and the message says what is left - a resend of the same key finishes it.

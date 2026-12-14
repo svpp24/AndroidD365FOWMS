@@ -112,6 +112,9 @@ class PostingDispatcher @Inject constructor(
             SyncOperation.CREATE_PURCHASE_RETURN ->
                 orderSender.sendReturn(payload as com.d365fo.mobileops.data.sync.payload.CreatePurchaseReturnPayload)
 
+            SyncOperation.CREATE_ADJUSTMENT, SyncOperation.CREATE_BOM_JOURNAL ->
+                orderSender.sendJournal(payload as com.d365fo.mobileops.data.sync.payload.CreateInventJournalPayload)
+
             SyncOperation.SEND_FEEDBACK ->
                 orderSender.sendFeedback(payload as com.d365fo.mobileops.data.sync.payload.SendFeedbackPayload)
 
