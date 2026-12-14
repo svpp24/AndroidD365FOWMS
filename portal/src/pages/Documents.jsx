@@ -132,7 +132,7 @@ function ItemSearch({ company, store, onPick }) {
   const [text, setText] = useState('')
   const q = useLoad(() => (text.trim().length >= 2 && store ? api.searchItems(company, store, text.trim()) : Promise.resolve([])), [company, store, text])
   return (
-    <div className="field grow">
+    <div className="field full">
       <span className="flabel">Add an item</span>
       <input value={text} placeholder={store ? 'Item number or name' : 'Choose the warehouse first'} disabled={!store} onChange={(e) => setText(e.target.value)} />
       {text.trim().length >= 2 && (
@@ -164,6 +164,7 @@ function CreateDialog({ company, kind, store, onClose }) {
   const [result, setResult] = useState(null)
   const locs = useLoad(() => (k.journal && warehouse ? api.locations(company, warehouse).catch(() => []) : Promise.resolve([])), [company, warehouse, k.journal])
   const boms = useLoad(() => (kind === 'bom' && warehouse ? api.documentPick(company, 'boms', { warehouse }) : Promise.resolve([])), [company, kind, warehouse])
+  const whName = useMemo(() => Object.fromEntries((whs.data || []).map((w) => [w.id, w.name])), [whs.data])
   const vendorName = useMemo(() => Object.fromEntries((vendors.data || []).map((v) => [v.id, v.name])), [vendors.data])
 
   const add = async (item) => {
@@ -202,7 +203,6 @@ function CreateDialog({ company, kind, store, onClose }) {
   return (
     <Modal wide title={`New ${k.one}`} onClose={() => onClose(null)} busy={busy}
       actions={<>
-        {missing && <span className="note">{missing}</span>}
         <button className="btn" onClick={() => onClose(null)} disabled={busy}>Cancel</button>
         <button className="btn p" onClick={send} disabled={busy || !!missing}>{busy ? 'Creating…' : `Create ${k.one}`}</button>
       </>}>
@@ -211,15 +211,18 @@ function CreateDialog({ company, kind, store, onClose }) {
         <label>{kind === 'to' ? 'Ship from' : 'Warehouse'}
           <select value={warehouse} onChange={(e) => { setWh(e.target.value); setLines([]) }}>
             <option value="">Choose…</option>
-            {mine.map((w) => <option key={w.id} value={w.id}>{w.id}{w.name ? ` · ${w.name}` : ''}</option>)}
+            {mine.map((w) => <option key={w.id} value={w.id}>{w.id}</option>)}
           </select>
+          {/* The name under the box, never cut inside it. */}
+          {whName[warehouse] && <span className="note">{whName[warehouse]}</span>}
         </label>
         {kind === 'to' && (
           <label>Ship to
             <select value={to} onChange={(e) => setTo(e.target.value)}>
               <option value="">Choose…</option>
-              {(whs.data || []).filter((w) => w.id !== warehouse).map((w) => <option key={w.id} value={w.id}>{w.id}{w.name ? ` · ${w.name}` : ''}</option>)}
+              {(whs.data || []).filter((w) => w.id !== warehouse).map((w) => <option key={w.id} value={w.id}>{w.id}</option>)}
             </select>
+            {whName[to] && <span className="note">{whName[to]}</span>}
           </label>
         )}
         {kind === 'po' && (
@@ -236,7 +239,7 @@ function CreateDialog({ company, kind, store, onClose }) {
 
       {kind === 'bom' ? (
         <div className="form mb">
-          <label className="grow">Add a kit to assemble
+          <label className="full">Add a kit to assemble
             <select value="" disabled={!warehouse} onChange={(e) => { const b = (boms.data || []).find((x) => x.itemId === e.target.value); if (b) add({ itemId: b.itemId, name: b.name, components: b.components }) }}>
               <option value="">{!warehouse ? 'Choose the warehouse first' : boms.data === undefined ? 'Loading kits…' : boms.data.length ? 'Choose a kit…' : 'No kit has an approved, active BOM here'}</option>
               {(boms.data || []).map((b) => <option key={b.itemId} value={b.itemId}>{b.itemId} · {b.name}</option>)}
@@ -271,6 +274,7 @@ function CreateDialog({ company, kind, store, onClose }) {
         ))}
         {!lines.length && <tr><td colSpan="5" className="empty">No lines yet.</td></tr>}
       </tbody></table></div>
+      {missing && <div className="warn mt">{missing}</div>}
       <p className="note">{k.journal ? 'Quantities are in the item\'s inventory unit; D365FO sets the cost.' : 'Quantities are in the item\'s default unit for the order; D365FO sets the prices.'}</p>
     </Modal>
   )

@@ -600,3 +600,4 @@ tr.off td{color:#8d8d8d}
 .seg.inrow{margin-bottom:0}
 input.qty{width:110px;text-align:right}
 tr.total td{border-top:2px solid var(--line2)}
+.form .full{grid-column:1/-1}
