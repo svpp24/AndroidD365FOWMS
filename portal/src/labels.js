@@ -156,6 +156,7 @@ export const MODULES = {
   TO_CREATE: 'Create › Transfer order', PURCHASE_RETURN: 'Create › Return to vendor', LOCATION_INQUIRY: 'Enquiry › Location enquiry',
   PO_OF_TODAY: 'Enquiry › Purchase orders', TRANSFER_ORDERS: 'Enquiry › Transfer orders', PRICE_CHECK: 'Enquiry › Price check',
   ITEMS_BY_CATEGORY: 'Enquiry › Items by category',
+  INVENTORY_ADJUSTMENT: 'Stock › Inventory adjustment', BOM_JOURNAL: 'Stock › Assemble (BOM)', BREAKDOWN: 'Stock › Breakdown',
 }
 export const moduleLabel = (m) => MODULES[m] || m || '—'
 

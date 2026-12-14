@@ -36,7 +36,8 @@ public sealed class HandheldSync(HubStores stores, Func<DateTimeOffset>? clock =
     public static readonly Kind[] Kinds =
     [
         new("ITEMS", "Items and barcodes", "names, units, barcodes, categories",
-            ["ON_HAND", "PO_RECEIVING", "TRANSFER_SHIP", "TRANSFER_RECEIVE", "INVENTORY_COUNT", "LOCATION_INQUIRY", "PO_CREATE", "TO_CREATE", "PO_CONFIRM", "PURCHASE_RETURN", "ITEMS_BY_CATEGORY", "PRICE_CHECK"],
+            ["ON_HAND", "PO_RECEIVING", "TRANSFER_SHIP", "TRANSFER_RECEIVE", "INVENTORY_COUNT", "LOCATION_INQUIRY", "PO_CREATE", "TO_CREATE", "PO_CONFIRM", "PURCHASE_RETURN", "ITEMS_BY_CATEGORY", "PRICE_CHECK",
+             "INVENTORY_ADJUSTMENT", "BOM_JOURNAL", "BREAKDOWN"],
             true, new("ITEMS", 120, 24, true)),
         new("COUNTS", "Store counts", "the store's open counts", ["INVENTORY_COUNT"], false, new("COUNTS", 15, 0, false)),
         new("VENDORS", "Vendors", "vendors and approved vendor rules", ["PO_CREATE", "PO_CONFIRM", "PURCHASE_RETURN"], false, new("VENDORS", 360, 0, false)),

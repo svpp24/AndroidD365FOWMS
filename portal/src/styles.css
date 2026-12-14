@@ -591,3 +591,12 @@ tr.off td{color:#8d8d8d}
 .hdr .mfa{height:45px;min-height:45px;border:0;background:transparent;color:var(--hdrT);padding:0 12px;display:flex;align-items:center;gap:8px;white-space:nowrap}
 .hdr .mfa:hover{background:var(--hdrHover)}
 @media (max-width:700px){.rc-list{grid-template-columns:1fr}.hdr .mfa .lbl{display:none}}
+
+/* Documents (purchase orders, transfer orders, adjustments, BOM journals; 14 Dec 2026). */
+.facts>div{display:contents}
+.docpick button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:transparent;padding:10px 12px;color:var(--ink);cursor:pointer;overflow-wrap:anywhere}
+.docpick button:hover{background:var(--hover)}
+.docpick .note,.docpick .err{padding:10px 12px}
+.seg.inrow{margin-bottom:0}
+input.qty{width:110px;text-align:right}
+tr.total td{border-top:2px solid var(--line2)}

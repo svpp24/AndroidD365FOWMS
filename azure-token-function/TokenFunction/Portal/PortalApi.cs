@@ -1,4 +1,4 @@
-﻿// The count control portal's API: /api/portal-api/* (contract: docs/portal-api.md).
+// The count control portal's API: /api/portal-api/* (contract: docs/portal-api.md).
 //
 // Sign-in with the Hub user ID and PIN (UserDirectory); the session is a cookie signed like the
 // device sessions but with its own key, so neither can stand in for the other. Every call works
@@ -21,7 +21,8 @@ public sealed record PortalAnswer(int Status, IReadOnlyDictionary<string, string
 
 public sealed class PortalApi(UserDirectory users, CountService counts, ICountStore store, SessionTokens sessions, Func<string> defaultResource,
     Func<DateTimeOffset>? clock = null, HubAdmin? hub = null, Sku.SkuBuilder? sku = null, Cleanup.CleanupService? cleanup = null,
-    Push.PushService? push = null, IItemCatalog? catalog = null, Sku.SkuInquiry? inquiry = null, HazardApi? hazard = null, Hub.IBlobs? rowFiles = null)
+    Push.PushService? push = null, IItemCatalog? catalog = null, Sku.SkuInquiry? inquiry = null, HazardApi? hazard = null, Hub.IBlobs? rowFiles = null,
+    Documents? documents = null)
 {
     public const string CookieName = "hsmo_portal";
     /// <summary>A portal session ends after this long without use, and this long after signing in (user, 6 Dec 2026).</summary>
@@ -211,6 +212,9 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 return await ItemsAsync(c, m, p, req, ct);
             case "counts":
                 break;
+            // Purchase orders, transfer orders, inventory adjustments and BOM journals (user, 14 Dec 2026): Portal/Documents.cs.
+            case "documents" when documents is not null:
+                return await DocumentsAsync(c, m, p, req, ct);
             default:
                 return Fail(404, "NOT_FOUND", "No such call.");
         }
@@ -809,6 +813,26 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         userId = u.UserId, name = u.Name, defaultCompany = u.DefaultCompany,
         companies = u.Companies.ToDictionary(kv => kv.Key, kv => new { admin = kv.Value.Admin, stores = kv.Value.Stores, canPost = kv.Value.CanPost, countSupervisor = kv.Value.Counting }),
     };
+
+    /// <summary>
+    /// GET documents?kind&amp;store: the list. GET documents/pick/{warehouses|vendors|units|boms}. GET documents/{key}: one, with the
+    /// journal's lines and cost from D365FO. POST documents: create. POST documents/{key}/post: post a journal.
+    /// Any portal user sees their stores' documents; creating needs the module right, posting "Can post journals".
+    /// </summary>
+    private async Task<PortalAnswer> DocumentsAsync(Ctx c, string m, string[] p, PortalRequest req, CancellationToken ct)
+    {
+        var docs = documents!;
+        bool May(string w) => MayUse(c, w);
+        DocAnswer a;
+        if (m == "GET" && p.Length == 1) a = await docs.ListAsync(c.Company, req.Query.GetValueOrDefault("kind") ?? "", May, req.Query.GetValueOrDefault("store") ?? "", ct);
+        else if (m == "GET" && p.Length == 3 && p[1] == "pick") a = await docs.PickAsync(c.Company, p[2], req.Query, May, ct);
+        else if (m == "GET" && p.Length == 2) a = await docs.DetailAsync(c.Company, p[1], May, ct);
+        else if (m == "POST" && p.Length == 1)
+            a = await docs.CreateAsync(c.Company, c.User.UserId, string.IsNullOrWhiteSpace(req.Body) ? [] : JsonNode.Parse(req.Body) as JsonObject ?? throw new JsonException(), May, ct);
+        else if (m == "POST" && p.Length == 3 && p[2] == "post") a = await docs.PostAsync(c.Company, p[1], c.Access.CanPost, May, ct);
+        else return Fail(404, "NOT_FOUND", "No such call.");
+        return a.Code.Length == 0 ? Ok(a.Payload ?? new { }) : Fail(a.Status, a.Code, a.Message);
+    }
 
     // ---------- helpers ----------
 

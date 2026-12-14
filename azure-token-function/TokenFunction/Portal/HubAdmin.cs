@@ -1,4 +1,4 @@
-﻿// The portal's pages for what the hub is the master of (docs/middleware-v2.md section 3): devices,
+// The portal's pages for what the hub is the master of (docs/middleware-v2.md section 3): devices,
 // licence, setup codes, users, menus, module switches, feedback, failed postings and device health.
 // Admin only, except feedback (any portal user, their stores). PortalApi has already
 // checked the cookie and the company; each method answers null for a path it doesn't know.
@@ -24,7 +24,15 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
     public static readonly string[] Modules =
     [
         OnHand, "PO_RECEIVING", "TRANSFER_SHIP", "TRANSFER_RECEIVE", "INVENTORY_COUNT", "LOCATION_INQUIRY", "PO_OF_TODAY", "TRANSFER_ORDERS", "PO_CREATE", "TO_CREATE", "PO_CONFIRM", "PURCHASE_RETURN", "ITEMS_BY_CATEGORY", "PRICE_CHECK",
+        // 14 Dec 2026 (user): inventory adjustment and BOM journals from handhelds and the portal; BREAKDOWN is phase 4.
+        "INVENTORY_ADJUSTMENT", "BOM_JOURNAL", "BREAKDOWN",
     ];
+
+    /// <summary>
+    /// Modules shown unticked for a user with no row for them (14 Dec 2026): D365FO allows them only with an Allowed row
+    /// (HSMobileOpsCaller.moduleAllowed), so a page saved without looking never gives them by accident.
+    /// </summary>
+    public static readonly HashSet<string> OffWithoutRow = ["INVENTORY_ADJUSTMENT", "BOM_JOURNAL", "BREAKDOWN"];
 
     /// <summary>Home's On-hand card as a module (user, 13 Dec 2026): allowed unless a right or a switch says no.</summary>
     public const string OnHand = "ON_HAND";
@@ -571,7 +579,7 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
     {
         var user = await users.GetAsync(c.Company, id, ct);
         if (user is null) return Fail(404, "NO_USER", $"User {id} was not found.");
-        return Ok(Modules.Select(mod => new { module = mod, allowed = user.Modules.FirstOrDefault(x => x.Module == mod)?.Allowed ?? true }).ToList());
+        return Ok(Modules.Select(mod => new { module = mod, allowed = user.Modules.FirstOrDefault(x => x.Module == mod)?.Allowed ?? !OffWithoutRow.Contains(mod) }).ToList());
     }
 
     private async Task<PortalAnswer> SaveModulesAsync(PortalCaller c, string id, JsonArray list, CancellationToken ct)

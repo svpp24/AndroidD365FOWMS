@@ -185,6 +185,12 @@ export const api = {
   answerFeedback: (company, id, status, response) => call('POST', `/feedback/${enc(id)}`, { company, body: { status, response } }),
 
   // admin: operations, health, sync
+  // Documents (Portal/Documents.cs): kind = po | to | adjustment | bom.
+  documents: (company, kind, store) => call('GET', '/documents', { company, query: { kind, store } }),
+  document: (company, key) => call('GET', `/documents/${enc(key)}`, { company }),
+  documentPick: (company, what, query) => call('GET', `/documents/pick/${what}`, { company, query }),
+  createDocument: (company, body) => call('POST', '/documents', { company, body }),
+  postDocument: (company, key) => call('POST', `/documents/${enc(key)}/post`, { company }),
   failedPostings: (company) => call('GET', '/admin/failed-postings', { company }),
   retryPosting: (company, id) => call('POST', `/admin/failed-postings/${enc(id)}/retry`, { company }),
   cancelPosting: (company, id) => call('POST', `/admin/failed-postings/${enc(id)}/cancel`, { company }),

@@ -70,8 +70,20 @@ public sealed class Outbox(IRows<Posting> rows, ISkuD365 d365, ILogger logger, O
         ["HSMobileOpsOrderCreateSvc/createTransferOrder"] = "TransferOrderCreate",
         ["HSMobileOpsOrderCreateSvc/createPurchaseReturn"] = "PurchaseReturnCreate",
         ["HSMobileOpsOrderCreateSvc/confirmPurchaseOrder"] = "PurchaseOrderConfirm",
+        // 14 Dec 2026: journals made for a supervisor to post (HSMobileOpsInventJournalService); created like orders.
+        ["HSMobileOpsInventJournalSvc/createAdjustment"] = "AdjustmentCreate",
+        ["HSMobileOpsInventJournalSvc/createBomJournal"] = "BomJournalCreate",
     };
     private static readonly HashSet<string> StatusOps = ["HSMobileOpsPostingSvc/getQueueStatus", "HSMobileOpsPostingSvc/processPending"];
+
+    /// <summary>The operation that makes a document of this type (DocumentType), for the portal's document pages.</summary>
+    public static string? OperationOf(string documentType) => OrderOps.FirstOrDefault(kv => kv.Value == documentType).Key;
+
+    /// <summary>The company's rows (the portal's document pages: what handhelds and the portal created, kept <see cref="KeepFor"/>).</summary>
+    public async Task<List<Posting>> ListAsync(string company, CancellationToken ct) =>
+        (await rows.ListAsync(Upper(company), ct)).Select(r => r.Value).ToList();
+
+    public async Task<Posting?> GetAsync(string company, string key, CancellationToken ct) => (await rows.GetAsync(Upper(company), key, ct))?.Value;
 
     public static bool Handles(string operation) => PostingOps.ContainsKey(operation) || OrderOps.ContainsKey(operation) || StatusOps.Contains(operation);
 

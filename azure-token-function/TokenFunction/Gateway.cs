@@ -54,7 +54,7 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
     public static readonly HashSet<string> LookupServices = new(StringComparer.Ordinal)
     {
         "HSMobileOpsInquirySvc", "HSMobileOpsItemSvc", "HSMobileOpsPriceCheckSvc", "HSMobileOpsPurchListSvc", "HSMobileOpsSkuPageSvc",
-        "HSMobileOpsTransferListSvc", "HSMobileOpsUnitSvc",
+        "HSMobileOpsTransferListSvc", "HSMobileOpsUnitSvc", "HSMobileOpsInventJournalSvc",
     };
 
     public static readonly TimeSpan LookupWait = TimeSpan.FromSeconds(15);
@@ -97,6 +97,9 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
         "HSMobileOpsPostingSvc/getQueueStatus", "HSMobileOpsPostingSvc/processPending",
         "HSMobileOpsOrderCreateSvc/createPurchaseOrder", "HSMobileOpsOrderCreateSvc/createTransferOrder",
         "HSMobileOpsOrderCreateSvc/createPurchaseReturn", "HSMobileOpsOrderCreateSvc/confirmPurchaseOrder",
+        "HSMobileOpsInventJournalSvc/createAdjustment", "HSMobileOpsInventJournalSvc/createBomJournal",
+        // The kits a worker may assemble (asked of D365FO, kept 5 minutes by the portal; the app asks when it opens the screen).
+        "HSMobileOpsInventJournalSvc/listBoms",
         // Passed on as it is: a transfer line picked while the worker stands at it (answers at once, never kept).
         "HSMobileOpsPostingSvc/pickTransferLine",
         // The licence file (also the hub's own, Hub/AppApi.cs).

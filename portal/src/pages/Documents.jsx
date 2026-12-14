@@ -1,0 +1,282 @@
+// Purchase orders, transfer orders, inventory adjustments and BOM journals (user, 14 Dec 2026: "screens in portal for po,
+// to, adjustment and bom" -> view + create). The list is what handhelds and the portal asked the middleware to create
+// (kept 30 days); New... sends a document through the same path as a handheld, under the user's own rights.
+// Journals are made unposted; Post now needs "Can post journals" and Allow posting in D365FO's Inventory hub parameters.
+import { useMemo, useRef, useState } from 'react'
+import { api } from '../api.js'
+import { Chip, Confirm, Filters, Icon, Loaded, Modal, PageHead, Pill, usePages } from '../components.jsx'
+import { useLoad } from '../hooks.js'
+import { when } from '../labels.js'
+
+const KINDS = {
+  po: { title: 'Purchase orders', one: 'purchase order', module: 'PO_CREATE', dateLabel: 'Delivery date' },
+  to: { title: 'Transfer orders', one: 'transfer order', module: 'TO_CREATE', dateLabel: 'Ship date' },
+  adjustment: { title: 'Inventory adjustments', one: 'inventory adjustment', module: 'INVENTORY_ADJUSTMENT', journal: true },
+  bom: { title: 'BOM journals', one: 'BOM journal', module: 'BOM_JOURNAL', journal: true },
+}
+const STATE = { Saving: ['Being created', 'amber'], Created: ['Created', 'green'], Refused: ['Refused by D365FO', 'red'] }
+const qty = (n) => (Number.isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: 4 }) : '')
+const money = (n) => (Number.isFinite(n) ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '')
+const newKey = () => `portal-${(crypto.randomUUID?.() || `${Date.now()}${Math.random()}`).replace(/[^a-zA-Z0-9]/g, '')}`
+
+function DocumentsPage({ kind, company, store, access, run }) {
+  const k = KINDS[kind]
+  const q = useLoad(() => api.documents(company, kind, store), [company, kind, store], { refreshMs: 30000 })
+  const [filter, setFilter] = useState('all')
+  const [open, setOpen] = useState(null)
+  const [creating, setCreating] = useState(false)
+  const paged = usePages(k.title.toLowerCase(), `${filter}|${store}`)
+  return (<>
+    <PageHead caption={`${company} · documents`} title={k.title}>
+      <button className="btn" onClick={q.reload}><Icon name="sync" size={18} /> Refresh</button>
+      <button className="btn p" onClick={() => setCreating(true)}><Icon name="plus" size={18} /> New {k.one}</button>
+    </PageHead>
+    <Loaded q={q}>{(all) => {
+      const shown = filter === 'all' ? all : all.filter((d) => d.state === filter)
+      const { rows, pager } = paged(shown)
+      return (<>
+        <Filters value={filter} onChange={setFilter} items={[['all', 'All', all.length], ...Object.entries(STATE).map(([s, [l]]) => [s, l, all.filter((d) => d.state === s).length])]} />
+        <div className="card">
+          <header><h2>Made by handhelds and the portal</h2><span className="note">The last 30 days</span></header>
+          <div className="scroll"><table><thead><tr>
+            <th>Number</th><th>State</th><th>{kind === 'to' ? 'From → to' : 'Warehouse'}</th>{kind === 'po' && <th>Vendor</th>}
+            <th className="num">Lines</th><th>By</th><th>When</th><th>{k.journal ? 'Note' : 'D365FO said'}</th>
+          </tr></thead><tbody>
+            {rows.map((d) => (
+              <tr key={d.key} className="click" onClick={() => setOpen(d.key)} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') setOpen(d.key) }}>
+                <td><b className="code">{d.number || '—'}</b></td>
+                <td><Pill s={d.state} map={STATE} /></td>
+                <td><Chip>{d.warehouse}</Chip>{d.toWarehouse && <> → <Chip>{d.toWarehouse}</Chip></>}</td>
+                {kind === 'po' && <td className="code">{d.vendor || '—'}</td>}
+                <td className="num">{d.lines}</td>
+                <td>{d.user || '—'}<div className="note">{d.from}</div></td>
+                <td>{when(d.received)}</td>
+                <td className={d.error ? 'errtext' : ''}>{d.error || d.note || '—'}</td>
+              </tr>
+            ))}
+            {!shown.length && <tr><td colSpan={kind === 'po' ? 8 : 7} className="empty">No {k.title.toLowerCase()} {filter === 'all' ? 'in the last 30 days' : 'in this state'}.</td></tr>}
+          </tbody></table></div>
+          {pager}
+        </div>
+      </>)
+    }}</Loaded>
+    {open && <DocumentDialog company={company} docKey={open} kind={kind} canPost={!!access?.canPost} run={run} onClose={() => { setOpen(null); q.reload() }} />}
+    {creating && <CreateDialog company={company} kind={kind} store={store} onClose={(made) => { setCreating(false); q.reload(); if (made) setOpen(made) }} />}
+  </>)
+}
+
+function DocumentDialog({ company, docKey, kind, canPost, run, onClose }) {
+  const k = KINDS[kind]
+  const q = useLoad(() => api.document(company, docKey), [company, docKey])
+  const [ask, setAsk] = useState(null)
+  return (
+    <Modal wide title={`${k.title.replace(/s$/, '')} ${q.data?.document?.number || ''}`.trim()} onClose={onClose}
+      actions={<button className="btn" onClick={onClose}>Close</button>}>
+      <Loaded q={q}>{(x) => {
+        const d = x.document, j = x.journal
+        const postable = k.journal && d.state === 'Created' && j?.exists && !j.posted
+        return (<>
+          <dl className="facts">
+            <div><dt>State</dt><dd><Pill s={d.state} map={STATE} />{j?.posted && <> <span className="st green">Posted {when(j.postedAt)}</span></>}{j && j.exists === false && <> <span className="st grey">No longer in D365FO</span></>}</dd></div>
+            <div><dt>{kind === 'to' ? 'From → to' : 'Warehouse'}</dt><dd><Chip>{d.warehouse}</Chip>{d.toWarehouse && <> → <Chip>{d.toWarehouse}</Chip></>}</dd></div>
+            {kind === 'po' && <div><dt>Vendor</dt><dd className="code">{d.vendor}</dd></div>}
+            {(x.deliveryDate || x.shipDate) && <div><dt>{k.dateLabel}</dt><dd>{x.deliveryDate || x.shipDate}</dd></div>}
+            <div><dt>By</dt><dd>{d.user} · {d.from}</dd></div>
+            <div><dt>Asked</dt><dd>{when(d.received)}</dd></div>
+            {d.note && <div><dt>Note</dt><dd>{d.note}</dd></div>}
+          </dl>
+          {d.error && <div className="err mb">D365FO said: {d.error}</div>}
+          {d.state === 'Saving' && <div className="warn mb">D365FO has not answered yet. The middleware keeps trying; this page shows the number once D365FO has made it.</div>}
+          {x.journalError && <div className="warn mb">{x.journalError}</div>}
+          {j?.lines?.length ? (<>
+            <h3>Lines in D365FO</h3>
+            <div className="scroll"><table><thead><tr><th>Item</th><th>Location</th><th className="num">Quantity</th><th className="num">Cost price</th><th className="num">Cost amount</th></tr></thead><tbody>
+              {j.lines.map((l, i) => (
+                <tr key={i}>
+                  <td><b className="code">{l.itemId}</b> {l.itemName}{l.component && <div className="note">Component used</div>}{(l.batch || l.serial) && <div className="note">{[l.batch && `Batch ${l.batch}`, l.serial && `Serial ${l.serial}`].filter(Boolean).join(' · ')}</div>}</td>
+                  <td>{l.location || '—'}</td>
+                  <td className="num">{qty(l.qty)} {l.unit}</td>
+                  <td className="num">{money(l.costPrice)}</td>
+                  <td className="num">{money(l.costAmount)}</td>
+                </tr>
+              ))}
+              <tr className="total"><td colSpan="4">{kind === 'bom' ? 'Value of what was made' : 'Total'}</td><td className="num"><b>{money(j.total)}</b></td></tr>
+            </tbody></table></div>
+            <p className="note">Cost is D365FO's: stock taken out at the running average, stock added at the item's cost price, settled by inventory close.</p>
+          </>) : (<>
+            <h3>Lines asked for</h3>
+            <div className="scroll"><table><thead><tr><th>Item</th><th>Location</th><th className="num">Quantity</th></tr></thead><tbody>
+              {x.lines.map((l, i) => <tr key={i}><td><b className="code">{l.itemId}</b> {l.itemName}</td><td>{l.location || '—'}</td><td className="num">{qty(l.qty)} {l.unit}</td></tr>)}
+            </tbody></table></div>
+          </>)}
+          {postable && (
+            <div className="acts mt">
+              {canPost
+                ? <button className="btn p" onClick={() => setAsk({
+                  title: `Post ${d.number}?`, danger: false, yes: 'Post now', no: 'Not now',
+                  text: kind === 'bom' ? 'The components are taken out of stock and the made items added, at D365FO\'s cost. Posting can\'t be undone.' : 'The stock is added and taken out at D365FO\'s cost. Posting can\'t be undone.',
+                  run: async () => { if (await run(() => api.postDocument(company, docKey), `${d.number} posted.`)) q.reload() },
+                })}>Post now</button>
+                : <span className="note">A user with "Can post journals" posts this journal.</span>}
+            </div>
+          )}
+          <Confirm ask={ask} onClose={() => setAsk(null)} />
+        </>)
+      }}</Loaded>
+    </Modal>
+  )
+}
+
+/** An item search: type, pick from the store's items (the middleware's item copy). */
+function ItemSearch({ company, store, onPick }) {
+  const [text, setText] = useState('')
+  const q = useLoad(() => (text.trim().length >= 2 && store ? api.searchItems(company, store, text.trim()) : Promise.resolve([])), [company, store, text])
+  return (
+    <div className="field grow">
+      <span className="flabel">Add an item</span>
+      <input value={text} placeholder={store ? 'Item number or name' : 'Choose the warehouse first'} disabled={!store} onChange={(e) => setText(e.target.value)} />
+      {text.trim().length >= 2 && (
+        <div className="picklist docpick">
+          {(q.data || []).slice(0, 20).map((i) => <button key={i.itemId} type="button" onClick={() => { onPick(i); setText('') }}><b className="code">{i.itemId}</b> {i.name}</button>)}
+          {q.data && !q.data.length && <div className="note">No item matches.</div>}
+          {q.error && <div className="err">{q.error.message}</div>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function CreateDialog({ company, kind, store, onClose }) {
+  const k = KINDS[kind]
+  const key = useRef(newKey())
+  const whs = useLoad(() => api.documentPick(company, 'warehouses'), [company])
+  const vendors = useLoad(() => (kind === 'po' ? api.documentPick(company, 'vendors') : Promise.resolve([])), [company, kind])
+  const mine = (whs.data || []).filter((w) => w.mine)
+  const [wh, setWh] = useState(store || '')
+  const warehouse = wh || (mine.length === 1 ? mine[0].id : '')
+  const [to, setTo] = useState('')
+  const [vendor, setVendor] = useState('')
+  const [date, setDate] = useState('')
+  const [note, setNote] = useState('')
+  const [lines, setLines] = useState([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [result, setResult] = useState(null)
+  const locs = useLoad(() => (k.journal && warehouse ? api.locations(company, warehouse).catch(() => []) : Promise.resolve([])), [company, warehouse, k.journal])
+  const boms = useLoad(() => (kind === 'bom' && warehouse ? api.documentPick(company, 'boms', { warehouse }) : Promise.resolve([])), [company, kind, warehouse])
+  const vendorName = useMemo(() => Object.fromEntries((vendors.data || []).map((v) => [v.id, v.name])), [vendors.data])
+
+  const add = async (item) => {
+    if (lines.some((l) => l.itemId === item.itemId && !l.locationId)) return
+    const units = await api.documentPick(company, 'units', { item: item.itemId }).catch(() => null)
+    setLines((ls) => [...ls, { itemId: item.itemId, name: item.name, qty: '', sign: 1, locationId: '', unit: units?.inventoryUnit || '', components: item.components }])
+  }
+  const set = (i, patch) => setLines((ls) => ls.map((l, n) => (n === i ? { ...l, ...patch } : l)))
+  const body = () => ({
+    kind, key: key.current, warehouseId: warehouse, toWarehouseId: to, vendorAccount: vendor, date, note,
+    lines: lines.map((l) => ({ itemId: l.itemId, qty: (Number(l.qty) || 0) * (kind === 'adjustment' ? l.sign : 1), locationId: l.locationId })),
+  })
+  const send = async () => {
+    setBusy(true); setError('')
+    try {
+      // "Being created": the same document is asked for again (same key) until D365FO has answered - never a second one.
+      let r = await api.createDocument(company, body())
+      for (let n = 0; r.state === 'Saving' && n < 20; n++) { await new Promise((ok) => setTimeout(ok, 3000)); r = await api.createDocument(company, body()) }
+      setResult(r)
+    } catch (e) { setError(e.message) } finally { setBusy(false) }
+  }
+  const missing = !warehouse ? 'Choose the warehouse.' : kind === 'to' && !to ? 'Choose where it goes.' : kind === 'po' && !vendor ? 'Choose the vendor.'
+    : !lines.length ? 'Add at least one line.' : lines.some((l) => !(Number(l.qty) > 0)) ? 'Enter a quantity above 0 on every line.' : ''
+
+  if (result) {
+    const ok = result.state === 'Created'
+    return (
+      <Modal title={ok ? `${result.number} created` : result.state === 'Saving' ? 'Still being created' : 'D365FO refused it'} onClose={() => onClose(result.key)}
+        actions={<button className="btn p" onClick={() => onClose(result.key)}>{ok ? 'Open it' : 'Close'}</button>}>
+        {ok ? <p className="mtext">{result.message || `D365FO made ${result.number}.`}{k.journal ? ' It is not posted: a user with "Can post journals" posts it.' : ''}</p>
+          : result.state === 'Saving' ? <div className="warn">D365FO has not answered yet. It is saved and the middleware keeps trying; the list shows the number when D365FO has made it.</div>
+            : <div className="err">{result.message || result.errorCode}</div>}
+      </Modal>
+    )
+  }
+  return (
+    <Modal wide title={`New ${k.one}`} onClose={() => onClose(null)} busy={busy}
+      actions={<>
+        {missing && <span className="note">{missing}</span>}
+        <button className="btn" onClick={() => onClose(null)} disabled={busy}>Cancel</button>
+        <button className="btn p" onClick={send} disabled={busy || !!missing}>{busy ? 'Creating…' : `Create ${k.one}`}</button>
+      </>}>
+      {error && <div className="err mb">{error}</div>}
+      <div className="form mb">
+        <label>{kind === 'to' ? 'Ship from' : 'Warehouse'}
+          <select value={warehouse} onChange={(e) => { setWh(e.target.value); setLines([]) }}>
+            <option value="">Choose…</option>
+            {mine.map((w) => <option key={w.id} value={w.id}>{w.id}{w.name ? ` · ${w.name}` : ''}</option>)}
+          </select>
+        </label>
+        {kind === 'to' && (
+          <label>Ship to
+            <select value={to} onChange={(e) => setTo(e.target.value)}>
+              <option value="">Choose…</option>
+              {(whs.data || []).filter((w) => w.id !== warehouse).map((w) => <option key={w.id} value={w.id}>{w.id}{w.name ? ` · ${w.name}` : ''}</option>)}
+            </select>
+          </label>
+        )}
+        {kind === 'po' && (
+          <label>Vendor
+            <input list="doc-vendors" value={vendor} placeholder="Vendor account" onChange={(e) => setVendor(e.target.value.trim())} />
+            <datalist id="doc-vendors">{(vendors.data || []).map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</datalist>
+            {vendor && <span className="note">{vendorName[vendor] || 'Not a vendor in the middleware\'s copy'}</span>}
+          </label>
+        )}
+        {k.dateLabel && <label>{k.dateLabel}<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /><span className="note">Blank: D365FO's default</span></label>}
+        {k.journal && <label>Note<input value={note} maxLength={60} placeholder="Why (shown on the journal)" onChange={(e) => setNote(e.target.value)} /></label>}
+      </div>
+      {(whs.error || vendors.error || boms.error) && <div className="err mb">{(whs.error || vendors.error || boms.error).message}</div>}
+
+      {kind === 'bom' ? (
+        <div className="form mb">
+          <label className="grow">Add a kit to assemble
+            <select value="" disabled={!warehouse} onChange={(e) => { const b = (boms.data || []).find((x) => x.itemId === e.target.value); if (b) add({ itemId: b.itemId, name: b.name, components: b.components }) }}>
+              <option value="">{!warehouse ? 'Choose the warehouse first' : boms.data === undefined ? 'Loading kits…' : boms.data.length ? 'Choose a kit…' : 'No kit has an approved, active BOM here'}</option>
+              {(boms.data || []).map((b) => <option key={b.itemId} value={b.itemId}>{b.itemId} · {b.name}</option>)}
+            </select>
+          </label>
+        </div>
+      ) : <div className="form mb"><ItemSearch company={company} store={warehouse} onPick={add} /></div>}
+
+      <div className="scroll"><table><thead><tr>
+        <th>Item</th>{kind === 'adjustment' && <th>Add or remove</th>}<th className="num">Quantity</th>{k.journal && <th>Location</th>}<th />
+      </tr></thead><tbody>
+        {lines.map((l, i) => (
+          <tr key={i}>
+            <td><b className="code">{l.itemId}</b> {l.name}
+              {l.components?.length > 0 && <div className="note">Uses {l.components.map((c) => `${qty(c.qty * (Number(l.qty) || 1))} × ${c.itemId}`).join(', ')}</div>}
+            </td>
+            {kind === 'adjustment' && (
+              <td><div className="seg inrow" role="group">
+                <button type="button" className={l.sign > 0 ? 'on' : ''} aria-pressed={l.sign > 0} onClick={() => set(i, { sign: 1 })}>Add stock</button>
+                <button type="button" className={l.sign < 0 ? 'on' : ''} aria-pressed={l.sign < 0} onClick={() => set(i, { sign: -1 })}>Remove stock</button>
+              </div></td>
+            )}
+            <td className="num"><input className="qty" type="number" min="0" step="any" value={l.qty} onChange={(e) => set(i, { qty: e.target.value })} aria-label={`Quantity of ${l.itemId}`} /> {l.unit}</td>
+            {k.journal && (
+              <td><select value={l.locationId} onChange={(e) => set(i, { locationId: e.target.value })} aria-label={`Location of ${l.itemId}`}>
+                <option value="">Default</option>
+                {(locs.data || []).map((x) => <option key={x} value={x}>{x}</option>)}
+              </select></td>
+            )}
+            <td><button className="btn sm icononly" onClick={() => setLines((ls) => ls.filter((_, n) => n !== i))} aria-label={`Remove ${l.itemId}`}><Icon name="trash" size={16} /></button></td>
+          </tr>
+        ))}
+        {!lines.length && <tr><td colSpan="5" className="empty">No lines yet.</td></tr>}
+      </tbody></table></div>
+      <p className="note">{k.journal ? 'Quantities are in the item\'s inventory unit; D365FO sets the cost.' : 'Quantities are in the item\'s default unit for the order; D365FO sets the prices.'}</p>
+    </Modal>
+  )
+}
+
+export const PurchaseOrdersPage = (p) => <DocumentsPage kind="po" {...p} />
+export const TransferOrdersPage = (p) => <DocumentsPage kind="to" {...p} />
+export const AdjustmentsPage = (p) => <DocumentsPage kind="adjustment" {...p} />
+export const BomJournalsPage = (p) => <DocumentsPage kind="bom" {...p} />

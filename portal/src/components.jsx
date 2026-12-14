@@ -30,6 +30,12 @@ export const Logo = () => <span className="logo" aria-hidden="true"><b>IH</b></s
 
 /** Line icons in the app's style (stroke, round caps). */
 export const ICONS = {
+  // Documents (14 Dec 2026): purchase order, transfer order, adjustment, BOM journal, new.
+  cart: 'M3 3h2l2.4 12.4a2 2 0 002 1.6h8.2a2 2 0 002-1.6L21 7H6M10 21a1 1 0 100-2 1 1 0 000 2M18 21a1 1 0 100-2 1 1 0 000 2',
+  truck: 'M1 4h14v12H1zM15 9h4l3 3v4h-7M6 19a2 2 0 100-4 2 2 0 000 4M18 19a2 2 0 100-4 2 2 0 000 4',
+  plusminus: 'M12 3v8M8 7h8M8 17h8M4 21h16',
+  layers: 'M12 2l10 5-10 5L2 7zM2 17l10 5 10-5M2 12l10 5 10-5',
+  plus: 'M12 5v14M5 12h14',
   home: 'M3 11l9-7 9 7v9H3zM9 20v-6h6v6', link: 'M10 13a5 5 0 007 0l3-3a5 5 0 00-7-7l-1 1M14 11a5 5 0 00-7 0l-3 3a5 5 0 007 7l1-1', count: 'M9 4h6v3H9zM6 6h12v15H6zM9 11h6M9 15h6',
   review: 'M9 11l3 3 8-8M20 12v7a2 2 0 01-2 2H6a2 2 0 01-2-2V5a2 2 0 012-2h9',
   redo: 'M1 4v6h6M23 20v-6h-6M20.49 9A9 9 0 005.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 013.51 15',
