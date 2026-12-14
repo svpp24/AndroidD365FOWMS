@@ -60,6 +60,18 @@ public class HSMobileOpsCountParameters extends FormRun
 					<DataField>CycleAllowPosting</DataField>
 				</AxFormDataSourceField>
 				<AxFormDataSourceField>
+					<DataField>AdjustmentJournalNameId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>AdjustmentAllowPosting</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>BomJournalNameId</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
+					<DataField>BomAllowPosting</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
 					<DataField>AssortmentSync</DataField>
 				</AxFormDataSourceField>
 				<AxFormDataSourceField>
@@ -137,7 +149,7 @@ public class HSMobileOpsCountParameters extends FormRun
 										<FormControlExtension
 											i:nil="true" />
 										<Style>MainInstruction</Style>
-										<Text>Journal name and posting per count type</Text>
+										<Text>Journal name and posting per journal type</Text>
 									</AxFormControl>
 								</Controls>
 								<AllowUserSetup>No</AllowUserSetup>
@@ -303,6 +315,102 @@ public class HSMobileOpsCountParameters extends FormRun
 												<DataSource>HSMobileOpsCountParameters</DataSource>
 												<Scrollbars>Auto</Scrollbars>
 											</AxFormControl>
+											<AxFormControl xmlns=""
+												i:type="AxFormTabPageControl">
+												<Name>InventJournalsTabPage</Name>
+												<ElementPosition>1879048190</ElementPosition>
+												<FilterExpression>%1</FilterExpression>
+												<HeightMode>Auto</HeightMode>
+												<Type>TabPage</Type>
+												<VerticalSpacing>-1</VerticalSpacing>
+												<WidthMode>Auto</WidthMode>
+												<FormControlExtension
+													i:nil="true" />
+												<Controls>
+													<AxFormControl xmlns=""
+														i:type="AxFormGroupControl">
+														<Name>Adjustment</Name>
+														<ElementPosition>715827882</ElementPosition>
+														<FilterExpression>%1</FilterExpression>
+														<HeightMode>Auto</HeightMode>
+														<Type>Group</Type>
+														<VerticalSpacing>-1</VerticalSpacing>
+														<WidthMode>Auto</WidthMode>
+														<FormControlExtension
+															i:nil="true" />
+														<Controls>
+															<AxFormControl xmlns=""
+																i:type="AxFormStringControl">
+																<Name>Adjustment_JournalNameId</Name>
+																<FilterExpression>%1</FilterExpression>
+																<HeightMode>Auto</HeightMode>
+																<Type>String</Type>
+																<VerticalSpacing>-1</VerticalSpacing>
+																<WidthMode>Auto</WidthMode>
+																<FormControlExtension
+																	i:nil="true" />
+																<DataField>AdjustmentJournalNameId</DataField>
+																<DataSource>HSMobileOpsCountParameters</DataSource>
+															</AxFormControl>
+															<AxFormControl xmlns=""
+																i:type="AxFormCheckBoxControl">
+																<Name>Adjustment_AllowPosting</Name>
+																<FilterExpression>%1</FilterExpression>
+																<Type>CheckBox</Type>
+																<FormControlExtension
+																	i:nil="true" />
+																<DataField>AdjustmentAllowPosting</DataField>
+																<DataSource>HSMobileOpsCountParameters</DataSource>
+															</AxFormControl>
+														</Controls>
+														<DataGroup>Adjustment</DataGroup>
+														<DataSource>HSMobileOpsCountParameters</DataSource>
+													</AxFormControl>
+													<AxFormControl xmlns=""
+														i:type="AxFormGroupControl">
+														<Name>Bom</Name>
+														<ElementPosition>1431655764</ElementPosition>
+														<FilterExpression>%1</FilterExpression>
+														<HeightMode>Auto</HeightMode>
+														<Type>Group</Type>
+														<VerticalSpacing>-1</VerticalSpacing>
+														<WidthMode>Auto</WidthMode>
+														<FormControlExtension
+															i:nil="true" />
+														<Controls>
+															<AxFormControl xmlns=""
+																i:type="AxFormStringControl">
+																<Name>Bom_JournalNameId</Name>
+																<FilterExpression>%1</FilterExpression>
+																<HeightMode>Auto</HeightMode>
+																<Type>String</Type>
+																<VerticalSpacing>-1</VerticalSpacing>
+																<WidthMode>Auto</WidthMode>
+																<FormControlExtension
+																	i:nil="true" />
+																<DataField>BomJournalNameId</DataField>
+																<DataSource>HSMobileOpsCountParameters</DataSource>
+															</AxFormControl>
+															<AxFormControl xmlns=""
+																i:type="AxFormCheckBoxControl">
+																<Name>Bom_AllowPosting</Name>
+																<FilterExpression>%1</FilterExpression>
+																<Type>CheckBox</Type>
+																<FormControlExtension
+																	i:nil="true" />
+																<DataField>BomAllowPosting</DataField>
+																<DataSource>HSMobileOpsCountParameters</DataSource>
+															</AxFormControl>
+														</Controls>
+														<DataGroup>Bom</DataGroup>
+														<DataSource>HSMobileOpsCountParameters</DataSource>
+													</AxFormControl>
+												</Controls>
+												<ColumnsMode>Fill</ColumnsMode>
+												<Caption>Inventory adjustment and BOM journals (handhelds and portal)</Caption>
+												<DataSource>HSMobileOpsCountParameters</DataSource>
+												<Scrollbars>Auto</Scrollbars>
+											</AxFormControl>
 										</Controls>
 										<AlignChild>No</AlignChild>
 										<ArrangeMethod>Vertical</ArrangeMethod>
@@ -314,7 +422,7 @@ public class HSMobileOpsCountParameters extends FormRun
 								<FrameType>None</FrameType>
 							</AxFormControl>
 						</Controls>
-						<Caption>Count journals</Caption>
+						<Caption>Journals</Caption>
 						<DataSource>HSMobileOpsCountParameters</DataSource>
 						<Scrollbars>Auto</Scrollbars>
 					</AxFormControl>

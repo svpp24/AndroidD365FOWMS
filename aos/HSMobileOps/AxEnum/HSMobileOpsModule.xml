@@ -82,6 +82,21 @@
 			<Label>Price check</Label>
 			<Value>15</Value>
 		</AxEnumValue>
+		<AxEnumValue>
+			<Name>INVENTORY_ADJUSTMENT</Name>
+			<Label>Inventory adjustment</Label>
+			<Value>16</Value>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>BOM_JOURNAL</Name>
+			<Label>BOM journal</Label>
+			<Value>17</Value>
+		</AxEnumValue>
+		<AxEnumValue>
+			<Name>BREAKDOWN</Name>
+			<Label>Breakdown</Label>
+			<Value>18</Value>
+		</AxEnumValue>
 	</EnumValues>
 	<UseEnumValueForDisplayValue>No</UseEnumValueForDisplayValue>
 </AxEnum>

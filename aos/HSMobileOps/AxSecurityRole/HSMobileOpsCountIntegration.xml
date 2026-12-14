@@ -10,6 +10,9 @@
 			<Name>HSMobileOpsCountJournalApi</Name>
 		</AxSecurityPrivilegeReference>
 		<AxSecurityPrivilegeReference>
+			<Name>HSMobileOpsInventJournalApi</Name>
+		</AxSecurityPrivilegeReference>
+		<AxSecurityPrivilegeReference>
 			<Name>HSMobileOpsMiddlewareApi</Name>
 		</AxSecurityPrivilegeReference>
 	</Privileges>

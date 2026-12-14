@@ -1,0 +1,963 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsInventJournalService</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// HSMobileOpsInventJournalSvc (14 Dec 2026, user: "Create Inventory adjustment and BOM journal creation
+/// process from app"): handhelds and the portal create inventory journals through the middleware; a
+/// portal user who may post posts them later (the count journals' model).
+///
+/// createAdjustment: an inventory adjustment (profit/loss) journal, one line per item (+ found, - lost).
+/// D365FO sets the cost: an issue posts at the item's running average, a receipt at its cost price; the
+/// offset is the item group's Inventory loss / profit account. createBomJournal: a BOM journal, each
+/// line an item made from its active bill of materials - D365FO's own Report as finished
+/// (BOMReportFinish) adds the item's line and its components' lines with their cost. Both: every line
+/// or nothing, retry-safe by IdempotencyKey (HSMobileOpsPostLog), as HSMobileOpsOrderCreateService's creates.
+///
+/// listBoms: the items with an active approved bill of materials and their components, for the pickers.
+/// postJournal, journalStatus, getJournalParameters: for the portal's review and Post now. Only journals
+/// these operations created are posted here. Posting control stays in D365FO: Inventory hub parameters,
+/// Allow posting per journal type.
+/// </summary>
+class HSMobileOpsInventJournalService
+{
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>createAdjustment</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// An inventory adjustment journal at WarehouseId from Lines [{ItemId, ConfigId, SizeId, ColorId,
+    /// StyleId, BatchId, SerialId, LocationId, Qty}] - Qty in the inventory unit, above 0 adds stock
+    /// (found), below 0 takes it off (lost, damaged). Note: the journal's description. DocumentNumber:
+    /// the journal. Refused (nothing written) when a line takes off more than is available and the
+    /// item may not go negative.
+    /// </summary>
+    [Wrappable(false), Hookable(false)]
+    public HSMobileOpsOrderResponse createAdjustment(HSMobileOpsOrderRequest _request)
+    {
+        HSMobileOpsLicense::requireForWork();
+        return HSMobileOpsInventJournalService::create(_request, InventJournalType::LossProfit);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createBomJournal</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A BOM journal at WarehouseId: each line [{ItemId, ConfigId, SizeId, ColorId, StyleId,
+    /// LocationId, Qty}] an item made (Qty above 0, inventory unit), its components consumed by its
+    /// active bill of materials as D365FO's Report as finished works them out. DocumentNumber: the
+    /// journal; Lines: the made items.
+    /// </summary>
+    [Wrappable(false), Hookable(false)]
+    public HSMobileOpsOrderResponse createBomJournal(HSMobileOpsOrderRequest _request)
+    {
+        HSMobileOpsLicense::requireForWork();
+        return HSMobileOpsInventJournalService::create(_request, InventJournalType::BOM);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>create</Name>
+				<Source><![CDATA[
+
+    private static HSMobileOpsOrderResponse create(HSMobileOpsOrderRequest _request, InventJournalType _type)
+    {
+        HSMobileOpsOrderResponse   response = HSMobileOpsInventJournalService::orderResponse();
+        boolean                    isBom    = _type == InventJournalType::BOM;
+        str                        what     = isBom ? 'BOM journal' : 'inventory adjustment';
+        HSMobileOpsModule          module   = isBom ? HSMobileOpsModule::BOM_JOURNAL : HSMobileOpsModule::INVENTORY_ADJUSTMENT;
+        HSMobileOpsCaller          user;
+        HSMobileOpsPostLog         existing;
+        HSMobileOpsCountParameters parameters;
+        InventLocation             location;
+        InventJournalName          journalName;
+        InventJournalNameId        nameId;
+        InventJournalTable         journalTable;
+        ListEnumerator             enumerator;
+        HSMobileOpsOrderLine       line;
+        str                        problems;
+        LineNum                    lineNum;
+
+        if (!_request || !_request.parmDataAreaId() || !CompanyInfo::findDataArea(_request.parmDataAreaId()).RecId
+            || !_request.parmIdempotencyKey() || !_request.parmWarehouseId())
+        {
+            return HSMobileOpsInventJournalService::orderRefuse(response, 'INVALID_REQUEST', strFmt('The %1 was incomplete', what));
+        }
+
+        changecompany (_request.parmDataAreaId())
+        {
+            existing = HSMobileOpsPostLog::findByKey(_request.parmIdempotencyKey());
+            if (existing.RecId)
+            {
+                response.parmSuccess(true);
+                response.parmAlreadyCreated(true);
+                response.parmDocumentNumber(existing.DocumentNumber);
+                return response;
+            }
+
+            user = HSMobileOpsCaller::fromJson(_request.parmCallerJson());
+            if (!user.isActive() || !user.moduleAllowed(module))
+            {
+                return HSMobileOpsInventJournalService::orderRefuse(response, 'NOT_PERMITTED',
+                    strFmt('%1 may not create %2s - ask a supervisor for Menu access', _request.parmUserName(), what));
+            }
+            if (!user.hasWarehouse(_request.parmWarehouseId()))
+            {
+                return HSMobileOpsInventJournalService::orderRefuse(response, 'WAREHOUSE_NOT_ASSIGNED',
+                    strFmt('Warehouse %1 must be assigned to you in Hub users', _request.parmWarehouseId()));
+            }
+            location = InventLocation::find(_request.parmWarehouseId());
+            if (!location.RecId)
+            {
+                return HSMobileOpsInventJournalService::orderRefuse(response, 'WAREHOUSE_NOT_FOUND',
+                    strFmt('Warehouse %1 does not exist in %2', _request.parmWarehouseId(), _request.parmDataAreaId()));
+            }
+
+            parameters = HSMobileOpsCountParameters::find();
+            nameId     = isBom ? parameters.BomJournalNameId : parameters.AdjustmentJournalNameId;
+            select firstonly journalName
+                where journalName.JournalNameId == nameId
+                   && journalName.JournalType   == _type;
+            if (!nameId || !journalName.RecId)
+            {
+                return HSMobileOpsInventJournalService::orderRefuse(response, 'NO_JOURNAL_NAME',
+                    strFmt('No %1 journal name is set in Inventory hub parameters', what));
+            }
+
+            problems = HSMobileOpsInventJournalService::checkLines(_request.parmLines(), location, isBom);
+            if (problems)
+            {
+                return HSMobileOpsInventJournalService::orderRefuse(response, 'INVALID_LINES', problems);
+            }
+
+            try
+            {
+                ttsbegin;
+                journalTable = HSMobileOpsInventJournalService::newJournal(journalName, location,
+                    HSMobileOpsInventJournalService::description(_request, what));
+
+                enumerator = _request.parmLines().getEnumerator();
+                while (enumerator.moveNext())
+                {
+                    line = enumerator.current();
+                    if (!line.parmQty())
+                    {
+                        continue;
+                    }
+                    if (isBom)
+                    {
+                        HSMobileOpsInventJournalService::addMade(journalTable.JournalId, line, location);
+                    }
+                    else
+                    {
+                        lineNum++;
+                        HSMobileOpsInventJournalService::addAdjustment(journalTable, line, location, lineNum);
+                    }
+                    line.parmItemName(InventTable::find(line.parmItemId()).itemName());
+                    response.parmLines().addEnd(line);
+                }
+                if (response.parmLines().elements() == 0)
+                {
+                    throw error(strFmt('The %1 has no lines with a quantity', what));
+                }
+
+                HSMobileOpsInventJournalService::writeLog(_request, isBom ? 'BomJournalCreate' : 'AdjustmentCreate', journalTable.JournalId);
+                ttscommit;
+
+                response.parmDocumentNumber(journalTable.JournalId);
+                response.parmMessage(strFmt('Journal %1 created - a supervisor posts it', journalTable.JournalId));
+                response.parmSuccess(true);
+            }
+            catch (Exception::Error)
+            {
+                response.parmErrorCode('CREATE_FAILED');
+                response.parmMessage(HSMobileOpsInventJournalService::lastError());
+                response.parmLines(new List(Types::Class));
+            }
+            catch (Exception::Deadlock)
+            {
+                response.parmErrorCode('RETRY');
+                response.parmMessage('D365FO was busy - the journal will be sent again');
+                response.parmLines(new List(Types::Class));
+            }
+        }
+        return response;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>checkLines</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// What is wrong with the lines, before anything is written ('' when nothing): an unknown item, a
+    /// made item with no active bill of materials or a quantity below 0, or an adjustment taking off
+    /// more than is available where the item may not go negative.
+    /// </summary>
+    private static str checkLines(List _lines, InventLocation _location, boolean _isBom)
+    {
+        ListEnumerator       enumerator = _lines ? _lines.getEnumerator() : null;
+        HSMobileOpsOrderLine line;
+        str                  problems;
+        real                 available;
+        int                  counted;
+
+        while (enumerator && enumerator.moveNext())
+        {
+            line = enumerator.current();
+            if (!line.parmQty())
+            {
+                continue;
+            }
+            counted++;
+            if (!InventTable::find(line.parmItemId()).RecId)
+            {
+                problems += (problems ? '; ' : '') + strFmt('Item %1 does not exist', line.parmItemId());
+                continue;
+            }
+            if (_isBom)
+            {
+                if (line.parmQty() < 0)
+                {
+                    problems += (problems ? '; ' : '') + strFmt('%1: the quantity made must be above 0', line.parmItemId());
+                }
+                else if (!HSMobileOpsInventJournalService::activeBom(line.parmItemId()).RecId)
+                {
+                    problems += (problems ? '; ' : '') + strFmt('%1 has no active approved bill of materials', line.parmItemId());
+                }
+                continue;
+            }
+            if (line.parmQty() < 0)
+            {
+                available = HSMobileOpsInventJournalService::available(line, _location.InventLocationId);
+                if (-line.parmQty() > available
+                 && !HSMobileOpsOrderCreateService::allowsNegativePhysical(line.parmItemId(), _location.InventLocationId))
+                {
+                    problems += (problems ? '; ' : '') + strFmt('%1%2: %3 to take off, %4 available',
+                        line.parmItemId(), line.parmLocationId() ? ' at ' + line.parmLocationId() : '', -line.parmQty(), available);
+                }
+            }
+        }
+        if (!counted)
+        {
+            problems = 'There are no lines with a quantity';
+        }
+        return problems;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>activeBom</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The item's active, approved bill of materials version valid today (a BOM, not a formula).
+    /// </summary>
+    private static BOMVersion activeBom(ItemId _itemId)
+    {
+        BOMVersion bomVersion;
+        TransDate  today = DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
+
+        select firstonly bomVersion
+            where bomVersion.ItemId    == _itemId
+               && bomVersion.Active    == NoYes::Yes
+               && bomVersion.Approved  == NoYes::Yes
+               && bomVersion.PmfTypeId == PmfBOMFormula::BOM
+               && (bomVersion.FromDate == dateNull() || bomVersion.FromDate <= today)
+               && (bomVersion.ToDate   == dateNull() || bomVersion.ToDate   >= today);
+        return bomVersion;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>available</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Available physical quantity of the line's stock at the warehouse - of its location, batch and
+    /// serial only when the line names one.
+    /// </summary>
+    private static real available(HSMobileOpsOrderLine _line, InventLocationId _warehouseId)
+    {
+        InventSum inventSum;
+        InventDim stock;
+
+        select sum(AvailPhysical) from inventSum
+            where inventSum.ItemId == _line.parmItemId()
+               && inventSum.Closed == NoYes::No
+            exists join stock
+                where stock.inventDimId      == inventSum.InventDimId
+                   && stock.InventLocationId == _warehouseId
+                   && stock.ConfigId         == _line.parmConfigId()
+                   && stock.InventSizeId     == _line.parmSizeId()
+                   && stock.InventColorId    == _line.parmColorId()
+                   && stock.InventStyleId    == _line.parmStyleId()
+                   && (!_line.parmLocationId() || stock.wMSLocationId  == _line.parmLocationId())
+                   && (!_line.parmBatchId()    || stock.InventBatchId  == _line.parmBatchId())
+                   && (!_line.parmSerialId()   || stock.InventSerialId == _line.parmSerialId());
+        return inventSum.AvailPhysical;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>lineDim</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The line's dimension, as the count journals build a new one (HSMobileOpsCountJournalWriter::newLineDim):
+    /// the site and warehouse, the location, batch, serial and product dimensions, and the default
+    /// inventory status where the item uses one.
+    /// </summary>
+    private static InventDim lineDim(HSMobileOpsOrderLine _line, InventLocation _location)
+    {
+        HSMobileOpsCountStockTmp stock;
+
+        stock.clear();
+        stock.ItemId         = _line.parmItemId();
+        stock.ConfigId       = _line.parmConfigId();
+        stock.InventSizeId   = _line.parmSizeId();
+        stock.InventColorId  = _line.parmColorId();
+        stock.InventStyleId  = _line.parmStyleId();
+        stock.InventBatchId  = _line.parmBatchId();
+        stock.InventSerialId = _line.parmSerialId();
+        stock.WMSLocationId  = _line.parmLocationId();
+        return HSMobileOpsCountJournalWriter::newLineDim(stock, _location.InventLocationId);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>newJournal</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A new journal on the journal name, for the warehouse. Called inside a transaction.
+    /// </summary>
+    private static InventJournalTable newJournal(InventJournalName _journalName, InventLocation _location, str _description)
+    {
+        InventJournalTable journalTable;
+        JournalTableData   journalTableData;
+
+        journalTable.clear();
+        journalTable.initValue();
+        journalTableData = JournalTableData::newTable(journalTable);
+        journalTable.JournalId = journalTableData.nextJournalId();
+        journalTableData.initFromJournalName(_journalName);
+        journalTable.InventSiteId     = _location.InventSiteId;
+        journalTable.InventLocationId = _location.InventLocationId;
+        journalTable.Description      = _description;
+        journalTable.insert();
+        return journalTable;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addAdjustment</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// One adjustment line, set up as D365FO sets up a line entered in the journal (the item's
+    /// defaults, its cost price at the stock's site as the estimate; posting values an issue at the
+    /// running average). The journal's line count is kept by D365FO's own journal line insert.
+    /// </summary>
+    private static void addAdjustment(InventJournalTable _journalTable, HSMobileOpsOrderLine _line, InventLocation _location, LineNum _lineNum)
+    {
+        InventJournalTable journalTable = InventJournalTable::find(_journalTable.JournalId, true);
+        JournalTableData   journalTableData = JournalTableData::newTable(journalTable);
+        JournalTransData   journalTransData;
+        InventJournalTrans journalTrans;
+        InventTable        inventTable = InventTable::find(_line.parmItemId());
+        InventDim          dim = HSMobileOpsInventJournalService::lineDim(_line, _location);
+
+        journalTrans.clear();
+        journalTrans.initValue();
+        journalTrans.initFromInventJournalTable(journalTable);
+        journalTrans.ItemId = inventTable.ItemId;
+        journalTrans.initFromInventTable(inventTable);
+        journalTrans.InventDimId = dim.inventDimId;
+        journalTrans.TransDate   = DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
+        journalTrans.Qty         = _line.parmQty();
+        journalTrans.CostPrice   = inventTable.costPcsPrice(dim.inventDimId);
+        journalTrans.PriceUnit   = 1;
+        journalTrans.CostAmount  = CurrencyExchangeHelper::amount(journalTrans.Qty * journalTrans.CostPrice);
+        journalTrans.LineNum     = _lineNum;
+
+        journalTransData = journalTableData.journalStatic().newJournalTransData(journalTrans, journalTableData);
+        if (journalTable.VoucherDraw == JournalVoucherDraw::Entering)
+        {
+            journalTransData.initVoucher('', false);
+        }
+        journalTransData.insert();
+        journalTable.update();
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addMade</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// One made item into the BOM journal through D365FO's Report as finished (BOMReportFinish) on
+    /// the journal - not posted: the item's receipt line and a line for each component of its active
+    /// bill of materials, with D365FO's cost. Throws when no component line came of it.
+    /// </summary>
+    private static void addMade(InventJournalId _journalId, HSMobileOpsOrderLine _line, InventLocation _location)
+    {
+        BOMParmReportFinish bomParmReportFinish;
+        InventJournalTrans  components;
+        InventDim           dim = HSMobileOpsInventJournalService::lineDim(_line, _location);
+        int64               before;
+
+        select count(RecId) from components
+            where components.JournalId == _journalId
+               && components.BOMLine   == NoYes::Yes;
+        before = components.RecId;
+
+        bomParmReportFinish.ParmBuffer::initParmId();
+        bomParmReportFinish.initParmDefault();
+        bomParmReportFinish.TransDate = DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
+        bomParmReportFinish.ItemId    = _line.parmItemId();
+        bomParmReportFinish.setInventDimId(dim.inventDimId);
+        bomParmReportFinish.initFromInventTable(InventTable::find(_line.parmItemId()));
+        bomParmReportFinish.Qty           = _line.parmQty();
+        bomParmReportFinish.JournalId     = _journalId;
+        bomParmReportFinish.JournalNameId = InventJournalTable::find(_journalId).JournalNameId;
+        bomParmReportFinish.PostNow       = NoYes::No;
+        bomParmReportFinish.Info          = NoYes::No;
+        bomParmReportFinish.insert();
+
+        BOMReportFinish::newParmBuffer(bomParmReportFinish, false).run();
+
+        select count(RecId) from components
+            where components.JournalId == _journalId
+               && components.BOMLine   == NoYes::Yes;
+        if (components.RecId <= before)
+        {
+            throw error(strFmt('%1: D365FO found no components to consume - check its bill of materials', _line.parmItemId()));
+        }
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>description</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The journal's description: the worker's note, else who made it on which device.
+    /// </summary>
+    private static str description(HSMobileOpsOrderRequest _request, str _what)
+    {
+        str note = strLTrim(strRTrim(_request.parmNote()));
+
+        return subStr(note ? note : strFmt('Inventory hub %1 %2', _request.parmUserName(), _request.parmDeviceId()), 1, 60);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>writeLog</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Records the created journal against its idempotency key, inside the creating transaction (as
+    /// HSMobileOpsOrderCreateService.writeLog): a concurrent retry that got there first rolls back.
+    /// Also how postJournal knows the journal is one of the hub's.
+    /// </summary>
+    private static void writeLog(HSMobileOpsOrderRequest _request, str _documentType, str _documentNumber)
+    {
+        HSMobileOpsPostLog postLog;
+
+        postLog.clear();
+        postLog.IdempotencyKey   = _request.parmIdempotencyKey();
+        postLog.DocumentType     = _documentType;
+        postLog.SourceId         = _documentNumber;
+        postLog.DocumentNumber   = _documentNumber;
+        postLog.PostedByUserName = _request.parmUserName();
+        postLog.DeviceId         = _request.parmDeviceId();
+        postLog.PostedUtc        = DateTimeUtil::utcNow();
+        postLog.insert();
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isHubJournal</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Whether createAdjustment or createBomJournal made the journal.
+    /// </summary>
+    private static boolean isHubJournal(InventJournalId _journalId)
+    {
+        HSMobileOpsPostLog postLog;
+
+        select firstonly RecId from postLog
+            where postLog.DocumentNumber == _journalId
+               && (postLog.DocumentType == 'AdjustmentCreate' || postLog.DocumentType == 'BomJournalCreate');
+        return postLog.RecId != 0;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>listBoms</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// RowsJson [{ItemId, ItemName, BOMId, Components: [{ItemId, ItemName, Qty (per one made)}]}]: the
+    /// items with an active approved bill of materials valid today (BOMs, not formulas), by item.
+    /// </summary>
+    [Wrappable(false), Hookable(false)]
+    public HSMobileOpsCountJournalResponse listBoms(HSMobileOpsCountJournalRequest _request)
+    {
+        HSMobileOpsCountJournalResponse response = HSMobileOpsInventJournalService::start(_request);
+        Newtonsoft.Json.Linq.JArray     rows = new Newtonsoft.Json.Linq.JArray();
+        Newtonsoft.Json.Linq.JArray     parts;
+        Newtonsoft.Json.Linq.JObject    row;
+        Newtonsoft.Json.Linq.JObject    part;
+        BOMVersion                      bomVersion;
+        BOM                             bom;
+        TransDate                       today = DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
+        ItemId                          lastItem;
+        int                             n;
+
+        if (response.parmErrorCode())
+        {
+            return response;
+        }
+        changecompany (_request.parmDataAreaId())
+        {
+            while select ItemId, BOMId from bomVersion order by ItemId
+                where bomVersion.Active    == NoYes::Yes
+                   && bomVersion.Approved  == NoYes::Yes
+                   && bomVersion.PmfTypeId == PmfBOMFormula::BOM
+                   && (bomVersion.FromDate == dateNull() || bomVersion.FromDate <= today)
+                   && (bomVersion.ToDate   == dateNull() || bomVersion.ToDate   >= today)
+            {
+                if (bomVersion.ItemId == lastItem)
+                {
+                    continue;
+                }
+                lastItem = bomVersion.ItemId;
+                row   = new Newtonsoft.Json.Linq.JObject();
+                parts = new Newtonsoft.Json.Linq.JArray();
+                HSMobileOpsInventJournalService::put(row, 'ItemId', bomVersion.ItemId);
+                HSMobileOpsInventJournalService::put(row, 'ItemName', InventTable::find(bomVersion.ItemId).itemName());
+                HSMobileOpsInventJournalService::put(row, 'BOMId', bomVersion.BOMId);
+                while select ItemId, BOMQty, BOMQtySerie from bom order by LineNum
+                    where bom.BOMId == bomVersion.BOMId
+                {
+                    part = new Newtonsoft.Json.Linq.JObject();
+                    HSMobileOpsInventJournalService::put(part, 'ItemId', bom.ItemId);
+                    HSMobileOpsInventJournalService::put(part, 'ItemName', InventTable::find(bom.ItemId).itemName());
+                    HSMobileOpsInventJournalService::putToken(part, 'Qty',
+                        HSMobileOpsInventJournalService::num(bom.BOMQtySerie ? bom.BOMQty / bom.BOMQtySerie : bom.BOMQty));
+                    parts.Add(part);
+                }
+                row.Add('Components', parts);
+                rows.Add(row);
+                n++;
+                if (n >= 2000)
+                {
+                    break;
+                }
+            }
+        }
+        response.parmRowsJson(rows.ToString());
+        response.parmLineCount(n);
+        response.parmSuccess(true);
+        return response;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>postJournal</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Posts an inventory adjustment or BOM journal createAdjustment / createBomJournal made, as D365FO's
+    /// journal posting does. Posted already answers Posted (a retry is safe). POSTING_NOT_ALLOWED when
+    /// Inventory hub parameters say no for its type; POST_FAILED with D365FO's reason.
+    /// </summary>
+    [Wrappable(false), Hookable(false)]
+    public HSMobileOpsCountJournalResponse postJournal(HSMobileOpsCountJournalRequest _request)
+    {
+        HSMobileOpsCountJournalResponse response = HSMobileOpsInventJournalService::start(_request);
+        HSMobileOpsCountParameters      parameters;
+        InventJournalTable              journalTable;
+        JournalCheckPost                checkPost;
+        InventJournalId                 journalId;
+        NoYes                           allowed;
+        int                             infologFrom;
+
+        if (response.parmErrorCode())
+        {
+            return response;
+        }
+        journalId = strLTrim(strRTrim(_request.parmJournalId()));
+        if (!journalId)
+        {
+            return HSMobileOpsInventJournalService::refuse(response, 'INVALID_REQUEST', 'JournalId is required.');
+        }
+        response.parmJournalId(journalId);
+        changecompany (_request.parmDataAreaId())
+        {
+            journalTable = InventJournalTable::find(journalId);
+            if (!journalTable.RecId
+             || (journalTable.JournalType != InventJournalType::LossProfit && journalTable.JournalType != InventJournalType::BOM)
+             || !HSMobileOpsInventJournalService::isHubJournal(journalId))
+            {
+                return HSMobileOpsInventJournalService::refuse(response, 'JOURNAL_NOT_FOUND',
+                    strFmt('%1 is not an inventory hub adjustment or BOM journal in %2.', journalId, _request.parmDataAreaId()));
+            }
+            if (journalTable.Posted)
+            {
+                response.parmPosted(true);
+                response.parmSuccess(true);
+                response.parmMessage(strFmt('Journal %1 is posted already.', journalId));
+                return response;
+            }
+            parameters = HSMobileOpsCountParameters::find();
+            allowed = journalTable.JournalType == InventJournalType::BOM ? parameters.BomAllowPosting : parameters.AdjustmentAllowPosting;
+            if (!allowed)
+            {
+                return HSMobileOpsInventJournalService::refuse(response, 'POSTING_NOT_ALLOWED',
+                    strFmt('Posting %1 journals from the inventory hub is off in Inventory hub parameters. Post %2 in D365FO.',
+                        journalTable.JournalType == InventJournalType::BOM ? 'BOM' : 'inventory adjustment', journalId));
+            }
+            infologFrom = infologLine();
+            try
+            {
+                checkPost = InventJournalCheckPost::newPostJournal(journalTable);
+                checkPost.parmThrowCheckFailed(true);
+                checkPost.runOperation();
+            }
+            catch (Exception::Error)
+            {
+                return HSMobileOpsInventJournalService::refuse(response, 'POST_FAILED',
+                    infologLine() > infologFrom ? HSMobileOpsHelper::errorsSince(infologFrom) : 'D365FO gave no reason');
+            }
+            if (InventJournalTable::find(journalId).Posted != NoYes::Yes)
+            {
+                return HSMobileOpsInventJournalService::refuse(response, 'POST_FAILED',
+                    infologLine() > infologFrom ? HSMobileOpsHelper::errorsSince(infologFrom)
+                                                : strFmt('Journal %1 was not posted.', journalId));
+            }
+            response.parmPosted(true);
+            response.parmMessage(strFmt('Journal %1 is posted.', journalId));
+        }
+        response.parmSuccess(true);
+        return response;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>journalStatus</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// For the portal's review: RowsJson [{JournalId, Exists, Posted, PostedDateTime, JournalType
+    /// (Adjustment / Bom), Warehouse, Description, LineCount, Total (cost), Lines: [{LineNum, ItemId,
+    /// ItemName, Location, Batch, Serial, Qty, Unit, CostPrice, CostAmount, Component}]}] for JournalIdsJson.
+    /// Component: a BOM journal's consumed component line. Lines only for one journal asked (at most 2000).
+    /// </summary>
+    [Wrappable(false), Hookable(false)]
+    public HSMobileOpsCountJournalResponse journalStatus(HSMobileOpsCountJournalRequest _request)
+    {
+        HSMobileOpsCountJournalResponse response = HSMobileOpsInventJournalService::start(_request);
+        System.Object                   parsedObj;
+        Newtonsoft.Json.Linq.JArray     jArray;
+        Newtonsoft.Json.Linq.JToken     jId;
+        Newtonsoft.Json.Linq.JArray     rows = new Newtonsoft.Json.Linq.JArray();
+        Newtonsoft.Json.Linq.JArray     lines;
+        Newtonsoft.Json.Linq.JObject    row;
+        Newtonsoft.Json.Linq.JObject    lineRow;
+        InventJournalTable              journalTable;
+        InventJournalTrans              journalTrans;
+        InventJournalTrans              counter;
+        InventDim                       inventDim;
+        InventJournalId                 journalId;
+        boolean                         found;
+        boolean                         isPosted;
+        boolean                         withLines;
+        real                            total;
+        int                             i;
+        int                             n;
+
+        if (response.parmErrorCode())
+        {
+            return response;
+        }
+        if (!_request.parmJournalIdsJson())
+        {
+            return HSMobileOpsInventJournalService::refuse(response, 'INVALID_REQUEST', 'JournalIdsJson is required.');
+        }
+        changecompany (_request.parmDataAreaId())
+        {
+            try
+            {
+                parsedObj = Newtonsoft.Json.Linq.JArray::Parse(_request.parmJournalIdsJson());
+            }
+            catch (Exception::CLRError)
+            {
+                return HSMobileOpsInventJournalService::refuse(response, 'INVALID_REQUEST', 'JournalIdsJson is not a JSON array.');
+            }
+            jArray    = parsedObj;
+            withLines = jArray != null && jArray.get_Count() == 1;
+            for (i = 0; jArray != null && i < jArray.get_Count(); i++)
+            {
+                jId = jArray.get_Item(i);
+                journalId = jId == null ? '' : strLTrim(strRTrim(jId.ToString()));
+                if (!journalId)
+                {
+                    continue;
+                }
+                journalTable = InventJournalTable::find(journalId);
+                found    = journalTable.RecId != 0
+                        && (journalTable.JournalType == InventJournalType::LossProfit || journalTable.JournalType == InventJournalType::BOM);
+                isPosted = found && journalTable.Posted == NoYes::Yes;
+                row = new Newtonsoft.Json.Linq.JObject();
+                HSMobileOpsInventJournalService::put(row, 'JournalId', journalId);
+                HSMobileOpsInventJournalService::putToken(row, 'Exists', found ? 'true' : 'false');
+                HSMobileOpsInventJournalService::putToken(row, 'Posted', isPosted ? 'true' : 'false');
+                HSMobileOpsInventJournalService::put(row, 'PostedDateTime',
+                    isPosted ? HSMobileOpsInventJournalService::isoUtc(journalTable.PostedDateTime) : '');
+                if (found)
+                {
+                    HSMobileOpsInventJournalService::put(row, 'JournalType',
+                        journalTable.JournalType == InventJournalType::BOM ? 'Bom' : 'Adjustment');
+                    HSMobileOpsInventJournalService::put(row, 'Warehouse', journalTable.InventLocationId);
+                    HSMobileOpsInventJournalService::put(row, 'Description', journalTable.Description);
+                    select count(RecId) from counter where counter.JournalId == journalId;
+                    HSMobileOpsInventJournalService::putToken(row, 'LineCount', int642Str(counter.RecId));
+                    total = 0;
+                    lines = new Newtonsoft.Json.Linq.JArray();
+                    n = 0;
+                    while select journalTrans order by LineNum
+                        where journalTrans.JournalId == journalId
+                        join inventDim
+                            where inventDim.inventDimId == journalTrans.InventDimId
+                    {
+                        // BOM journal: the made item's line carries the value; its components' are consumed.
+                        if (journalTable.JournalType != InventJournalType::BOM || !journalTrans.BOMLine)
+                        {
+                            total += journalTrans.CostAmount;
+                        }
+                        if (!withLines || n >= 2000)
+                        {
+                            continue;
+                        }
+                        n++;
+                        lineRow = new Newtonsoft.Json.Linq.JObject();
+                        HSMobileOpsInventJournalService::putToken(lineRow, 'LineNum', HSMobileOpsInventJournalService::num(journalTrans.LineNum));
+                        HSMobileOpsInventJournalService::put(lineRow, 'ItemId', journalTrans.ItemId);
+                        HSMobileOpsInventJournalService::put(lineRow, 'ItemName', InventTable::find(journalTrans.ItemId).itemName());
+                        HSMobileOpsInventJournalService::put(lineRow, 'Location', inventDim.wMSLocationId);
+                        HSMobileOpsInventJournalService::put(lineRow, 'Batch', inventDim.inventBatchId);
+                        HSMobileOpsInventJournalService::put(lineRow, 'Serial', inventDim.inventSerialId);
+                        HSMobileOpsInventJournalService::putToken(lineRow, 'Qty', HSMobileOpsInventJournalService::num(journalTrans.Qty));
+                        HSMobileOpsInventJournalService::put(lineRow, 'Unit', InventTable::find(journalTrans.ItemId).inventUnitId());
+                        HSMobileOpsInventJournalService::putToken(lineRow, 'CostPrice', HSMobileOpsInventJournalService::num(journalTrans.CostPrice));
+                        HSMobileOpsInventJournalService::putToken(lineRow, 'CostAmount', HSMobileOpsInventJournalService::num(journalTrans.CostAmount));
+                        HSMobileOpsInventJournalService::putToken(lineRow, 'Component', journalTrans.BOMLine ? 'true' : 'false');
+                        lines.Add(lineRow);
+                    }
+                    HSMobileOpsInventJournalService::putToken(row, 'Total', HSMobileOpsInventJournalService::num(total));
+                    if (withLines)
+                    {
+                        row.Add('Lines', lines);
+                    }
+                }
+                rows.Add(row);
+            }
+        }
+        response.parmRowsJson(rows.ToString());
+        response.parmSuccess(true);
+        return response;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>getJournalParameters</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// RowsJson [{JournalType (Adjustment / Bom), JournalNameId, JournalName, AllowPosting}] from
+    /// Inventory hub parameters, for the portal's Post now.
+    /// </summary>
+    [Wrappable(false), Hookable(false)]
+    public HSMobileOpsCountJournalResponse getJournalParameters(HSMobileOpsCountJournalRequest _request)
+    {
+        HSMobileOpsCountJournalResponse response = HSMobileOpsInventJournalService::start(_request);
+        Newtonsoft.Json.Linq.JArray     rows = new Newtonsoft.Json.Linq.JArray();
+        HSMobileOpsCountParameters      parameters;
+
+        if (response.parmErrorCode())
+        {
+            return response;
+        }
+        changecompany (_request.parmDataAreaId())
+        {
+            parameters = HSMobileOpsCountParameters::find();
+            rows.Add(HSMobileOpsInventJournalService::parameterRow('Adjustment', parameters.AdjustmentJournalNameId, parameters.AdjustmentAllowPosting));
+            rows.Add(HSMobileOpsInventJournalService::parameterRow('Bom', parameters.BomJournalNameId, parameters.BomAllowPosting));
+        }
+        response.parmRowsJson(rows.ToString());
+        response.parmSuccess(true);
+        return response;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parameterRow</Name>
+				<Source><![CDATA[
+
+    private static Newtonsoft.Json.Linq.JObject parameterRow(str _type, InventJournalNameId _nameId, NoYes _allow)
+    {
+        Newtonsoft.Json.Linq.JObject row = new Newtonsoft.Json.Linq.JObject();
+
+        HSMobileOpsInventJournalService::put(row, 'JournalType', _type);
+        HSMobileOpsInventJournalService::put(row, 'JournalNameId', _nameId);
+        HSMobileOpsInventJournalService::put(row, 'JournalName', _nameId ? InventJournalName::find(_nameId).Description : '');
+        HSMobileOpsInventJournalService::putToken(row, 'AllowPosting', _allow ? 'true' : 'false');
+        return row;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>start</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A response refused for a bad company, or blank when the company exists.
+    /// </summary>
+    private static HSMobileOpsCountJournalResponse start(HSMobileOpsCountJournalRequest _request)
+    {
+        HSMobileOpsCountJournalResponse response = new HSMobileOpsCountJournalResponse();
+
+        response.parmSuccess(false);
+        if (!_request || !_request.parmDataAreaId() || !CompanyInfo::findDataArea(_request.parmDataAreaId()).RecId)
+        {
+            response.parmErrorCode('INVALID_REQUEST');
+            response.parmMessage('DataAreaId is required and must be a company in D365FO.');
+        }
+        return response;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>refuse</Name>
+				<Source><![CDATA[
+
+    private static HSMobileOpsCountJournalResponse refuse(HSMobileOpsCountJournalResponse _response, str _code, str _message)
+    {
+        _response.parmSuccess(false);
+        _response.parmErrorCode(_code);
+        _response.parmMessage(_message);
+        return _response;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>orderResponse</Name>
+				<Source><![CDATA[
+
+    private static HSMobileOpsOrderResponse orderResponse()
+    {
+        HSMobileOpsOrderResponse response = new HSMobileOpsOrderResponse();
+        HSMobileOpsOrderItem     item = new HSMobileOpsOrderItem();
+
+        item.parmVariants(new List(Types::Class));
+        response.parmSuccess(false);
+        response.parmItem(item);
+        response.parmVendors(new List(Types::Class));
+        response.parmLines(new List(Types::Class));
+        response.parmOrders(new List(Types::Class));
+        response.parmReasons(new List(Types::Class));
+        response.parmActions(new List(Types::Class));
+        return response;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>orderRefuse</Name>
+				<Source><![CDATA[
+
+    private static HSMobileOpsOrderResponse orderRefuse(HSMobileOpsOrderResponse _response, str _code, str _message)
+    {
+        _response.parmSuccess(false);
+        _response.parmErrorCode(_code);
+        _response.parmMessage(_message);
+        return _response;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>lastError</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Every error and warning D365FO logged for the failure, joined.
+    /// </summary>
+    private static str lastError()
+    {
+        SysInfologEnumerator enumerator = SysInfologEnumerator::newData(infolog.infologData());
+        str                  message;
+
+        while (enumerator.moveNext())
+        {
+            if (enumerator.currentException() == Exception::Error
+             || enumerator.currentException() == Exception::Warning)
+            {
+                message += (message ? ' | ' : '') + enumerator.currentMessage();
+            }
+        }
+        return message ? message : 'D365FO refused the journal without a message';
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>put</Name>
+				<Source><![CDATA[
+
+    private static void put(Newtonsoft.Json.Linq.JObject _obj, str _name, str _value)
+    {
+        _obj.Add(_name, new Newtonsoft.Json.Linq.JValue(_value));
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>putToken</Name>
+				<Source><![CDATA[
+
+    private static void putToken(Newtonsoft.Json.Linq.JObject _obj, str _name, str _json)
+    {
+        _obj.Add(_name, Newtonsoft.Json.Linq.JToken::Parse(_json));
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>num</Name>
+				<Source><![CDATA[
+
+    private static str num(real _value)
+    {
+        return num2Str(_value, 0, 6, DecimalSeparator::Dot, ThousandSeparator::None);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isoUtc</Name>
+				<Source><![CDATA[
+
+    private static str isoUtc(utcdatetime _value)
+    {
+        return _value == utcDateTimeNull() ? '' : DateTimeUtil::toStr(_value) + 'Z';
+    }
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

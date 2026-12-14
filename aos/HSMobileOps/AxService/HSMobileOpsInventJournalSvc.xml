@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxService xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsInventJournalSvc</Name>
+	<Class>HSMobileOpsInventJournalService</Class>
+	<ExternalName>InventJournalService</ExternalName>
+	<Namespace>http://schemas.hs.com/mobileops</Namespace>
+	<ServiceOperations>
+		<AxServiceOperation>
+			<Name>createAdjustment</Name>
+			<Method>createAdjustment</Method>
+		</AxServiceOperation>
+		<AxServiceOperation>
+			<Name>createBomJournal</Name>
+			<Method>createBomJournal</Method>
+		</AxServiceOperation>
+		<AxServiceOperation>
+			<Name>listBoms</Name>
+			<Method>listBoms</Method>
+		</AxServiceOperation>
+		<AxServiceOperation>
+			<Name>postJournal</Name>
+			<Method>postJournal</Method>
+		</AxServiceOperation>
+		<AxServiceOperation>
+			<Name>journalStatus</Name>
+			<Method>journalStatus</Method>
+		</AxServiceOperation>
+		<AxServiceOperation>
+			<Name>getJournalParameters</Name>
+			<Method>getJournalParameters</Method>
+		</AxServiceOperation>
+	</ServiceOperations>
+</AxService>

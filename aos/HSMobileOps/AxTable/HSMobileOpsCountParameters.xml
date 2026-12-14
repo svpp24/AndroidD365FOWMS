@@ -132,6 +132,30 @@ public class HSMobileOpsCountParameters extends common
 				</AxTableFieldGroupField>
 			</Fields>
 		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>Adjustment</Name>
+			<Label>Inventory adjustment (handhelds and portal)</Label>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>AdjustmentJournalNameId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>AdjustmentAllowPosting</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>Bom</Name>
+			<Label>BOM journal (handhelds and portal)</Label>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>BomJournalNameId</DataField>
+				</AxTableFieldGroupField>
+				<AxTableFieldGroupField>
+					<DataField>BomAllowPosting</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
 	</FieldGroups>
 	<Fields>
 		<AxTableField xmlns=""
@@ -188,6 +212,34 @@ public class HSMobileOpsCountParameters extends common
 			i:type="AxTableFieldEnum">
 			<Name>CycleAllowPosting</Name>
 			<HelpText>Portal users who can post may post cycle count journals from the portal. Off: the journal is made by the portal and posted here in D365FO.</HelpText>
+			<Label>Allow posting</Label>
+			<EnumType>NoYes</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>AdjustmentJournalNameId</Name>
+			<HelpText>The inventory adjustment (profit/loss) journal name that adjustments from handhelds and the portal are made on.</HelpText>
+			<Label>Journal name</Label>
+			<ExtendedDataType>InventJournalNameId</ExtendedDataType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>AdjustmentAllowPosting</Name>
+			<HelpText>Portal users who can post may post inventory adjustment journals from the portal. Off: the journal is made from the handheld or portal and posted here in D365FO.</HelpText>
+			<Label>Allow posting</Label>
+			<EnumType>NoYes</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldString">
+			<Name>BomJournalNameId</Name>
+			<HelpText>The BOM journal name that BOM journals (items made from their bill of materials) from handhelds and the portal are made on.</HelpText>
+			<Label>Journal name</Label>
+			<ExtendedDataType>InventJournalNameId</ExtendedDataType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>BomAllowPosting</Name>
+			<HelpText>Portal users who can post may post BOM journals from the portal. Off: the journal is made from the handheld or portal and posted here in D365FO.</HelpText>
 			<Label>Allow posting</Label>
 			<EnumType>NoYes</EnumType>
 		</AxTableField>
@@ -275,6 +327,54 @@ public class HSMobileOpsCountParameters extends common
 					<Name>JournalType_Extern</Name>
 					<RelatedField>JournalType</RelatedField>
 					<ValueStr>InventJournalType::Count</ValueStr>
+				</AxTableRelationConstraint>
+			</Constraints>
+			<Index>NamesIdx</Index>
+		</AxTableRelation>
+		<AxTableRelation xmlns=""
+			i:type="AxTableRelationForeignKey">
+			<Name>AdjustmentJournalName</Name>
+			<Cardinality>ZeroMore</Cardinality>
+			<RelatedTable>InventJournalName</RelatedTable>
+			<RelatedTableCardinality>ZeroOne</RelatedTableCardinality>
+			<RelationshipType>Association</RelationshipType>
+			<UseDefaultRoleNames>No</UseDefaultRoleNames>
+			<Constraints>
+				<AxTableRelationConstraint xmlns=""
+					i:type="AxTableRelationConstraintField">
+					<Name>AdjustmentJournalNameId</Name>
+					<Field>AdjustmentJournalNameId</Field>
+					<RelatedField>JournalNameId</RelatedField>
+				</AxTableRelationConstraint>
+				<AxTableRelationConstraint xmlns=""
+					i:type="AxTableRelationConstraintRelatedFixed">
+					<Name>JournalType_Extern</Name>
+					<RelatedField>JournalType</RelatedField>
+					<ValueStr>InventJournalType::LossProfit</ValueStr>
+				</AxTableRelationConstraint>
+			</Constraints>
+			<Index>NamesIdx</Index>
+		</AxTableRelation>
+		<AxTableRelation xmlns=""
+			i:type="AxTableRelationForeignKey">
+			<Name>BomJournalName</Name>
+			<Cardinality>ZeroMore</Cardinality>
+			<RelatedTable>InventJournalName</RelatedTable>
+			<RelatedTableCardinality>ZeroOne</RelatedTableCardinality>
+			<RelationshipType>Association</RelationshipType>
+			<UseDefaultRoleNames>No</UseDefaultRoleNames>
+			<Constraints>
+				<AxTableRelationConstraint xmlns=""
+					i:type="AxTableRelationConstraintField">
+					<Name>BomJournalNameId</Name>
+					<Field>BomJournalNameId</Field>
+					<RelatedField>JournalNameId</RelatedField>
+				</AxTableRelationConstraint>
+				<AxTableRelationConstraint xmlns=""
+					i:type="AxTableRelationConstraintRelatedFixed">
+					<Name>JournalType_Extern</Name>
+					<RelatedField>JournalType</RelatedField>
+					<ValueStr>InventJournalType::BOM</ValueStr>
 				</AxTableRelationConstraint>
 			</Constraints>
 			<Index>NamesIdx</Index>
