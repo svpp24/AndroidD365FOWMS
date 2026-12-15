@@ -337,7 +337,7 @@ public sealed class Documents(Outbox outbox, ISkuD365 d365, UserDirectory users,
                     return DocAnswer.Ok((rows as JsonArray ?? []).OfType<JsonObject>().Select(x => new
                     {
                         itemId = S(x, "ItemId"), name = S(x, "ItemName"), bomId = S(x, "BOMId"),
-                        components = (x["Components"] as JsonArray ?? []).OfType<JsonObject>().Select(c => new { itemId = S(c, "ItemId"), name = S(c, "ItemName"), qty = Num(c["Qty"]) }).ToList(),
+                        components = (x["Components"] as JsonArray ?? []).OfType<JsonObject>().Select(c => new { itemId = S(c, "ItemId"), name = S(c, "ItemName"), qty = Num(c["Qty"]), unit = S(c, "Unit") }).ToList(),
                     }).ToList());
                 }
                 catch (InvalidOperationException e)

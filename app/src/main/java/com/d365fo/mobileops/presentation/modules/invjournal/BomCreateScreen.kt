@@ -142,8 +142,26 @@ fun BomCreateScreen(onBack: () -> Unit, viewModel: BomCreateViewModel = hiltView
         LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (draft.lines.isNotEmpty()) {
                 item(key = "made-caption") { ListCaption("Kits to make · ${draft.warehouseId}", draft.note.ifBlank { null }) }
-                items(draft.lines, key = { "l-" + it.id }) { line ->
-                    OrderLineCard(line, showPrice = false, currency = "", onRemove = { confirming = line }) { viewModel.editLine(line) }
+                draft.lines.forEach { line ->
+                    item(key = "l-" + line.id) {
+                        OrderLineCard(line, showPrice = false, currency = "", onRemove = { confirming = line }) { viewModel.editLine(line) }
+                    }
+                    // Its ingredients for the quantity made; a draft saved before they were kept takes them from the list.
+                    val parts = line.components.ifEmpty { state.kits?.firstOrNull { it.itemId.equals(line.itemId, ignoreCase = true) }?.components.orEmpty() }
+                    if (parts.isNotEmpty()) {
+                        item(key = "p-" + line.id) {
+                            Column(Modifier.padding(start = 24.dp)) {
+                                parts.forEach { part ->
+                                    FocusListRow(
+                                        title = part.itemId,
+                                        titleIsCode = true,
+                                        subtitle = listOf(part.itemName, "Ingredient").filter { it.isNotBlank() }.joinToString(" · "),
+                                        count = "${qtyText(part.qty * line.qty)} ${part.unit}".trim(),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             } else {
                 item(key = "task") { ListTaskBox("Choose a kit or scan it", TaskIcons.Pick, step = true) }
@@ -176,7 +194,7 @@ private fun Note(text: String) =
 
 /** "Uses 2 × CHP-1001, 1 × CHP-1002" - what one kit takes. */
 private fun componentsText(kit: BomKit): String =
-    if (kit.components.isEmpty()) "" else "Uses " + kit.components.joinToString(", ") { "${qtyText(it.qty)} × ${it.itemId}" }
+    if (kit.components.isEmpty()) "" else "Uses " + kit.components.joinToString(", ") { "${qtyText(it.qty)} ${it.unit.ifBlank { "×" }} ${it.itemId}" }
 
 @Composable
 private fun BomDialogs(state: BomState, viewModel: BomCreateViewModel) {

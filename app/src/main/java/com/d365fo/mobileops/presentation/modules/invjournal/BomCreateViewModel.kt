@@ -130,7 +130,7 @@ class BomCreateViewModel @Inject constructor(
     fun addLine(qty: Double) {
         val kit = _state.value.choosing ?: return
         if (qty <= 0) return
-        val line = DraftLine(itemId = kit.itemId, itemName = kit.itemName, qty = qty, unitId = "")
+        val line = DraftLine(itemId = kit.itemId, itemName = kit.itemName, qty = qty, unitId = "", components = kit.components)
         _state.update { it.copy(choosing = null) }
         updateDraft { d -> d.copy(lines = d.lines + line) }
     }

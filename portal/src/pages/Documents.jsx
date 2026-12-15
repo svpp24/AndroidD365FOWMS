@@ -2,7 +2,7 @@
 // to, adjustment and bom" -> view + create). The list is what handhelds and the portal asked the middleware to create
 // (kept 30 days); New... sends a document through the same path as a handheld, under the user's own rights.
 // Journals are made unposted; Post now needs "Can post journals" and Allow posting in D365FO's Inventory hub parameters.
-import { useMemo, useRef, useState } from 'react'
+import { Fragment, useMemo, useRef, useState } from 'react'
 import { api } from '../api.js'
 import { Chip, Confirm, Filters, Icon, Loaded, Modal, PageHead, Pill, usePages } from '../components.jsx'
 import { useLoad } from '../hooks.js'
@@ -316,10 +316,9 @@ function CreateDialog({ company, kind, store, onClose }) {
         <th>Item</th>{kind === 'adjustment' && <th>Add or remove</th>}<th className="num">Quantity</th>{k.journal && <th>Location</th>}<th />
       </tr></thead><tbody>
         {lines.map((l, i) => (
-          <tr key={i}>
-            <td><b className="code">{l.itemId}</b> {l.name}
-              {l.components?.length > 0 && <div className="note">Uses {l.components.map((c) => `${qty(c.qty * (Number(l.qty) || 1))} × ${c.itemId}`).join(', ')}</div>}
-            </td>
+          <Fragment key={i}>
+          <tr>
+            <td><b className="code">{l.itemId}</b> {l.name}</td>
             {kind === 'adjustment' && (
               <td><div className="seg inrow" role="group">
                 <button type="button" className={l.sign > 0 ? 'on' : ''} aria-pressed={l.sign > 0} onClick={() => set(i, { sign: 1 })}>Add stock</button>
@@ -335,6 +334,15 @@ function CreateDialog({ company, kind, store, onClose }) {
             )}
             <td><button className="btn sm icononly" onClick={() => setLines((ls) => ls.filter((_, n) => n !== i))} aria-label={`Remove ${l.itemId}`}><Icon name="trash" size={16} /></button></td>
           </tr>
+          {/* The finished item's ingredients, for the quantity made (one until it is typed). */}
+          {l.components?.map((c, n) => (
+            <tr key={`c${n}`} className="ingredient">
+              <td><b className="code">{c.itemId}</b> {c.name}<div className="note">Ingredient</div></td>
+              <td className="num">{qty(c.qty * (Number(l.qty) || 1))} {c.unit}{!(Number(l.qty) > 0) && <div className="note">for one</div>}</td>
+              <td colSpan="2" />
+            </tr>
+          ))}
+          </Fragment>
         ))}
         {!lines.length && <tr><td colSpan="5" className="empty">No lines yet.</td></tr>}
       </tbody></table></div>

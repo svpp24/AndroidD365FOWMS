@@ -134,6 +134,8 @@ data class DraftLine(
     val available: Double? = null,
     /** The item may go below zero physically - [available] is shown, not enforced (transfers). */
     val allowsNegative: Boolean = false,
+    /** What one takes (BOM journal only) - kept with the draft so the ingredients show offline. Not sent. */
+    val components: List<BomPart> = emptyList(),
 )
 
 @Serializable
@@ -195,7 +197,8 @@ data class BreakdownOutput(val itemId: String, val itemName: String, val unit: S
 
 /** A kit with an active approved BOM in D365FO, and what one of it uses. */
 data class BomKit(val itemId: String, val itemName: String, val bomId: String, val components: List<BomPart>)
-data class BomPart(val itemId: String, val itemName: String, val qty: Double)
+@Serializable
+data class BomPart(val itemId: String, val itemName: String, val qty: Double, val unit: String = "")
 
 /** A purchase order as PO confirmation shows it. */
 data class PurchaseOrderSummary(
@@ -816,7 +819,7 @@ class OrderCreationRepository @Inject constructor(
                         val rows = runCatching {
                             json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(com.d365fo.mobileops.data.remote.dto.BomKitDto.serializer()), result.data.rowsJson)
                         }.getOrDefault(emptyList())
-                        NetworkResult.Success(rows.map { k -> BomKit(k.itemId, k.itemName, k.bomId, k.components.map { BomPart(it.itemId, it.itemName, it.qty) }) })
+                        NetworkResult.Success(rows.map { k -> BomKit(k.itemId, k.itemName, k.bomId, k.components.map { BomPart(it.itemId, it.itemName, it.qty, it.unit) }) })
                     } else {
                         NetworkResult.Error(AppFailure.BusinessRule(result.data.message.ifBlank { "Could not list the kits (${result.data.errorCode})" }, d365ErrorCode = result.data.errorCode))
                     }

@@ -215,4 +215,6 @@ data class BomPartDto(
     @SerialName("ItemId") val itemId: String = "",
     @SerialName("ItemName") val itemName: String = "",
     @SerialName("Qty") val qty: Double = 0.0,
+    /** The bill of materials' unit; blank from a D365FO that does not send it yet. */
+    @SerialName("Unit") val unit: String = "",
 )
