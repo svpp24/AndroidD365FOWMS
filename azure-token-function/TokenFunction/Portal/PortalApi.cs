@@ -1092,9 +1092,9 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
     private async Task<List<LocationItemRow>> BuildLocationRowsAsync(string company, string countId, CountView view, string key, string sig, CancellationToken ct)
     {
         var live = LocationItems.LiveBins(view.Bins);
-        var want = live.Where(b => b.Latest is { Empty: false }).ToList();
+        var want = live.Where(b => b.Shown is { Empty: false }).ToList();
         var got = new System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<CountLine>>();
-        await CountService.Each(want, async (b, t) => got[b.BinId] = await store.GetLinesAsync(company, countId, b.BinId, b.Latest!.Number, t), ct);
+        await CountService.Each(want, async (b, t) => got[b.BinId] = await store.GetLinesAsync(company, countId, b.BinId, b.Shown!.Number, t), ct);
         var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (catalog is not null && !got.IsEmpty)
         {
@@ -1128,7 +1128,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
 
     // "2|": rows from before the not-found on-hand (7 Dec 2026) are built again.
     private static string JournalSig(CountView view) => "2|" + string.Join(",", view.Bins.Select(b => b.BinId + ":" + b.ETag + ":" + b.AcceptedVersion));
-    private static string LocationSig(CountView view) => string.Join(",", view.Bins.Select(b => b.BinId + ":" + b.ETag));
+    // "2|": rows from before an accepted earlier round was shown (16 Dec 2026) are built again.
+    private static string LocationSig(CountView view) => "2|" + string.Join(",", view.Bins.Select(b => b.BinId + ":" + b.ETag));
 
     // ---------- the first page as answered, with its summary ----------
     // A big count's first open on an instance without its rows answers the page the screen opens on from a small file

@@ -124,7 +124,8 @@ export default function Review({ company, route, go, say, run }) {
 function LocationsCard({ company, c, live }) {
   const store = useLoad(() => api.locations(company, c.store).catch(() => []), [company, c.store])
   const [sort, setSort] = useState({ col: 'loc', dir: 1 })
-  const latest = (b) => (b.versions?.length ? b.versions[b.versions.length - 1] : null)
+  // The accepted round, as in the journal; the latest until one is accepted.
+  const latest = (b) => (b.versions || []).find((v) => v.number === b.acceptedVersion) || (b.versions?.length ? b.versions[b.versions.length - 1] : null)
   const where = (b) => (latest(b)?.location || b.location || '').trim()
   const byLoc = new Map()
   for (const l of store.data || []) byLoc.set(l.toUpperCase(), { loc: l, bins: [] })

@@ -48,9 +48,20 @@ export default function CountPage({ company, route, go, say, run }) {
           run: () => act(() => api.deleteBin(company, c.countId, b.binId), (r) => r.removed ? `${name(b)} deleted.` : `${name(b)} marked deleted.`),
         })
       }
+      // What an empty bin does to stock D365 has there (user, 16 Dec 2026: "what happens when a bin is marked empty but it has some items").
+      const emptyMeans = (b) => {
+        const last = b.versions?.length ? b.versions[b.versions.length - 1] : null
+        const before = last && !last.empty ? `The last round found ${last.lineCount} line${last.lineCount === 1 ? '' : 's'} here. They are kept, but this empty round is used unless you accept the earlier one. ` : ''
+        const items = c.type === 'Cycle' ? "this count's items" : 'the items'
+        const stock = !['WallToWall', 'Cycle'].includes(c.type) ? 'D365 on-hand is not changed by an empty ' + w.one + '.'
+          : c.noBins ? `D365 on-hand of ${items} there is set to 0 when the journal is posted.`
+            : `${items[0].toUpperCase() + items.slice(1)} D365 has in ${b.location || 'the location'} that are not found in another bin there are set to 0 when the journal is posted.`
+        return before + stock
+      }
       const markEmpty = (b) => setAsk({
         title: `Mark ${w.one} ${name(b)} as empty?`, yes: 'Mark empty', no: 'Keep to count',
         text: `It is recorded as counted by you, with nothing in it. It leaves the handhelds' lists.${b.assignedTo ? ` It is assigned to ${b.assignedTo}.` : ''}`,
+        warn: emptyMeans(b),
         run: () => act(() => api.markEmpty(company, c.countId, b.binId), `${name(b)} marked empty.`),
       })
       const upload = async (file) => {

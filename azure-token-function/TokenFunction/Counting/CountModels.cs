@@ -145,6 +145,8 @@ public sealed class CountBin
 
     public BinVersion? Latest => Versions.Count == 0 ? null : Versions[^1];
     public BinVersion? Accepted => AcceptedVersion > 0 ? Versions.FirstOrDefault(v => v.Number == AcceptedVersion) : null;
+    /// <summary>The round the review's items show: the accepted one, as in the journal; the latest until one is accepted.</summary>
+    public BinVersion? Shown => Accepted ?? Latest;
     public bool IsDeleted => State == BinStates.Deleted;
 }
 

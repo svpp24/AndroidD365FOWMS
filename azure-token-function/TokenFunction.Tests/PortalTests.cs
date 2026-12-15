@@ -554,6 +554,32 @@ public class PortalTests
     }
 
     [Fact]
+    public async Task The_reviews_items_are_the_accepted_rounds_as_in_the_journal()
+    {
+        var w = new World();
+        await w.Push("BSP", "HOADMIN", true);
+        await w.Call("POST", "signin", new { userId = "HOADMIN", pin = "pass1234" });
+        var id = (await w.Call("POST", "counts", new { store = "S0104", type = "Hazard", bins = new[] { new { binId = "F01" }, new { binId = "F02" } }, release = true })).Body!["countId"]!.GetValue<string>();
+        var who = new Actor("W", "Handheld d1");
+        await w.Counts.SubmitBinAsync("BSP", id, "F01", "s1", false, [new CountLine { ItemId = "40115", Quantity = 7, WMSLocationId = "A-01" }], "d1", who, default);
+        await w.Counts.SubmitBinAsync("BSP", id, "F02", "s2", true, [], "d1", who, default);
+        async Task<decimal> Qty() => (await w.Call("GET", $"counts/{id}/review-items")).Body!["rows"]!.AsArray().Sum(r => r!["qty"]!.GetValue<decimal>());
+        Assert.Equal(7, await Qty());
+        // Sent back and marked empty: the latest round, nothing.
+        await w.Call("POST", $"counts/{id}/recount", new { bins = new[] { "F01" } });
+        Assert.Equal(200, (await w.Call("POST", $"counts/{id}/bins/F01/empty")).Status);
+        Assert.Equal(0, await Qty());
+        // The supervisor accepts the first round after all: its items again, as the journal will hold them.
+        await w.Call("POST", $"counts/{id}/bins/F01/accept", new { version = 1 });
+        await w.Call("POST", $"counts/{id}/accept-all");
+        Assert.Equal(7, await Qty());
+        Assert.Equal(7, (await w.Call("GET", $"counts/{id}/journal-lines")).Body!.AsArray().Single()!["counted"]!.GetValue<decimal>());
+        // Accepted as empty, then items arrive from an offline handheld: the accepted round stands in both.
+        await w.Counts.SubmitBinAsync("BSP", id, "F02", "late", false, [new CountLine { ItemId = "40116", Quantity = 3, WMSLocationId = "A-01" }], "d2", who, default);
+        Assert.Equal(7, await Qty());
+    }
+
+    [Fact]
     public async Task A_count_through_the_API_from_bins_to_the_journal()
     {
         var w = new World();

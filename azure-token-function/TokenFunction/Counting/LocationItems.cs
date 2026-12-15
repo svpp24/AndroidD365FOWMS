@@ -33,7 +33,7 @@ public static class LocationItems
     public static readonly string[] Filters = ["all", "over", "short", "multi"];
 
     /// <summary>Where a bin is: its latest round's location, else the bin's.</summary>
-    public static string BinLocation(CountBin b) => ((b.Latest?.Location is { Length: > 0 } l ? l : b.Location) ?? "").Trim();
+    public static string BinLocation(CountBin b) => ((b.Shown?.Location is { Length: > 0 } l ? l : b.Location) ?? "").Trim();
 
     /// <summary>The bins the page shows: not deleted and counted at least once.</summary>
     public static List<CountBin> LiveBins(IEnumerable<CountBin> bins) => bins.Where(b => !b.IsDeleted && b.Versions.Count > 0).ToList();
@@ -100,7 +100,7 @@ public static class LocationItems
                 memo.Counts = Filters.ToDictionary(x => x, x => rows.Count(r => Passes(r, x)));
                 memo.Totals = new LocationItemsTotals(rows.Select(r => r.ItemId.ToUpperInvariant()).Distinct().Count(), rows.Sum(r => r.Qty),
                     rows.Sum(r => r.OnHand ?? 0), rows.Sum(r => r.Vv ?? 0));
-                var noLoc = bins.Where(b => b.Latest is { Empty: false } && BinLocation(b).Length == 0).Select(b => b.BinId).ToList();
+                var noLoc = bins.Where(b => b.Shown is { Empty: false } && BinLocation(b).Length == 0).Select(b => b.BinId).ToList();
                 memo.NoLoc = noLoc.Count > 0 && rows.Any(r => r.Loc.Length == 0) ? noLoc : [];
             }
         }

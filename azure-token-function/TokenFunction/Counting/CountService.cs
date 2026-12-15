@@ -194,7 +194,10 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
     }
 
     /// <summary>× on a bin: nobody started it - removed; otherwise a deleted marker, its versions kept.</summary>
-    public async Task<CountResult> DeleteBinAsync(string company, string countId, string binId, Actor who, CancellationToken ct)
+    public Task<CountResult> DeleteBinAsync(string company, string countId, string binId, Actor who, CancellationToken ct) =>
+        Again(() => DeleteBinOnceAsync(company, countId, binId, who, ct));
+
+    private async Task<CountResult> DeleteBinOnceAsync(string company, string countId, string binId, Actor who, CancellationToken ct)
     {
         var v = await ViewAsync(company, countId, ct);
         if (v is null) return NotFound(countId);
@@ -203,6 +206,9 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         if (b is null || b.IsDeleted) return CountResult.No("NO_BIN", $"Bin {binId} is not in this count.");
         if (b.State == BinStates.NotStarted && b.Versions.Count == 0)
         {
+            // Saved first: a worker who opened it in the same moment is not deleted with it (the save meets theirs).
+            b.State = BinStates.Deleted;
+            await store.SaveBinAsync(company, countId, b, ct);
             await store.DeleteBinAsync(company, countId, b.BinId, ct);
             await Log(company, countId, who, $"Bin {b.BinId} deleted (not started)", ct);
             return CountResult.Ok(new { Removed = true });
@@ -239,7 +245,10 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         }
     }
 
-    public async Task<CountResult> RestoreBinAsync(string company, string countId, string binId, Actor who, CancellationToken ct)
+    public Task<CountResult> RestoreBinAsync(string company, string countId, string binId, Actor who, CancellationToken ct) =>
+        Again(() => RestoreBinOnceAsync(company, countId, binId, who, ct));
+
+    private async Task<CountResult> RestoreBinOnceAsync(string company, string countId, string binId, Actor who, CancellationToken ct)
     {
         var v = await ViewAsync(company, countId, ct);
         if (v is null) return NotFound(countId);
@@ -365,7 +374,10 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
     /// it); without, they are deleted and the bin can be counted again. Either way the worker's
     /// handheld is told the bin was released and its lines there are not sent.
     /// </summary>
-    public async Task<CountResult> ReleaseBinAsync(string company, string countId, string binId, bool keep, Actor who, CancellationToken ct)
+    public Task<CountResult> ReleaseBinAsync(string company, string countId, string binId, bool keep, Actor who, CancellationToken ct) =>
+        Again(() => ReleaseBinOnceAsync(company, countId, binId, keep, who, ct));
+
+    private async Task<CountResult> ReleaseBinOnceAsync(string company, string countId, string binId, bool keep, Actor who, CancellationToken ct)
     {
         var v = await ViewAsync(company, countId, ct);
         if (v is null) return NotFound(countId);
@@ -403,9 +415,25 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         if (!v.Header.Released) return CountResult.No("NOT_RELEASED", "Release the count first.");
         var b = v.Bins.FirstOrDefault(x => x.BinId == CountRules.NormalizeBin(binId));
         if (b is null || b.IsDeleted) return CountResult.No("NO_BIN", $"Bin {binId} is not in this count.");
-        if (b.ClaimedBy.Length > 0) return CountResult.No("BIN_LOCKED", $"Bin {b.BinId} is being counted by {b.ClaimedBy}. Release it first.");
-        if (!CountRules.ToDo(b)) return CountResult.No("BIN_COUNTED", $"Bin {b.BinId} is already counted. Send it back for a recount first.");
-        return await SubmitBinAsync(company, countId, b.BinId, "portal-empty-" + Guid.NewGuid().ToString("N"), true, [], "Portal", who, ct);
+        if (NotWaiting(b) is { } no) return no;
+        return await SubmitBinAsync(company, countId, b.BinId, "portal-empty-" + Guid.NewGuid().ToString("N"), true, [], "Portal", who, ct, waitingOnly: true);
+    }
+
+    private static CountResult? NotWaiting(CountBin b) =>
+        b.ClaimedBy.Length > 0 ? CountResult.No("BIN_LOCKED", $"Bin {b.BinId} is being counted by {b.ClaimedBy}. Release it first.")
+        : !CountRules.ToDo(b) ? CountResult.No("BIN_COUNTED", $"Bin {b.BinId} is already counted. Send it back for a recount first.") : null;
+
+    /// <summary>
+    /// A portal action that met another save of the same bin (a handheld saves after every scan) is done again on what is
+    /// there now (user, 16 Dec 2026: "test all edge cases").
+    /// </summary>
+    private static async Task<CountResult> Again(Func<Task<CountResult>> act)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try { return await act(); }
+            catch (ConcurrencyException) when (attempt < 4) { }
+        }
     }
 
     /// <summary>Claim and progress off; a bin nobody has counted yet goes back to Not started.</summary>
@@ -432,7 +460,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
     /// can be; if it can't, the version is kept without it.
     /// </summary>
     public async Task<CountResult> SubmitBinAsync(string company, string countId, string binId, string submissionId, bool empty,
-        IReadOnlyList<CountLine> lines, string deviceId, Actor who, CancellationToken ct, string claimId = "", string location = "")
+        IReadOnlyList<CountLine> lines, string deviceId, Actor who, CancellationToken ct, string claimId = "", string location = "", bool waitingOnly = false)
     {
         if (string.IsNullOrWhiteSpace(submissionId)) return CountResult.No("INVALID_REQUEST", "SubmissionId is required.");
         if (!empty && lines.Count == 0) return CountResult.No("NO_LINES", "Nothing was counted. Count the items, or mark the bin empty.");
@@ -449,6 +477,8 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             if (same is not null) return CountResult.Ok(new { b.BinId, Version = same.Number, Existing = true });
             if (b.IsDeleted)
                 return CountResult.No("BIN_DELETED", $"Bin {binId} was removed from this count. Your count was not needed.");
+            // Marked empty in the portal: never over a count or a claim that came in the same moment.
+            if (waitingOnly && NotWaiting(b) is { } no) return no;
             // Counted under a claim the supervisor has since released: their decision stands.
             // (A bin counted offline, never claimed, is still kept - nothing counted is lost.)
             if (claimId.Length > 0 && b.ClaimId != claimId) return Released(b);
@@ -607,7 +637,10 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
     /// <summary>Recounts a bin has had: every count after its first.</summary>
     public static int RecountsOf(CountBin b) => Math.Max(0, b.Versions.Count - 1);
 
-    public async Task<CountResult> RecountAsync(string company, string countId, IReadOnlyList<string>? binIds, Actor who, CancellationToken ct)
+    public Task<CountResult> RecountAsync(string company, string countId, IReadOnlyList<string>? binIds, Actor who, CancellationToken ct) =>
+        Again(() => RecountOnceAsync(company, countId, binIds, who, ct));
+
+    private async Task<CountResult> RecountOnceAsync(string company, string countId, IReadOnlyList<string>? binIds, Actor who, CancellationToken ct)
     {
         var v = await ViewAsync(company, countId, ct);
         if (v is null) return NotFound(countId);
@@ -636,7 +669,10 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         return CountResult.Ok(new { Bins = picked.Select(b => b.BinId).ToList(), AtLimit = atLimit });
     }
 
-    public async Task<CountResult> AcceptAsync(string company, string countId, string binId, int version, Actor who, CancellationToken ct)
+    public Task<CountResult> AcceptAsync(string company, string countId, string binId, int version, Actor who, CancellationToken ct) =>
+        Again(() => AcceptOnceAsync(company, countId, binId, version, who, ct));
+
+    private async Task<CountResult> AcceptOnceAsync(string company, string countId, string binId, int version, Actor who, CancellationToken ct)
     {
         var v = await ViewAsync(company, countId, ct);
         if (v is null) return NotFound(countId);
@@ -652,7 +688,10 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
     }
 
     /// <summary>Accept the latest version of every counted or empty bin (recounts out stay out).</summary>
-    public async Task<CountResult> AcceptAllAsync(string company, string countId, Actor who, CancellationToken ct)
+    public Task<CountResult> AcceptAllAsync(string company, string countId, Actor who, CancellationToken ct) =>
+        Again(() => AcceptAllOnceAsync(company, countId, who, ct));
+
+    private async Task<CountResult> AcceptAllOnceAsync(string company, string countId, Actor who, CancellationToken ct)
     {
         var v = await ViewAsync(company, countId, ct);
         if (v is null) return NotFound(countId);

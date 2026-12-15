@@ -75,7 +75,7 @@ export default function ReviewItems({ company, c, bins, sel, setSel, go, stamp }
       {!pg.rows.length && <tr><td colSpan={COLS} className="empty">{q || filter !== 'all' ? 'No item matches.' : 'No items counted yet.'}</td></tr>}
     </tbody></table></div>
     {pg.total > 0 && <Pager page={pg.page} pages={pg.pages} total={pg.total} size={size || pg.size} label="items" onPage={setPage} onSize={(s) => { setSize(s); setPage(1) }} />}
-    <p className="note pad">The latest round of every {w.one}. {w.Many} marked empty are on the {w.Many} tab.</p>
+    <p className="note pad">The accepted round of every {w.one}, or its latest until one is accepted. {w.Many} marked empty are on the {w.Many} tab.</p>
   </>)
 }
 

@@ -6,7 +6,7 @@ import { typeLabel, money, downloadXlsx } from '../labels.js'
 
 /**
  * Items by location (user, 3 Dec 2026): every item of the count per location, whatever bin it was in.
- * The latest round of every bin, added together per item and location; on-hand per item and location.
+ * The accepted round of every bin (its latest until one is accepted), added together per item and location; on-hand per item and location.
  * Built and paged on the server (user, 4 Dec 2026: "add the pager to items by location"): the browser
  * loads the location totals and one page of items at a time.
  */
@@ -86,7 +86,7 @@ export default function LocationItems({ company, route, go }) {
         ]} />}
         {pg?.noLocationBins?.length > 0 && <div className="warn mb">Some items have no location. Ask a recount of {pg.noLocationBins.join(', ')} to place them.</div>}
         <div className="seg">{[['grouped', 'By location'], ['flat', 'One list']].map(([k, tx]) => <button key={k} className={view === k ? 'on' : ''} onClick={() => { setView(k); setPage(1) }}>{tx}</button>)}</div>
-        <div className="card"><header><h2>Items</h2><span className="note">{c.noBins ? "Each location's latest round." : 'Latest round of every bin, added together per item and location.'}</span><span className="grow" />
+        <div className="card"><header><h2>Items</h2><span className="note">{c.noBins ? "Each location's accepted round, or its latest." : 'Accepted round of every bin (or its latest), added together per item and location.'}</span><span className="grow" />
           <input type="search" placeholder="Find an item" value={find} onChange={(e) => setFind(e.target.value)} aria-label="Find an item" />
           {!flat && <button className="btn" onClick={() => setOpen(opened.size === allLocs.length ? new Set() : new Set(allLocs))}>{opened.size === allLocs.length ? 'Collapse all' : 'Expand all'}</button>}
           <button className="btn" disabled={!pg?.filterCounts?.all || exporting} onClick={exportAll}>{exporting ? 'Exporting…' : 'Export to Excel'}</button>
