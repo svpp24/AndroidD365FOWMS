@@ -117,7 +117,7 @@ class BomCreateViewModel @Inject constructor(
             _state.update {
                 when {
                     kit != null -> it.copy(busy = false, choosing = kit)
-                    itemId != null -> it.copy(busy = false, error = "$itemId has no active approved bill of materials")
+                    itemId != null -> it.copy(busy = false, error = "$itemId has no active approved bill of materials or formula")
                     else -> it.copy(busy = false, error = "$code is not an item")
                 }
             }

@@ -156,14 +156,14 @@ fun BomCreateScreen(onBack: () -> Unit, viewModel: BomCreateViewModel = hiltView
             } else {
                 item(key = "task") { ListTaskBox("Choose a kit or scan it", TaskIcons.Pick, step = true) }
             }
-            item(key = "kits-caption") { ListCaption("Kits with a bill of materials", state.kits?.size?.toString()) }
+            item(key = "kits-caption") { ListCaption("Kits with a bill of materials or formula", state.kits?.size?.toString()) }
             item(key = "filter") {
                 FocusSearchField(value = filter, onValueChange = { filter = it }, placeholder = "Kit number or name", modifier = Modifier.padding(horizontal = FocusDimens.side, vertical = 6.dp))
             }
             when {
                 state.kits == null && state.loadingKits -> item(key = "loading") { Note("Loading the kits…") }
                 state.kits == null -> item(key = "none") { Note("The kits are not loaded. Reload them from the menu when online.") }
-                kits.isEmpty() -> item(key = "empty") { Note(if (filter.isBlank()) "No item has an active approved bill of materials." else "No kit matches \"$filter\".") }
+                kits.isEmpty() -> item(key = "empty") { Note(if (filter.isBlank()) "No item has an active approved bill of materials or formula." else "No kit matches \"$filter\".") }
                 else -> items(kits, key = { "k-" + it.itemId }) { kit ->
                     FocusListRow(
                         title = kit.itemId,

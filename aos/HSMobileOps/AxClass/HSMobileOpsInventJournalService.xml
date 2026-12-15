@@ -232,9 +232,9 @@ class HSMobileOpsInventJournalService
                 {
                     problems += (problems ? '; ' : '') + strFmt('%1: the quantity made must be above 0', line.parmItemId());
                 }
-                else if (!HSMobileOpsInventJournalService::activeBom(line.parmItemId()).RecId)
+                else if (!HSMobileOpsInventJournalService::activeMade(line.parmItemId()).RecId)
                 {
-                    problems += (problems ? '; ' : '') + strFmt('%1 has no active approved bill of materials', line.parmItemId());
+                    problems += (problems ? '; ' : '') + strFmt('%1 has no active approved bill of materials or formula', line.parmItemId());
                 }
                 continue;
             }
@@ -277,6 +277,47 @@ class HSMobileOpsInventJournalService
                && (bomVersion.FromDate == dateNull() || bomVersion.FromDate <= today)
                && (bomVersion.ToDate   == dateNull() || bomVersion.ToDate   >= today);
         return bomVersion;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>activeMade</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// What a BOM journal makes the item from: its active bill of materials, else its active formula
+    /// when that gives only the item itself (a formula with co- or by-products is a breakdown).
+    /// </summary>
+    private static BOMVersion activeMade(ItemId _itemId)
+    {
+        BOMVersion made = HSMobileOpsInventJournalService::activeBom(_itemId);
+
+        if (!made.RecId)
+        {
+            made = HSMobileOpsInventJournalService::activeFormula(_itemId);
+            if (made.RecId && HSMobileOpsInventJournalService::hasCoBy(made))
+            {
+                made.clear();
+            }
+        }
+        return made;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>hasCoBy</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The formula gives co- or by-products.
+    /// </summary>
+    private static boolean hasCoBy(BOMVersion _formula)
+    {
+        PmfFormulaCoBy coBy;
+
+        select firstonly RecId from coBy
+            where coBy.BOMVersionRefRecId == _formula.RecId;
+        return coBy.RecId != 0;
     }
 ]]></Source>
 			</Method>
@@ -429,6 +470,10 @@ class HSMobileOpsInventJournalService
         bomParmReportFinish.ItemId    = _line.parmItemId();
         bomParmReportFinish.setInventDimId(dim.inventDimId);
         bomParmReportFinish.initFromInventTable(InventTable::find(_line.parmItemId()));
+        if (!bomParmReportFinish.BOMId)
+        {
+            bomParmReportFinish.BOMId = HSMobileOpsInventJournalService::activeMade(_line.parmItemId()).BOMId;
+        }
         bomParmReportFinish.Qty           = _line.parmQty();
         bomParmReportFinish.JournalId     = _journalId;
         bomParmReportFinish.JournalNameId = InventJournalTable::find(_journalId).JournalNameId;
@@ -512,7 +557,8 @@ class HSMobileOpsInventJournalService
 
     /// <summary>
     /// RowsJson [{ItemId, ItemName, BOMId, Components: [{ItemId, ItemName, Qty (per one made), Unit}]}]: the
-    /// items with an active approved bill of materials valid today (BOMs, not formulas), by item.
+    /// items with an active approved bill of materials valid today, or a formula without co- and
+    /// by-products (see activeMade), by item.
     /// </summary>
     [Wrappable(false), Hookable(false)]
     public HSMobileOpsCountJournalResponse listBoms(HSMobileOpsCountJournalRequest _request)
@@ -523,6 +569,7 @@ class HSMobileOpsInventJournalService
         Newtonsoft.Json.Linq.JObject    row;
         Newtonsoft.Json.Linq.JObject    part;
         BOMVersion                      bomVersion;
+        BOMVersion                      made;
         BOM                             bom;
         TransDate                       today = DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
         ItemId                          lastItem;
@@ -534,10 +581,9 @@ class HSMobileOpsInventJournalService
         }
         changecompany (_request.parmDataAreaId())
         {
-            while select ItemId, BOMId from bomVersion order by ItemId
+            while select ItemId from bomVersion order by ItemId
                 where bomVersion.Active    == NoYes::Yes
                    && bomVersion.Approved  == NoYes::Yes
-                   && bomVersion.PmfTypeId == PmfBOMFormula::BOM
                    && (bomVersion.FromDate == dateNull() || bomVersion.FromDate <= today)
                    && (bomVersion.ToDate   == dateNull() || bomVersion.ToDate   >= today)
             {
@@ -546,13 +592,18 @@ class HSMobileOpsInventJournalService
                     continue;
                 }
                 lastItem = bomVersion.ItemId;
+                made     = HSMobileOpsInventJournalService::activeMade(bomVersion.ItemId);
+                if (!made.RecId)
+                {
+                    continue;
+                }
                 row   = new Newtonsoft.Json.Linq.JObject();
                 parts = new Newtonsoft.Json.Linq.JArray();
                 HSMobileOpsInventJournalService::put(row, 'ItemId', bomVersion.ItemId);
                 HSMobileOpsInventJournalService::put(row, 'ItemName', InventTable::find(bomVersion.ItemId).itemName());
-                HSMobileOpsInventJournalService::put(row, 'BOMId', bomVersion.BOMId);
+                HSMobileOpsInventJournalService::put(row, 'BOMId', made.BOMId);
                 while select ItemId, BOMQty, BOMQtySerie, UnitId from bom order by LineNum
-                    where bom.BOMId == bomVersion.BOMId
+                    where bom.BOMId == made.BOMId
                 {
                     part = new Newtonsoft.Json.Linq.JObject();
                     HSMobileOpsInventJournalService::put(part, 'ItemId', bom.ItemId);

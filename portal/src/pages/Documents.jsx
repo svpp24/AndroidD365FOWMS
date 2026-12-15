@@ -304,7 +304,7 @@ function CreateDialog({ company, kind, store, onClose }) {
         <div className="form mb">
           <label className="full">Add a kit to assemble
             <select value="" disabled={!warehouse} onChange={(e) => { const b = (boms.data || []).find((x) => x.itemId === e.target.value); if (b) add({ itemId: b.itemId, name: b.name, components: b.components }) }}>
-              <option value="">{!warehouse ? 'Choose the warehouse first' : boms.data === undefined ? 'Loading kits…' : boms.data.length ? 'Choose a kit…' : 'No kit has an approved, active BOM here'}</option>
+              <option value="">{!warehouse ? 'Choose the warehouse first' : boms.data === undefined ? 'Loading kits…' : boms.data.length ? 'Choose a kit…' : 'No item has an approved, active BOM or formula here'}</option>
               {(boms.data || []).map((b) => <option key={b.itemId} value={b.itemId}>{b.itemId} · {b.name}</option>)}
             </select>
           </label>
