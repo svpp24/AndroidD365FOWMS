@@ -963,6 +963,12 @@ class HSMobileOpsInventJournalService
             {
                 problems += 'Enter at least one product coming out. ';
             }
+            problems += HSMobileOpsInventJournalService::piecesProblem(ingredient.ItemId, inputQty);
+            outputEnumerator = outputs.getEnumerator();
+            while (outputEnumerator.moveNext())
+            {
+                problems += HSMobileOpsInventJournalService::piecesProblem(outputEnumerator.currentKey(), outputEnumerator.currentValue());
+            }
             if (problems)
             {
                 return HSMobileOpsInventJournalService::orderRefuse(response, 'INVALID_LINES', strRTrim(problems));
@@ -1128,7 +1134,6 @@ class HSMobileOpsInventJournalService
         prodTable.initFromInventTable(InventTable::find(_formula.ItemId));
         prodTable.ProdType = ProdType::Process;
         prodTable.InventDimId          = dim.inventDimId;
-        prodTable.BOMId                = _formula.BOMId;
         prodTable.BOMDate              = today;
         prodTable.QtySched             = _qty;
         prodTable.RemainInventPhysical = _qty;
@@ -1136,6 +1141,9 @@ class HSMobileOpsInventJournalService
         prodTable.SchedStart           = today;
         prodTable.SchedEnd             = today;
         prodTable.Name                 = _name;
+        // The formula with its yield and its cost allocation to the co-products.
+        prodTable.initFromBOMVersion(BOMVersion::findRecId(_formula.RecId), false);
+        prodTable.initRouteVersion();
         prodTable.insert();
 
         select firstonly RecId from prodBOM where prodBOM.ProdId == prodTable.ProdId;
@@ -1168,15 +1176,25 @@ class HSMobileOpsInventJournalService
         RunBaseMultiParm::initParm(estimation);
         estimation.insert(_prodTable, estimation.defaultParmBuffer());
         estimation.run();
+        HSMobileOpsInventJournalService::releaseOrder(_prodTable.ProdId);
 
         RunBaseMultiParm::initParm(startUp);
-        startParm = startUp.defaultParmBuffer();
-        startParm.StartUpQty       = _prodTable.QtySched;
-        startParm.BOMAutoConsump   = BOMAutoConsump::Always;
-        startParm.RouteAutoConsump = RouteAutoConsump::Never;
-        startParm.PostNowBOM       = NoYes::No;
-        startParm.PostNowRoute     = NoYes::No;
-        startUp.insert(ProdTable::find(_prodTable.ProdId), startParm);
+        startUp.insert(ProdTable::find(_prodTable.ProdId), startUp.defaultParmBuffer());
+        // insert() fills the parameters from the user's last Start, so ours are set on the saved row.
+        startParm = ProdParmStartUp::find(startUp.parmId(), _prodTable.ProdId, true);
+        startParm.StartUpQty              = _prodTable.QtySched;
+        startParm.StartUpProduction       = NoYes::Yes;
+        startParm.BOMAutoConsump          = BOMAutoConsump::Always;
+        startParm.BOMJournalNameId        = _prodTable.prodParametersDim().BOMJournalNameId;
+        startParm.RouteAutoConsump        = RouteAutoConsump::Never;
+        startParm.PostNowBOM              = NoYes::No;
+        startParm.PostNowRoute            = NoYes::No;
+        startParm.EndPicklist             = NoYes::No;
+        startParm.EndRouteCard            = NoYes::No;
+        startParm.CompletePickListJournal = NoYes::No;
+        startParm.References              = NoYes::No;
+        startParm.PrintPickList           = NoYes::No;
+        startParm.update();
         startUp.run();
 
         while select forupdate pickLine
@@ -1192,6 +1210,7 @@ class HSMobileOpsInventJournalService
                 pickLine.BOMConsump    = EcoResProductUnitConverter::convertGivenUnitSymbolsForReleasedProduct(
                     _inputItemId, pickLine.InventDimId, _inputQty,
                     InventTable::find(_inputItemId).inventUnitId(), pickLine.BOMUnitId, NoYes::Yes);
+                pickLine.PdsCWInventConsump = HSMobileOpsInventJournalService::pieces(_inputItemId, _inputQty);
                 pickLine.update();
                 found = true;
             }
@@ -1208,64 +1227,174 @@ class HSMobileOpsInventJournalService
 ]]></Source>
 			</Method>
 			<Method>
+				<Name>pieces</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The whole pieces a weight of a catch weight item stands for: D365FO's own conversion, kept to a
+    /// count whose weight per piece is within the item's minimum and maximum. 0 for other items, and
+    /// when no whole count fits.
+    /// </summary>
+    private static PdsCWInventQty pieces(ItemId _itemId, real _qty)
+    {
+        PdsCatchWeightItem setup;
+        real               fewest;
+        real               most;
+
+        if (!PdsGlobal::pdsIsCWItem(_itemId) || _qty <= 0)
+        {
+            return 0;
+        }
+        select firstonly PdsCWMin, PdsCWMax from setup where setup.ItemId == _itemId;
+        fewest = setup.PdsCWMax ? roundUp(_qty / setup.PdsCWMax, 1) : 1;
+        most   = setup.PdsCWMin ? roundDown(_qty / setup.PdsCWMin, 1) : maxInt();
+        if (most < fewest)
+        {
+            return 0;
+        }
+        return min(most, max(fewest, decRound(PdsCatchWeight::cwQty(_itemId, _qty), 0)));
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>piecesProblem</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// What to tell the user when a catch weight item's weight cannot be whole pieces; blank when it can.
+    /// </summary>
+    private static str piecesProblem(ItemId _itemId, real _qty)
+    {
+        PdsCatchWeightItem setup;
+
+        if (_qty <= 0 || !PdsGlobal::pdsIsCWItem(_itemId) || HSMobileOpsInventJournalService::pieces(_itemId, _qty))
+        {
+            return '';
+        }
+        select firstonly PdsCWMin, PdsCWMax, PdsCWUnitId from setup where setup.ItemId == _itemId;
+        return strFmt('%1: %2 %3 is not a whole number of %4 - one weighs %5 to %6. ', _itemId, _qty,
+            InventTable::find(_itemId).inventUnitId(), setup.PdsCWUnitId, setup.PdsCWMin, setup.PdsCWMax);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>releaseOrder</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Takes an estimated batch order as far as it must go before Start. The status steps allowed are
+    /// set per company in Production control parameters, and D365FO skips a step not allowed without a
+    /// word. Release runs the company's default scheduling first when that is missing, and is itself
+    /// allowed on the next run. Called inside a transaction.
+    /// </summary>
+    private static void releaseOrder(ProdId _prodId)
+    {
+        ProdMultiRelease release;
+        ProdParmRelease  releaseParm;
+        ProdParmStartUp  startParm;
+        int              attempt;
+
+        for (attempt = 1; attempt <= 2 && !ProdTable::find(_prodId).status().runStartUp(startParm, true); attempt++)
+        {
+            release = ProdMultiRelease::construct();
+            RunBaseMultiParm::initParm(release);
+            releaseParm.clear();
+            release.insert(ProdTable::find(_prodId), releaseParm);
+
+            select firstonly forupdate releaseParm
+                where releaseParm.ParmId == release.parmId()
+                   && releaseParm.ProdId == _prodId;
+            releaseParm.References     = NoYes::No;
+            releaseParm.PrintJob       = NoYes::No;
+            releaseParm.PrintRouteCard = NoYes::No;
+            releaseParm.PrintRouteJob  = NoYes::No;
+            releaseParm.update();
+            release.run();
+        }
+        if (!ProdTable::find(_prodId).status().runStartUp(startParm, true))
+        {
+            throw error(strFmt('Batch order %1 cannot be started from status %2 - check the status steps in Production control parameters',
+                _prodId, ProdTable::find(_prodId).ProdStatus));
+        }
+    }
+]]></Source>
+			</Method>
+			<Method>
 				<Name>reportOutputs</Name>
 				<Source><![CDATA[
 
     /// <summary>
-    /// A report as finished journal for the batch order (not posted), as Production control's Report as
-    /// finished makes it, its co/by-product lines then set to the weights weighed out; a product not
-    /// weighed is taken off the journal. Called inside a transaction.
+    /// A report as finished journal (not posted) for the batch order, with a line for each product
+    /// weighed out. Only the journal is made: D365FO's Report as finished (ProdMultiReportFinished)
+    /// always posts its journal at once, and here a supervisor posts it. Called inside a transaction.
     /// </summary>
     private static void reportOutputs(ProdTable _prodTable, Map _outputs)
     {
         ProdMultiReportFinished reportFinished = ProdMultiReportFinished::construct(new Args());
-        ProdParmReportFinished  reportParm;
+        ProdParmReportFinished  orderParm;
+        ProdParmReportFinished  outputParm;
+        PmfProdCoBy             prodCoBy;
+        ProdJournalCreateProd   journalCreate;
         ProdJournalProd         finishLine;
-        ProdJournalTable        finishJournal;
-        Set                     done = new Set(Types::String);
-        SetEnumerator           missing;
-        MapEnumerator           outputEnumerator;
+        ProdJournalTable        postedJournal;
+        MapEnumerator           outputEnumerator = _outputs.getEnumerator();
 
+        // One parameter row per product weighed: the journal's lines are made from these.
         RunBaseMultiParm::initParm(reportFinished);
-        reportParm = reportFinished.defaultParmBuffer();
-        reportParm.QtyGood          = _prodTable.QtySched;
-        reportParm.PostNow          = NoYes::No;
-        reportParm.BOMAutoConsump   = BOMAutoConsump::Never;
-        reportParm.RouteAutoConsump = RouteAutoConsump::Never;
-        reportParm.EndJob           = NoYes::No;
-        reportFinished.insert(ProdTable::find(_prodTable.ProdId), reportParm);
-        reportFinished.run();
-
-        while select forupdate finishLine
-            where finishLine.ProdId == _prodTable.ProdId
-            exists join finishJournal
-                where finishJournal.JournalId == finishLine.JournalId
-                   && finishJournal.Posted    == NoYes::No
+        while (outputEnumerator.moveNext())
         {
-            if (finishLine.ItemId == _prodTable.ItemId)
+            select firstonly prodCoBy
+                where prodCoBy.ProdId == _prodTable.ProdId
+                   && prodCoBy.ItemId == outputEnumerator.currentKey();
+            if (!prodCoBy.RecId)
             {
-                continue;
+                throw error(strFmt('D365FO did not copy %1 to batch order %2', outputEnumerator.currentKey(), _prodTable.ProdId));
             }
-            if (_outputs.exists(finishLine.ItemId) && !done.in(finishLine.ItemId))
-            {
-                finishLine.QtyGood = _outputs.lookup(finishLine.ItemId);
-                finishLine.modifiedField(fieldNum(ProdJournalProd, QtyGood));
-                finishLine.update();
-                done.add(finishLine.ItemId);
-            }
-            else
-            {
-                finishLine.delete();
-            }
+            outputParm.clear();
+            reportFinished.insert(prodCoBy, outputParm);
+
+            select firstonly forupdate outputParm
+                where outputParm.ParmId        == reportFinished.parmId()
+                   && outputParm.ProdId        == _prodTable.ProdId
+                   && outputParm.InventTransId == prodCoBy.InventTransId;
+            outputParm.QtyGood          = outputEnumerator.currentValue();
+            outputParm.QtyError         = 0;
+            outputParm.PdsCWBatchGood   = HSMobileOpsInventJournalService::pieces(prodCoBy.ItemId, outputEnumerator.currentValue());
+            outputParm.PdsCWBatchErr    = 0;
+            outputParm.ReportFinishProd = NoYes::Yes;
+            outputParm.EndJob           = NoYes::No;
+            outputParm.update();
         }
+
+        orderParm.initValue();
+        orderParm.initFromProdTable(ProdTable::find(_prodTable.ProdId));
+        orderParm.initFromProdParametersDim(_prodTable.prodParametersDim());
+        orderParm.ParmId = reportFinished.parmId();
+        orderParm.EndJob = NoYes::No;
+        journalCreate = ProdJournalCreateProd::newReportFinished(orderParm, 0, 0);
+        journalCreate.parmAllQty(false);
+        journalCreate.run();
+
         outputEnumerator = _outputs.getEnumerator();
         while (outputEnumerator.moveNext())
         {
-            if (!done.in(outputEnumerator.currentKey()))
+            select firstonly RecId, QtyGood from finishLine
+                where finishLine.JournalId == journalCreate.parmJournalId()
+                   && finishLine.ItemId    == outputEnumerator.currentKey();
+            if (!finishLine.RecId || finishLine.QtyGood != outputEnumerator.currentValue())
             {
                 throw error(strFmt('D365FO made no report as finished line for %1 on batch order %2',
                     outputEnumerator.currentKey(), _prodTable.ProdId));
             }
+        }
+
+        // A supervisor posts: if D365FO posted anything while creating, nothing is kept.
+        select firstonly JournalId from postedJournal
+            where postedJournal.ProdId == _prodTable.ProdId
+               && postedJournal.Posted == NoYes::Yes;
+        if (postedJournal.JournalId)
+        {
+            throw error(strFmt('D365FO posted journal %1 of batch order %2 while creating it', postedJournal.JournalId, _prodTable.ProdId));
         }
     }
 ]]></Source>
