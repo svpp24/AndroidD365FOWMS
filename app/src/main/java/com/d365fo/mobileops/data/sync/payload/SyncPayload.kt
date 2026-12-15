@@ -196,6 +196,8 @@ data class CreateInventJournalPayload(
     val warehouseId: String,
     val note: String = "",
     val lines: List<OrderLinePayload>,
+    /** A breakdown (phase 4): the formula's item; lines are the input and the products out. Blank otherwise. */
+    val formulaItemId: String = "",
 ) : SyncPayload
 
 /** A transfer order built on the handheld, between two of the worker's warehouses. */

@@ -42,6 +42,9 @@ enum class OrderKind {
 
     /** A BOM journal assembling kits; documentNumber is the journal. A supervisor posts it. */
     BOM_JOURNAL,
+
+    /** A carcass breakdown; documentNumber is the batch order. A supervisor posts its journals. */
+    BREAKDOWN,
 }
 
 /**

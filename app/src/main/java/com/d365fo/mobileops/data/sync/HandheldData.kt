@@ -42,7 +42,7 @@ enum class SyncKind(
             WarehouseWorkflow.INVENTORY_COUNT, WarehouseWorkflow.LOCATION_INQUIRY, WarehouseWorkflow.PO_CREATE,
             WarehouseWorkflow.TO_CREATE, WarehouseWorkflow.PO_CONFIRM, WarehouseWorkflow.PURCHASE_RETURN,
             WarehouseWorkflow.ITEMS_BY_CATEGORY, WarehouseWorkflow.PRICE_CHECK,
-            WarehouseWorkflow.INVENTORY_ADJUSTMENT, WarehouseWorkflow.BOM_JOURNAL,
+            WarehouseWorkflow.INVENTORY_ADJUSTMENT, WarehouseWorkflow.BOM_JOURNAL, WarehouseWorkflow.BREAKDOWN,
         ),
         hasFull = true, defaultMinutes = 120, defaultFullHours = 24,
     ),

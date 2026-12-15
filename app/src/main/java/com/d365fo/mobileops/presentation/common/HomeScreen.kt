@@ -194,6 +194,15 @@ internal val MODULES = listOf(
         workflow = com.d365fo.mobileops.domain.model.WarehouseWorkflow.BOM_JOURNAL,
     ),
     ModuleTile(
+        title = "Breakdown",
+        summary = "Weigh a carcass in and its cuts out",
+        detail = "Pick the formula, weigh the input, weigh each product out.",
+        d365 = "ProdTable (batch order) with ProdJournalBOM / ProdJournalProd, created by HSMobileOpsInventJournalSvc; posted from the portal",
+        icon = LineIcons.Split,
+        route = Routes.BREAKDOWN_CREATE,
+        workflow = com.d365fo.mobileops.domain.model.WarehouseWorkflow.BREAKDOWN,
+    ),
+    ModuleTile(
         title = "Inventory count",
         summary = "Hazard, wall to wall and blind counts",
         detail = "No count starts with a journal: counts go to the Stock count control center.",

@@ -15,6 +15,11 @@
 /// (BOMReportFinish) adds the item's line and its components' lines with their cost. Both: every line
 /// or nothing, retry-safe by IdempotencyKey (HSMobileOpsPostLog), as HSMobileOpsOrderCreateService's creates.
 ///
+/// createBreakdown (phase 4): a carcass breakdown - a batch order on a breakdown formula (planning item,
+/// one ingredient, co/by-products), started, with unposted picking list and report as finished journals
+/// holding the weights in and out. listBreakdowns lists the formulas; postJournal / journalStatus take
+/// the batch order number too.
+///
 /// listBoms: the items with an active approved bill of materials and their components, for the pickers.
 /// postJournal, journalStatus, getJournalParameters: for the portal's review and Post now. Only journals
 /// these operations created are posted here. Posting control stays in D365FO: Inventory hub parameters,
@@ -605,6 +610,10 @@ class HSMobileOpsInventJournalService
         changecompany (_request.parmDataAreaId())
         {
             journalTable = InventJournalTable::find(journalId);
+            if (!journalTable.RecId && HSMobileOpsInventJournalService::isHubDocument(journalId, 'BreakdownCreate'))
+            {
+                return HSMobileOpsInventJournalService::postBreakdown(response, journalId);
+            }
             if (!journalTable.RecId
              || (journalTable.JournalType != InventJournalType::LossProfit && journalTable.JournalType != InventJournalType::BOM)
              || !HSMobileOpsInventJournalService::isHubJournal(journalId))
@@ -715,6 +724,12 @@ class HSMobileOpsInventJournalService
                     continue;
                 }
                 journalTable = InventJournalTable::find(journalId);
+                if (!journalTable.RecId && ProdTable::find(journalId).RecId
+                 && HSMobileOpsInventJournalService::isHubDocument(journalId, 'BreakdownCreate'))
+                {
+                    rows.Add(HSMobileOpsInventJournalService::breakdownStatus(ProdTable::find(journalId), withLines));
+                    continue;
+                }
                 found    = journalTable.RecId != 0
                         && (journalTable.JournalType == InventJournalType::LossProfit || journalTable.JournalType == InventJournalType::BOM);
                 isPosted = found && journalTable.Posted == NoYes::Yes;
@@ -784,7 +799,7 @@ class HSMobileOpsInventJournalService
 				<Source><![CDATA[
 
     /// <summary>
-    /// RowsJson [{JournalType (Adjustment / Bom), JournalNameId, JournalName, AllowPosting}] from
+    /// RowsJson [{JournalType (Adjustment / Bom / Breakdown), JournalNameId, JournalName, AllowPosting}] from
     /// Inventory hub parameters, for the portal's Post now.
     /// </summary>
     [Wrappable(false), Hookable(false)]
@@ -803,6 +818,7 @@ class HSMobileOpsInventJournalService
             parameters = HSMobileOpsCountParameters::find();
             rows.Add(HSMobileOpsInventJournalService::parameterRow('Adjustment', parameters.AdjustmentJournalNameId, parameters.AdjustmentAllowPosting));
             rows.Add(HSMobileOpsInventJournalService::parameterRow('Bom', parameters.BomJournalNameId, parameters.BomAllowPosting));
+            rows.Add(HSMobileOpsInventJournalService::parameterRow('Breakdown', '', parameters.BreakdownAllowPosting));
         }
         response.parmRowsJson(rows.ToString());
         response.parmSuccess(true);
@@ -823,6 +839,732 @@ class HSMobileOpsInventJournalService
         HSMobileOpsInventJournalService::put(row, 'JournalName', _nameId ? InventJournalName::find(_nameId).Description : '');
         HSMobileOpsInventJournalService::putToken(row, 'AllowPosting', _allow ? 'true' : 'false');
         return row;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>createBreakdown</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A carcass breakdown at WarehouseId (14 Dec 2026, user: BOM covers beef carcass breakdown with
+    /// co/by-products): a batch order on ItemId's active formula (the planning item, e.g. PLAN-CARC-DIS),
+    /// estimated and started, with a picking list journal for the input and a report as finished journal
+    /// for the outputs - both left unposted for a supervisor. Lines [{ItemId, Qty}] in the inventory unit:
+    /// the formula's one ingredient is the input weighed in (Qty above 0); every other line is a co- or
+    /// by-product of the formula and the quantity weighed out. DocumentNumber: the batch order.
+    /// </summary>
+    [Wrappable(false), Hookable(false)]
+    public HSMobileOpsOrderResponse createBreakdown(HSMobileOpsOrderRequest _request)
+    {
+        HSMobileOpsLicense::requireForWork();
+        return HSMobileOpsInventJournalService::breakdown(_request);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>breakdown</Name>
+				<Source><![CDATA[
+
+    private static HSMobileOpsOrderResponse breakdown(HSMobileOpsOrderRequest _request)
+    {
+        HSMobileOpsOrderResponse response = HSMobileOpsInventJournalService::orderResponse();
+        HSMobileOpsCaller        user;
+        HSMobileOpsPostLog       existing;
+        InventLocation           location;
+        BOMVersion               formula;
+        BOM                      ingredient;
+        PmfFormulaCoBy           coBy;
+        ListEnumerator           enumerator;
+        HSMobileOpsOrderLine     line;
+        Map                      outputs = new Map(Types::String, Types::Real);
+        MapEnumerator            outputEnumerator;
+        ProdTable                prodTable;
+        real                     inputQty;
+        real                     perPlanned;
+        str                      problems;
+
+        if (!_request || !_request.parmDataAreaId() || !CompanyInfo::findDataArea(_request.parmDataAreaId()).RecId
+            || !_request.parmIdempotencyKey() || !_request.parmWarehouseId() || !_request.parmItemId())
+        {
+            return HSMobileOpsInventJournalService::orderRefuse(response, 'INVALID_REQUEST', 'The breakdown was incomplete');
+        }
+
+        changecompany (_request.parmDataAreaId())
+        {
+            existing = HSMobileOpsPostLog::findByKey(_request.parmIdempotencyKey());
+            if (existing.RecId)
+            {
+                response.parmSuccess(true);
+                response.parmAlreadyCreated(true);
+                response.parmDocumentNumber(existing.DocumentNumber);
+                return response;
+            }
+
+            user = HSMobileOpsCaller::fromJson(_request.parmCallerJson());
+            if (!user.isActive() || !user.moduleAllowed(HSMobileOpsModule::BREAKDOWN))
+            {
+                return HSMobileOpsInventJournalService::orderRefuse(response, 'NOT_PERMITTED',
+                    strFmt('%1 may not create breakdowns - ask a supervisor for Menu access', _request.parmUserName()));
+            }
+            if (!user.hasWarehouse(_request.parmWarehouseId()))
+            {
+                return HSMobileOpsInventJournalService::orderRefuse(response, 'WAREHOUSE_NOT_ASSIGNED',
+                    strFmt('Warehouse %1 must be assigned to you in Hub users', _request.parmWarehouseId()));
+            }
+            location = InventLocation::find(_request.parmWarehouseId());
+            if (!location.RecId)
+            {
+                return HSMobileOpsInventJournalService::orderRefuse(response, 'WAREHOUSE_NOT_FOUND',
+                    strFmt('Warehouse %1 does not exist in %2', _request.parmWarehouseId(), _request.parmDataAreaId()));
+            }
+
+            formula = HSMobileOpsInventJournalService::activeFormula(_request.parmItemId());
+            ingredient = HSMobileOpsInventJournalService::breakdownInput(formula);
+            if (!formula.RecId || !ingredient.RecId)
+            {
+                return HSMobileOpsInventJournalService::orderRefuse(response, 'NO_ACTIVE_FORMULA',
+                    strFmt('%1 has no active approved breakdown formula (one ingredient and its co-products)', _request.parmItemId()));
+            }
+
+            enumerator = _request.parmLines().getEnumerator();
+            while (enumerator.moveNext())
+            {
+                line = enumerator.current();
+                if (line.parmQty() < 0)
+                {
+                    problems += strFmt('%1: the quantity cannot be below 0. ', line.parmItemId());
+                }
+                else if (line.parmItemId() == ingredient.ItemId)
+                {
+                    inputQty += line.parmQty();
+                }
+                else if (line.parmQty() > 0)
+                {
+                    select firstonly RecId from coBy
+                        where coBy.BOMVersionRefRecId == formula.RecId
+                           && coBy.ItemId             == line.parmItemId();
+                    if (!coBy.RecId)
+                    {
+                        problems += strFmt('%1 is not a co- or by-product of %2. ', line.parmItemId(), formula.BOMId);
+                    }
+                    else
+                    {
+                        outputs.insert(line.parmItemId(),
+                            (outputs.exists(line.parmItemId()) ? outputs.lookup(line.parmItemId()) : 0) + line.parmQty());
+                    }
+                }
+            }
+            if (inputQty <= 0)
+            {
+                problems += strFmt('Enter the weight of %1 going in. ', ingredient.ItemId);
+            }
+            if (!outputs.elements())
+            {
+                problems += 'Enter at least one product coming out. ';
+            }
+            if (problems)
+            {
+                return HSMobileOpsInventJournalService::orderRefuse(response, 'INVALID_LINES', strRTrim(problems));
+            }
+
+            perPlanned = HSMobileOpsInventJournalService::perPlanned(formula, ingredient);
+            try
+            {
+                ttsbegin;
+                prodTable = HSMobileOpsInventJournalService::newBatchOrder(formula, location, inputQty / perPlanned,
+                    HSMobileOpsInventJournalService::description(_request, 'breakdown'));
+                HSMobileOpsInventJournalService::startOrder(prodTable, ingredient.ItemId, inputQty);
+                HSMobileOpsInventJournalService::reportOutputs(prodTable, outputs);
+
+                HSMobileOpsInventJournalService::writeLog(_request, 'BreakdownCreate', prodTable.ProdId);
+                ttscommit;
+
+                line = new HSMobileOpsOrderLine();
+                line.parmItemId(ingredient.ItemId);
+                line.parmItemName(InventTable::find(ingredient.ItemId).itemName());
+                line.parmQty(-inputQty);
+                response.parmLines().addEnd(line);
+                outputEnumerator = outputs.getEnumerator();
+                while (outputEnumerator.moveNext())
+                {
+                    line = new HSMobileOpsOrderLine();
+                    line.parmItemId(outputEnumerator.currentKey());
+                    line.parmItemName(InventTable::find(outputEnumerator.currentKey()).itemName());
+                    line.parmQty(outputEnumerator.currentValue());
+                    response.parmLines().addEnd(line);
+                }
+                response.parmDocumentNumber(prodTable.ProdId);
+                response.parmMessage(strFmt('Batch order %1 created - a supervisor posts it', prodTable.ProdId));
+                response.parmSuccess(true);
+            }
+            catch (Exception::Error)
+            {
+                response.parmErrorCode('CREATE_FAILED');
+                response.parmMessage(HSMobileOpsInventJournalService::lastError());
+                response.parmLines(new List(Types::Class));
+            }
+            catch (Exception::Deadlock)
+            {
+                response.parmErrorCode('RETRY');
+                response.parmMessage('D365FO was busy - the breakdown will be sent again');
+                response.parmLines(new List(Types::Class));
+            }
+        }
+        return response;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>activeFormula</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The item's active, approved formula version valid today.
+    /// </summary>
+    private static BOMVersion activeFormula(ItemId _itemId)
+    {
+        BOMVersion bomVersion;
+        TransDate  today = DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
+
+        select firstonly bomVersion
+            where bomVersion.ItemId    == _itemId
+               && bomVersion.Active    == NoYes::Yes
+               && bomVersion.Approved  == NoYes::Yes
+               && bomVersion.PmfTypeId == PmfBOMFormula::Formula
+               && (bomVersion.FromDate == dateNull() || bomVersion.FromDate <= today)
+               && (bomVersion.ToDate   == dateNull() || bomVersion.ToDate   >= today);
+        return bomVersion;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>breakdownInput</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The formula's one ingredient when it is a breakdown: exactly one ingredient line and at least
+    /// one co-product. Empty otherwise (a recipe such as mince or sausage is not a breakdown).
+    /// </summary>
+    private static BOM breakdownInput(BOMVersion _formula)
+    {
+        BOM            bom;
+        BOM            counter;
+        PmfFormulaCoBy coBy;
+
+        if (!_formula.RecId)
+        {
+            return bom;
+        }
+        select count(RecId) from counter where counter.BOMId == _formula.BOMId;
+        select firstonly RecId from coBy
+            where coBy.BOMVersionRefRecId == _formula.RecId
+               && coBy.ProductType        == PmfProductType::Co_Product;
+        if (counter.RecId != 1 || !coBy.RecId)
+        {
+            return bom;
+        }
+        select firstonly bom where bom.BOMId == _formula.BOMId;
+        return bom;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>perPlanned</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Input quantity per one of the formula's item (the planning item): the ingredient's quantity per
+    /// its series, else per the formula's batch size.
+    /// </summary>
+    private static real perPlanned(BOMVersion _formula, BOM _ingredient)
+    {
+        real series = _ingredient.BOMQtySerie > 1 ? _ingredient.BOMQtySerie
+                    : (_formula.PmfBatchSize > 0 ? _formula.PmfBatchSize : 1);
+        real per    = _ingredient.BOMQty / series;
+
+        return per > 0 ? per : 1;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>coByPerInput</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A co/by-product's planned quantity per one of the input, from the formula.
+    /// </summary>
+    private static real coByPerInput(PmfFormulaCoBy _coBy, BOMVersion _formula, BOM _ingredient)
+    {
+        real perPlannedOut = _coBy.CoByQty / (_coBy.CoByQtySerie > 0 ? _coBy.CoByQtySerie : 1);
+
+        return perPlannedOut / HSMobileOpsInventJournalService::perPlanned(_formula, _ingredient);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>newBatchOrder</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A new batch order for the formula's item at the warehouse, as created in Production control:
+    /// D365FO copies the formula's ingredient and co/by-products to the order. Called inside a transaction.
+    /// </summary>
+    private static ProdTable newBatchOrder(BOMVersion _formula, InventLocation _location, real _qty, str _name)
+    {
+        ProdTable prodTable;
+        ProdBOM   prodBOM;
+        InventDim dim;
+        TransDate today = DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
+
+        dim.InventSiteId     = _location.InventSiteId;
+        dim.InventLocationId = _location.InventLocationId;
+        dim = InventDim::findOrCreate(dim);
+
+        prodTable.clear();
+        prodTable.initValue();
+        prodTable.ProdId   = NumberSeq::newGetNum(ProdParameters::numRefProdId()).num();
+        prodTable.ItemId   = _formula.ItemId;
+        prodTable.initFromInventTable(InventTable::find(_formula.ItemId));
+        prodTable.ProdType = ProdType::Process;
+        prodTable.InventDimId          = dim.inventDimId;
+        prodTable.BOMId                = _formula.BOMId;
+        prodTable.BOMDate              = today;
+        prodTable.QtySched             = _qty;
+        prodTable.RemainInventPhysical = _qty;
+        prodTable.DlvDate              = today;
+        prodTable.SchedStart           = today;
+        prodTable.SchedEnd             = today;
+        prodTable.Name                 = _name;
+        prodTable.insert();
+
+        select firstonly RecId from prodBOM where prodBOM.ProdId == prodTable.ProdId;
+        if (!prodBOM.RecId)
+        {
+            throw error(strFmt('D365FO did not copy formula %1 to batch order %2', _formula.BOMId, prodTable.ProdId));
+        }
+        return ProdTable::find(prodTable.ProdId);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>startOrder</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Estimates and starts the batch order as Production control's Estimate and Start do, with a
+    /// picking list journal for every ingredient line (not posted), then sets the input's line to the
+    /// weight weighed in. Called inside a transaction.
+    /// </summary>
+    private static void startOrder(ProdTable _prodTable, ItemId _inputItemId, real _inputQty)
+    {
+        ProdMultiCostEstimation estimation = ProdMultiCostEstimation::construct(new Args());
+        ProdMultiStartUp        startUp    = ProdMultiStartUp::construct(new Args());
+        ProdParmStartUp         startParm;
+        ProdJournalBOM          pickLine;
+        ProdJournalTable        pickJournal;
+        boolean                 found;
+
+        RunBaseMultiParm::initParm(estimation);
+        estimation.insert(_prodTable, estimation.defaultParmBuffer());
+        estimation.run();
+
+        RunBaseMultiParm::initParm(startUp);
+        startParm = startUp.defaultParmBuffer();
+        startParm.StartUpQty       = _prodTable.QtySched;
+        startParm.BOMAutoConsump   = BOMAutoConsump::Always;
+        startParm.RouteAutoConsump = RouteAutoConsump::Never;
+        startParm.PostNowBOM       = NoYes::No;
+        startParm.PostNowRoute     = NoYes::No;
+        startUp.insert(ProdTable::find(_prodTable.ProdId), startParm);
+        startUp.run();
+
+        while select forupdate pickLine
+            where pickLine.ProdId == _prodTable.ProdId
+               && pickLine.ItemId == _inputItemId
+            exists join pickJournal
+                where pickJournal.JournalId == pickLine.JournalId
+                   && pickJournal.Posted    == NoYes::No
+        {
+            if (!found)
+            {
+                pickLine.InventConsump = _inputQty;
+                pickLine.BOMConsump    = EcoResProductUnitConverter::convertGivenUnitSymbolsForReleasedProduct(
+                    _inputItemId, pickLine.InventDimId, _inputQty,
+                    InventTable::find(_inputItemId).inventUnitId(), pickLine.BOMUnitId, NoYes::Yes);
+                pickLine.update();
+                found = true;
+            }
+            else
+            {
+                pickLine.delete();
+            }
+        }
+        if (!found)
+        {
+            throw error(strFmt('D365FO made no picking list line for %1 on batch order %2', _inputItemId, _prodTable.ProdId));
+        }
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>reportOutputs</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A report as finished journal for the batch order (not posted), as Production control's Report as
+    /// finished makes it, its co/by-product lines then set to the weights weighed out; a product not
+    /// weighed is taken off the journal. Called inside a transaction.
+    /// </summary>
+    private static void reportOutputs(ProdTable _prodTable, Map _outputs)
+    {
+        ProdMultiReportFinished reportFinished = ProdMultiReportFinished::construct(new Args());
+        ProdParmReportFinished  reportParm;
+        ProdJournalProd         finishLine;
+        ProdJournalTable        finishJournal;
+        Set                     done = new Set(Types::String);
+        SetEnumerator           missing;
+        MapEnumerator           outputEnumerator;
+
+        RunBaseMultiParm::initParm(reportFinished);
+        reportParm = reportFinished.defaultParmBuffer();
+        reportParm.QtyGood          = _prodTable.QtySched;
+        reportParm.PostNow          = NoYes::No;
+        reportParm.BOMAutoConsump   = BOMAutoConsump::Never;
+        reportParm.RouteAutoConsump = RouteAutoConsump::Never;
+        reportParm.EndJob           = NoYes::No;
+        reportFinished.insert(ProdTable::find(_prodTable.ProdId), reportParm);
+        reportFinished.run();
+
+        while select forupdate finishLine
+            where finishLine.ProdId == _prodTable.ProdId
+            exists join finishJournal
+                where finishJournal.JournalId == finishLine.JournalId
+                   && finishJournal.Posted    == NoYes::No
+        {
+            if (finishLine.ItemId == _prodTable.ItemId)
+            {
+                continue;
+            }
+            if (_outputs.exists(finishLine.ItemId) && !done.in(finishLine.ItemId))
+            {
+                finishLine.QtyGood = _outputs.lookup(finishLine.ItemId);
+                finishLine.modifiedField(fieldNum(ProdJournalProd, QtyGood));
+                finishLine.update();
+                done.add(finishLine.ItemId);
+            }
+            else
+            {
+                finishLine.delete();
+            }
+        }
+        outputEnumerator = _outputs.getEnumerator();
+        while (outputEnumerator.moveNext())
+        {
+            if (!done.in(outputEnumerator.currentKey()))
+            {
+                throw error(strFmt('D365FO made no report as finished line for %1 on batch order %2',
+                    outputEnumerator.currentKey(), _prodTable.ProdId));
+            }
+        }
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>breakdownJournals</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The batch order's production journals that hold its lines: the picking list ones first, then
+    /// the report as finished ones (the order they post in).
+    /// </summary>
+    private static List breakdownJournals(ProdId _prodId)
+    {
+        List             journals = new List(Types::String);
+        ProdJournalTable journalTable;
+        ProdJournalBOM   pickLine;
+        ProdJournalProd  finishLine;
+
+        while select JournalId from journalTable
+            where journalTable.ProdId == _prodId
+            exists join pickLine
+                where pickLine.JournalId == journalTable.JournalId
+        {
+            journals.addEnd(journalTable.JournalId);
+        }
+        while select JournalId from journalTable
+            where journalTable.ProdId == _prodId
+            exists join finishLine
+                where finishLine.JournalId == journalTable.JournalId
+        {
+            journals.addEnd(journalTable.JournalId);
+        }
+        return journals;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>postBreakdown</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Posts a breakdown's picking list and report as finished journals, as D365FO's journal posting
+    /// does - ending the batch order and costing stay with D365FO users. Posted journals are skipped,
+    /// so a retry is safe.
+    /// </summary>
+    private static HSMobileOpsCountJournalResponse postBreakdown(HSMobileOpsCountJournalResponse _response, ProdId _prodId)
+    {
+        ListEnumerator   enumerator = HSMobileOpsInventJournalService::breakdownJournals(_prodId).getEnumerator();
+        ProdJournalTable journalTable;
+        JournalCheckPost checkPost;
+        int              infologFrom;
+        int              posted;
+
+        if (!HSMobileOpsCountParameters::find().BreakdownAllowPosting)
+        {
+            return HSMobileOpsInventJournalService::refuse(_response, 'POSTING_NOT_ALLOWED',
+                strFmt('Posting breakdowns from the inventory hub is off in Inventory hub parameters. Post batch order %1 in D365FO.', _prodId));
+        }
+        while (enumerator.moveNext())
+        {
+            journalTable = ProdJournalTable::find(enumerator.current());
+            if (journalTable.Posted)
+            {
+                continue;
+            }
+            infologFrom = infologLine();
+            try
+            {
+                if (HSMobileOpsInventJournalService::isPickingList(journalTable.JournalId))
+                {
+                    checkPost = ProdJournalCheckPostBOM::newPostJournal(journalTable.JournalId, false);
+                }
+                else
+                {
+                    checkPost = ProdJournalCheckPostProd::newPostJournal(journalTable.JournalId, false);
+                }
+                checkPost.parmThrowCheckFailed(true);
+                checkPost.runOperation();
+            }
+            catch (Exception::Error)
+            {
+                return HSMobileOpsInventJournalService::refuse(_response, 'POST_FAILED', strFmt('%1: %2', journalTable.JournalId,
+                    infologLine() > infologFrom ? HSMobileOpsHelper::errorsSince(infologFrom) : 'D365FO gave no reason'));
+            }
+            if (ProdJournalTable::find(journalTable.JournalId).Posted != NoYes::Yes)
+            {
+                return HSMobileOpsInventJournalService::refuse(_response, 'POST_FAILED',
+                    strFmt('Journal %1 of batch order %2 was not posted.', journalTable.JournalId, _prodId));
+            }
+            posted++;
+        }
+        _response.parmPosted(true);
+        _response.parmMessage(posted ? strFmt('Batch order %1: its journals are posted.', _prodId)
+                                     : strFmt('Batch order %1 is posted already.', _prodId));
+        _response.parmSuccess(true);
+        return _response;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>breakdownStatus</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// journalStatus's row for a breakdown's batch order: Posted when every journal is; Lines the input
+    /// (Qty below 0, Component) and the outputs. Values stay with D365FO's costing (Total 0).
+    /// </summary>
+    private static Newtonsoft.Json.Linq.JObject breakdownStatus(ProdTable _prodTable, boolean _withLines)
+    {
+        Newtonsoft.Json.Linq.JObject row = new Newtonsoft.Json.Linq.JObject();
+        Newtonsoft.Json.Linq.JArray  lines = new Newtonsoft.Json.Linq.JArray();
+        ListEnumerator               enumerator = HSMobileOpsInventJournalService::breakdownJournals(_prodTable.ProdId).getEnumerator();
+        ProdJournalTable             journalTable;
+        ProdJournalBOM               pickLine;
+        ProdJournalProd              finishLine;
+        boolean                      allPosted = true;
+        boolean                      any;
+        int                          n;
+
+        while (enumerator.moveNext())
+        {
+            journalTable = ProdJournalTable::find(enumerator.current());
+            any = true;
+            if (!journalTable.Posted)
+            {
+                allPosted = false;
+            }
+            if (!_withLines)
+            {
+                continue;
+            }
+            while select pickLine where pickLine.JournalId == journalTable.JournalId
+            {
+                n++;
+                lines.Add(HSMobileOpsInventJournalService::breakdownLine(n, pickLine.ItemId, -pickLine.InventConsump, true));
+            }
+            while select finishLine where finishLine.JournalId == journalTable.JournalId
+            {
+                n++;
+                lines.Add(HSMobileOpsInventJournalService::breakdownLine(n, finishLine.ItemId, finishLine.QtyGood, false));
+            }
+        }
+        allPosted = allPosted && any;
+        HSMobileOpsInventJournalService::put(row, 'JournalId', _prodTable.ProdId);
+        HSMobileOpsInventJournalService::putToken(row, 'Exists', 'true');
+        HSMobileOpsInventJournalService::putToken(row, 'Posted', allPosted ? 'true' : 'false');
+        HSMobileOpsInventJournalService::put(row, 'PostedDateTime', '');
+        HSMobileOpsInventJournalService::put(row, 'JournalType', 'Breakdown');
+        HSMobileOpsInventJournalService::put(row, 'Warehouse', _prodTable.inventDim().InventLocationId);
+        HSMobileOpsInventJournalService::put(row, 'Description', _prodTable.Name);
+        HSMobileOpsInventJournalService::putToken(row, 'LineCount', int2Str(n));
+        HSMobileOpsInventJournalService::putToken(row, 'Total', '0');
+        if (_withLines)
+        {
+            row.Add('Lines', lines);
+        }
+        return row;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>breakdownLine</Name>
+				<Source><![CDATA[
+
+    private static Newtonsoft.Json.Linq.JObject breakdownLine(int _lineNum, ItemId _itemId, real _qty, boolean _input)
+    {
+        Newtonsoft.Json.Linq.JObject lineRow = new Newtonsoft.Json.Linq.JObject();
+
+        HSMobileOpsInventJournalService::putToken(lineRow, 'LineNum', int2Str(_lineNum));
+        HSMobileOpsInventJournalService::put(lineRow, 'ItemId', _itemId);
+        HSMobileOpsInventJournalService::put(lineRow, 'ItemName', InventTable::find(_itemId).itemName());
+        HSMobileOpsInventJournalService::put(lineRow, 'Location', '');
+        HSMobileOpsInventJournalService::put(lineRow, 'Batch', '');
+        HSMobileOpsInventJournalService::put(lineRow, 'Serial', '');
+        HSMobileOpsInventJournalService::putToken(lineRow, 'Qty', HSMobileOpsInventJournalService::num(_qty));
+        HSMobileOpsInventJournalService::put(lineRow, 'Unit', InventTable::find(_itemId).inventUnitId());
+        HSMobileOpsInventJournalService::putToken(lineRow, 'CostPrice', '0');
+        HSMobileOpsInventJournalService::putToken(lineRow, 'CostAmount', '0');
+        HSMobileOpsInventJournalService::putToken(lineRow, 'Component', _input ? 'true' : 'false');
+        return lineRow;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>listBreakdowns</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// RowsJson [{ItemId (the formula's planning item), ItemName, BOMId, InputItemId, InputItemName,
+    /// InputUnit, Outputs: [{ItemId, ItemName, Unit, Kind (Co / By), PerInput}]}]: the active approved
+    /// breakdown formulas valid today (one ingredient, co-products). PerInput: the planned quantity out
+    /// per one of the input.
+    /// </summary>
+    [Wrappable(false), Hookable(false)]
+    public HSMobileOpsCountJournalResponse listBreakdowns(HSMobileOpsCountJournalRequest _request)
+    {
+        HSMobileOpsCountJournalResponse response = HSMobileOpsInventJournalService::start(_request);
+        Newtonsoft.Json.Linq.JArray     rows = new Newtonsoft.Json.Linq.JArray();
+        Newtonsoft.Json.Linq.JArray     outs;
+        Newtonsoft.Json.Linq.JObject    row;
+        Newtonsoft.Json.Linq.JObject    out;
+        BOMVersion                      bomVersion;
+        BOMVersion                      formula;
+        BOM                             ingredient;
+        PmfFormulaCoBy                  coBy;
+        TransDate                       today = DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
+        ItemId                          lastItem;
+        int                             n;
+
+        if (response.parmErrorCode())
+        {
+            return response;
+        }
+        changecompany (_request.parmDataAreaId())
+        {
+            while select ItemId from bomVersion order by ItemId
+                where bomVersion.Active    == NoYes::Yes
+                   && bomVersion.Approved  == NoYes::Yes
+                   && bomVersion.PmfTypeId == PmfBOMFormula::Formula
+                   && (bomVersion.FromDate == dateNull() || bomVersion.FromDate <= today)
+                   && (bomVersion.ToDate   == dateNull() || bomVersion.ToDate   >= today)
+            {
+                if (bomVersion.ItemId == lastItem)
+                {
+                    continue;
+                }
+                lastItem   = bomVersion.ItemId;
+                formula    = HSMobileOpsInventJournalService::activeFormula(bomVersion.ItemId);
+                ingredient = HSMobileOpsInventJournalService::breakdownInput(formula);
+                if (!ingredient.RecId)
+                {
+                    continue;
+                }
+                row  = new Newtonsoft.Json.Linq.JObject();
+                outs = new Newtonsoft.Json.Linq.JArray();
+                HSMobileOpsInventJournalService::put(row, 'ItemId', formula.ItemId);
+                HSMobileOpsInventJournalService::put(row, 'ItemName', BOMTable::find(formula.BOMId).Name
+                    ? BOMTable::find(formula.BOMId).Name : InventTable::find(formula.ItemId).itemName());
+                HSMobileOpsInventJournalService::put(row, 'BOMId', formula.BOMId);
+                HSMobileOpsInventJournalService::put(row, 'InputItemId', ingredient.ItemId);
+                HSMobileOpsInventJournalService::put(row, 'InputItemName', InventTable::find(ingredient.ItemId).itemName());
+                HSMobileOpsInventJournalService::put(row, 'InputUnit', InventTable::find(ingredient.ItemId).inventUnitId());
+                while select coBy order by ProductType, RecId
+                    where coBy.BOMVersionRefRecId == formula.RecId
+                {
+                    out = new Newtonsoft.Json.Linq.JObject();
+                    HSMobileOpsInventJournalService::put(out, 'ItemId', coBy.ItemId);
+                    HSMobileOpsInventJournalService::put(out, 'ItemName', InventTable::find(coBy.ItemId).itemName());
+                    HSMobileOpsInventJournalService::put(out, 'Unit', InventTable::find(coBy.ItemId).inventUnitId());
+                    HSMobileOpsInventJournalService::put(out, 'Kind', coBy.ProductType == PmfProductType::By_Product ? 'By' : 'Co');
+                    HSMobileOpsInventJournalService::putToken(out, 'PerInput',
+                        HSMobileOpsInventJournalService::num(HSMobileOpsInventJournalService::coByPerInput(coBy, formula, ingredient)));
+                    outs.Add(out);
+                }
+                row.Add('Outputs', outs);
+                rows.Add(row);
+                n++;
+                if (n >= 500)
+                {
+                    break;
+                }
+            }
+        }
+        response.parmRowsJson(rows.ToString());
+        response.parmLineCount(n);
+        response.parmSuccess(true);
+        return response;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isPickingList</Name>
+				<Source><![CDATA[
+
+    private static boolean isPickingList(ProdJournalId _journalId)
+    {
+        ProdJournalBOM pickLine;
+
+        select firstonly RecId from pickLine where pickLine.JournalId == _journalId;
+        return pickLine.RecId != 0;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>isHubDocument</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Whether one of this service's creates of _documentType made the document.
+    /// </summary>
+    private static boolean isHubDocument(str _documentNumber, str _documentType)
+    {
+        HSMobileOpsPostLog postLog;
+
+        select firstonly RecId from postLog
+            where postLog.DocumentNumber == _documentNumber
+               && postLog.DocumentType   == _documentType;
+        return postLog.RecId != 0;
     }
 ]]></Source>
 			</Method>

@@ -245,6 +245,7 @@ enum class SyncOperationLabel(val label: String) {
     PURCHASE_RETURN("Return to vendor"),
     ADJUSTMENT("Inventory adjustment"),
     BOM_JOURNAL("Assemble kit"),
+    BREAKDOWN("Breakdown"),
     OTHER("Posting");
 
     companion object {
@@ -259,6 +260,7 @@ enum class SyncOperationLabel(val label: String) {
             SyncOperation.CREATE_PURCHASE_RETURN -> PURCHASE_RETURN
             SyncOperation.CREATE_ADJUSTMENT -> ADJUSTMENT
             SyncOperation.CREATE_BOM_JOURNAL -> BOM_JOURNAL
+            SyncOperation.CREATE_BREAKDOWN -> BREAKDOWN
             else -> OTHER
         }
     }

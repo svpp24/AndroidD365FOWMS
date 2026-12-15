@@ -97,9 +97,9 @@ public sealed class Gateway(TokenService tokens, SessionTokens sessions, HttpCli
         "HSMobileOpsPostingSvc/getQueueStatus", "HSMobileOpsPostingSvc/processPending",
         "HSMobileOpsOrderCreateSvc/createPurchaseOrder", "HSMobileOpsOrderCreateSvc/createTransferOrder",
         "HSMobileOpsOrderCreateSvc/createPurchaseReturn", "HSMobileOpsOrderCreateSvc/confirmPurchaseOrder",
-        "HSMobileOpsInventJournalSvc/createAdjustment", "HSMobileOpsInventJournalSvc/createBomJournal",
-        // The kits a worker may assemble (asked of D365FO, kept 5 minutes by the portal; the app asks when it opens the screen).
-        "HSMobileOpsInventJournalSvc/listBoms",
+        "HSMobileOpsInventJournalSvc/createAdjustment", "HSMobileOpsInventJournalSvc/createBomJournal", "HSMobileOpsInventJournalSvc/createBreakdown",
+        // The kits a worker may assemble and the breakdown formulas (asked of D365FO, kept 5 minutes by the portal; the app asks when it opens the screen).
+        "HSMobileOpsInventJournalSvc/listBoms", "HSMobileOpsInventJournalSvc/listBreakdowns",
         // Passed on as it is: a transfer line picked while the worker stands at it (answers at once, never kept).
         "HSMobileOpsPostingSvc/pickTransferLine",
         // The licence file (also the hub's own, Hub/AppApi.cs).

@@ -593,6 +593,7 @@ class WorkBackup @Inject constructor(
         SyncOperation.CREATE_PURCHASE_RETURN -> "Return"
         SyncOperation.CREATE_ADJUSTMENT -> "Adjustment"
         SyncOperation.CREATE_BOM_JOURNAL -> "Kit assembly"
+        SyncOperation.CREATE_BREAKDOWN -> "Breakdown"
         SyncOperation.SEND_FEEDBACK -> "Feedback"
         else -> op.name.lowercase().replace('_', ' ')
     }

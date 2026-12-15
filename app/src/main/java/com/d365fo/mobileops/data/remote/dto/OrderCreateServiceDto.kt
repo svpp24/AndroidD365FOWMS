@@ -187,6 +187,29 @@ data class BomKitDto(
     @SerialName("Components") val components: List<BomPartDto> = emptyList(),
 )
 
+/** HSMobileOpsInventJournalSvc/listBreakdowns: a breakdown formula - its item, the one input, the products out. */
+@Serializable
+data class BreakdownFormulaDto(
+    @SerialName("ItemId") val itemId: String = "",
+    @SerialName("ItemName") val itemName: String = "",
+    @SerialName("BOMId") val bomId: String = "",
+    @SerialName("InputItemId") val inputItemId: String = "",
+    @SerialName("InputItemName") val inputItemName: String = "",
+    @SerialName("InputUnit") val inputUnit: String = "",
+    @SerialName("Outputs") val outputs: List<BreakdownOutputDto> = emptyList(),
+)
+
+@Serializable
+data class BreakdownOutputDto(
+    @SerialName("ItemId") val itemId: String = "",
+    @SerialName("ItemName") val itemName: String = "",
+    @SerialName("Unit") val unit: String = "",
+    /** Co or By. */
+    @SerialName("Kind") val kind: String = "",
+    /** Planned quantity out per one of the input. */
+    @SerialName("PerInput") val perInput: Double = 0.0,
+)
+
 @Serializable
 data class BomPartDto(
     @SerialName("ItemId") val itemId: String = "",

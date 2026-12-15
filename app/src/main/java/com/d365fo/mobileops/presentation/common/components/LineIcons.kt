@@ -54,6 +54,8 @@ object LineIcons {
     private const val ADJUST = "M5 7h6M8 4v6M13 17h6M5 20L19 4"
     /** Stacked layers - parts made into a kit (assemble kit). */
     private const val LAYERS = "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"
+    /** One line splitting into three - a carcass broken down into its cuts (breakdown). */
+    private const val SPLIT = "M12 3v7M12 10l-7 7M12 10l7 7M12 10v11M5 17v4M19 17v4"
     private const val TAG = "M3 12V4h8l10 10-8 8zM7.5 7.5h.01"
     private const val SYNC = "M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"
     private const val USER = "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20a8 8 0 0 1 16 0"
@@ -99,6 +101,7 @@ object LineIcons {
     val Tag = line("Tag", TAG, BADGE)
     val Adjust = line("Adjust", ADJUST, BADGE)
     val Layers = line("Layers", LAYERS, BADGE)
+    val Split = line("Split", SPLIT, BADGE)
 
     // Thin weight - bottom bar, settings rows, search field.
     val Home = line("Home", HOME, THIN)

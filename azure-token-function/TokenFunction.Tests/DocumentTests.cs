@@ -25,6 +25,13 @@ public class DocumentTests
             return Task.FromResult(operation switch
             {
                 "createAdjustment" => new JsonObject { ["Success"] = true, ["ErrorCode"] = "", ["Message"] = "Journal JN-1 created", ["DocumentNumber"] = "JN-1" },
+                "createBreakdown" => new JsonObject { ["Success"] = true, ["ErrorCode"] = "", ["Message"] = "Batch order B-1 created", ["DocumentNumber"] = "B-1" },
+                "listBreakdowns" => new JsonObject
+                {
+                    ["Success"] = true,
+                    ["RowsJson"] = """[{"ItemId":"PLAN-CARC-DIS","ItemName":"Carcass to primals","BOMId":"FML-CARC-PRIMALS","InputItemId":"RAW-CARC-BEEF-A","InputItemName":"Carcass","InputUnit":"kg","Outputs":[{"ItemId":"PRI-BEEF-CHUCK","ItemName":"Chuck","Unit":"kg","Kind":"Co","PerInput":0.26}]}]""",
+                },
+                "listBoms" => new JsonObject { ["Success"] = false, ["ErrorCode"] = "INVALID_REQUEST", ["Message"] = "DataAreaId is required" },
                 "createTransferOrder" => new JsonObject { ["Success"] = false, ["ErrorCode"] = "WAREHOUSE_NOT_ASSIGNED", ["Message"] = "Not your warehouse", ["DocumentNumber"] = "" },
                 "postJournal" => new JsonObject { ["Success"] = true, ["Message"] = "Posted" },
                 "journalStatus" => new JsonObject
@@ -126,11 +133,34 @@ public class DocumentTests
     }
 
     [Fact]
+    public async Task A_breakdown_sends_the_formulas_item_and_lists_with_it()
+    {
+        var (docs, _, d365) = await Setup("BREAKDOWN");
+        var noItem = Body("""{"kind":"breakdown","warehouseId":"CHFT","lines":[{"itemId":"RAW-CARC-BEEF-A","qty":250}]}""");
+        Assert.Equal("INVALID_REQUEST", (await docs.CreateAsync("BSP", "SUP1", noItem, Mine, default)).Code);
+        var body = Body("""{"kind":"breakdown","key":"b1","warehouseId":"CHFT","itemId":"plan-carc-dis","lines":[{"itemId":"RAW-CARC-BEEF-A","qty":250},{"itemId":"PRI-BEEF-CHUCK","qty":64.5}]}""");
+        var made = Json((await docs.CreateAsync("BSP", "SUP1", body, Mine, default)).Payload);
+        Assert.Equal(("Created", "B-1"), (made.GetProperty("state").GetString(), made.GetProperty("number").GetString()));
+        var sent = d365.Requests.Single(r => r["IdempotencyKey"]?.ToString() == "b1");
+        Assert.Equal(("PLAN-CARC-DIS", "CHFT"), (sent["ItemId"]!.ToString(), sent["WarehouseId"]!.ToString()));
+        var row = Assert.Single(Json((await docs.ListAsync("BSP", "breakdown", Mine, "", default)).Payload).EnumerateArray());
+        Assert.Equal("PLAN-CARC-DIS", row.GetProperty("item").GetString());
+
+        var pick = Json((await docs.PickAsync("BSP", "breakdowns", new Dictionary<string, string> { ["warehouse"] = "CHFT" }, Mine, default)).Payload);
+        Assert.Equal(0.26, pick[0].GetProperty("outputs")[0].GetProperty("perInput").GetDouble());
+        // D365FO's refusal is told as a refusal, not as "did not answer".
+        var boms = await docs.PickAsync("BSP", "boms", new Dictionary<string, string> { ["warehouse"] = "CHFT" }, Mine, default);
+        Assert.Equal(("D365_REFUSED", "DataAreaId is required"), (boms.Code, boms.Message));
+    }
+
+    [Fact]
     public void The_new_journal_operations_reach_the_outbox_through_the_gateway()
     {
         Assert.True(Outbox.Handles("HSMobileOpsInventJournalSvc/createAdjustment"));
         Assert.True(Outbox.Handles("HSMobileOpsInventJournalSvc/createBomJournal"));
         Assert.True(Gateway.Allowed("services", "HSMobileOpsServiceGroup/HSMobileOpsInventJournalSvc/listBoms"));
+        Assert.True(Outbox.Handles("HSMobileOpsInventJournalSvc/createBreakdown"));
+        Assert.True(Gateway.Allowed("services", "HSMobileOpsServiceGroup/HSMobileOpsInventJournalSvc/listBreakdowns"));
         Assert.False(Gateway.Allowed("services", "HSMobileOpsServiceGroup/HSMobileOpsInventJournalSvc/postJournal"));
         Assert.Contains("BOM_JOURNAL", HubAdmin.Modules);
     }

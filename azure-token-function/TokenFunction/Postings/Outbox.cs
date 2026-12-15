@@ -73,6 +73,8 @@ public sealed class Outbox(IRows<Posting> rows, ISkuD365 d365, ILogger logger, O
         // 14 Dec 2026: journals made for a supervisor to post (HSMobileOpsInventJournalService); created like orders.
         ["HSMobileOpsInventJournalSvc/createAdjustment"] = "AdjustmentCreate",
         ["HSMobileOpsInventJournalSvc/createBomJournal"] = "BomJournalCreate",
+        // Phase 4: a carcass breakdown - a batch order with unposted picking list and report as finished journals.
+        ["HSMobileOpsInventJournalSvc/createBreakdown"] = "BreakdownCreate",
     };
     private static readonly HashSet<string> StatusOps = ["HSMobileOpsPostingSvc/getQueueStatus", "HSMobileOpsPostingSvc/processPending"];
 

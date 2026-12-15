@@ -177,7 +177,21 @@ data class JournalDraft(
     val warehouseId: String = "",
     val note: String = "",
     val lines: List<DraftLine> = emptyList(),
+    /** A breakdown: the formula's item (its lines are the input and the products weighed out). */
+    val formulaItemId: String = "",
 )
+
+/** A breakdown formula in D365FO: its item, the one input, and the products out with their planned share. */
+data class BreakdownFormula(
+    val itemId: String,
+    val name: String,
+    val bomId: String,
+    val inputItemId: String,
+    val inputItemName: String,
+    val inputUnit: String,
+    val outputs: List<BreakdownOutput>,
+)
+data class BreakdownOutput(val itemId: String, val itemName: String, val unit: String, val byProduct: Boolean, val perInput: Double)
 
 /** A kit with an active approved BOM in D365FO, and what one of it uses. */
 data class BomKit(val itemId: String, val itemName: String, val bomId: String, val components: List<BomPart>)
@@ -728,8 +742,9 @@ class OrderCreationRepository @Inject constructor(
      * unposted; a supervisor posts it from the portal. Returns its id (the idempotency key).
      */
     suspend fun submitJournal(kind: OrderKind, userName: String, draft: JournalDraft): String {
-        require(kind == OrderKind.ADJUSTMENT || kind == OrderKind.BOM_JOURNAL)
+        require(kind == OrderKind.ADJUSTMENT || kind == OrderKind.BOM_JOURNAL || kind == OrderKind.BREAKDOWN)
         val bom = kind == OrderKind.BOM_JOURNAL
+        val breakdown = kind == OrderKind.BREAKDOWN
         val id = UUID.randomUUID().toString()
         val payload = com.d365fo.mobileops.data.sync.payload.CreateInventJournalPayload(
             idempotencyKey = id,
@@ -740,6 +755,7 @@ class OrderCreationRepository @Inject constructor(
             warehouseId = draft.warehouseId,
             note = draft.note.trim().take(60),
             lines = draft.lines.map { it.toPayload() },
+            formulaItemId = if (breakdown) draft.formulaItemId else "",
         )
         val order = CreatedOrderEntity(
             id = id,
@@ -751,10 +767,42 @@ class OrderCreationRepository @Inject constructor(
             createdAt = System.currentTimeMillis(),
             updatedAt = System.currentTimeMillis(),
         )
-        val operation = if (bom) SyncOperation.CREATE_BOM_JOURNAL else SyncOperation.CREATE_ADJUSTMENT
+        val operation = when {
+            breakdown -> SyncOperation.CREATE_BREAKDOWN
+            bom -> SyncOperation.CREATE_BOM_JOURNAL
+            else -> SyncOperation.CREATE_ADJUSTMENT
+        }
         queueAndSend(order, operation, draft.warehouseId, payload, userName, kind)
         return id
     }
+
+    /** Breakdown formulas (one input, co/by-products) - asked through the middleware, kept 5 minutes. */
+    suspend fun breakdownFormulas(): NetworkResult<List<BreakdownFormula>> =
+        listCache.get("breakdowns:${company().lowercase()}", ttlMs = 300_000L) {
+            val request = com.d365fo.mobileops.data.remote.dto.InventJournalRequest(
+                com.d365fo.mobileops.data.remote.dto.InventJournalRequestBody(dataAreaId = company()),
+            )
+            when (val result = errorMapper.safeCall { api.listBreakdowns(request) }) {
+                is NetworkResult.Success ->
+                    if (result.data.success) {
+                        val rows = runCatching {
+                            json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(com.d365fo.mobileops.data.remote.dto.BreakdownFormulaDto.serializer()), result.data.rowsJson)
+                        }.getOrDefault(emptyList())
+                        NetworkResult.Success(
+                            rows.map { f ->
+                                BreakdownFormula(
+                                    f.itemId, f.itemName, f.bomId, f.inputItemId, f.inputItemName, f.inputUnit,
+                                    f.outputs.map { BreakdownOutput(it.itemId, it.itemName, it.unit, it.kind.equals("By", ignoreCase = true), it.perInput) },
+                                )
+                            },
+                        )
+                    } else {
+                        NetworkResult.Error(AppFailure.BusinessRule(result.data.message.ifBlank { "Could not list the breakdowns (${result.data.errorCode})" }, d365ErrorCode = result.data.errorCode))
+                    }
+                is NetworkResult.Error -> result
+                NetworkResult.Loading -> NetworkResult.Error(AppFailure.Fatal("unexpected Loading"))
+            }
+        }
 
     /** Kits with an active approved BOM - asked through the middleware, kept 5 minutes. */
     suspend fun bomKits(): NetworkResult<List<BomKit>> =

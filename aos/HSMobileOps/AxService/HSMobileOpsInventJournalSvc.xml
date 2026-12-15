@@ -29,5 +29,13 @@
 			<Name>getJournalParameters</Name>
 			<Method>getJournalParameters</Method>
 		</AxServiceOperation>
+		<AxServiceOperation>
+			<Name>createBreakdown</Name>
+			<Method>createBreakdown</Method>
+		</AxServiceOperation>
+		<AxServiceOperation>
+			<Name>listBreakdowns</Name>
+			<Method>listBreakdowns</Method>
+		</AxServiceOperation>
 	</ServiceOperations>
 </AxService>

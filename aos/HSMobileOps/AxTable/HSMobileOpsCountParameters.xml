@@ -156,6 +156,15 @@ public class HSMobileOpsCountParameters extends common
 				</AxTableFieldGroupField>
 			</Fields>
 		</AxTableFieldGroup>
+		<AxTableFieldGroup>
+			<Name>Breakdown</Name>
+			<Label>Carcass breakdown (handhelds and portal)</Label>
+			<Fields>
+				<AxTableFieldGroupField>
+					<DataField>BreakdownAllowPosting</DataField>
+				</AxTableFieldGroupField>
+			</Fields>
+		</AxTableFieldGroup>
 	</FieldGroups>
 	<Fields>
 		<AxTableField xmlns=""
@@ -240,6 +249,13 @@ public class HSMobileOpsCountParameters extends common
 			i:type="AxTableFieldEnum">
 			<Name>BomAllowPosting</Name>
 			<HelpText>Portal users who can post may post BOM journals from the portal. Off: the journal is made from the handheld or portal and posted here in D365FO.</HelpText>
+			<Label>Allow posting</Label>
+			<EnumType>NoYes</EnumType>
+		</AxTableField>
+		<AxTableField xmlns=""
+			i:type="AxTableFieldEnum">
+			<Name>BreakdownAllowPosting</Name>
+			<HelpText>Portal users who can post may post a breakdown's picking list and report as finished journals from the portal. Off: they are posted here in D365FO. The journal names come from Production control parameters.</HelpText>
 			<Label>Allow posting</Label>
 			<EnumType>NoYes</EnumType>
 		</AxTableField>

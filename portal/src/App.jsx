@@ -20,21 +20,21 @@ import { MenusPage } from './pages/Menus.jsx'
 import { DevicesPage, DevicePage, SetupCodesPage, LicencePage } from './pages/Devices.jsx'
 import { HubUsersPage } from './pages/HubUsers.jsx'
 import { FeedbackPage, FailedPostingsPage, DeviceHealthPage, ItemSyncPage, DataInquiryPage } from './pages/Operations.jsx'
-import { PurchaseOrdersPage, TransferOrdersPage, AdjustmentsPage, BomJournalsPage } from './pages/Documents.jsx'
+import { PurchaseOrdersPage, TransferOrdersPage, AdjustmentsPage, BomJournalsPage, BreakdownsPage } from './pages/Documents.jsx'
 
 const PAGES = {
   overview: Overview, counts: CountsPage, new: NewCount, count: CountPage, queue: Queue, review: Review, bin: BinVersions, locitems: LocationItems,
   journal: Journal, counters: Counters, log: LogPage, settings: SettingsPage, stores: StoresPage, users: HubUsersPage, status: StatusPage,
   devices: DevicesPage, device: DevicePage, codes: SetupCodesPage, licence: LicencePage, menus: MenusPage,
   feedback: FeedbackPage, failed: FailedPostingsPage,
-  purchase: PurchaseOrdersPage, transfer: TransferOrdersPage, adjustments: AdjustmentsPage, bomjournals: BomJournalsPage, health: DeviceHealthPage, itemsync: ItemSyncPage, data: DataInquiryPage,
+  purchase: PurchaseOrdersPage, transfer: TransferOrdersPage, adjustments: AdjustmentsPage, bomjournals: BomJournalsPage, breakdowns: BreakdownsPage, health: DeviceHealthPage, itemsync: ItemSyncPage, data: DataInquiryPage,
 }
 const ADMIN_PAGES = ['settings', 'menus', 'stores', 'users', 'status', 'devices', 'device', 'codes', 'licence', 'failed', 'health', 'itemsync', 'data']
 // Home-row menu, grouped as in the portal mock: [caption, [[page, label, icon, badge key, admin only]]].
 const NAV = [
   ['Counting', [['overview', 'Overview', 'home'], ['counts', 'Counts', 'count', 'open'], ['queue', 'To review', 'review', 'toReview'], ['counters', 'Counters', 'badge'], ['log', 'Count log', 'log']]],
   // Documents (user, 14 Dec 2026): what handhelds and the portal created, and New... for each.
-  ['Documents', [['purchase', 'Purchase orders', 'cart'], ['transfer', 'Transfer orders', 'truck'], ['adjustments', 'Adjustments', 'plusminus'], ['bomjournals', 'BOM journals', 'layers']]],
+  ['Documents', [['purchase', 'Purchase orders', 'cart'], ['transfer', 'Transfer orders', 'truck'], ['adjustments', 'Adjustments', 'plusminus'], ['bomjournals', 'BOM journals', 'layers'], ['breakdowns', 'Breakdowns', 'split']]],
   ['Operations', [['failed', 'Failed postings', 'alert', 'failed', true], ['feedback', 'Feedback', 'msg', 'feedback']]],
   ['Devices', [['devices', 'Devices', 'phone', 'devices', true], ['codes', 'Setup codes', 'qr', 'codes', true], ['health', 'Device health', 'pulse', null, true], ['itemsync', 'Data sync', 'sync', null, true], ['data', 'Data inquiry', 'data', null, true]]],
   ['People', [['users', 'Users', 'users', 'users', true], ['menus', 'Menus and switches', 'sliders', null, true]]],

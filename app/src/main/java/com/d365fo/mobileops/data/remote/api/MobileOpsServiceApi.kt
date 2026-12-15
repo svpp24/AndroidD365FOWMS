@@ -363,6 +363,19 @@ interface MobileOpsServiceApi {
         @Body body: com.d365fo.mobileops.data.remote.dto.OrderServiceRequest,
     ): Response<com.d365fo.mobileops.data.remote.dto.OrderServiceResponse>
 
+    /** Creates a carcass breakdown - a batch order (idempotent on the key); its journals not posted. */
+    @POST("HSMobileOpsServiceGroup/HSMobileOpsInventJournalSvc/createBreakdown")
+    suspend fun createBreakdown(
+        @Body body: com.d365fo.mobileops.data.remote.dto.OrderServiceRequest,
+    ): Response<com.d365fo.mobileops.data.remote.dto.OrderServiceResponse>
+
+    /** Breakdown formulas: one input, its co- and by-products. */
+    @POST("HSMobileOpsServiceGroup/HSMobileOpsInventJournalSvc/listBreakdowns")
+    suspend fun listBreakdowns(
+        @Body body: com.d365fo.mobileops.data.remote.dto.InventJournalRequest,
+        @Tag tag: IdempotentRead = IdempotentRead,
+    ): Response<com.d365fo.mobileops.data.remote.dto.InventJournalResponse>
+
     /** Kits with an active approved BOM, with their components. */
     @POST("HSMobileOpsServiceGroup/HSMobileOpsInventJournalSvc/listBoms")
     suspend fun listBoms(

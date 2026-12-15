@@ -133,6 +133,7 @@ object Routes {
     /** Inventory adjustment and Assemble kit journals - see presentation/modules/invjournal. */
     const val ADJUSTMENT_CREATE = "journals/adjustment"
     const val BOM_CREATE = "journals/bom"
+    const val BREAKDOWN_CREATE = "journals/breakdown"
 
     /** Return stock to a vendor - see ReturnCreateScreen. */
     const val PURCHASE_RETURN = "orders/return"
@@ -597,6 +598,10 @@ fun AppNavGraph(
                     com.d365fo.mobileops.presentation.modules.invjournal.BomCreateScreen(onBack = { navController.popBackStackSafely() })
                 }
 
+                composable(Routes.BREAKDOWN_CREATE) {
+                    com.d365fo.mobileops.presentation.modules.invjournal.BreakdownCreateScreen(onBack = { navController.popBackStackSafely() })
+                }
+
                 composable(Routes.TO_CREATE) {
                     ToCreateScreen(
                         onBack = { navController.popBackStackSafely() },
@@ -682,6 +687,7 @@ internal fun screenLabel(route: String?): String = when {
     route == Routes.PURCHASE_RETURN -> "Purchase return"
     route == Routes.ADJUSTMENT_CREATE -> "Inventory adjustment"
     route == Routes.BOM_CREATE -> "Assemble kit"
+    route == Routes.BREAKDOWN_CREATE -> "Breakdown"
     route.startsWith("orders/po/confirm") -> "PO confirmation"
     route.startsWith("counting/") -> "Inventory count"
     route.startsWith(Routes.INQUIRY_LOCATION) -> "Location enquiry"

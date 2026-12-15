@@ -269,6 +269,15 @@ class LiveMobileOpsServiceApi @Inject constructor(
         body: com.d365fo.mobileops.data.remote.dto.OrderServiceRequest,
     ) = delegate.get().createBomJournal(body)
 
+    override suspend fun createBreakdown(
+        body: com.d365fo.mobileops.data.remote.dto.OrderServiceRequest,
+    ) = delegate.get().createBreakdown(body)
+
+    override suspend fun listBreakdowns(
+        body: com.d365fo.mobileops.data.remote.dto.InventJournalRequest,
+        tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead,
+    ) = delegate.get().listBreakdowns(body, tag)
+
     override suspend fun listBoms(
         body: com.d365fo.mobileops.data.remote.dto.InventJournalRequest,
         tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead,

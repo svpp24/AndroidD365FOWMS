@@ -34,6 +34,8 @@ enum class WarehouseWorkflow(val label: String) {
     INVENTORY_ADJUSTMENT("Inventory adjustment"),
     /** A BOM journal that assembles kits; a supervisor posts it (14 Dec 2026). */
     BOM_JOURNAL("Assemble kit"),
+    /** A carcass breakdown: a batch order on a breakdown formula, weights in and out; a supervisor posts it (phase 4). */
+    BREAKDOWN("Breakdown"),
     ;
 
     /**
@@ -42,7 +44,7 @@ enum class WarehouseWorkflow(val label: String) {
      * HSMobileOpsOrderCreateService::mayCreate.
      */
     val requiresExplicitAllow: Boolean get() = this == PO_CREATE || this == TO_CREATE || this == PO_CONFIRM || this == PURCHASE_RETURN ||
-        this == INVENTORY_ADJUSTMENT || this == BOM_JOURNAL
+        this == INVENTORY_ADJUSTMENT || this == BOM_JOURNAL || this == BREAKDOWN
 
     /**
      * On-hand is the other way round (13 Dec 2026): only a row saying not allowed blocks it, so a

@@ -72,6 +72,9 @@ public class HSMobileOpsCountParameters extends FormRun
 					<DataField>BomAllowPosting</DataField>
 				</AxFormDataSourceField>
 				<AxFormDataSourceField>
+					<DataField>BreakdownAllowPosting</DataField>
+				</AxFormDataSourceField>
+				<AxFormDataSourceField>
 					<DataField>AssortmentSync</DataField>
 				</AxFormDataSourceField>
 				<AxFormDataSourceField>
@@ -405,9 +408,35 @@ public class HSMobileOpsCountParameters extends FormRun
 														<DataGroup>Bom</DataGroup>
 														<DataSource>HSMobileOpsCountParameters</DataSource>
 													</AxFormControl>
+													<AxFormControl xmlns=""
+														i:type="AxFormGroupControl">
+														<Name>Breakdown</Name>
+														<ElementPosition>1789569705</ElementPosition>
+														<FilterExpression>%1</FilterExpression>
+														<HeightMode>Auto</HeightMode>
+														<Type>Group</Type>
+														<VerticalSpacing>-1</VerticalSpacing>
+														<WidthMode>Auto</WidthMode>
+														<FormControlExtension
+															i:nil="true" />
+														<Controls>
+															<AxFormControl xmlns=""
+																i:type="AxFormCheckBoxControl">
+																<Name>Breakdown_AllowPosting</Name>
+																<FilterExpression>%1</FilterExpression>
+																<Type>CheckBox</Type>
+																<FormControlExtension
+																	i:nil="true" />
+																<DataField>BreakdownAllowPosting</DataField>
+																<DataSource>HSMobileOpsCountParameters</DataSource>
+															</AxFormControl>
+														</Controls>
+														<DataGroup>Breakdown</DataGroup>
+														<DataSource>HSMobileOpsCountParameters</DataSource>
+													</AxFormControl>
 												</Controls>
 												<ColumnsMode>Fill</ColumnsMode>
-												<Caption>Inventory adjustment and BOM journals (handhelds and portal)</Caption>
+												<Caption>Inventory adjustment, BOM journals and breakdowns (handhelds and portal)</Caption>
 												<DataSource>HSMobileOpsCountParameters</DataSource>
 												<Scrollbars>Auto</Scrollbars>
 											</AxFormControl>

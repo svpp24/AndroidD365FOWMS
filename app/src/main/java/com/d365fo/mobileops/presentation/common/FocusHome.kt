@@ -167,7 +167,7 @@ internal fun FocusHome(
         }
         if (has(
                 WarehouseWorkflow.PO_CREATE, WarehouseWorkflow.TO_CREATE, WarehouseWorkflow.PURCHASE_RETURN,
-                WarehouseWorkflow.INVENTORY_ADJUSTMENT, WarehouseWorkflow.BOM_JOURNAL,
+                WarehouseWorkflow.INVENTORY_ADJUSTMENT, WarehouseWorkflow.BOM_JOURNAL, WarehouseWorkflow.BREAKDOWN,
             )
         ) {
             add(HomeEntry(HOME_ICONS[3], "Create", null) { openGroup(ModuleGroup.CREATE) })

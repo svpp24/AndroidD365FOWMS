@@ -84,10 +84,15 @@ class OrderSender @Inject constructor(
                     idempotencyKey = p.idempotencyKey,
                     warehouseId = p.warehouseId,
                     note = p.note,
+                    itemId = p.formulaItemId,
                     linesJson = linesJson(p.lines.map { it.toDto() }),
                 ),
             )
-            if (p.bom) api.createBomJournal(body) else api.createAdjustment(body)
+            when {
+                p.formulaItemId.isNotBlank() -> api.createBreakdown(body)
+                p.bom -> api.createBomJournal(body)
+                else -> api.createAdjustment(body)
+            }
         }
 
     /**

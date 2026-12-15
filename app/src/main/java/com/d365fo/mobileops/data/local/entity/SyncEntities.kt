@@ -34,6 +34,8 @@ enum class SyncOperation {
     CREATE_ADJUSTMENT,
     /** A BOM journal assembling kits - created (not posted) by D365FO when it syncs. */
     CREATE_BOM_JOURNAL,
+    /** A carcass breakdown - a batch order with unposted picking list and report as finished journals. */
+    CREATE_BREAKDOWN,
 }
 
 /**

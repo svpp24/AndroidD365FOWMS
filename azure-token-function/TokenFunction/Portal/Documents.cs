@@ -36,6 +36,7 @@ public sealed class Documents(Outbox outbox, ISkuD365 d365, UserDirectory users,
         new("to", "TransferOrderCreate", "TO_CREATE", false, "Transfer order"),
         new("adjustment", "AdjustmentCreate", "INVENTORY_ADJUSTMENT", true, "Inventory adjustment"),
         new("bom", "BomJournalCreate", "BOM_JOURNAL", true, "BOM journal"),
+        new("breakdown", "BreakdownCreate", "BREAKDOWN", true, "Breakdown"),
     ];
 
     public const string JournalSvc = "HSMobileOpsInventJournalSvc";
@@ -83,7 +84,7 @@ public sealed class Documents(Outbox outbox, ISkuD365 d365, UserDirectory users,
         return new
         {
             key = p.Key, kind = kind.Id, number = p.DocumentNumber, state = StateOf(p), error = StateOf(p) == "Refused" ? p.Error : "",
-            warehouse = WarehouseOf(r), toWarehouse = Up(S(r, "ToWarehouseId")), vendor = S(r, "VendorAccount"), note = S(r, "Note"),
+            warehouse = WarehouseOf(r), toWarehouse = Up(S(r, "ToWarehouseId")), vendor = S(r, "VendorAccount"), note = S(r, "Note"), item = S(r, "ItemId"),
             user = p.UserName, from = FromOf(r), lines = p.LineCount, received = p.ReceivedUtc, processed = p.ProcessedUtc,
         };
     }
@@ -174,7 +175,8 @@ public sealed class Documents(Outbox outbox, ISkuD365 d365, UserDirectory users,
     }
 
     /// <summary>
-    /// Body: {kind, key?, warehouseId, toWarehouseId, vendorAccount, date, note, lines:[{itemId, qty, unitId, locationId, batchId, serialId}]}.
+    /// Body: {kind, key?, warehouseId, toWarehouseId, vendorAccount, date, note, itemId (breakdown: the formula's item),
+    /// lines:[{itemId, qty, unitId, locationId, batchId, serialId}]}. A breakdown's lines: its input and the products out, all above 0.
     /// key: the page's own IdempotencyKey, so a resend after a lost answer is the same document.
     /// </summary>
     public async Task<DocAnswer> CreateAsync(string company, string userId, JsonObject b, Func<string, bool> mayUse, CancellationToken ct)
@@ -192,6 +194,7 @@ public sealed class Documents(Outbox outbox, ISkuD365 d365, UserDirectory users,
         if (!mayUse(wh)) return DocAnswer.No(403, "NO_ACCESS", $"You don't have warehouse {wh}.");
         if (kind.Id == "to" && (to.Length == 0 || to == wh)) return DocAnswer.No(400, "INVALID_REQUEST", "Choose another warehouse to ship to.");
         if (kind.Id == "po" && S(b, "vendorAccount").Length == 0) return DocAnswer.No(400, "INVALID_REQUEST", "Choose the vendor.");
+        if (kind.Id == "breakdown" && S(b, "itemId").Length == 0) return DocAnswer.No(400, "INVALID_REQUEST", "Choose what is broken down.");
 
         var lines = new JsonArray();
         var n = 0;
@@ -223,6 +226,7 @@ public sealed class Documents(Outbox outbox, ISkuD365 d365, UserDirectory users,
         {
             case "po": request["VendorAccount"] = S(b, "vendorAccount"); request["WarehouseId"] = wh; request["DeliveryDate"] = date; break;
             case "to": request["FromWarehouseId"] = wh; request["ToWarehouseId"] = to; request["ShipDate"] = date; request["ReceiveDate"] = date; break;
+            case "breakdown": request["WarehouseId"] = wh; request["ItemId"] = Up(S(b, "itemId")); break;
             default: request["WarehouseId"] = wh; break;
         }
         var operation = Outbox.OperationOf(kind.DocumentType)!;
@@ -278,7 +282,7 @@ public sealed class Documents(Outbox outbox, ISkuD365 d365, UserDirectory users,
         return v;
     }
 
-    /// <summary>warehouses | vendors | boms (?warehouse) | units (?item): from the middleware's copies; BOMs from D365FO, kept 5 minutes.</summary>
+    /// <summary>warehouses | vendors | boms (?warehouse) | breakdowns (?warehouse) | units (?item): from the middleware's copies; BOMs and breakdown formulas from D365FO, kept 5 minutes.</summary>
     public async Task<DocAnswer> PickAsync(string company, string what, IReadOnlyDictionary<string, string> q, Func<string, bool> mayUse, CancellationToken ct)
     {
         var res = resource();
@@ -336,9 +340,46 @@ public sealed class Documents(Outbox outbox, ISkuD365 d365, UserDirectory users,
                         components = (x["Components"] as JsonArray ?? []).OfType<JsonObject>().Select(c => new { itemId = S(c, "ItemId"), name = S(c, "ItemName"), qty = Num(c["Qty"]) }).ToList(),
                     }).ToList());
                 }
+                catch (InvalidOperationException e)
+                {
+                    return DocAnswer.No(409, "D365_REFUSED", e.Message.Length > 0 ? e.Message : "D365FO refused to list the kits.");
+                }
                 catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
                 {
                     return DocAnswer.No(504, "D365_UNAVAILABLE", "D365FO did not answer with the kits. Try again in a minute.");
+                }
+            }
+            case "breakdowns":
+            {
+                var wh = Up(q.GetValueOrDefault("warehouse") ?? "");
+                if (!mayUse(wh)) return DocAnswer.No(403, "NO_ACCESS", $"You don't have warehouse {wh}.");
+                try
+                {
+                    var rows = await KeptAsync($"{res}|{company}|breakdowns", async () =>
+                    {
+                        using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        wait.CancelAfter(PortalApi.D365Wait);
+                        var a = await d365.CallServiceAsync(res, JournalSvc, "listBreakdowns", new JsonObject { ["DataAreaId"] = company }, wait.Token);
+                        if (a["Success"]?.GetValue<bool>() != true) throw new InvalidOperationException(S(a, "Message"));
+                        return JsonNode.Parse(S(a, "RowsJson") is { Length: > 0 } r ? r : "[]")!;
+                    });
+                    return DocAnswer.Ok((rows as JsonArray ?? []).OfType<JsonObject>().Select(x => new
+                    {
+                        itemId = S(x, "ItemId"), name = S(x, "ItemName"), bomId = S(x, "BOMId"),
+                        inputItemId = S(x, "InputItemId"), inputName = S(x, "InputItemName"), inputUnit = S(x, "InputUnit"),
+                        outputs = (x["Outputs"] as JsonArray ?? []).OfType<JsonObject>().Select(o => new
+                        {
+                            itemId = S(o, "ItemId"), name = S(o, "ItemName"), unit = S(o, "Unit"), kind = S(o, "Kind"), perInput = Num(o["PerInput"]),
+                        }).ToList(),
+                    }).ToList());
+                }
+                catch (InvalidOperationException e)
+                {
+                    return DocAnswer.No(409, "D365_REFUSED", e.Message.Length > 0 ? e.Message : "D365FO refused to list the breakdowns.");
+                }
+                catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+                {
+                    return DocAnswer.No(504, "D365_UNAVAILABLE", "D365FO did not answer with the breakdowns. Try again in a minute.");
                 }
             }
             default:

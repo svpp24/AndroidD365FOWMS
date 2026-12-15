@@ -1,4 +1,4 @@
-// Purchase orders, transfer orders, inventory adjustments and BOM journals (user, 14 Dec 2026: "screens in portal for po,
+// Purchase orders, transfer orders, inventory adjustments, BOM journals and breakdowns (user, 14 Dec 2026: "screens in portal for po,
 // to, adjustment and bom" -> view + create). The list is what handhelds and the portal asked the middleware to create
 // (kept 30 days); New... sends a document through the same path as a handheld, under the user's own rights.
 // Journals are made unposted; Post now needs "Can post journals" and Allow posting in D365FO's Inventory hub parameters.
@@ -13,6 +13,8 @@ const KINDS = {
   to: { title: 'Transfer orders', one: 'transfer order', module: 'TO_CREATE', dateLabel: 'Ship date' },
   adjustment: { title: 'Inventory adjustments', one: 'inventory adjustment', module: 'INVENTORY_ADJUSTMENT', journal: true },
   bom: { title: 'BOM journals', one: 'BOM journal', module: 'BOM_JOURNAL', journal: true },
+  // Phase 4: a carcass breakdown - a batch order on a breakdown formula, its picking list and report as finished unposted.
+  breakdown: { title: 'Breakdowns', one: 'breakdown', module: 'BREAKDOWN', journal: true },
 }
 const STATE = { Saving: ['Being created', 'amber'], Created: ['Created', 'green'], Refused: ['Refused by D365FO', 'red'] }
 const qty = (n) => (Number.isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: 4 }) : '')
@@ -39,7 +41,7 @@ function DocumentsPage({ kind, company, store, access, run }) {
         <div className="card">
           <header><h2>Made by handhelds and the portal</h2><span className="note">The last 30 days</span></header>
           <div className="scroll"><table><thead><tr>
-            <th>Number</th><th>State</th><th>{kind === 'to' ? 'From → to' : 'Warehouse'}</th>{kind === 'po' && <th>Vendor</th>}
+            <th>Number</th><th>State</th><th>{kind === 'to' ? 'From → to' : 'Warehouse'}</th>{kind === 'po' && <th>Vendor</th>}{kind === 'breakdown' && <th>Formula item</th>}
             <th className="num">Lines</th><th>By</th><th>When</th><th>{k.journal ? 'Note' : 'D365FO said'}</th>
           </tr></thead><tbody>
             {rows.map((d) => (
@@ -48,13 +50,14 @@ function DocumentsPage({ kind, company, store, access, run }) {
                 <td><Pill s={d.state} map={STATE} /></td>
                 <td><Chip>{d.warehouse}</Chip>{d.toWarehouse && <> → <Chip>{d.toWarehouse}</Chip></>}</td>
                 {kind === 'po' && <td className="code">{d.vendor || '—'}</td>}
+                {kind === 'breakdown' && <td className="code">{d.item || '—'}</td>}
                 <td className="num">{d.lines}</td>
                 <td>{d.user || '—'}<div className="note">{d.from}</div></td>
                 <td>{when(d.received)}</td>
                 <td className={d.error ? 'errtext' : ''}>{d.error || d.note || '—'}</td>
               </tr>
             ))}
-            {!shown.length && <tr><td colSpan={kind === 'po' ? 8 : 7} className="empty">No {k.title.toLowerCase()} {filter === 'all' ? 'in the last 30 days' : 'in this state'}.</td></tr>}
+            {!shown.length && <tr><td colSpan={kind === 'po' || kind === 'breakdown' ? 8 : 7} className="empty">No {k.title.toLowerCase()} {filter === 'all' ? 'in the last 30 days' : 'in this state'}.</td></tr>}
           </tbody></table></div>
           {pager}
         </div>
@@ -80,6 +83,7 @@ function DocumentDialog({ company, docKey, kind, canPost, run, onClose }) {
             <div><dt>State</dt><dd><Pill s={d.state} map={STATE} />{j?.posted && <> <span className="st green">Posted {when(j.postedAt)}</span></>}{j && j.exists === false && <> <span className="st grey">No longer in D365FO</span></>}</dd></div>
             <div><dt>{kind === 'to' ? 'From → to' : 'Warehouse'}</dt><dd><Chip>{d.warehouse}</Chip>{d.toWarehouse && <> → <Chip>{d.toWarehouse}</Chip></>}</dd></div>
             {kind === 'po' && <div><dt>Vendor</dt><dd className="code">{d.vendor}</dd></div>}
+            {kind === 'breakdown' && <div><dt>Formula item</dt><dd className="code">{d.item}</dd></div>}
             {(x.deliveryDate || x.shipDate) && <div><dt>{k.dateLabel}</dt><dd>{x.deliveryDate || x.shipDate}</dd></div>}
             <div><dt>By</dt><dd>{d.user} · {d.from}</dd></div>
             <div><dt>Asked</dt><dd>{when(d.received)}</dd></div>
@@ -88,7 +92,19 @@ function DocumentDialog({ company, docKey, kind, canPost, run, onClose }) {
           {d.error && <div className="err mb">D365FO said: {d.error}</div>}
           {d.state === 'Saving' && <div className="warn mb">D365FO has not answered yet. The middleware keeps trying; this page shows the number once D365FO has made it.</div>}
           {x.journalError && <div className="warn mb">{x.journalError}</div>}
-          {j?.lines?.length ? (<>
+          {kind === 'breakdown' && j?.lines?.length ? (<>
+            <h3>Batch order lines in D365FO</h3>
+            <div className="scroll"><table><thead><tr><th>Item</th><th className="num">In</th><th className="num">Out</th></tr></thead><tbody>
+              {j.lines.map((l, i) => (
+                <tr key={i}>
+                  <td><b className="code">{l.itemId}</b> {l.itemName}<div className="note">{l.component ? 'Picking list (input)' : 'Report as finished (output)'}</div></td>
+                  <td className="num">{l.component ? `${qty(-l.qty)} ${l.unit}` : ''}</td>
+                  <td className="num">{l.component ? '' : `${qty(l.qty)} ${l.unit}`}</td>
+                </tr>
+              ))}
+            </tbody></table></div>
+            <p className="note">Posting posts the picking list and the report as finished journals. Ending the batch order and its costing are done in D365FO.</p>
+          </>) : j?.lines?.length ? (<>
             <h3>Lines in D365FO</h3>
             <div className="scroll"><table><thead><tr><th>Item</th><th>Location</th><th className="num">Quantity</th><th className="num">Cost price</th><th className="num">Cost amount</th></tr></thead><tbody>
               {j.lines.map((l, i) => (
@@ -114,7 +130,7 @@ function DocumentDialog({ company, docKey, kind, canPost, run, onClose }) {
               {canPost
                 ? <button className="btn p" onClick={() => setAsk({
                   title: `Post ${d.number}?`, danger: false, yes: 'Post now', no: 'Not now',
-                  text: kind === 'bom' ? 'The components are taken out of stock and the made items added, at D365FO\'s cost. Posting can\'t be undone.' : 'The stock is added and taken out at D365FO\'s cost. Posting can\'t be undone.',
+                  text: kind === 'breakdown' ? 'The input is taken out of stock and the products weighed out are added. Posting can\'t be undone.' : kind === 'bom' ? 'The components are taken out of stock and the made items added, at D365FO\'s cost. Posting can\'t be undone.' : 'The stock is added and taken out at D365FO\'s cost. Posting can\'t be undone.',
                   run: async () => { if (await run(() => api.postDocument(company, docKey), `${d.number} posted.`)) q.reload() },
                 })}>Post now</button>
                 : <span className="note">A user with "Can post journals" posts this journal.</span>}
@@ -164,6 +180,15 @@ function CreateDialog({ company, kind, store, onClose }) {
   const [result, setResult] = useState(null)
   const locs = useLoad(() => (k.journal && warehouse ? api.locations(company, warehouse).catch(() => []) : Promise.resolve([])), [company, warehouse, k.journal])
   const boms = useLoad(() => (kind === 'bom' && warehouse ? api.documentPick(company, 'boms', { warehouse }) : Promise.resolve([])), [company, kind, warehouse])
+  const formulas = useLoad(() => (kind === 'breakdown' && warehouse ? api.documentPick(company, 'breakdowns', { warehouse }) : Promise.resolve([])), [company, kind, warehouse])
+  const [formulaId, setFormulaId] = useState('')
+  const [inputQty, setInputQty] = useState('')
+  const [outs, setOuts] = useState({})
+  const formula = (formulas.data || []).find((f) => f.itemId === formulaId)
+  // Each product out: what was typed, else the formula's share of the weight in (to be weighed and corrected).
+  const planned = (o) => Math.round((Number(inputQty) || 0) * o.perInput * 1000) / 1000
+  const outQty = (o) => (outs[o.itemId] !== undefined ? outs[o.itemId] : (Number(inputQty) > 0 ? String(planned(o)) : ''))
+  const totalOut = formula ? formula.outputs.reduce((t, o) => t + (Number(outQty(o)) || 0), 0) : 0
   const whName = useMemo(() => Object.fromEntries((whs.data || []).map((w) => [w.id, w.name])), [whs.data])
   const vendorName = useMemo(() => Object.fromEntries((vendors.data || []).map((v) => [v.id, v.name])), [vendors.data])
 
@@ -173,7 +198,11 @@ function CreateDialog({ company, kind, store, onClose }) {
     setLines((ls) => [...ls, { itemId: item.itemId, name: item.name, qty: '', sign: 1, locationId: '', unit: units?.inventoryUnit || '', components: item.components }])
   }
   const set = (i, patch) => setLines((ls) => ls.map((l, n) => (n === i ? { ...l, ...patch } : l)))
-  const body = () => ({
+  const body = () => (kind === 'breakdown' ? {
+    kind, key: key.current, warehouseId: warehouse, note, itemId: formulaId,
+    lines: [{ itemId: formula.inputItemId, qty: Number(inputQty) || 0 },
+      ...formula.outputs.filter((o) => Number(outQty(o)) > 0).map((o) => ({ itemId: o.itemId, qty: Number(outQty(o)) }))],
+  } : {
     kind, key: key.current, warehouseId: warehouse, toWarehouseId: to, vendorAccount: vendor, date, note,
     lines: lines.map((l) => ({ itemId: l.itemId, qty: (Number(l.qty) || 0) * (kind === 'adjustment' ? l.sign : 1), locationId: l.locationId })),
   })
@@ -186,7 +215,11 @@ function CreateDialog({ company, kind, store, onClose }) {
       setResult(r)
     } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
-  const missing = !warehouse ? 'Choose the warehouse.' : kind === 'to' && !to ? 'Choose where it goes.' : kind === 'po' && !vendor ? 'Choose the vendor.'
+  const missing = !warehouse ? 'Choose the warehouse.' : kind === 'breakdown'
+    ? (!formula ? 'Choose what is broken down.' : !(Number(inputQty) > 0) ? `Enter the weight of ${formula.inputItemId} going in.`
+      : formula.outputs.some((o) => Number(outQty(o)) < 0) ? 'A product out cannot be below 0.'
+        : !formula.outputs.some((o) => Number(outQty(o)) > 0) ? 'Enter at least one product coming out.' : '')
+    : kind === 'to' && !to ? 'Choose where it goes.' : kind === 'po' && !vendor ? 'Choose the vendor.'
     : !lines.length ? 'Add at least one line.' : lines.some((l) => !(Number(l.qty) > 0)) ? 'Enter a quantity above 0 on every line.' : ''
 
   if (result) {
@@ -235,9 +268,39 @@ function CreateDialog({ company, kind, store, onClose }) {
         {k.dateLabel && <label>{k.dateLabel}<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /><span className="note">Blank: D365FO's default</span></label>}
         {k.journal && <label>Note<input value={note} maxLength={60} placeholder="Why (shown on the journal)" onChange={(e) => setNote(e.target.value)} /></label>}
       </div>
-      {(whs.error || vendors.error || boms.error) && <div className="err mb">{(whs.error || vendors.error || boms.error).message}</div>}
+      {(whs.error || vendors.error || boms.error || formulas.error) && <div className="err mb">{(whs.error || vendors.error || boms.error || formulas.error).message}</div>}
 
-      {kind === 'bom' ? (
+      {kind === 'breakdown' ? (<>
+        <div className="form mb">
+          <label className="full">What is broken down
+            <select value={formulaId} disabled={!warehouse} onChange={(e) => { setFormulaId(e.target.value); setOuts({}) }}>
+              <option value="">{!warehouse ? 'Choose the warehouse first' : formulas.data === undefined ? 'Loading formulas…' : formulas.data.length ? 'Choose a breakdown formula…' : 'No approved, active breakdown formula'}</option>
+              {(formulas.data || []).map((f) => <option key={f.itemId} value={f.itemId}>{f.bomId} · {f.name}</option>)}
+            </select>
+            {formula && <span className="note">{formula.itemId} · uses {formula.inputItemId} {formula.inputName}</span>}
+          </label>
+          {formula && (
+            <label>Weight in ({formula.inputItemId})
+              <span><input className="qty" type="number" min="0" step="any" value={inputQty} onChange={(e) => setInputQty(e.target.value)} /> {formula.inputUnit}</span>
+            </label>
+          )}
+        </div>
+        {formula && (<>
+          <div className="scroll"><table><thead><tr><th>Product out</th><th className="num">Planned</th><th className="num">Weighed</th></tr></thead><tbody>
+            {formula.outputs.map((o) => (
+              <tr key={o.itemId}>
+                <td><b className="code">{o.itemId}</b> {o.name}<div className="note">{o.kind === 'By' ? 'By-product' : 'Co-product'} · {qty(o.perInput * 100)}% of the weight in</div></td>
+                <td className="num">{qty(planned(o))} {o.unit}</td>
+                <td className="num"><input className="qty" type="number" min="0" step="any" value={outQty(o)} onChange={(e) => setOuts((m) => ({ ...m, [o.itemId]: e.target.value }))} aria-label={`Weight of ${o.itemId}`} /> {o.unit}</td>
+              </tr>
+            ))}
+            <tr className="total"><td>Out in total</td><td /><td className="num"><b>{qty(totalOut)}</b> of {qty(Number(inputQty) || 0)} in</td></tr>
+          </tbody></table></div>
+          {Number(inputQty) > 0 && Math.abs(totalOut - Number(inputQty)) > 0.0005 && <div className="warn mt">{totalOut < Number(inputQty) ? `${qty(Number(inputQty) - totalOut)} less comes out than goes in.` : `${qty(totalOut - Number(inputQty))} more comes out than goes in.`} Check the weights; you can still create it.</div>}
+        </>)}
+        {missing && <div className="warn mt">{missing}</div>}
+        <p className="note">D365FO makes a batch order on the formula, starts it and leaves its picking list and report as finished journals unposted. Weights are in each item's inventory unit.</p>
+      </>) : kind === 'bom' ? (
         <div className="form mb">
           <label className="full">Add a kit to assemble
             <select value="" disabled={!warehouse} onChange={(e) => { const b = (boms.data || []).find((x) => x.itemId === e.target.value); if (b) add({ itemId: b.itemId, name: b.name, components: b.components }) }}>
@@ -248,6 +311,7 @@ function CreateDialog({ company, kind, store, onClose }) {
         </div>
       ) : <div className="form mb"><ItemSearch company={company} store={warehouse} onPick={add} /></div>}
 
+      {kind !== 'breakdown' && (<>
       <div className="scroll"><table><thead><tr>
         <th>Item</th>{kind === 'adjustment' && <th>Add or remove</th>}<th className="num">Quantity</th>{k.journal && <th>Location</th>}<th />
       </tr></thead><tbody>
@@ -276,6 +340,7 @@ function CreateDialog({ company, kind, store, onClose }) {
       </tbody></table></div>
       {missing && <div className="warn mt">{missing}</div>}
       <p className="note">{k.journal ? 'Quantities are in the item\'s inventory unit; D365FO sets the cost.' : 'Quantities are in the item\'s default unit for the order; D365FO sets the prices.'}</p>
+      </>)}
     </Modal>
   )
 }
@@ -284,3 +349,4 @@ export const PurchaseOrdersPage = (p) => <DocumentsPage kind="po" {...p} />
 export const TransferOrdersPage = (p) => <DocumentsPage kind="to" {...p} />
 export const AdjustmentsPage = (p) => <DocumentsPage kind="adjustment" {...p} />
 export const BomJournalsPage = (p) => <DocumentsPage kind="bom" {...p} />
+export const BreakdownsPage = (p) => <DocumentsPage kind="breakdown" {...p} />
