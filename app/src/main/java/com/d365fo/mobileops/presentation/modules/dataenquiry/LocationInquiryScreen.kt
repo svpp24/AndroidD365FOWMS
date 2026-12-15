@@ -1,5 +1,6 @@
 package com.d365fo.mobileops.presentation.modules.dataenquiry
 
+import com.d365fo.mobileops.presentation.common.focus.FocusDimens
 import com.d365fo.mobileops.presentation.common.focus.FocusTask
 import androidx.compose.material.icons.outlined.Place
 import com.d365fo.mobileops.presentation.common.components.BarcodeFieldIcon
@@ -87,7 +88,7 @@ fun LocationInquiryScreen(
         topBarTrailing = {
         },
     ) {
-        if (state.busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp))
+        if (state.busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 4.dp))
         if (facts == null) {
             // The task box (user, 17 Nov 2026); the warehouse field below says where.
             FocusCenter(
@@ -102,7 +103,7 @@ fun LocationInquiryScreen(
                 label = { Text("Warehouse") },
                 singleLine = true,
                 shape = com.d365fo.mobileops.presentation.common.theme.FocusShapes.button,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).heightIn(min = 60.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 8.dp).heightIn(min = 60.dp),
             )
         } else {
             // Back climbs the category tree before it leaves the screen.
@@ -146,7 +147,7 @@ private fun LocationStockList(state: LocationInquiryState, onCategory: (String) 
     val (categories, items) = remember(state.stock, state.categoryPath) { locationLevel(state.stock, state.categoryPath) }
     androidx.compose.foundation.lazy.LazyColumn(modifier = modifier.fillMaxWidth()) {
         item(key = "head") {
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+            Column(Modifier.padding(horizontal = FocusDimens.side, vertical = 8.dp)) {
                 Text(state.result?.locationId.orEmpty(), style = type.rowCode, color = colors.ink)
                 val count = state.stock.size
                 Text(
@@ -172,7 +173,7 @@ private fun LocationStockList(state: LocationInquiryState, onCategory: (String) 
         }
         if (categories.isNotEmpty() && items.isNotEmpty()) {
             item(key = "cap-cat") {
-                com.d365fo.mobileops.presentation.common.focus.FocusCaption("Categories", Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp))
+                com.d365fo.mobileops.presentation.common.focus.FocusCaption("Categories", Modifier.padding(start = FocusDimens.side, top = 12.dp, bottom = 4.dp))
             }
         }
         categories.forEach { node ->
@@ -187,7 +188,7 @@ private fun LocationStockList(state: LocationInquiryState, onCategory: (String) 
         }
         if (categories.isNotEmpty() && items.isNotEmpty()) {
             item(key = "cap-items") {
-                com.d365fo.mobileops.presentation.common.focus.FocusCaption("Items", Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp))
+                com.d365fo.mobileops.presentation.common.focus.FocusCaption("Items", Modifier.padding(start = FocusDimens.side, top = 16.dp, bottom = 4.dp))
             }
         }
         items.forEach { row ->

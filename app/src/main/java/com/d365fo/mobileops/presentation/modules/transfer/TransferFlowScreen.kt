@@ -1,5 +1,6 @@
 package com.d365fo.mobileops.presentation.modules.transfer
 
+import com.d365fo.mobileops.presentation.common.focus.FocusDimens
 import com.d365fo.mobileops.presentation.common.focus.FocusTask
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -295,7 +296,7 @@ fun TransferFlowScreen(
         ),
     ) {
         if (state.busy) {
-            androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp))
+            androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 4.dp))
         }
         when {
             state.showingCaptured -> Box(Modifier.weight(1f).padding(horizontal = 16.dp)) {
@@ -319,7 +320,7 @@ fun TransferFlowScreen(
                     com.d365fo.mobileops.presentation.common.focus.ListTaskBox("Scan or choose the batch", androidx.compose.material.icons.Icons.Outlined.QrCodeScanner, step = true)
                     com.d365fo.mobileops.presentation.common.focus.FocusCaption(
                         "At ${state.capture.fromWarehouseId.orEmpty()} · earliest expiry first",
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 6.dp),
+                        modifier = Modifier.padding(start = FocusDimens.side, end = FocusDimens.side, top = 12.dp, bottom = 6.dp),
                     )
                     val today = java.time.LocalDate.now()
                     val ordered = state.capture.line?.lineBatchId

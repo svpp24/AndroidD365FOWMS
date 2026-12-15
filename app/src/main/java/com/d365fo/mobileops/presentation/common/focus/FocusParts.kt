@@ -46,14 +46,17 @@ import com.d365fo.mobileops.presentation.common.theme.WarehouseDimens
 
 /** The Focus design's fixed sizes (brief sections 3 and 6, and the mock-ups). */
 object FocusDimens {
+    /** This screen's sizes (see [ScreenFit]), set by the app theme when the space changes. */
+    internal var fit by androidx.compose.runtime.mutableStateOf(ScreenFit())
+
     /** Screen side margin. */
-    val side: Dp = 20.dp
-    val topBar: Dp = 56.dp
+    val side: Dp get() = fit.side
+    val topBar: Dp get() = fit.topBar
     val scanPill: Dp = 60.dp
     /** Bottom buttons: 64dp, or the touch target when a larger text size makes that bigger. */
-    val button: Dp get() = maxOf(64.dp, WarehouseDimens.MinTouchTarget)
-    val homeRow: Dp = 64.dp
-    val listRow: Dp = 60.dp
+    val button: Dp get() = maxOf(fit.button, WarehouseDimens.MinTouchTarget)
+    val homeRow: Dp get() = fit.row + 4.dp
+    val listRow: Dp get() = fit.row
     val menuItem: Dp = 68.dp
 }
 

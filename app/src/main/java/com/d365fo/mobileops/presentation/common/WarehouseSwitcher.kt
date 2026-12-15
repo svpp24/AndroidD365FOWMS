@@ -1,5 +1,6 @@
 package com.d365fo.mobileops.presentation.common
 
+import com.d365fo.mobileops.presentation.common.focus.FocusDimens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.size
@@ -351,7 +352,7 @@ fun ChangeWarehouseScreen(
 private fun WarehouseCaption(text: String) {
     com.d365fo.mobileops.presentation.common.focus.FocusCaption(
         text,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp),
+        modifier = Modifier.padding(start = FocusDimens.side, end = FocusDimens.side, top = 18.dp, bottom = 6.dp),
     )
 }
 
@@ -377,7 +378,7 @@ internal fun WarehouseRow(
                 .fillMaxWidth()
                 .then(if (onClick != null) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick) else Modifier)
                 .heightIn(min = com.d365fo.mobileops.presentation.common.focus.FocusDimens.listRow)
-                .padding(horizontal = 20.dp, vertical = 10.dp),
+                .padding(horizontal = FocusDimens.side, vertical = 10.dp),
         ) {
             androidx.compose.material3.Icon(
                 if (current) androidx.compose.material.icons.Icons.Filled.CheckCircle else androidx.compose.material.icons.Icons.Filled.Warehouse,

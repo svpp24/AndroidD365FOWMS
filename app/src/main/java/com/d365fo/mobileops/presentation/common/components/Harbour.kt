@@ -1,5 +1,6 @@
 package com.d365fo.mobileops.presentation.common.components
 
+import com.d365fo.mobileops.presentation.common.focus.FocusDimens
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -456,7 +457,7 @@ fun FlowDock(modifier: Modifier = Modifier, content: @Composable RowScope.() -> 
     Row(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.Top,
-        modifier = modifier.fillMaxWidth().background(com.d365fo.mobileops.presentation.common.theme.FocusColors.page).padding(horizontal = 20.dp, vertical = 12.dp),
+        modifier = modifier.fillMaxWidth().background(com.d365fo.mobileops.presentation.common.theme.FocusColors.page).padding(horizontal = FocusDimens.side, vertical = 12.dp),
         content = content,
     )
 }

@@ -1,5 +1,6 @@
 package com.d365fo.mobileops.presentation.modules.stepflow
 
+import com.d365fo.mobileops.presentation.common.focus.FocusDimens
 import com.d365fo.mobileops.presentation.common.focus.FocusTask
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.filled.CheckCircle
@@ -130,7 +131,7 @@ fun OnHandInquiryScreen(
         },
     ) {
         if (state.busy) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp))
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 4.dp))
         }
         OnHandBody(state)
     }
@@ -168,7 +169,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.OnHandBody(state: OnH
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp).padding(horizontal = 20.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp).padding(horizontal = FocusDimens.side, vertical = 12.dp),
             verticalArrangement = Arrangement.Center,
         ) {
             com.d365fo.mobileops.presentation.common.focus.FocusCaption("Available")
@@ -210,7 +211,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.OnHandBody(state: OnH
                 "WHERE",
                 style = com.d365fo.mobileops.presentation.common.theme.FocusType.caption,
                 color = com.d365fo.mobileops.presentation.common.theme.FocusColors.caption,
-                modifier = Modifier.fillMaxWidth().padding(start = 20.dp, top = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = FocusDimens.side, top = 8.dp),
             )
             state.rows.forEach { row ->
                 com.d365fo.mobileops.presentation.common.focus.FocusListRow(

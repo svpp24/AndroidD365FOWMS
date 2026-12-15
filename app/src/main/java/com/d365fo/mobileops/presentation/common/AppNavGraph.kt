@@ -364,7 +364,7 @@ fun AppNavGraph(
                             if (mode == com.d365fo.mobileops.presentation.common.focus.TabletMode.Portrait) {
                                 home()
                             } else {
-                                com.d365fo.mobileops.presentation.common.focus.TwoPane(left = { home() }, right = { areaPane() })
+                                com.d365fo.mobileops.presentation.common.focus.TwoPane(leftShare = if (mode == com.d365fo.mobileops.presentation.common.focus.TabletMode.Short) 0.46f else 0.4f, left = { home() }, right = { areaPane() })
                             }
                         }
                     }

@@ -123,7 +123,7 @@ fun ServicesScreen(
                     "No enquiries on your menu",
                     style = com.d365fo.mobileops.presentation.common.theme.FocusType.rowDetail,
                     color = com.d365fo.mobileops.presentation.common.theme.FocusColors.muted,
-                    modifier = Modifier.padding(20.dp),
+                    modifier = Modifier.padding(com.d365fo.mobileops.presentation.common.focus.FocusDimens.side),
                 )
             }
             // No counts here (user, 12 Nov): Home's are today's, these lists hold every open order.

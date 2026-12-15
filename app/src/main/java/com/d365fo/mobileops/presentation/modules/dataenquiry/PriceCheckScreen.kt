@@ -1,5 +1,6 @@
 package com.d365fo.mobileops.presentation.modules.dataenquiry
 
+import com.d365fo.mobileops.presentation.common.focus.FocusDimens
 import com.d365fo.mobileops.presentation.common.focus.FocusTask
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.foundation.layout.Arrangement
@@ -206,7 +207,7 @@ fun PriceCheckScreen(
         topBarTrailing = {
         },
     ) {
-        if (state.busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp))
+        if (state.busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 4.dp))
         if (item == null) {
             FocusCenter(task = FocusTask("Scan an item", "to see its price", androidx.compose.material.icons.Icons.Outlined.QrCodeScanner), caption = "", code = "")
             return@FocusScreen
@@ -214,7 +215,7 @@ fun PriceCheckScreen(
         // The top gap sits outside the scroll, so scrolled content clips 8 dp below the result band
         // rather than flush against it (it looked as if the band covered Check price).
         Column(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp).verticalScroll(rememberScrollState())) {
-            Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp)) {
+            Column(Modifier.padding(start = FocusDimens.side, end = FocusDimens.side, bottom = 8.dp)) {
                 Text(item.itemId, style = FocusType.rowCode, color = FocusColors.ink)
                 if (item.itemName.isNotBlank()) Text(item.itemName, style = FocusType.description, color = FocusColors.inkSoft)
                 val variant = listOfNotNull(item.variant.configId, item.variant.sizeId, item.variant.colorId, item.variant.styleId)
@@ -228,12 +229,12 @@ fun PriceCheckScreen(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 shape = FocusShapes.button,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).heightIn(min = 60.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 8.dp).heightIn(min = 60.dp),
             )
-            FocusCaption("Unit", Modifier.padding(start = 20.dp, top = 8.dp, bottom = 4.dp))
+            FocusCaption("Unit", Modifier.padding(start = FocusDimens.side, top = 8.dp, bottom = 4.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(horizontal = 20.dp),
+                modifier = Modifier.padding(horizontal = FocusDimens.side),
             ) {
                 state.units.forEach { u ->
                     com.d365fo.mobileops.presentation.common.focus.FocusChip(u, selected = u.equals(state.unit, ignoreCase = true), onClick = { viewModel.setUnit(u) })
@@ -244,10 +245,10 @@ fun PriceCheckScreen(
                 onClick = viewModel::checkPrice,
                 primary = true,
                 enabled = !state.busy && state.unit.isNotBlank(),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 12.dp),
             )
             if (quote != null) {
-                FocusCaption("Price", Modifier.padding(start = 20.dp, top = 8.dp, bottom = 4.dp))
+                FocusCaption("Price", Modifier.padding(start = FocusDimens.side, top = 8.dp, bottom = 4.dp))
                 FocusListRow(title = money(quote.currency, quote.unitPrice), subtitle = "Unit price, per ${quote.unitId}")
                 FocusListRow(title = money(quote.currency, quote.grossAmount), subtitle = "${plainNumber(quote.quantity)} ${quote.unitId} before discount")
                 FocusListRow(

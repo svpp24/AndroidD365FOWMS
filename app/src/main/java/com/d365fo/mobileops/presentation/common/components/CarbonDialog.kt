@@ -1,5 +1,6 @@
 package com.d365fo.mobileops.presentation.common.components
 
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -74,6 +75,8 @@ fun AlertDialog(
         Column(
             modifier
                 .padding(horizontal = 16.dp)
+                // Not stretched across a tablet (15 Dec 2026).
+                .widthIn(max = 560.dp)
                 .fillMaxWidth()
                 .heightIn(max = maxHeight)
                 .background(containerColor),

@@ -404,6 +404,8 @@ private fun CameraPreview(onDecoded: (String) -> Unit, onFrame: ((List<CameraRea
         }
     }
 
+    // Bound again when the screen turns, so the picture and the barcode frames stay upright.
+    androidx.compose.runtime.key(androidx.compose.ui.platform.LocalConfiguration.current.orientation) {
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
@@ -463,6 +465,7 @@ private fun CameraPreview(onDecoded: (String) -> Unit, onFrame: ((List<CameraRea
             previewView
         },
     )
+    }
 }
 
 /** A plain aiming guide. Deliberately minimal — the worker needs the label, not chrome. */

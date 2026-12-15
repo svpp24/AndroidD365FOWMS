@@ -1,5 +1,6 @@
 package com.d365fo.mobileops.presentation.recovery
 
+import com.d365fo.mobileops.presentation.common.focus.FocusDimens
 import androidx.compose.foundation.clickable
 import com.d365fo.mobileops.presentation.common.components.bleed
 import androidx.compose.foundation.background
@@ -189,7 +190,7 @@ fun WorkSaveButtons(viewModel: WorkSaveViewModel = hiltViewModel(), showImport: 
                 message.substringBefore(". "),
                 message.substringAfter(". ", "").ifBlank { null },
             ),
-            modifier = Modifier.padding(bottom = 10.dp).bleed(20.dp).clickable(onClickLabel = "Dismiss", onClick = viewModel::dismissMessage),
+            modifier = Modifier.padding(bottom = 10.dp).bleed(FocusDimens.side).clickable(onClickLabel = "Dismiss", onClick = viewModel::dismissMessage),
         )
     }
     pinFor?.let { purpose ->
@@ -291,7 +292,7 @@ fun UnsentWorkPanel(viewModel: WorkSaveViewModel = hiltViewModel()) {
             )
             androidx.compose.material3.IconButton(
                 onClick = viewModel::dismissMessage,
-                modifier = Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(end = 20.dp),
+                modifier = Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(end = FocusDimens.side),
             ) {
                 androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Close, contentDescription = "Dismiss", tint = colors.badText)
             }
@@ -315,7 +316,7 @@ fun UnsentWorkPanel(viewModel: WorkSaveViewModel = hiltViewModel()) {
     }
     com.d365fo.mobileops.presentation.common.focus.FocusCaption(
         "Keep a copy",
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp),
+        modifier = Modifier.padding(start = FocusDimens.side, end = FocusDimens.side, top = 18.dp, bottom = 6.dp),
     )
     androidx.compose.material3.HorizontalDivider(color = colors.divider)
     com.d365fo.mobileops.presentation.common.focus.FocusListRow(

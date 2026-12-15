@@ -1,5 +1,6 @@
 package com.d365fo.mobileops.presentation.modules.stepflow
 
+import com.d365fo.mobileops.presentation.common.focus.FocusDimens
 import com.d365fo.mobileops.presentation.common.focus.FocusTask
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -318,7 +319,7 @@ fun ReceivingFlowScreen(
         ),
     ) {
         if (state.busy) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp))
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 4.dp))
         }
         when {
             inPost -> Box(Modifier.weight(1f).padding(horizontal = 16.dp)) {
@@ -493,7 +494,7 @@ private fun PostStatus(
                 style = type.rowCode.copy(fontSize = 34.sp, lineHeight = 38.sp),
                 color = colors.ink,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = FocusDimens.side, vertical = 4.dp),
             )
             Text(
                 if (outcome.grnId != null) "${outcome.purchId} · $lines · $time" else "$lines · $time",
@@ -503,7 +504,7 @@ private fun PostStatus(
         }
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 16.dp),
         ) {
             when {
                 rejected != null && onActivity != null ->

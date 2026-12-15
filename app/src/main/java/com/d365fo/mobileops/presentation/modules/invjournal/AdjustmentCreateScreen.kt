@@ -1,5 +1,6 @@
 package com.d365fo.mobileops.presentation.modules.invjournal
 
+import com.d365fo.mobileops.presentation.common.focus.FocusDimens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -118,7 +119,7 @@ fun AdjustmentCreateScreen(onBack: () -> Unit, viewModel: AdjustmentCreateViewMo
                 if (submitted == null) {
                     item(key = "task") { ListTaskBox("Choose the warehouse", TaskIcons.Place, step = true) }
                     item(key = "setup") {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 8.dp)) {
                             Text("WAREHOUSE", style = FocusType.caption, color = FocusColors.caption)
                             DropdownField(
                                 options = state.warehouses.map { DropdownOption(it.warehouseId, it.label) },
@@ -137,7 +138,7 @@ fun AdjustmentCreateScreen(onBack: () -> Unit, viewModel: AdjustmentCreateViewMo
                         }
                     }
                 } else {
-                    item(key = "saved") { FocusTaskBox(savedTask(submitted, "Adjustment"), Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
+                    item(key = "saved") { FocusTaskBox(savedTask(submitted, "Adjustment"), Modifier.padding(horizontal = FocusDimens.side, vertical = 8.dp)) }
                 }
                 val shown = if (submitted != null) listOf(submitted) else journals.take(3)
                 if (shown.isNotEmpty()) {
@@ -154,12 +155,12 @@ fun AdjustmentCreateScreen(onBack: () -> Unit, viewModel: AdjustmentCreateViewMo
         title = title,
         onBack = onBack,
         sidePane = {
-            FocusCaption("Lines · ${draft.lines.size}", modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp))
+            FocusCaption("Lines · ${draft.lines.size}", modifier = Modifier.padding(start = FocusDimens.side, end = FocusDimens.side, top = 14.dp, bottom = 6.dp))
             HorizontalDivider(color = FocusColors.divider)
             var confirming by remember { mutableStateOf<DraftLine?>(null) }
             confirming?.let { line -> RemoveLineDialog(line, onRemove = { confirming = null; viewModel.removeLine(line) }, onKeep = { confirming = null }) }
             if (draft.lines.isEmpty()) {
-                Text("Scanned items show here.", style = FocusType.rowDetail, color = FocusColors.muted, modifier = Modifier.padding(20.dp))
+                Text("Scanned items show here.", style = FocusType.rowDetail, color = FocusColors.muted, modifier = Modifier.padding(com.d365fo.mobileops.presentation.common.focus.FocusDimens.side))
             }
             LazyColumn {
                 items(draft.lines.size) { i ->

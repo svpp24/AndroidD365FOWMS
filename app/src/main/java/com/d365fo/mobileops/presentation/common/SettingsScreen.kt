@@ -1,5 +1,6 @@
 package com.d365fo.mobileops.presentation.common
 
+import com.d365fo.mobileops.presentation.common.focus.FocusDimens
 import com.d365fo.mobileops.presentation.common.focus.topEdge
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.filled.Refresh
@@ -393,7 +394,7 @@ fun SettingsScreen(
     }
 }
 
-private val SIDE = 20.dp
+private val SIDE get() = FocusDimens.side
 
 /** An upper-case caption over a group of rows. */
 @Composable
@@ -694,7 +695,7 @@ private fun SetupStep(number: Int, text: String) {
     androidx.compose.foundation.layout.Row(
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
         verticalAlignment = androidx.compose.ui.Alignment.Top,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 8.dp),
     ) {
         androidx.compose.foundation.layout.Box(
             contentAlignment = androidx.compose.ui.Alignment.Center,

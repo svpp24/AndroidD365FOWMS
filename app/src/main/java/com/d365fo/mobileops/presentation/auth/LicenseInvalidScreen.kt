@@ -1,5 +1,6 @@
 package com.d365fo.mobileops.presentation.auth
 
+import com.d365fo.mobileops.presentation.common.focus.FocusDimens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,7 +53,7 @@ fun LicenseInvalidScreen(
     Column(Modifier.fillMaxSize().background(FocusColors.page)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = FocusDimens.side, end = 8.dp, top = 4.dp),
         ) {
             Text("Inventory hub", style = FocusType.rowTitle, color = FocusColors.ink, modifier = Modifier.weight(1f))
             com.d365fo.mobileops.presentation.common.focus.HamburgerButton(open = menuOpen, onClick = { menuOpen = !menuOpen })
@@ -74,13 +75,13 @@ fun LicenseInvalidScreen(
                     "Connected to $it",
                     style = FocusType.rowDetail,
                     color = FocusColors.muted,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = FocusDimens.side, vertical = 10.dp),
                 )
             }
-            FocusCaption("To fix", modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 6.dp))
+            FocusCaption("To fix", modifier = Modifier.padding(start = FocusDimens.side, end = FocusDimens.side, top = 10.dp, bottom = 6.dp))
             steps.forEachIndexed { i, step -> FixStep(i + 1, step) }
         }
-        Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 16.dp)) {
             FocusButton("Try again", onClick = onRetry, primary = true, modifier = Modifier.fillMaxWidth())
         }
     }
@@ -90,7 +91,7 @@ fun LicenseInvalidScreen(
 private fun FixStep(number: Int, text: String) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 8.dp),
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.size(26.dp).background(FocusColors.navy, CircleShape)) {
             Text(number.toString(), style = FocusType.caption, color = FocusColors.surface)

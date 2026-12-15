@@ -1,5 +1,6 @@
 package com.d365fo.mobileops.presentation.modules.cyclecounting
 
+import com.d365fo.mobileops.presentation.common.focus.FocusDimens
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
@@ -141,7 +142,7 @@ fun ItemDataRow(
             }
         },
     )
-    androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = 20.dp)) {
+    androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = FocusDimens.side)) {
         FullResyncAction(onFullSync, enabled = !busy)
     }
 }

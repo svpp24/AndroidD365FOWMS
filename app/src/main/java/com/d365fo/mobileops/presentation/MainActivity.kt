@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
         // stuck. The condition is asked before each frame, so it has to stay this cheap.
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        requestedOrientation = orientationFor()
         // A count notification tapped: the list it is about opens once the worker is signed in.
         com.d365fo.mobileops.data.push.PendingOpen.set(intent?.getStringExtra(com.d365fo.mobileops.data.push.PendingOpen.EXTRA))
         val shownAt = SystemClock.uptimeMillis()
@@ -131,6 +132,20 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    /** Upright on a handheld (the manifest's portrait); tablets and vehicle mounts turn - see mayRotate. */
+    @Suppress("DEPRECATION") // getRealSize: the replacement needs API 30
+    private fun orientationFor(): Int {
+        val display = getSystemService(android.hardware.display.DisplayManager::class.java)
+            .getDisplay(android.view.Display.DEFAULT_DISPLAY) ?: return android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        val size = android.graphics.Point().also(display::getRealSize)
+        val turned = display.rotation == android.view.Surface.ROTATION_90 || display.rotation == android.view.Surface.ROTATION_270
+        return if (com.d365fo.mobileops.presentation.common.focus.mayRotate(size.x, size.y, resources.displayMetrics.density, turned)) {
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        } else {
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
     }
 

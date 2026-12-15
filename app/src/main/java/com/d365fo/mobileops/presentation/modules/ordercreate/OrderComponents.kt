@@ -1,5 +1,6 @@
 package com.d365fo.mobileops.presentation.modules.ordercreate
 
+import com.d365fo.mobileops.presentation.common.focus.FocusDimens
 import com.d365fo.mobileops.presentation.common.focus.bottomEdge
 
 import com.d365fo.mobileops.presentation.common.theme.WarehouseDimens
@@ -220,7 +221,7 @@ fun CreatedOrderCard(
             com.d365fo.mobileops.presentation.common.focus.FocusButton(
                 actionLabel,
                 onClick = onAction,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 8.dp),
             )
         }
     }
@@ -570,7 +571,7 @@ internal fun VendorItemsScreen(
                 com.d365fo.mobileops.presentation.common.focus.ListTaskBox("Pick an item", com.d365fo.mobileops.presentation.common.focus.TaskIcons.Pick)
             }
             item(key = "item-search") {
-                TapToTypeField(state.itemQuery, onQuery, com.d365fo.mobileops.presentation.common.focus.ITEM_OR_BARCODE, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp), camera = com.d365fo.mobileops.data.sync.CameraField.ITEM)
+                TapToTypeField(state.itemQuery, onQuery, com.d365fo.mobileops.presentation.common.focus.ITEM_OR_BARCODE, modifier = Modifier.padding(horizontal = FocusDimens.side, vertical = 8.dp), camera = com.d365fo.mobileops.data.sync.CameraField.ITEM)
             }
             if (all.isNotEmpty() && query.isNotBlank()) {
                 item(key = "item-caption") { ListCaption("${shown.size} found") }
@@ -586,7 +587,7 @@ internal fun VendorItemsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(if (qty != null) Modifier.background(com.d365fo.mobileops.presentation.common.theme.FocusColors.surface) else Modifier)
-                        .padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                        .padding(start = FocusDimens.side, end = 12.dp, top = 10.dp, bottom = 10.dp),
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(item.name, style = com.d365fo.mobileops.presentation.common.theme.FocusType.rowTitle, color = com.d365fo.mobileops.presentation.common.theme.FocusColors.ink)

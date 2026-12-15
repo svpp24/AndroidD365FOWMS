@@ -1,5 +1,6 @@
 package com.d365fo.mobileops.presentation.modules.ordercreate
 
+import com.d365fo.mobileops.presentation.common.focus.FocusDimens
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import com.d365fo.mobileops.presentation.common.focus.FocusTask
 import androidx.compose.foundation.background
@@ -235,7 +236,7 @@ internal fun StockPickerPage(
                 androidx.compose.foundation.layout.Column(
                     horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .padding(horizontal = 20.dp, vertical = 4.dp)
+                        .padding(horizontal = FocusDimens.side, vertical = 4.dp)
                         .fillMaxWidth()
                         .clip(com.d365fo.mobileops.presentation.common.theme.FocusShapes.band)
                         .background(FocusColors.surface)
@@ -286,7 +287,7 @@ internal const val SAVED_BAND_MS = 4_000L
 internal fun ListCaption(text: String, trailing: String? = null, onTrailing: (() -> Unit)? = null) {
     androidx.compose.foundation.layout.Row(
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 16.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = FocusDimens.side, end = 8.dp, top = 16.dp),
     ) {
         Text(text.uppercase(), style = FocusType.caption, color = FocusColors.caption, modifier = Modifier.weight(1f))
         if (trailing != null) {
@@ -296,7 +297,7 @@ internal fun ListCaption(text: String, trailing: String? = null, onTrailing: (()
                     modifier = Modifier.heightIn(min = 56.dp),
                 ) { Text(trailing) }
             } else {
-                Text(trailing, style = FocusType.rowDetail, color = FocusColors.muted, modifier = Modifier.padding(end = 12.dp))
+                Text(trailing, style = FocusType.rowDetail, color = FocusColors.muted, modifier = Modifier.padding(end = FocusDimens.side - 8.dp))
             }
         }
     }
@@ -305,7 +306,7 @@ internal fun ListCaption(text: String, trailing: String? = null, onTrailing: (()
 /** The busy line under the top bar while D365FO is asked something. */
 @Composable
 internal fun BusyLine(busy: Boolean) {
-    if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp))
+    if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 4.dp))
 }
 
 /** Create samples for the layout test: 0 PO adding, 1 PO lines with prices, 2 saved orders, 3 return missing a reason. */

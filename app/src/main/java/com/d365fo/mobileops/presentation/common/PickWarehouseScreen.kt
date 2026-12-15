@@ -1,5 +1,6 @@
 package com.d365fo.mobileops.presentation.common
 
+import com.d365fo.mobileops.presentation.common.focus.FocusDimens
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.semantics.heading
@@ -48,7 +49,7 @@ fun PickWarehouseScreen(
         androidx.compose.foundation.layout.Row(
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = FocusDimens.side, end = FocusDimens.side, top = 24.dp, bottom = 8.dp),
         ) {
             StatusAvatar(initials = initialsOf(user), tag = "", online = online)
             Column(Modifier.weight(1f)) {
@@ -65,7 +66,7 @@ fun PickWarehouseScreen(
         }
         com.d365fo.mobileops.presentation.common.focus.FocusCaption(
             "Choose your warehouse · ${warehouses.size}",
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 6.dp),
+            modifier = Modifier.padding(start = FocusDimens.side, end = FocusDimens.side, top = 16.dp, bottom = 6.dp),
         )
         LazyColumn(modifier = Modifier.weight(1f)) {
             items(warehouses, key = { it.warehouseId }) { wh ->
@@ -76,7 +77,7 @@ fun PickWarehouseScreen(
             "Not you? Sign out",
             onClick = onSignOut,
             contentColor = colors.badIcon,
-            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            modifier = Modifier.fillMaxWidth().padding(FocusDimens.side),
         )
     }
 }

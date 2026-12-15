@@ -1,5 +1,6 @@
 package com.d365fo.mobileops.presentation.modules.ordercreate
 
+import com.d365fo.mobileops.presentation.common.focus.FocusDimens
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import com.d365fo.mobileops.presentation.common.focus.FocusTask
 import androidx.compose.foundation.layout.Arrangement
@@ -132,7 +133,7 @@ fun ToCreateScreen(onBack: () -> Unit, onShip: () -> Unit, viewModel: ToCreateVi
                     item(key = "route") {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 8.dp),
                         ) {
                             Text("FROM", style = FocusType.caption, color = FocusColors.caption)
                             WarehouseDropdown(
@@ -162,7 +163,7 @@ fun ToCreateScreen(onBack: () -> Unit, onShip: () -> Unit, viewModel: ToCreateVi
                     item(key = "saved-task") {
                         com.d365fo.mobileops.presentation.common.focus.FocusTaskBox(
                             savedTask(submitted, "Transfer"),
-                            Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                            Modifier.padding(horizontal = FocusDimens.side, vertical = 8.dp),
                         )
                     }
                     item(key = "orders-caption") { ListCaption("Your transfers", "Newest") }
@@ -190,13 +191,13 @@ fun ToCreateScreen(onBack: () -> Unit, onShip: () -> Unit, viewModel: ToCreateVi
         sidePane = {
             com.d365fo.mobileops.presentation.common.focus.FocusCaption(
                 "Lines · ${draft.lines.size}",
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp),
+                modifier = Modifier.padding(start = FocusDimens.side, end = FocusDimens.side, top = 14.dp, bottom = 6.dp),
             )
             androidx.compose.material3.HorizontalDivider(color = com.d365fo.mobileops.presentation.common.theme.FocusColors.divider)
             var confirming by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<com.d365fo.mobileops.data.repository.DraftLine?>(null) }
             confirming?.let { line -> RemoveLineDialog(line, onRemove = { confirming = null; viewModel.removeLine(line) }, onKeep = { confirming = null }) }
             if (draft.lines.isEmpty()) {
-                Text("Scanned items show here.", style = com.d365fo.mobileops.presentation.common.theme.FocusType.rowDetail, color = com.d365fo.mobileops.presentation.common.theme.FocusColors.muted, modifier = Modifier.padding(20.dp))
+                Text("Scanned items show here.", style = com.d365fo.mobileops.presentation.common.theme.FocusType.rowDetail, color = com.d365fo.mobileops.presentation.common.theme.FocusColors.muted, modifier = Modifier.padding(com.d365fo.mobileops.presentation.common.focus.FocusDimens.side))
             }
             androidx.compose.foundation.lazy.LazyColumn {
                 items(draft.lines.size) { i ->

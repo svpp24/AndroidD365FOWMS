@@ -1,5 +1,7 @@
 package com.d365fo.mobileops.presentation.modules.invjournal
 
+import com.d365fo.mobileops.presentation.common.focus.isWideLayout
+import com.d365fo.mobileops.presentation.common.focus.FocusDimens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -83,7 +85,7 @@ fun BreakdownCreateScreen(onBack: () -> Unit, viewModel: BreakdownCreateViewMode
                 if (submitted == null) {
                     item(key = "task") { ListTaskBox("Choose the warehouse", TaskIcons.Place, step = true) }
                     item(key = "setup") {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 8.dp)) {
                             Text("WAREHOUSE", style = FocusType.caption, color = FocusColors.caption)
                             DropdownField(
                                 options = state.warehouses.map { DropdownOption(it.warehouseId, it.label) },
@@ -102,7 +104,7 @@ fun BreakdownCreateScreen(onBack: () -> Unit, viewModel: BreakdownCreateViewMode
                         }
                     }
                 } else {
-                    item(key = "saved") { FocusTaskBox(savedTask(submitted, "Breakdown"), Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
+                    item(key = "saved") { FocusTaskBox(savedTask(submitted, "Breakdown"), Modifier.padding(horizontal = FocusDimens.side, vertical = 8.dp)) }
                 }
                 val shown = if (submitted != null) listOf(submitted) else breakdowns.take(3)
                 if (shown.isNotEmpty()) {
@@ -115,9 +117,17 @@ fun BreakdownCreateScreen(onBack: () -> Unit, viewModel: BreakdownCreateViewMode
     }
 
     val formula = state.formula
+    // Side by side: what goes in on the left, what comes out on the right.
+    val beside = isWideLayout() && formula != null
     FocusScreen(
         title = title,
         onBack = onBack,
+        sideFirst = true,
+        sidePane = if (beside && formula != null) { {
+            LazyColumn(Modifier.fillMaxWidth()) { goingIn(formula, draft.warehouseId, state.inputQty) { viewModel.weigh(WeighTarget.Input) } }
+        } } else {
+            null
+        },
         band = state.error?.takeIf { state.weighing == null }?.let { bandOf(BandKind.Bad, it) }
             ?: if (formula != null && state.unbalanced) bandOf(BandKind.Warn, balanceText(state.totalOut, state.inputQty ?: 0.0, formula.inputUnit)) else null,
         topBarTrailing = {
@@ -144,7 +154,7 @@ fun BreakdownCreateScreen(onBack: () -> Unit, viewModel: BreakdownCreateViewMode
                 item(key = "task") { ListTaskBox("Choose the formula or scan what goes in", TaskIcons.Pick, step = true) }
                 item(key = "caption") { ListCaption("Breakdown formulas · ${draft.warehouseId}", state.formulas?.size?.toString()) }
                 item(key = "filter") {
-                    FocusSearchField(value = filter, onValueChange = { filter = it }, placeholder = "Formula or item", modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+                    FocusSearchField(value = filter, onValueChange = { filter = it }, placeholder = "Formula or item", modifier = Modifier.padding(horizontal = FocusDimens.side, vertical = 6.dp))
                 }
                 when {
                     state.formulas == null && state.loadingFormulas -> item(key = "loading") { Note("Loading the formulas…") }
@@ -162,18 +172,7 @@ fun BreakdownCreateScreen(onBack: () -> Unit, viewModel: BreakdownCreateViewMode
                 }
             } else {
                 // -- Step 3: the weights in and out --------------------------------------------------
-                item(key = "in-caption") { ListCaption("Going in · ${formula.bomId}", draft.warehouseId) }
-                item(key = "in") {
-                    FocusListRow(
-                        title = formula.inputItemId,
-                        titleIsCode = true,
-                        subtitle = formula.inputItemName,
-                        count = state.inputQty?.let { "${qtyText(it)} ${formula.inputUnit}" } ?: "Weigh",
-                        countColor = if (state.inputQty == null) FocusColors.caption else FocusColors.muted,
-                        chevron = true,
-                        onClick = { viewModel.weigh(WeighTarget.Input) },
-                    )
-                }
+                if (!beside) goingIn(formula, draft.warehouseId, state.inputQty) { viewModel.weigh(WeighTarget.Input) }
                 item(key = "out-caption") { ListCaption("Coming out", "${qtyText(state.totalOut)} of ${qtyText(state.inputQty ?: 0.0)} ${formula.inputUnit}") }
                 items(formula.outputs, key = { "o-" + it.itemId }) { o ->
                     val share = "${qtyText(o.perInput * 100)}% planned"
@@ -193,9 +192,25 @@ fun BreakdownCreateScreen(onBack: () -> Unit, viewModel: BreakdownCreateViewMode
     }
 }
 
+/** The formula's input and its weight. */
+private fun androidx.compose.foundation.lazy.LazyListScope.goingIn(formula: BreakdownFormula, warehouseId: String, inputQty: Double?, onWeigh: () -> Unit) {
+    item(key = "in-caption") { ListCaption("Going in · ${formula.bomId}", warehouseId) }
+    item(key = "in") {
+        FocusListRow(
+            title = formula.inputItemId,
+            titleIsCode = true,
+            subtitle = formula.inputItemName,
+            count = inputQty?.let { "${qtyText(it)} ${formula.inputUnit}" } ?: "Weigh",
+            countColor = if (inputQty == null) FocusColors.caption else FocusColors.muted,
+            chevron = true,
+            onClick = onWeigh,
+        )
+    }
+}
+
 @Composable
 private fun Note(text: String) =
-    Text(text, style = FocusType.rowDetail, color = FocusColors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+    Text(text, style = FocusType.rowDetail, color = FocusColors.muted, modifier = Modifier.padding(horizontal = FocusDimens.side, vertical = 12.dp))
 
 private fun balanceText(out: Double, input: Double, unit: String): String =
     if (out < input) "${qtyText(input - out)} $unit less comes out than goes in - check the weights"

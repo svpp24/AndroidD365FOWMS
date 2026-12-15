@@ -1,5 +1,9 @@
 package com.d365fo.mobileops.presentation.modules.cyclecounting.bins
 
+import com.d365fo.mobileops.presentation.common.focus.isWideLayout
+import com.d365fo.mobileops.presentation.common.focus.tabletMode
+import com.d365fo.mobileops.presentation.common.focus.TabletMode
+import com.d365fo.mobileops.presentation.common.focus.FocusDimens
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -457,7 +461,18 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
     // One location: chosen for the worker, so Back leaves the count rather than showing a list of one.
     val inLocation = state.location.isNotBlank() && !state.needsLocation && state.locations.count { state.toCountIn(it) > 0 || it.equals(state.location, true) } > 1
     androidx.activity.compose.BackHandler(enabled = inLocation) { viewModel.leaveLocation() }
+    // Side by side (a tablet on its side): the locations stay on the left, the chosen one's bins on the right.
+    val beside = isWideLayout() && state.locations.size > 1 && state.toCount.isNotEmpty()
     FocusScreen(
+        sideFirst = true,
+        sidePane = if (beside) { {
+            FocusCaption("Available locations", Modifier.padding(start = FocusDimens.side, top = 16.dp, bottom = 4.dp))
+            LazyColumn(Modifier.fillMaxWidth()) {
+                items(state.locations, key = { "side-" + it.uppercase() }) { loc -> LocationRow(state, loc, viewModel::chooseLocation) }
+            }
+        } } else {
+            null
+        },
         title = state.countId,
         onBack = { if (inLocation) viewModel.leaveLocation() else onBack() },
         counter = if (detail == null) null else "${state.done.size}/$total",
@@ -480,7 +495,7 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
             }
         },
     ) {
-        if (state.loading && detail != null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp))
+        if (state.loading && detail != null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 4.dp))
         // The step first, its scan bar under it, then what can be chosen (user, 7 Dec 2026).
         val choosingBin = !state.needsLocation && state.toCountHere.isNotEmpty()
         when {
@@ -489,23 +504,12 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             // No type/description line above the bins (user, 1 Dec 2026): the list says enough.
-            if (state.needsLocation) {
+            if (state.needsLocation && !beside) {
                 // Location step: scan the location label; its bins show next.
                 item(key = "loc-caption") { FocusCaption("Available locations", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)) }
-                items(state.locations, key = { "loc-" + it.uppercase() }) { loc ->
-                    val left = state.toCountIn(loc)
-                    FocusListRow(
-                        title = loc,
-                        titleIsCode = true,
-                        icon = TaskIcons.Place,
-                        state = if (left == 0) RowState.Done else RowState.Open,
-                        count = if (left == 0) "Counted" else binsText(left) + " to count",
-                        chevron = left > 0,
-                        onClick = { if (left > 0) viewModel.chooseLocation(loc) },
-                    )
-                }
+                items(state.locations, key = { "loc-" + it.uppercase() }) { loc -> LocationRow(state, loc, viewModel::chooseLocation) }
             }
-            if (inLocation) {
+            if (inLocation && !beside) {
                 item(key = "loc-here-caption") { FocusCaption("Selected location", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)) }
                 item(key = "loc-here") {
                     FocusListRow(
@@ -582,6 +586,22 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
             }
         }
     }
+}
+
+/** A location of the count: its bins still to count; the open one is tinted. */
+@Composable
+private fun LocationRow(state: BinCountState, loc: String, onChoose: (String) -> Unit) {
+    val left = state.toCountIn(loc)
+    FocusListRow(
+        title = loc,
+        titleIsCode = true,
+        icon = TaskIcons.Place,
+        state = if (left == 0) RowState.Done else RowState.Open,
+        subtitle = "Open".takeIf { !state.needsLocation && loc.equals(state.location, ignoreCase = true) },
+        count = if (left == 0) "Counted" else binsText(left) + " to count",
+        chevron = left > 0,
+        onClick = { if (left > 0) onChoose(loc) },
+    )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -953,7 +973,17 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
     val recount = bin?.isRecount == true
     val padOpen = pending != null && !pending.needsVariant && !pending.needsBatch && !pending.needsSerial
     val place = listOf(state.location, state.binId).filter { it.isNotBlank() }.joinToString(" › ")
+    val onePane = tabletMode() == TabletMode.Phone
+    var typing by remember { mutableStateOf<BinDraftLine?>(null) }
     FocusScreen(
+        // With the room for it, the bin's lines show beside (or under) the scan.
+        sidePane = {
+            FocusCaption("Counted in this bin · ${state.lines.size}", Modifier.padding(start = FocusDimens.side, top = 14.dp, bottom = 6.dp))
+            if (state.lines.isEmpty()) {
+                Text("Counted items show here.", style = FocusType.rowDetail, color = FocusColors.muted, modifier = Modifier.padding(FocusDimens.side))
+            }
+            BinLineList(state, onRemove = viewModel::remove, onSetQuantity = viewModel::setLineQuantity, onType = { typing = it }, modifier = Modifier.weight(1f))
+        },
         title = state.binId,
         onBack = onBack,
         counter = state.lines.size.takeIf { it > 0 }?.let { if (it == 1) "1 line" else "$it lines" },
@@ -1014,7 +1044,7 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
                     modifier = Modifier.weight(1f),
                 )
                 else -> {
-                    FocusButton("Lines", onClick = { showLines = true }, icon = Icons.AutoMirrored.Filled.ListAlt, enabled = !state.busy, modifier = Modifier.weight(1f))
+                    if (onePane) FocusButton("Lines", onClick = { showLines = true }, icon = Icons.AutoMirrored.Filled.ListAlt, enabled = !state.busy, modifier = Modifier.weight(1f))
                     HoldToConfirmButton(
                         if (recount) "Close recount" else "Close bin",
                         onConfirm = { viewModel.finish(empty = false) },
@@ -1057,10 +1087,10 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
                 ),
             )
         } } else {
-            null
+            typing?.let { line -> { LineQuantityPad(line, onSet = viewModel::setLineQuantity, onClose = { typing = null }) } }
         },
     ) {
-        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp))
+        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 4.dp))
         val last = state.lines.firstOrNull()
         when {
             bin == null -> FocusCenter(caption = "Bin", code = state.binId, description = state.countId)
@@ -1110,6 +1140,39 @@ private fun BinLines(
     onSetQuantity: (BinDraftLine, Double) -> Unit,
 ) {
     var typing by remember { mutableStateOf<BinDraftLine?>(null) }
+    FocusScreen(
+        title = "Lines in ${state.binId}",
+        onBack = onClose,
+        counter = state.lines.size.toString(),
+        overlay = typing?.let { line -> { LineQuantityPad(line, onSet = onSetQuantity, onClose = { typing = null }) } },
+    ) {
+        BinLineList(state, onRemove, onSetQuantity, onType = { typing = it }, modifier = Modifier.weight(1f), task = true)
+    }
+}
+
+/** A counted line's quantity, typed again. */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.LineQuantityPad(line: BinDraftLine, onSet: (BinDraftLine, Double) -> Unit, onClose: () -> Unit) {
+    QuantityPadSheet(
+        initial = qtyText(line.quantity),
+        onSet = { t -> onClose(); t.toDoubleOrNull()?.let { onSet(line, it) } },
+        onDismiss = onClose,
+        allowDecimal = true,
+        title = "Enter the count",
+        subtitle = listOf(line.itemId, listOfNotNull(line.itemName.takeIf { it.isNotBlank() }, line.unitId.takeIf { it.isNotBlank() }).joinToString(" · ")),
+    )
+}
+
+/** The bin's counted lines: change, type or remove each - its own screen on a phone, a pane on a tablet. */
+@Composable
+private fun BinLineList(
+    state: BinCountBinState,
+    onRemove: (BinDraftLine) -> Unit,
+    onSetQuantity: (BinDraftLine, Double) -> Unit,
+    onType: (BinDraftLine) -> Unit,
+    modifier: Modifier = Modifier,
+    task: Boolean = false,
+) {
     var confirming by remember { mutableStateOf<BinDraftLine?>(null) }
     confirming?.let { line ->
         com.d365fo.mobileops.presentation.common.components.AlertDialog(
@@ -1124,47 +1187,29 @@ private fun BinLines(
             },
         )
     }
-    FocusScreen(
-        title = "Lines in ${state.binId}",
-        onBack = onClose,
-        counter = state.lines.size.toString(),
-        overlay = typing?.let { line ->
-            {
-                QuantityPadSheet(
-                    initial = qtyText(line.quantity),
-                    onSet = { t -> typing = null; t.toDoubleOrNull()?.let { onSetQuantity(line, it) } },
-                    onDismiss = { typing = null },
-                    allowDecimal = true,
-                    title = "Enter the count",
-                    subtitle = listOf(line.itemId, listOfNotNull(line.itemName.takeIf { it.isNotBlank() }, line.unitId.takeIf { it.isNotBlank() }).joinToString(" · ")),
-                )
-            }
-        },
-    ) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-            item(key = "task") { ListTaskBox("Check the lines", TaskIcons.Lines) }
-            items(state.lines, key = { it.lineId }) { line ->
-                val editable = line.serialId.isBlank()
-                FocusLineCard(
-                    code = line.itemId,
-                    name = line.itemName,
-                    details = listOf(
-                        listOfNotNull(
-                            OrderVariant(line.configId, line.sizeId, line.colorId, line.styleId).takeIf { v -> v != OrderVariant() }?.label,
-                            line.batchId.takeIf { it.isNotBlank() }?.let { "Batch $it" },
-                            line.serialId.takeIf { it.isNotBlank() }?.let { "Serial $it" },
-                        ).joinToString(" · "),
-                    ).filter { it.isNotBlank() },
-                    quantity = qtyText(line.quantity),
-                    unit = line.unitId,
-                    canMinus = editable,
-                    canPlus = editable,
-                    onMinus = if (editable) { { if (line.quantity <= 1.0) confirming = line else onSetQuantity(line, line.quantity - 1.0) } } else null,
-                    onPlus = if (editable) { { onSetQuantity(line, line.quantity + 1.0) } } else null,
-                    onQuantityTap = if (editable) { { typing = line } } else null,
-                    onRemove = { confirming = line },
-                )
-            }
+    LazyColumn(modifier.fillMaxWidth()) {
+        if (task) item(key = "task") { ListTaskBox("Check the lines", TaskIcons.Lines) }
+        items(state.lines, key = { it.lineId }) { line ->
+            val editable = line.serialId.isBlank()
+            FocusLineCard(
+                code = line.itemId,
+                name = line.itemName,
+                details = listOf(
+                    listOfNotNull(
+                        OrderVariant(line.configId, line.sizeId, line.colorId, line.styleId).takeIf { v -> v != OrderVariant() }?.label,
+                        line.batchId.takeIf { it.isNotBlank() }?.let { "Batch $it" },
+                        line.serialId.takeIf { it.isNotBlank() }?.let { "Serial $it" },
+                    ).joinToString(" · "),
+                ).filter { it.isNotBlank() },
+                quantity = qtyText(line.quantity),
+                unit = line.unitId,
+                canMinus = editable,
+                canPlus = editable,
+                onMinus = if (editable) { { if (line.quantity <= 1.0) confirming = line else onSetQuantity(line, line.quantity - 1.0) } } else null,
+                onPlus = if (editable) { { onSetQuantity(line, line.quantity + 1.0) } } else null,
+                onQuantityTap = if (editable) { { onType(line) } } else null,
+                onRemove = { confirming = line },
+            )
         }
     }
 }

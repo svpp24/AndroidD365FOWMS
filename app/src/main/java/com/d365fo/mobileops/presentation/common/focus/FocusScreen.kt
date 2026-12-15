@@ -1,5 +1,6 @@
 package com.d365fo.mobileops.presentation.common.focus
 
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -67,6 +68,8 @@ fun FocusScreen(
      * the right (user, 16 Nov 2026). Ignored on a phone, where Lines opens its own screen.
      */
     sidePane: (@Composable ColumnScope.() -> Unit)? = null,
+    /** [sidePane] comes before the content (what goes in, the locations): left on a short screen too. */
+    sideFirst: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val latestPill by androidx.compose.runtime.rememberUpdatedState(scanPill)
@@ -102,18 +105,36 @@ fun FocusScreen(
                         content = content,
                     )
                 }
+            }
+            val foot: @Composable ColumnScope.() -> Unit = {
                 remaining?.let { RemainingLine(it) }
                 if (actions != null) ActionRow(content = actions) else Spacer(Modifier.height(20.dp))
             }
-            if (side != null && mode == TabletMode.Landscape) {
+            if (side != null && mode == TabletMode.Short) {
+                // Little height (a vehicle mount): the scan on the left, its lines on the right.
+                TwoPane(modifier = Modifier.weight(1f), leftShare = 0.46f, left = if (sideFirst) side else main, right = if (sideFirst) main else side)
+                if (actions != null || remaining != null) foot()
+            } else if (side != null && mode == TabletMode.Landscape) {
+                // The buttons run the full width under both panes (mock, user 15 Dec 2026).
                 TwoPane(modifier = Modifier.weight(1f), left = side, right = main)
+                if (actions != null || remaining != null) foot()
             } else if (side != null) {
                 // Portrait tablet: the scan on top, the lines below.
-                Column(Modifier.weight(0.58f).fillMaxWidth(), content = main)
+                Column(Modifier.weight(0.58f).fillMaxWidth()) { main(); foot() }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(FocusColors.divider))
                 Column(Modifier.weight(0.42f).fillMaxWidth(), content = side)
+            } else if (mode == TabletMode.Landscape && !LocalInPane.current) {
+                // One list or form: in the middle, not stretched across the tablet.
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .widthIn(max = ONE_PANE_MAX)
+                        .fillMaxWidth()
+                        .align(Alignment.CenterHorizontally),
+                ) { main(); foot() }
             } else {
                 main()
+                foot()
             }
         }
         overlay?.invoke(this)
@@ -138,8 +159,8 @@ fun FlowTopBar(
             .fillMaxWidth()
             // Carbon header: navy, a 3dp teal edge under it, white text and icons.
             .background(FocusColors.navy)
-            .bottomEdge(FocusColors.teal, 3.dp)
-            .heightIn(min = FocusDimens.topBar)
+            .bottomEdge(FocusColors.teal, if (LocalInPane.current) 4.dp else 3.dp)
+            .heightIn(min = FocusDimens.topBar + if (LocalInPane.current) 12.dp else 0.dp)
             .padding(start = 8.dp, end = 8.dp, bottom = 3.dp),
     ) {
         if (onBack != null) {
@@ -152,7 +173,8 @@ fun FlowTopBar(
                 )
             }
         } else {
-            Spacer(Modifier.size(12.dp))
+            // The title starts where the rows under it do (the bar is padded 8 dp itself).
+            Spacer(Modifier.size(FocusDimens.side - 8.dp))
         }
         Text(
             title.breakAfterHyphens(),
@@ -229,7 +251,7 @@ fun ActionRow(modifier: Modifier = Modifier, content: @Composable RowScope.() ->
             modifier = modifier
                 .fillMaxWidth()
                 .height(androidx.compose.foundation.layout.IntrinsicSize.Min)
-                .padding(horizontal = FocusDimens.side, vertical = 16.dp),
+                .padding(horizontal = FocusDimens.side, vertical = if (tabletMode() == TabletMode.Short) 8.dp else 16.dp),
             content = content,
         )
     }

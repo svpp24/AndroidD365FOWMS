@@ -1,5 +1,6 @@
 package com.d365fo.mobileops.presentation.common
 
+import com.d365fo.mobileops.presentation.common.focus.FocusDimens
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -311,7 +312,7 @@ internal fun SyncStatusSection(viewModel: SyncStatusViewModel = hiltViewModel())
 @Composable
 private fun KindSheet(row: KindRow, busy: Boolean, online: Boolean, onSync: (Boolean) -> Unit) {
     val s = row.setting
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 18.dp)) {
         Text(row.kind.title, style = FocusType.rowTitle.copy(fontSize = 20.sp), color = FocusColors.ink)
         SyncStatusViewModel.countText(row)?.let { Detail(it) }
         Column(Modifier.padding(top = 14.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -350,7 +351,7 @@ private fun KindRowView(row: KindRow, syncing: Boolean, onClick: () -> Unit) {
             .fillMaxWidth()
             .background(FocusColors.surface)
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = FocusDimens.side, vertical = 10.dp),
     ) {
         Icon(iconOf(row.kind), contentDescription = null, tint = FocusColors.navy, modifier = Modifier.size(20.dp))
         Column(Modifier.weight(1f)) {
@@ -415,6 +416,6 @@ private fun Detail(text: String, color: androidx.compose.ui.graphics.Color = Foc
 
 @Composable
 private fun SyncCaption(text: String) {
-    FocusCaption(text, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp))
+    FocusCaption(text, modifier = Modifier.padding(start = FocusDimens.side, end = FocusDimens.side, top = 14.dp, bottom = 6.dp))
     HorizontalDivider(color = FocusColors.divider)
 }

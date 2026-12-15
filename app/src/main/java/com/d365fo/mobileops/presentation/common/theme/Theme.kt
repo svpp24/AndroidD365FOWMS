@@ -407,26 +407,33 @@ fun D365MobileTheme(
     scale: DisplayScale = DisplayScale.STANDARD,
     content: @Composable () -> Unit,
 ) {
-    // SideEffect, not a plain assignment in the composable body directly: this runs after every
+    // The space the app has (any standard screen size, 15 Dec 2026): text and sizes follow it.
+    val space = androidx.compose.ui.platform.LocalConfiguration.current
+    val fit = com.d365fo.mobileops.presentation.common.focus.fitFor(space.screenWidthDp, space.screenHeightDp)
+    val textScale = scale.factor * fit.text
+    // Sizes are set before anything below reads them, so the first frame after the screen turns (or
+    // the app opens) already has them - from a SideEffect it was drawn at the old size first.
+    com.d365fo.mobileops.presentation.common.focus.FocusDimens.fit = fit
+    WarehouseDimens.MinTouchTarget = fit.touch * scale.factor
+    WarehouseDimens.StepperButton = BaseStepperButton * scale.factor
+    FocusType.scale = textScale
+    // Colours: SideEffect, not a plain assignment in the composable body directly: this runs after every
     // successful (re)composition rather than during composition itself, which is where Compose
     // expects a side effect that writes shared/global state (as opposed to a Composable-scoped
     // remember) to live - see the official guidance on SideEffect for publishing Compose state
     // to non-Compose code. WarehouseStatusColors/WarehouseDimens are read all over this app as
     // plain objects, not through this composable's own scope, so this is what keeps them in sync
-    // with [palette]/[scale].
+    // with [palette].
     SideEffect {
         WarehouseStatusColors.accent = palette.accent
         WarehouseStatusColors.accentDim = palette.accentDim
         WarehouseStatusColors.accentDark = palette.accent.darken()
         WarehouseStatusColors.accentGradientStart = palette.gradientStart
-        WarehouseDimens.MinTouchTarget = BaseMinTouchTarget * scale.factor
-        WarehouseDimens.StepperButton = BaseStepperButton * scale.factor
-        FocusType.scale = scale.factor
     }
 
     MaterialTheme(
         colorScheme = industrialColors(palette),
-        typography = warehouseTypography(scale.factor).withFont(AppFont),
+        typography = warehouseTypography(textScale).withFont(AppFont),
         shapes = AppShapes,
         content = content,
     )

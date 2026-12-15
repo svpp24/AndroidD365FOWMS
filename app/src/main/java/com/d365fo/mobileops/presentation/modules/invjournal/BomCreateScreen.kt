@@ -1,5 +1,8 @@
 package com.d365fo.mobileops.presentation.modules.invjournal
 
+import com.d365fo.mobileops.presentation.common.focus.tabletMode
+import com.d365fo.mobileops.presentation.common.focus.TabletMode
+import com.d365fo.mobileops.presentation.common.focus.FocusDimens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -84,7 +87,7 @@ fun BomCreateScreen(onBack: () -> Unit, viewModel: BomCreateViewModel = hiltView
                 if (submitted == null) {
                     item(key = "task") { ListTaskBox("Choose the warehouse", TaskIcons.Place, step = true) }
                     item(key = "setup") {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 8.dp)) {
                             Text("WAREHOUSE", style = FocusType.caption, color = FocusColors.caption)
                             DropdownField(
                                 options = state.warehouses.map { DropdownOption(it.warehouseId, it.label) },
@@ -103,7 +106,7 @@ fun BomCreateScreen(onBack: () -> Unit, viewModel: BomCreateViewModel = hiltView
                         }
                     }
                 } else {
-                    item(key = "saved") { FocusTaskBox(savedTask(submitted, "Kit assembly"), Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
+                    item(key = "saved") { FocusTaskBox(savedTask(submitted, "Kit assembly"), Modifier.padding(horizontal = FocusDimens.side, vertical = 8.dp)) }
                 }
                 val shown = if (submitted != null) listOf(submitted) else journals.take(3)
                 if (shown.isNotEmpty()) {
@@ -121,9 +124,16 @@ fun BomCreateScreen(onBack: () -> Unit, viewModel: BomCreateViewModel = hiltView
     }
     var confirming by remember { mutableStateOf<DraftLine?>(null) }
     confirming?.let { line -> RemoveLineDialog(line, onRemove = { confirming = null; viewModel.removeLine(line) }, onKeep = { confirming = null }) }
+    val onePane = tabletMode() == TabletMode.Phone
     FocusScreen(
         title = title,
         onBack = onBack,
+        // With the room for it, the kits to make show beside (or under) the kits to choose from.
+        sidePane = {
+            ListCaption("Kits to make · ${draft.warehouseId}", draft.note.ifBlank { null })
+            if (draft.lines.isEmpty()) Note("The kits you add show here, with their ingredients.")
+            LazyColumn(Modifier.weight(1f).fillMaxWidth()) { madeLines(draft.lines, state.kits, onRemove = { confirming = it }, onEdit = viewModel::editLine) }
+        },
         band = state.error?.takeIf { state.choosing == null }?.let { bandOf(BandKind.Bad, it) },
         topBarTrailing = {
             OrderToolsMenu(
@@ -140,35 +150,15 @@ fun BomCreateScreen(onBack: () -> Unit, viewModel: BomCreateViewModel = hiltView
     ) {
         BusyLine(state.busy || state.loadingKits)
         LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            if (draft.lines.isNotEmpty()) {
+            if (draft.lines.isNotEmpty() && onePane) {
                 item(key = "made-caption") { ListCaption("Kits to make · ${draft.warehouseId}", draft.note.ifBlank { null }) }
-                draft.lines.forEach { line ->
-                    item(key = "l-" + line.id) {
-                        OrderLineCard(line, showPrice = false, currency = "", onRemove = { confirming = line }) { viewModel.editLine(line) }
-                    }
-                    // Its ingredients for the quantity made; a draft saved before they were kept takes them from the list.
-                    val parts = line.components.ifEmpty { state.kits?.firstOrNull { it.itemId.equals(line.itemId, ignoreCase = true) }?.components.orEmpty() }
-                    if (parts.isNotEmpty()) {
-                        item(key = "p-" + line.id) {
-                            Column(Modifier.padding(start = 24.dp)) {
-                                parts.forEach { part ->
-                                    FocusListRow(
-                                        title = part.itemId,
-                                        titleIsCode = true,
-                                        subtitle = listOf(part.itemName, "Ingredient").filter { it.isNotBlank() }.joinToString(" · "),
-                                        count = "${qtyText(part.qty * line.qty)} ${part.unit}".trim(),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                madeLines(draft.lines, state.kits, onRemove = { confirming = it }, onEdit = viewModel::editLine)
             } else {
                 item(key = "task") { ListTaskBox("Choose a kit or scan it", TaskIcons.Pick, step = true) }
             }
             item(key = "kits-caption") { ListCaption("Kits with a bill of materials", state.kits?.size?.toString()) }
             item(key = "filter") {
-                FocusSearchField(value = filter, onValueChange = { filter = it }, placeholder = "Kit number or name", modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+                FocusSearchField(value = filter, onValueChange = { filter = it }, placeholder = "Kit number or name", modifier = Modifier.padding(horizontal = FocusDimens.side, vertical = 6.dp))
             }
             when {
                 state.kits == null && state.loadingKits -> item(key = "loading") { Note("Loading the kits…") }
@@ -188,9 +178,39 @@ fun BomCreateScreen(onBack: () -> Unit, viewModel: BomCreateViewModel = hiltView
     }
 }
 
+/** The kits to make, each with its ingredients for the quantity made. */
+private fun androidx.compose.foundation.lazy.LazyListScope.madeLines(
+    lines: List<DraftLine>,
+    kits: List<BomKit>?,
+    onRemove: (DraftLine) -> Unit,
+    onEdit: (DraftLine) -> Unit,
+) {
+    lines.forEach { line ->
+        item(key = "l-" + line.id) {
+            OrderLineCard(line, showPrice = false, currency = "", onRemove = { onRemove(line) }) { onEdit(line) }
+        }
+        // Its ingredients for the quantity made; a draft saved before they were kept takes them from the list.
+        val parts = line.components.ifEmpty { kits?.firstOrNull { it.itemId.equals(line.itemId, ignoreCase = true) }?.components.orEmpty() }
+        if (parts.isNotEmpty()) {
+            item(key = "p-" + line.id) {
+                Column(Modifier.padding(start = 24.dp)) {
+                    parts.forEach { part ->
+                        FocusListRow(
+                            title = part.itemId,
+                            titleIsCode = true,
+                            subtitle = listOf(part.itemName, "Ingredient").filter { it.isNotBlank() }.joinToString(" · "),
+                            count = "${qtyText(part.qty * line.qty)} ${part.unit}".trim(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun Note(text: String) =
-    Text(text, style = FocusType.rowDetail, color = FocusColors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+    Text(text, style = FocusType.rowDetail, color = FocusColors.muted, modifier = Modifier.padding(horizontal = FocusDimens.side, vertical = 12.dp))
 
 /** "Uses 2 × CHP-1001, 1 × CHP-1002" - what one kit takes. */
 private fun componentsText(kit: BomKit): String =

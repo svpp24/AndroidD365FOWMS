@@ -1,5 +1,7 @@
 package com.d365fo.mobileops.presentation.modules.dataenquiry
 
+import com.d365fo.mobileops.presentation.common.focus.isWideLayout
+import com.d365fo.mobileops.presentation.common.focus.FocusDimens
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -164,7 +166,16 @@ fun ItemCategoryScreen(
         NO_CATEGORY -> "No category"
         else -> displayCategoryPath(state.path).substringAfterLast(CATEGORY_SEPARATOR)
     }
+    // Side by side: the categories on the left, this level's items on the right.
+    val beside = isWideLayout() && !state.searchActive && state.categories.isNotEmpty() && state.items.isNotEmpty()
     FocusScreen(
+        sideFirst = true,
+        sidePane = if (beside) { {
+            FocusCaption("Categories", Modifier.padding(start = FocusDimens.side, top = 12.dp, bottom = 4.dp))
+            LazyColumn(Modifier.fillMaxWidth()) { categoryRows(state.categories, onCategory) }
+        } } else {
+            null
+        },
         title = title,
         onBack = onBack,
         counter = (if (state.searchActive) state.results.size else state.items.size)
@@ -188,7 +199,7 @@ fun ItemCategoryScreen(
                 value = state.query,
                 onValueChange = viewModel::setQuery,
                 placeholder = if (state.path.isEmpty()) "Search items or barcode" else "Search in this category",
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = FocusDimens.side, vertical = 8.dp),
                 camera = com.d365fo.mobileops.data.sync.CameraField.ITEM,
             )
         }
@@ -217,23 +228,16 @@ fun ItemCategoryScreen(
                         displayCategoryPath(state.path),
                         style = FocusType.rowDetail,
                         color = FocusColors.muted,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = FocusDimens.side, vertical = 8.dp),
                     )
                 }
             }
-            if (state.categories.isNotEmpty() && state.items.isNotEmpty()) {
-                item(key = "cap-cat") { FocusCaption("Categories", Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp)) }
+            if (!beside && state.categories.isNotEmpty() && state.items.isNotEmpty()) {
+                item(key = "cap-cat") { FocusCaption("Categories", Modifier.padding(start = FocusDimens.side, top = 12.dp, bottom = 4.dp)) }
             }
-            items(state.categories, key = { "c:" + it.path }) { node ->
-                FocusListRow(
-                    title = node.name,
-                    count = node.itemCount.toString(),
-                    chevron = true,
-                    onClick = { onCategory(node.path) },
-                )
-            }
+            if (!beside) categoryRows(state.categories, onCategory)
             if (state.categories.isNotEmpty() && state.items.isNotEmpty()) {
-                item(key = "cap-items") { FocusCaption("Items", Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp)) }
+                item(key = "cap-items") { FocusCaption("Items", Modifier.padding(start = FocusDimens.side, top = 16.dp, bottom = 4.dp)) }
             }
             items(state.items, key = { "i:" + it.itemId }) { item ->
                 FocusListRow(
@@ -244,6 +248,12 @@ fun ItemCategoryScreen(
                 )
             }
         }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.categoryRows(categories: List<CategoryNode>, onCategory: (String) -> Unit) {
+    items(categories, key = { "c:" + it.path }) { node ->
+        FocusListRow(title = node.name, count = node.itemCount.toString(), chevron = true, onClick = { onCategory(node.path) })
     }
 }
 
@@ -289,13 +299,13 @@ fun ItemDetailScreen(
         if (item == null) return@FocusScreen
         LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
             item(key = "head") {
-                androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = FocusDimens.side, vertical = 12.dp)) {
                     Text(item.itemId, style = FocusType.rowCode, color = FocusColors.ink)
                     if (item.itemName.isNotBlank()) Text(item.itemName, style = FocusType.description, color = FocusColors.inkSoft)
                 }
             }
             item(key = "facts") {
-                FocusCaption("Details", Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp))
+                FocusCaption("Details", Modifier.padding(start = FocusDimens.side, top = 12.dp, bottom = 4.dp))
                 fact("Category", item.category?.let(::displayCategoryPath) ?: "None")
                 fact("Inventory unit", item.inventoryUnit.ifBlank { "-" })
                 item.purchaseUnit?.let { fact("Purchase unit", it) }
@@ -313,14 +323,14 @@ fun ItemDetailScreen(
                 fact("Status", if (item.active) "Active" else "Stopped")
                 FocusCaption(
                     "Barcodes · ${state.barcodes.size}",
-                    Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp),
+                    Modifier.padding(start = FocusDimens.side, top = 16.dp, bottom = 4.dp),
                 )
                 if (state.barcodes.isEmpty()) {
                     Text(
                         "No barcodes for this item",
                         style = FocusType.rowDetail,
                         color = FocusColors.muted,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = FocusDimens.side, vertical = 8.dp),
                     )
                 }
             }

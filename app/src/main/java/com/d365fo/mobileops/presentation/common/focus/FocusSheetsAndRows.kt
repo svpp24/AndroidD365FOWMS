@@ -95,6 +95,8 @@ fun BoxScope.QuantityPadSheet(
     Column(
         modifier = Modifier
             .align(Alignment.BottomCenter)
+            // In the middle of a tablet, its keys not stretched across it (15 Dec 2026).
+            .widthIn(max = 560.dp)
             .fillMaxWidth()
             .shadow(16.dp, FocusShapes.sheet)
             .clip(FocusShapes.sheet)
@@ -315,7 +317,7 @@ fun FocusListRow(
                     style = if (numeric) FocusType.rowCount else FocusType.rowWord,
                     color = countColor,
                     textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                    modifier = if (numeric) Modifier else Modifier.widthIn(max = 104.dp),
+                    modifier = if (numeric) Modifier else Modifier.widthIn(max = if (tabletMode() == TabletMode.Phone) 104.dp else 160.dp),
                 )
             }
             if (chevron) {
@@ -418,15 +420,17 @@ fun HomeOnHandPanel(modifier: Modifier = Modifier, icon: ImageVector, onSubmit: 
             .background(FocusColors.navy)
             .padding(FocusDimens.side),
     ) {
+        // Little height (a vehicle mount): one line of heading, so Home's rows have room under the card.
+        val short = tabletMode() == TabletMode.Short
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(icon, contentDescription = null, tint = FocusColors.surface, modifier = Modifier.size(40.dp))
+            Icon(icon, contentDescription = null, tint = FocusColors.surface, modifier = Modifier.size(if (short) 24.dp else 40.dp))
             Column {
-                Text("On-hand", style = FocusType.panelTitle, color = FocusColors.surface)
-                Text("How many, and where?", style = FocusType.panelSubtitle, color = FocusColors.navyText)
+                Text("On-hand", style = if (short) FocusType.rowTitle else FocusType.panelTitle, color = FocusColors.surface)
+                if (!short) Text("How many, and where?", style = FocusType.panelSubtitle, color = FocusColors.navyText)
             }
         }
         // Typing an item here is a scan: Home routes it to On-hand like a trigger scan.
-        ScanPillField(label = "Scan an item", onPanel = true, onSubmit = onSubmit, modifier = Modifier.padding(top = 16.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp)))
+        ScanPillField(label = "Scan an item", onPanel = true, onSubmit = onSubmit, modifier = Modifier.padding(top = if (short) 8.dp else 16.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp)))
     }
 }
 
