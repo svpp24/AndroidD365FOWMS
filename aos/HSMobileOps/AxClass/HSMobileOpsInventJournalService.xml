@@ -57,8 +57,9 @@ class HSMobileOpsInventJournalService
     /// <summary>
     /// A BOM journal at WarehouseId: each line [{ItemId, ConfigId, SizeId, ColorId, StyleId,
     /// LocationId, Qty}] an item made (Qty above 0, inventory unit), its components consumed by its
-    /// active bill of materials as D365FO's Report as finished works them out. DocumentNumber: the
-    /// journal; Lines: the made items.
+    /// active bill of materials as D365FO's Report as finished works them out. A made item followed by
+    /// lines with Qty below 0 (user, 15 Dec 2026) is made from those ingredients instead: any item, no
+    /// bill of materials needed or used. DocumentNumber: the journal; Lines: as asked.
     /// </summary>
     [Wrappable(false), Hookable(false)]
     public HSMobileOpsOrderResponse createBomJournal(HSMobileOpsOrderRequest _request)
@@ -89,6 +90,8 @@ class HSMobileOpsInventJournalService
         HSMobileOpsOrderLine       line;
         str                        problems;
         LineNum                    lineNum;
+        HSMobileOpsOrderLine       made;
+        List                       ingredients;
 
         if (!_request || !_request.parmDataAreaId() || !CompanyInfo::findDataArea(_request.parmDataAreaId()).RecId
             || !_request.parmIdempotencyKey() || !_request.parmWarehouseId())
@@ -158,7 +161,17 @@ class HSMobileOpsInventJournalService
                     }
                     if (isBom)
                     {
-                        HSMobileOpsInventJournalService::addMade(journalTable.JournalId, line, location);
+                        // Written when its ingredients, the lines below 0 after it, are all read.
+                        if (line.parmQty() > 0)
+                        {
+                            HSMobileOpsInventJournalService::addMadeOrOwn(journalTable.JournalId, made, ingredients, location);
+                            made        = line;
+                            ingredients = new List(Types::Class);
+                        }
+                        else
+                        {
+                            ingredients.addEnd(line);
+                        }
                     }
                     else
                     {
@@ -167,6 +180,10 @@ class HSMobileOpsInventJournalService
                     }
                     line.parmItemName(InventTable::find(line.parmItemId()).itemName());
                     response.parmLines().addEnd(line);
+                }
+                if (isBom)
+                {
+                    HSMobileOpsInventJournalService::addMadeOrOwn(journalTable.JournalId, made, ingredients, location);
                 }
                 if (response.parmLines().elements() == 0)
                 {
@@ -204,8 +221,9 @@ class HSMobileOpsInventJournalService
 
     /// <summary>
     /// What is wrong with the lines, before anything is written ('' when nothing): an unknown item, a
-    /// made item with no active bill of materials or a quantity below 0, or an adjustment taking off
-    /// more than is available where the item may not go negative.
+    /// made item with no active bill of materials and no ingredients of its own, an ingredient with no
+    /// made item before it or that is the made item, or an adjustment taking off more than is available
+    /// where the item may not go negative.
     /// </summary>
     private static str checkLines(List _lines, InventLocation _location, boolean _isBom)
     {
@@ -214,6 +232,8 @@ class HSMobileOpsInventJournalService
         str                  problems;
         real                 available;
         int                  counted;
+        HSMobileOpsOrderLine made;
+        boolean              needsIngredients;
 
         while (enumerator && enumerator.moveNext())
         {
@@ -223,6 +243,15 @@ class HSMobileOpsInventJournalService
                 continue;
             }
             counted++;
+            if (_isBom && line.parmQty() > 0)
+            {
+                if (needsIngredients)
+                {
+                    problems += (problems ? '; ' : '') + HSMobileOpsInventJournalService::noIngredients(made.parmItemId());
+                }
+                made             = line;
+                needsIngredients = false;
+            }
             if (!InventTable::find(line.parmItemId()).RecId)
             {
                 problems += (problems ? '; ' : '') + strFmt('Item %1 does not exist', line.parmItemId());
@@ -230,13 +259,21 @@ class HSMobileOpsInventJournalService
             }
             if (_isBom)
             {
-                if (line.parmQty() < 0)
+                if (line.parmQty() > 0)
+                {
+                    needsIngredients = !HSMobileOpsInventJournalService::activeMade(line.parmItemId()).RecId;
+                }
+                else if (!made)
                 {
                     problems += (problems ? '; ' : '') + strFmt('%1: the quantity made must be above 0', line.parmItemId());
                 }
-                else if (!HSMobileOpsInventJournalService::activeMade(line.parmItemId()).RecId)
+                else if (HSMobileOpsInventJournalService::sameProduct(line, made))
                 {
-                    problems += (problems ? '; ' : '') + strFmt('%1 has no active approved bill of materials or formula', line.parmItemId());
+                    problems += (problems ? '; ' : '') + strFmt('%1 cannot be an ingredient of itself', line.parmItemId());
+                }
+                else
+                {
+                    needsIngredients = false;
                 }
                 continue;
             }
@@ -251,11 +288,39 @@ class HSMobileOpsInventJournalService
                 }
             }
         }
+        if (needsIngredients)
+        {
+            problems += (problems ? '; ' : '') + HSMobileOpsInventJournalService::noIngredients(made.parmItemId());
+        }
         if (!counted)
         {
             problems = 'There are no lines with a quantity';
         }
         return problems;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>noIngredients</Name>
+				<Source><![CDATA[
+
+    private static str noIngredients(ItemId _itemId)
+    {
+        return strFmt('%1 has no active approved bill of materials or formula - add its ingredients', _itemId);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>sameProduct</Name>
+				<Source><![CDATA[
+
+    private static boolean sameProduct(HSMobileOpsOrderLine _one, HSMobileOpsOrderLine _other)
+    {
+        return _one.parmItemId()   == _other.parmItemId()
+            && _one.parmConfigId() == _other.parmConfigId()
+            && _one.parmSizeId()   == _other.parmSizeId()
+            && _one.parmColorId()  == _other.parmColorId()
+            && _one.parmStyleId()  == _other.parmStyleId();
     }
 ]]></Source>
 			</Method>
@@ -539,6 +604,133 @@ class HSMobileOpsInventJournalService
         {
             throw error(strFmt('%1: D365FO found no components to consume - check its bill of materials', _line.parmItemId()));
         }
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addMadeOrOwn</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The made item with the ingredients given, or with its active bill of materials when none are.
+    /// Nothing when there is no made item yet.
+    /// </summary>
+    private static void addMadeOrOwn(InventJournalId _journalId, HSMobileOpsOrderLine _made, List _ingredients, InventLocation _location)
+    {
+        if (!_made)
+        {
+            return;
+        }
+        if (_ingredients.elements())
+        {
+            HSMobileOpsInventJournalService::addOwn(_journalId, _made, _ingredients, _location);
+        }
+        else
+        {
+            HSMobileOpsInventJournalService::addMade(_journalId, _made, _location);
+        }
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addOwn</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// A made item and the ingredients the user gave, as D365FO's Report as finished writes them
+    /// (BOMReportFinish initBOMReceipt, updateBOMConsumption, updateBOMPrice): the ingredients' lines
+    /// point to the made item's lot, and the made item costs what they cost - its own standard cost
+    /// where the item has one. Posting settles the actual cost.
+    /// </summary>
+    private static void addOwn(InventJournalId _journalId, HSMobileOpsOrderLine _made, List _ingredients, InventLocation _location)
+    {
+        InventJournalTrans madeTrans;
+        InventJournalTrans last;
+        InventJournalTrans updateTrans;
+        ListEnumerator     enumerator = _ingredients.getEnumerator();
+        LineNum            lineNum;
+        Amount             cost;
+
+        select firstonly LineNum from last order by LineNum desc
+            where last.JournalId == _journalId;
+        lineNum   = last.LineNum + 1;
+        madeTrans = HSMobileOpsInventJournalService::addOwnLine(_journalId, _made, _location, lineNum, madeTrans);
+        while (enumerator.moveNext())
+        {
+            lineNum++;
+            cost -= HSMobileOpsInventJournalService::addOwnLine(_journalId, enumerator.current(), _location, lineNum, madeTrans).CostAmount;
+        }
+
+        select firstonly forupdate updateTrans
+            where updateTrans.RecId == madeTrans.RecId;
+        updateTrans.PriceUnit  = 1;
+        updateTrans.CostMarkup = 0;
+        if (updateTrans.inventTable().modelGroup().inventModelType().stdCostBased())
+        {
+            updateTrans.setCostPrice(updateTrans.InventDimId, updateTrans.inventDim());
+        }
+        else
+        {
+            updateTrans.CostPrice = PriceDisc::amount2Price(cost, 0, 0, updateTrans.Qty, 0, 1, '', 0);
+        }
+        updateTrans.CostAmount = cost;
+        updateTrans.update();
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>addOwnLine</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// One line of addOwn: the made item (no _father yet, its cost follows) or an ingredient, below 0
+    /// and at its cost price, on the made item's voucher. Catch weight items get their pieces.
+    /// </summary>
+    private static InventJournalTrans addOwnLine(InventJournalId _journalId, HSMobileOpsOrderLine _line, InventLocation _location,
+        LineNum _lineNum, InventJournalTrans _father)
+    {
+        InventJournalTable journalTable     = InventJournalTable::find(_journalId, true);
+        JournalTableData   journalTableData = JournalTableData::newTable(journalTable);
+        JournalTransData   journalTransData;
+        InventJournalTrans journalTrans;
+        InventTable        inventTable = InventTable::find(_line.parmItemId());
+        InventDim          dim         = HSMobileOpsInventJournalService::lineDim(_line, _location);
+        boolean            ingredient  = _father.RecId != 0;
+
+        journalTrans.clear();
+        journalTrans.BOMLine = ingredient ? NoYes::Yes : NoYes::No;
+        journalTrans.initFromInventJournalTable(journalTable);
+        journalTrans.ItemId = inventTable.ItemId;
+        journalTrans.initFromInventTable(inventTable);
+        journalTrans.InventDimId = dim.inventDimId;
+        journalTrans.TransDate   = DateTimeUtil::getSystemDate(DateTimeUtil::getUserPreferredTimeZone());
+        journalTrans.Qty         = _line.parmQty();
+        journalTrans.PdsCWQty    = sign(_line.parmQty()) * HSMobileOpsInventJournalService::pieces(inventTable.ItemId, abs(_line.parmQty()));
+        journalTrans.PriceUnit   = 1;
+        journalTrans.CostMarkup  = 0;
+        journalTrans.CostPrice   = ingredient ? inventTable.costPcsPrice(dim.inventDimId) : 0;
+        journalTrans.CostAmount  = CurrencyExchangeHelper::amount(journalTrans.Qty * journalTrans.CostPrice);
+        journalTrans.LineNum     = _lineNum;
+        if (ingredient)
+        {
+            journalTrans.InventTransIdFather = _father.InventTransId;
+        }
+
+        journalTransData = journalTableData.journalStatic().newJournalTransData(journalTrans, journalTableData);
+        if (journalTable.VoucherDraw == JournalVoucherDraw::Entering)
+        {
+            if (ingredient)
+            {
+                journalTrans.Voucher = _father.Voucher;
+            }
+            else
+            {
+                journalTransData.initVoucher('', false);
+            }
+        }
+        journalTransData.insert();
+        journalTable.update();
+        return journalTrans;
     }
 ]]></Source>
 			</Method>

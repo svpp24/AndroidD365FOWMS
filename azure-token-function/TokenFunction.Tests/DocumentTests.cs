@@ -133,6 +133,24 @@ public class DocumentTests
     }
 
     [Fact]
+    public async Task A_BOM_journals_own_ingredients_follow_their_item_below_0()
+    {
+        var (docs, _, d365) = await Setup("BOM_JOURNAL");
+        async Task<DocAnswer> Make(string key, string lines) => await docs.CreateAsync("BSP", "SUP1", Body($$"""{"kind":"bom","key":"{{key}}","warehouseId":"CHFT","lines":{{lines}}}"""), Mine, default);
+        Assert.Equal(200, (await Make("k1", """[{"itemId":"fg1","qty":10},{"itemId":"rm1","qty":-2.5,"locationId":"STOCK"},{"itemId":"rm2","qty":-1},{"itemId":"kit","qty":3}]""")).Status);
+        var sent = JsonNode.Parse(d365.Requests.Single(r => r["IdempotencyKey"]?.ToString() == "k1")["LinesJson"]!.ToString())!.AsArray();
+        Assert.Equal(["FG1:10", "RM1:-2.5", "RM2:-1", "KIT:3"], sent.Select(l => $"{l!["ItemId"]}:{l["Qty"]}"));
+        Assert.Equal("STOCK", sent[1]!["LocationId"]!.ToString());
+        // An ingredient with nothing made before it, the item itself, no quantity.
+        Assert.Equal("INVALID_LINES", (await Make("k2", """[{"itemId":"RM1","qty":-1},{"itemId":"FG1","qty":1}]""")).Code);
+        Assert.Contains("of itself", (await Make("k3", """[{"itemId":"FG1","qty":1},{"itemId":"fg1","qty":-1}]""")).Message);
+        Assert.Equal("INVALID_LINES", (await Make("k4", """[{"itemId":"FG1","qty":1},{"itemId":"RM1","qty":0}]""")).Code);
+        // Only a BOM journal has them.
+        var po = Body("""{"kind":"breakdown","warehouseId":"CHFT","itemId":"F","lines":[{"itemId":"A","qty":1},{"itemId":"B","qty":-1}]}""");
+        Assert.NotEqual(200, (await docs.CreateAsync("BSP", "SUP1", po, Mine, default)).Status);
+    }
+
+    [Fact]
     public async Task A_breakdown_sends_the_formulas_item_and_lists_with_it()
     {
         var (docs, _, d365) = await Setup("BREAKDOWN");

@@ -136,6 +136,23 @@ class EveryScreenSizeTest {
         check("kit") { BomCreateScreen(onBack = {}, viewModel = vm) }
     }
 
+    /** An item made from ingredients chosen here: its line among the kits, and its ingredients page. */
+    @Test
+    fun ownIngredients() {
+        val parts = listOf(
+            DraftLine(itemId = "RM-BEEF-TRIM-80", itemName = "Beef trimmings 80/20, chilled", qty = 12.5, unitId = "Kilograms", locationId = "COLD-ROOM-01", batchId = "B-2026-12-0001"),
+            DraftLine(itemId = "RM-SPICE", itemName = "Spice mix", qty = 0.35, unitId = "Kilograms"),
+        )
+        val made = DraftLine(id = "made", itemId = "FG-BURGER-TRADITIONAL", itemName = "Traditional beef burger 4 x 100 g", qty = 30.0, unitId = "Pieces", own = true, ingredients = parts)
+        val none = DraftLine(id = "none", itemId = "FG-NEW", itemName = "New item", qty = 1.0, unitId = "Pieces", own = true)
+        listOf("own-line" to null, "own-ingredients" to "made", "own-empty" to "none").forEach { (name, open) ->
+            val vm = mockk<BomCreateViewModel>(relaxed = true)
+            every { vm.journals } returns MutableStateFlow(emptyList())
+            every { vm.state } returns MutableStateFlow(BomState(JournalDraft("CHFT", lines = listOf(made, none)), started = true, kits = emptyList(), openId = open))
+            check(name) { BomCreateScreen(onBack = {}, viewModel = vm) }
+        }
+    }
+
     @Test
     fun breakdown() {
         val outputs = listOf("Forequarter" to 0.5, "Hindquarter" to 0.42, "Bones and trim" to 0.08)

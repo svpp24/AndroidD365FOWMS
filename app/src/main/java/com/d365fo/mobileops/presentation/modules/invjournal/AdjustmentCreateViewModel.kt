@@ -44,6 +44,30 @@ data class PendingAdjustment(
     val units: List<com.d365fo.mobileops.domain.model.ItemUnit> = emptyList(),
 )
 
+/** [entered] in the unit chosen, as the inventory unit holds it. */
+internal fun PendingAdjustment.inInventoryUnit(entered: Double): Double {
+    val decimals = units.firstOrNull { it.unitId.equals(item.inventUnit, ignoreCase = true) }?.decimals ?: 6
+    return BigDecimal.valueOf(entered).multiply(factor()).setScale(decimals.coerceAtLeast(0), RoundingMode.HALF_UP).toDouble()
+}
+
+internal fun PendingAdjustment.factor(): BigDecimal {
+    if (unit.isBlank() || unit.equals(item.inventUnit, ignoreCase = true)) return BigDecimal.ONE
+    return units.firstOrNull { it.unitId.equals(unit, ignoreCase = true) }?.factor ?: BigDecimal.ONE
+}
+
+internal suspend fun com.d365fo.mobileops.data.repository.ItemUnitRepository.unitsOf(pending: PendingAdjustment): List<com.d365fo.mobileops.domain.model.ItemUnit> {
+    val v = pending.variant
+    return runCatching {
+        unitsFor(
+            pending.item.itemId,
+            com.d365fo.mobileops.domain.model.ProductVariant(
+                v.configId.ifBlank { null }, v.sizeId.ifBlank { null }, v.colorId.ifBlank { null }, v.styleId.ifBlank { null },
+            ),
+            emptyList(),
+        )
+    }.getOrDefault(emptyList())
+}
+
 data class AdjustmentState(
     val draft: JournalDraft = JournalDraft(),
     val warehouses: List<AssignedWarehouse> = emptyList(),
@@ -185,28 +209,13 @@ class AdjustmentCreateViewModel @Inject constructor(
     fun cancelPending() = _state.update { it.copy(choosingVariant = null, pending = null, enteringQty = false) }
 
     private fun loadUnits(pending: PendingAdjustment) {
-        val v = pending.variant
         viewModelScope.launch {
-            val units = runCatching {
-                itemUnits.unitsFor(
-                    pending.item.itemId,
-                    com.d365fo.mobileops.domain.model.ProductVariant(
-                        v.configId.ifBlank { null }, v.sizeId.ifBlank { null }, v.colorId.ifBlank { null }, v.styleId.ifBlank { null },
-                    ),
-                    emptyList(),
-                )
-            }.getOrDefault(emptyList())
+            val units = itemUnits.unitsOf(pending)
             _state.update { s ->
                 val p = s.pending
                 if (p == null || p.item.itemId != pending.item.itemId) s else s.copy(pending = p.copy(units = units))
             }
         }
-    }
-
-    private fun factorOf(pending: PendingAdjustment): BigDecimal {
-        val u = pending.unit
-        if (u.isBlank() || u.equals(pending.item.inventUnit, ignoreCase = true)) return BigDecimal.ONE
-        return pending.units.firstOrNull { it.unitId.equals(u, ignoreCase = true) }?.factor ?: BigDecimal.ONE
     }
 
     /** What may be taken off: the stock at the place picked (or all of it), less what is already on the journal. */
@@ -216,7 +225,7 @@ class AdjustmentCreateViewModel @Inject constructor(
         val alreadyOff = _state.value.draft.lines
             .filter { it.qty < 0 && it.itemId == pending.item.itemId && it.variant == pending.variant && samePlace(it, pending.pick) }
             .sumOf { -it.qty }
-        val factor = factorOf(pending).toDouble().takeIf { it > 0 } ?: 1.0
+        val factor = pending.factor().toDouble().takeIf { it > 0 } ?: 1.0
         return QuantityRules(available = (available - alreadyOff).coerceAtLeast(0.0) / factor)
     }
 
@@ -231,9 +240,7 @@ class AdjustmentCreateViewModel @Inject constructor(
             return
         }
         if (entered <= 0) return
-        val decimals = pending.units.firstOrNull { it.unitId.equals(pending.item.inventUnit, ignoreCase = true) }?.decimals ?: 6
-        val qty = BigDecimal.valueOf(entered).multiply(factorOf(pending))
-            .setScale(decimals.coerceAtLeast(0), RoundingMode.HALF_UP).toDouble()
+        val qty = pending.inInventoryUnit(entered)
         val line = DraftLine(
             itemId = pending.item.itemId,
             itemName = pending.item.itemName,

@@ -38,6 +38,8 @@ import com.d365fo.mobileops.presentation.common.focus.FocusSearchField
 import com.d365fo.mobileops.presentation.common.focus.FocusTaskBox
 import com.d365fo.mobileops.presentation.common.focus.HoldToConfirmButton
 import com.d365fo.mobileops.presentation.common.focus.ListTaskBox
+import com.d365fo.mobileops.presentation.common.focus.RowState
+import com.d365fo.mobileops.presentation.common.focus.ScanPillField
 import com.d365fo.mobileops.presentation.common.focus.TaskIcons
 import com.d365fo.mobileops.presentation.common.theme.FocusColors
 import com.d365fo.mobileops.presentation.common.theme.FocusType
@@ -50,6 +52,8 @@ import com.d365fo.mobileops.presentation.modules.ordercreate.OrderLineCard
 import com.d365fo.mobileops.presentation.modules.ordercreate.OrderMenuItem
 import com.d365fo.mobileops.presentation.modules.ordercreate.OrderToolsMenu
 import com.d365fo.mobileops.presentation.modules.ordercreate.RemoveLineDialog
+import com.d365fo.mobileops.presentation.modules.ordercreate.StockPickerPage
+import com.d365fo.mobileops.presentation.modules.ordercreate.VariantPickerDialog
 import com.d365fo.mobileops.presentation.modules.ordercreate.savedTask
 import com.d365fo.mobileops.presentation.modules.stepflow.bandOf
 
@@ -118,6 +122,15 @@ fun BomCreateScreen(onBack: () -> Unit, viewModel: BomCreateViewModel = hiltView
         return
     }
 
+    state.pending?.takeIf { it.choosingStock && it.stock != null }?.let { pending ->
+        StockPickerPage(title = "Ingredients", item = pending.item, rows = pending.stock.orEmpty(), onPick = viewModel::pickStock, onDismiss = viewModel::cancelPending)
+        return
+    }
+    state.open?.let { made ->
+        IngredientsPage(made, state, viewModel)
+        return
+    }
+
     // -- Step 2: the kits made, then the kits to choose from -------------------------------------
     val kits = state.kits.orEmpty().filter { k ->
         filter.isBlank() || k.itemId.contains(filter.trim(), ignoreCase = true) || k.itemName.contains(filter.trim(), ignoreCase = true)
@@ -132,9 +145,10 @@ fun BomCreateScreen(onBack: () -> Unit, viewModel: BomCreateViewModel = hiltView
         sidePane = {
             ListCaption("Kits to make · ${draft.warehouseId}", draft.note.ifBlank { null })
             if (draft.lines.isEmpty()) Note("The kits you add show here, with their ingredients.")
-            LazyColumn(Modifier.weight(1f).fillMaxWidth()) { madeLines(draft.lines, state.kits, onRemove = { confirming = it }, onEdit = viewModel::editLine) }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth()) { madeLines(draft.lines, state.kits, onRemove = { confirming = it }, onEdit = viewModel::editLine, onOpen = viewModel::open) }
         },
         band = state.error?.takeIf { state.choosing == null }?.let { bandOf(BandKind.Bad, it) },
+        scanPill = { ScanPillField(label = "Scan the item to make", enabled = !state.busy) },
         topBarTrailing = {
             OrderToolsMenu(
                 listOfNotNull(
@@ -145,16 +159,16 @@ fun BomCreateScreen(onBack: () -> Unit, viewModel: BomCreateViewModel = hiltView
             )
         },
         actions = if (draft.lines.isEmpty()) null else { {
-            HoldToConfirmButton("Create", onConfirm = viewModel::create, enabled = !state.busy, modifier = Modifier.weight(1f))
+            HoldToConfirmButton("Create", onConfirm = viewModel::create, enabled = !state.busy && state.ready, modifier = Modifier.weight(1f))
         } },
     ) {
         BusyLine(state.busy || state.loadingKits)
         LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (draft.lines.isNotEmpty() && onePane) {
                 item(key = "made-caption") { ListCaption("Kits to make · ${draft.warehouseId}", draft.note.ifBlank { null }) }
-                madeLines(draft.lines, state.kits, onRemove = { confirming = it }, onEdit = viewModel::editLine)
+                madeLines(draft.lines, state.kits, onRemove = { confirming = it }, onEdit = viewModel::editLine, onOpen = viewModel::open)
             } else {
-                item(key = "task") { ListTaskBox("Choose a kit or scan it", TaskIcons.Pick, step = true) }
+                item(key = "task") { ListTaskBox("Choose a kit, or scan any item and add its ingredients", TaskIcons.Pick, step = true) }
             }
             item(key = "kits-caption") { ListCaption("Kits with a bill of materials or formula", state.kits?.size?.toString()) }
             item(key = "filter") {
@@ -184,12 +198,28 @@ private fun androidx.compose.foundation.lazy.LazyListScope.madeLines(
     kits: List<BomKit>?,
     onRemove: (DraftLine) -> Unit,
     onEdit: (DraftLine) -> Unit,
+    onOpen: (DraftLine) -> Unit,
 ) {
     lines.forEach { line ->
         item(key = "l-" + line.id) {
             OrderLineCard(line, showPrice = false, currency = "", onRemove = { onRemove(line) }) { onEdit(line) }
         }
         // Its ingredients for the quantity made; a draft saved before they were kept takes them from the list.
+        if (line.own) {
+            item(key = "p-" + line.id) {
+                Column(Modifier.padding(start = 24.dp)) {
+                    line.ingredients.forEach { PartRow(it) { onOpen(line) } }
+                    FocusListRow(
+                        title = if (line.ingredients.isEmpty()) "Add its ingredients" else "Change the ingredients",
+                        subtitle = if (line.ingredients.isEmpty()) "The journal can't be created without them" else null,
+                        state = if (line.ingredients.isEmpty()) RowState.Warn else RowState.Plain,
+                        chevron = true,
+                        onClick = { onOpen(line) },
+                    )
+                }
+            }
+            return@forEach
+        }
         val parts = line.components.ifEmpty { kits?.firstOrNull { it.itemId.equals(line.itemId, ignoreCase = true) }?.components.orEmpty() }
         if (parts.isNotEmpty()) {
             item(key = "p-" + line.id) {
@@ -204,6 +234,37 @@ private fun androidx.compose.foundation.lazy.LazyListScope.madeLines(
                     }
                 }
             }
+        }
+    }
+}
+
+/** An ingredient chosen here, with where it is taken from. */
+@Composable
+private fun PartRow(part: DraftLine, onRemove: (() -> Unit)? = null, onClick: () -> Unit) = OrderLineCard(part, showPrice = false, currency = "", onRemove = onRemove, onClick = onClick)
+
+/** What one item is made from: scan an ingredient, where it is taken from and how much of it in all. */
+@Composable
+private fun IngredientsPage(made: DraftLine, state: BomState, viewModel: BomCreateViewModel) {
+    var removing by remember { mutableStateOf<DraftLine?>(null) }
+    removing?.let { part -> RemoveLineDialog(part, onRemove = { removing = null; viewModel.removePart(part) }, onKeep = { removing = null }) }
+    androidx.activity.compose.BackHandler { viewModel.open(null) }
+    FocusScreen(
+        title = "Ingredients",
+        onBack = { viewModel.open(null) },
+        band = state.error?.let { bandOf(BandKind.Bad, it) },
+        scanPill = { ScanPillField(label = "Scan an ingredient", enabled = !state.busy) },
+        actions = if (made.ingredients.isEmpty()) null else { {
+            FocusButton("Done", onClick = { viewModel.open(null) }, primary = true, enabled = !state.busy, modifier = Modifier.weight(1f))
+        } },
+    ) {
+        BusyLine(state.busy)
+        LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            item(key = "task") { ListTaskBox(if (made.ingredients.isEmpty()) "Scan an ingredient" else "Scan the next ingredient", TaskIcons.Pick, step = true) }
+            item(key = "made-caption") { ListCaption("Item to make", null) }
+            item(key = "made") { OrderLineCard(made, showPrice = false, currency = "") { viewModel.editLine(made) } }
+            item(key = "parts-caption") { ListCaption("Ingredients for all ${qtyText(made.qty)} ${made.unitId}".trim(), made.ingredients.size.toString()) }
+            if (made.ingredients.isEmpty()) item(key = "none") { Note("The ingredients you scan show here. Enter what is used in all, not for one.") }
+            items(made.ingredients, key = { it.id }) { part -> PartRow(part, onRemove = { removing = part }) { viewModel.editPart(part) } }
         }
     }
 }
@@ -230,12 +291,47 @@ private fun BomDialogs(state: BomState, viewModel: BomCreateViewModel) {
             confirmLabel = "Add line",
             onConfirm = viewModel::addLine,
             onDismiss = { viewModel.choose(null) },
+            extraLabel = "Use other ingredients",
+            onExtra = viewModel::ownInsteadOfKit,
+        )
+    }
+    state.choosingVariant?.let { item -> VariantPickerDialog(item = item, onPick = viewModel::pickVariant, onDismiss = viewModel::cancelPending) }
+    state.pending?.takeIf { !it.choosingStock }?.let { pending ->
+        NumberDialog(
+            title = if (state.open == null) "Quantity made" else "Quantity used",
+            subtitle = listOf(
+                pending.item.itemId, pending.item.itemName, pending.variant.label, pending.pick?.label.orEmpty(),
+                pending.unit.ifBlank { pending.item.inventUnit },
+                state.open?.let { "for all ${qtyText(it.qty)} ${it.unitId} of ${it.itemId}" }.orEmpty(),
+            ).filter { it.isNotBlank() }.joinToString(" · "),
+            initial = if (pending.pick?.serialId?.isNotBlank() == true) 1.0 else null,
+            rules = null,
+            confirmLabel = if (state.open == null) "Next" else "Add ingredient",
+            onConfirm = viewModel::addPending,
+            onDismiss = viewModel::cancelPending,
+            top = if (pending.units.size > 1 && pending.pick?.serialId.isNullOrBlank()) ({
+                com.d365fo.mobileops.presentation.common.components.UnitChips(
+                    units = pending.units, lineUnit = pending.item.inventUnit, selected = pending.unit.ifBlank { pending.item.inventUnit }, onSelect = viewModel::setUnit,
+                )
+            }) else null,
+        )
+    }
+    state.editingPart?.let { part ->
+        NumberDialog(
+            title = "Quantity used",
+            subtitle = listOf(part.itemId, part.itemName, part.variant.label, part.unitId).filter { it.isNotBlank() }.joinToString(" · "),
+            initial = part.qty,
+            rules = null,
+            confirmLabel = "Save",
+            onConfirm = { viewModel.changePart(part, it) },
+            onDismiss = { viewModel.editPart(null) },
+            onRemove = { viewModel.removePart(part) },
         )
     }
     state.editing?.let { line ->
         NumberDialog(
-            title = "Kits to make",
-            subtitle = listOf(line.itemId, line.itemName).filter { it.isNotBlank() }.joinToString(" · "),
+            title = if (line.own) "Quantity made" else "Kits to make",
+            subtitle = listOf(line.itemId, line.itemName, if (line.own) "the ingredients stay as entered" else "").filter { it.isNotBlank() }.joinToString(" · "),
             initial = line.qty,
             rules = null,
             confirmLabel = "Save",

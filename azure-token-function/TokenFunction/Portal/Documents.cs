@@ -176,7 +176,8 @@ public sealed class Documents(Outbox outbox, ISkuD365 d365, UserDirectory users,
 
     /// <summary>
     /// Body: {kind, key?, warehouseId, toWarehouseId, vendorAccount, date, note, itemId (breakdown: the formula's item),
-    /// lines:[{itemId, qty, unitId, locationId, batchId, serialId}]}. A breakdown's lines: its input and the products out, all above 0.
+    /// lines:[{itemId, qty, unitId, locationId, batchId, serialId}]}. A BOM journal's lines below 0 are the ingredients of the
+    /// item made before them, instead of its bill of materials (user, 15 Dec 2026). A breakdown's lines: its input and the products out, all above 0.
     /// key: the page's own IdempotencyKey, so a resend after a lost answer is the same document.
     /// </summary>
     public async Task<DocAnswer> CreateAsync(string company, string userId, JsonObject b, Func<string, bool> mayUse, CancellationToken ct)
@@ -198,12 +199,16 @@ public sealed class Documents(Outbox outbox, ISkuD365 d365, UserDirectory users,
 
         var lines = new JsonArray();
         var n = 0;
+        var made = "";
         foreach (var x in (b["lines"] as JsonArray ?? []).OfType<JsonObject>())
         {
             var item = Up(S(x, "itemId"));
             var qty = Num(x["qty"]);
             if (item.Length == 0) continue;
-            if (qty == 0 || (!kind.Id.Equals("adjustment") && qty < 0))
+            var ingredient = kind.Id == "bom" && qty < 0 && made.Length > 0;
+            if (ingredient && item == made) return DocAnswer.No(400, "INVALID_LINES", $"{item} can't be an ingredient of itself.");
+            if (qty > 0) made = item;
+            if (qty == 0 || (kind.Id != "adjustment" && qty < 0 && !ingredient))
                 return DocAnswer.No(400, "INVALID_LINES", kind.Id == "adjustment" ? $"{item}: enter a quantity to add or remove." : $"{item}: enter a quantity above 0.");
             lines.Add(new JsonObject
             {

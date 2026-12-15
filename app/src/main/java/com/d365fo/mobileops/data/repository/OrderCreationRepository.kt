@@ -136,6 +136,10 @@ data class DraftLine(
     val allowsNegative: Boolean = false,
     /** What one takes (BOM journal only) - kept with the draft so the ingredients show offline. Not sent. */
     val components: List<BomPart> = emptyList(),
+    /** Made from [ingredients] chosen here, not from a bill of materials (BOM journal only; user, 15 Dec 2026). */
+    val own: Boolean = false,
+    /** What this line uses in all, each quantity above 0 - sent after it, below 0 (see [JournalDraft.sentLines]). */
+    val ingredients: List<DraftLine> = emptyList(),
 )
 
 @Serializable
@@ -181,7 +185,10 @@ data class JournalDraft(
     val lines: List<DraftLine> = emptyList(),
     /** A breakdown: the formula's item (its lines are the input and the products weighed out). */
     val formulaItemId: String = "",
-)
+) {
+    /** The lines as D365FO gets them: an item made from ingredients chosen here is followed by them, below 0. */
+    val sentLines: List<DraftLine> get() = lines.flatMap { l -> listOf(l) + if (l.own) l.ingredients.map { it.copy(qty = -it.qty) } else emptyList() }
+}
 
 /** A breakdown formula in D365FO: its item, the one input, and the products out with their planned share. */
 data class BreakdownFormula(
@@ -757,7 +764,7 @@ class OrderCreationRepository @Inject constructor(
             bom = bom,
             warehouseId = draft.warehouseId,
             note = draft.note.trim().take(60),
-            lines = draft.lines.map { it.toPayload() },
+            lines = draft.sentLines.map { it.toPayload() },
             formulaItemId = if (breakdown) draft.formulaItemId else "",
         )
         val order = CreatedOrderEntity(

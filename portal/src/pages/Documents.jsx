@@ -122,7 +122,7 @@ function DocumentDialog({ company, docKey, kind, canPost, run, onClose }) {
           </>) : (<>
             <h3>Lines asked for</h3>
             <div className="scroll"><table><thead><tr><th>Item</th><th>Location</th><th className="num">Quantity</th></tr></thead><tbody>
-              {x.lines.map((l, i) => <tr key={i}><td><b className="code">{l.itemId}</b> {l.itemName}</td><td>{l.location || '—'}</td><td className="num">{qty(l.qty)} {l.unit}</td></tr>)}
+              {x.lines.map((l, i) => <tr key={i}><td><b className="code">{l.itemId}</b> {l.itemName}{kind === 'bom' && l.qty < 0 && <div className="note">Component used</div>}</td><td>{l.location || '—'}</td><td className="num">{qty(l.qty)} {l.unit}</td></tr>)}
             </tbody></table></div>
           </>)}
           {postable && (
@@ -144,12 +144,12 @@ function DocumentDialog({ company, docKey, kind, canPost, run, onClose }) {
 }
 
 /** An item search: type, pick from the store's items (the middleware's item copy). */
-function ItemSearch({ company, store, onPick }) {
+function ItemSearch({ company, store, onPick, label = 'Add an item' }) {
   const [text, setText] = useState('')
   const q = useLoad(() => (text.trim().length >= 2 && store ? api.searchItems(company, store, text.trim()) : Promise.resolve([])), [company, store, text])
   return (
     <div className="field full">
-      <span className="flabel">Add an item</span>
+      <span className="flabel">{label}</span>
       <input value={text} placeholder={store ? 'Item number or name' : 'Choose the warehouse first'} disabled={!store} onChange={(e) => setText(e.target.value)} />
       {text.trim().length >= 2 && (
         <div className="picklist docpick">
@@ -197,6 +197,16 @@ function CreateDialog({ company, kind, store, onClose }) {
     const units = await api.documentPick(company, 'units', { item: item.itemId }).catch(() => null)
     setLines((ls) => [...ls, { itemId: item.itemId, name: item.name, qty: '', sign: 1, locationId: '', unit: units?.inventoryUnit || '', components: item.components }])
   }
+  // A finished item made from ingredients chosen here, not from a BOM (user, 15 Dec 2026).
+  const addOwn = async (item) => {
+    const units = await api.documentPick(company, 'units', { item: item.itemId }).catch(() => null)
+    setLines((ls) => [...ls, { itemId: item.itemId, name: item.name, qty: '', sign: 1, locationId: '', unit: units?.inventoryUnit || '', own: true, parts: [] }])
+  }
+  const addPart = async (i, item) => {
+    const units = await api.documentPick(company, 'units', { item: item.itemId }).catch(() => null)
+    setLines((ls) => ls.map((l, n) => (n === i ? { ...l, parts: [...l.parts, { itemId: item.itemId, name: item.name, qty: '', locationId: '', unit: units?.inventoryUnit || '' }] } : l)))
+  }
+  const setPart = (i, m, patch) => setLines((ls) => ls.map((l, n) => (n === i ? { ...l, parts: patch ? l.parts.map((p, x) => (x === m ? { ...p, ...patch } : p)) : l.parts.filter((_, x) => x !== m) } : l)))
   const set = (i, patch) => setLines((ls) => ls.map((l, n) => (n === i ? { ...l, ...patch } : l)))
   const body = () => (kind === 'breakdown' ? {
     kind, key: key.current, warehouseId: warehouse, note, itemId: formulaId,
@@ -204,7 +214,9 @@ function CreateDialog({ company, kind, store, onClose }) {
       ...formula.outputs.filter((o) => Number(outQty(o)) > 0).map((o) => ({ itemId: o.itemId, qty: Number(outQty(o)) }))],
   } : {
     kind, key: key.current, warehouseId: warehouse, toWarehouseId: to, vendorAccount: vendor, date, note,
-    lines: lines.map((l) => ({ itemId: l.itemId, qty: (Number(l.qty) || 0) * (kind === 'adjustment' ? l.sign : 1), locationId: l.locationId })),
+    lines: lines.flatMap((l) => [{ itemId: l.itemId, qty: (Number(l.qty) || 0) * (kind === 'adjustment' ? l.sign : 1), locationId: l.locationId },
+      // Its own ingredients follow it, below 0.
+      ...(l.parts || []).map((p) => ({ itemId: p.itemId, qty: -(Number(p.qty) || 0), locationId: p.locationId }))]),
   })
   const send = async () => {
     setBusy(true); setError('')
@@ -220,7 +232,10 @@ function CreateDialog({ company, kind, store, onClose }) {
       : formula.outputs.some((o) => Number(outQty(o)) < 0) ? 'A product out cannot be below 0.'
         : !formula.outputs.some((o) => Number(outQty(o)) > 0) ? 'Enter at least one product coming out.' : '')
     : kind === 'to' && !to ? 'Choose where it goes.' : kind === 'po' && !vendor ? 'Choose the vendor.'
-    : !lines.length ? 'Add at least one line.' : lines.some((l) => !(Number(l.qty) > 0)) ? 'Enter a quantity above 0 on every line.' : ''
+    : !lines.length ? 'Add at least one line.' : lines.some((l) => !(Number(l.qty) > 0)) ? 'Enter a quantity above 0 on every line.'
+      : lines.some((l) => l.own && !l.parts.length) ? `Add the ingredients of ${lines.find((l) => l.own && !l.parts.length).itemId}.`
+        : lines.some((l) => l.parts?.some((p) => !(Number(p.qty) > 0))) ? 'Enter a quantity above 0 for every ingredient.'
+          : lines.some((l) => l.parts?.some((p) => p.itemId === l.itemId)) ? 'An item can\'t be an ingredient of itself.' : ''
 
   if (result) {
     const ok = result.state === 'Created'
@@ -308,6 +323,7 @@ function CreateDialog({ company, kind, store, onClose }) {
               {(boms.data || []).map((b) => <option key={b.itemId} value={b.itemId}>{b.itemId} · {b.name}</option>)}
             </select>
           </label>
+          <ItemSearch company={company} store={warehouse} onPick={addOwn} label="Or make any item from ingredients you choose" />
         </div>
       ) : <div className="form mb"><ItemSearch company={company} store={warehouse} onPick={add} /></div>}
 
@@ -342,6 +358,18 @@ function CreateDialog({ company, kind, store, onClose }) {
               <td colSpan="2" />
             </tr>
           ))}
+          {l.parts?.map((p, m) => (
+            <tr key={`p${m}`} className="ingredient">
+              <td><b className="code">{p.itemId}</b> {p.name}<div className="note">Ingredient</div></td>
+              <td className="num"><input className="qty" type="number" min="0" step="any" value={p.qty} onChange={(e) => setPart(i, m, { qty: e.target.value })} aria-label={`Quantity of ingredient ${p.itemId}`} /> {p.unit}</td>
+              <td><select value={p.locationId} onChange={(e) => setPart(i, m, { locationId: e.target.value })} aria-label={`Location of ingredient ${p.itemId}`}>
+                <option value="">Default</option>
+                {(locs.data || []).map((x) => <option key={x} value={x}>{x}</option>)}
+              </select></td>
+              <td><button className="btn sm icononly" onClick={() => setPart(i, m, null)} aria-label={`Remove ingredient ${p.itemId}`}><Icon name="trash" size={16} /></button></td>
+            </tr>
+          ))}
+          {l.own && <tr className="ingredient"><td colSpan="4"><ItemSearch company={company} store={warehouse} onPick={(it) => addPart(i, it)} label={`Add an ingredient of ${l.itemId} (what is used in all, not for one)`} /></td></tr>}
           </Fragment>
         ))}
         {!lines.length && <tr><td colSpan="5" className="empty">No lines yet.</td></tr>}
