@@ -12,7 +12,8 @@
 /// D365FO sets the cost: an issue posts at the item's running average, a receipt at its cost price; the
 /// offset is the item group's Inventory loss / profit account. createBomJournal: a BOM journal, each
 /// line an item made from its active bill of materials - D365FO's own Report as finished
-/// (BOMReportFinish) adds the item's line and its components' lines with their cost. Both: every line
+/// (BOMReportFinish) adds the item's line and its components' lines with their cost; a formula's yield
+/// and the pieces of catch weight components too (HSMobileOpsBomReportFinish). Both: every line
 /// or nothing, retry-safe by IdempotencyKey (HSMobileOpsPostLog), as HSMobileOpsOrderCreateService's creates.
 ///
 /// createBreakdown (phase 4): a carcass breakdown - a batch order on a breakdown formula (planning item,
@@ -176,7 +177,8 @@ class HSMobileOpsInventJournalService
                 ttscommit;
 
                 response.parmDocumentNumber(journalTable.JournalId);
-                response.parmMessage(strFmt('Journal %1 created - a supervisor posts it', journalTable.JournalId));
+                response.parmMessage(strFmt('Journal %1 created - a supervisor posts it', journalTable.JournalId)
+                    + (isBom ? HSMobileOpsInventJournalService::withoutPieces(journalTable.JournalId) : ''));
                 response.parmSuccess(true);
             }
             catch (Exception::Error)
@@ -301,6 +303,53 @@ class HSMobileOpsInventJournalService
             }
         }
         return made;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>perMade</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// What one made item takes of a component. A formula's yield raises its variable components, the
+    /// rule of D365FO's batch orders (10 kg out at 50% yield takes 20 kg in); constant ones stay.
+    /// </summary>
+    private static real perMade(BOMVersion _made, BOM _component)
+    {
+        real per = _component.BOMQtySerie ? _component.BOMQty / _component.BOMQtySerie : _component.BOMQty;
+
+        if (_made.PmfTypeId == PmfBOMFormula::Formula && _made.PmfYieldPct > 0
+         && _component.BOMConsump == BOMConsumpType::Variable && _component.BOMType != BOMType::Phantom)
+        {
+            per = per * 100 / _made.PmfYieldPct;
+        }
+        return per;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>withoutPieces</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Tells the supervisor which catch weight lines have no pieces, as no whole number of pieces fits
+    /// their weight; blank when there are none.
+    /// </summary>
+    private static str withoutPieces(InventJournalId _journalId)
+    {
+        InventJournalTrans journalTrans;
+        str                items;
+
+        while select ItemId from journalTrans
+            where journalTrans.JournalId == _journalId
+               && journalTrans.PdsCWQty  == 0
+        {
+            if (PdsGlobal::pdsIsCWItem(journalTrans.ItemId) && !strScan(items, journalTrans.ItemId, 1, strLen(items)))
+            {
+                items += (items ? ', ' : '') + journalTrans.ItemId;
+            }
+        }
+        return items ? strFmt('. Enter the pieces in D365FO before posting: %1', items) : '';
     }
 ]]></Source>
 			</Method>
@@ -481,7 +530,7 @@ class HSMobileOpsInventJournalService
         bomParmReportFinish.Info          = NoYes::No;
         bomParmReportFinish.insert();
 
-        BOMReportFinish::newParmBuffer(bomParmReportFinish, false).run();
+        HSMobileOpsBomReportFinish::newFromBuffer(bomParmReportFinish).run();
 
         select count(RecId) from components
             where components.JournalId == _journalId
@@ -602,14 +651,14 @@ class HSMobileOpsInventJournalService
                 HSMobileOpsInventJournalService::put(row, 'ItemId', bomVersion.ItemId);
                 HSMobileOpsInventJournalService::put(row, 'ItemName', InventTable::find(bomVersion.ItemId).itemName());
                 HSMobileOpsInventJournalService::put(row, 'BOMId', made.BOMId);
-                while select ItemId, BOMQty, BOMQtySerie, UnitId from bom order by LineNum
+                while select ItemId, BOMQty, BOMQtySerie, BOMConsump, BOMType, UnitId from bom order by LineNum
                     where bom.BOMId == made.BOMId
                 {
                     part = new Newtonsoft.Json.Linq.JObject();
                     HSMobileOpsInventJournalService::put(part, 'ItemId', bom.ItemId);
                     HSMobileOpsInventJournalService::put(part, 'ItemName', InventTable::find(bom.ItemId).itemName());
                     HSMobileOpsInventJournalService::putToken(part, 'Qty',
-                        HSMobileOpsInventJournalService::num(bom.BOMQtySerie ? bom.BOMQty / bom.BOMQtySerie : bom.BOMQty));
+                        HSMobileOpsInventJournalService::num(HSMobileOpsInventJournalService::perMade(made, bom)));
                     HSMobileOpsInventJournalService::put(part, 'Unit', bom.UnitId);
                     parts.Add(part);
                 }
@@ -1287,7 +1336,7 @@ class HSMobileOpsInventJournalService
     /// count whose weight per piece is within the item's minimum and maximum. 0 for other items, and
     /// when no whole count fits.
     /// </summary>
-    private static PdsCWInventQty pieces(ItemId _itemId, real _qty)
+    internal static PdsCWInventQty pieces(ItemId _itemId, real _qty)
     {
         PdsCatchWeightItem setup;
         real               fewest;

@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsBomReportFinish</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+/// <summary>
+/// D365FO's Report as finished on a BOM journal, for the journals the app and the portal create (user,
+/// 15 Dec 2026): a formula's yield counts and catch weight components get their pieces. The standard
+/// leaves both out. Only HSMobileOpsInventJournalService uses it; D365FO's own Report as finished is
+/// unchanged.
+/// </summary>
+class HSMobileOpsBomReportFinish extends BomReportFinish
+{
+    BOMId       formulaId;
+    PmfYieldPct yieldPct;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>newFromBuffer</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// For the buffer's item and BOM or formula; never posts.
+    /// </summary>
+    public static HSMobileOpsBomReportFinish newFromBuffer(BOMParmReportFinish _buffer)
+    {
+        HSMobileOpsBomReportFinish report = new HSMobileOpsBomReportFinish();
+
+        report.parmParmBuffer(_buffer);
+        report.parmPostJournal(false);
+        report.initYield(_buffer);
+        return report;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>initYield</Name>
+				<Source><![CDATA[
+
+    private void initYield(BOMParmReportFinish _buffer)
+    {
+        BOMVersion formula;
+
+        select firstonly BOMId, PmfYieldPct from formula
+            where formula.ItemId    == _buffer.ItemId
+               && formula.BOMId     == _buffer.BOMId
+               && formula.Active    == NoYes::Yes
+               && formula.Approved  == NoYes::Yes
+               && formula.PmfTypeId == PmfBOMFormula::Formula;
+        formulaId = formula.BOMId;
+        yieldPct  = formula.PmfYieldPct;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>calcQty</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The component's consumption by D365FO's own calculation (scrap, rounding, measurement), with the
+    /// formula's yield as on a batch order. D365FO applies it to variable consumption only.
+    /// </summary>
+    InventQty calcQty(BOMSearch search, BOMCalcData parentBOMCalcData, InventTable inventTable)
+    {
+        BOM                component = search.bom();
+        BOMCalcConsumption consumption;
+        Qty                qty;
+
+        if (!formulaId || component.BOMId != formulaId || yieldPct <= 0 || component.BOMType == BOMType::Phantom)
+        {
+            return super(search, parentBOMCalcData, inventTable);
+        }
+        consumption = BOMCalcConsumption::construct(component.Formula, parentBOMCalcData, yieldPct, true);
+        qty         = -consumption.calcConsumption(component);
+        return EcoResProductUnitConverter::convertGivenUnitSymbolsForReleasedProduct(component.ItemId,
+            component.InventDimId, qty, component.UnitId, inventTable.inventUnitId(), NoYes::Yes);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>roundQty</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// The component's final quantity, just before D365FO writes its line: a catch weight item's line
+    /// gets the pieces that weight stands for.
+    /// </summary>
+    Qty roundQty(Qty qty, Qty expandQty, ItemId itemId)
+    {
+        Qty rounded = super(qty, expandQty, itemId);
+
+        if (inventJournalTrans.ItemId == itemId && rounded < 0)
+        {
+            inventJournalTrans.PdsCWQty = -HSMobileOpsInventJournalService::pieces(itemId, -rounded);
+        }
+        return rounded;
+    }
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

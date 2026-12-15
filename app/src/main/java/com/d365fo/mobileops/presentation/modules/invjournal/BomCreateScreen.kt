@@ -199,7 +199,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.madeLines(
                             title = part.itemId,
                             titleIsCode = true,
                             subtitle = listOf(part.itemName, "Ingredient").filter { it.isNotBlank() }.joinToString(" · "),
-                            count = "${qtyText(part.qty * line.qty)} ${part.unit}".trim(),
+                            count = "${partQtyText(part.qty * line.qty)} ${part.unit}".trim(),
                         )
                     }
                 }
@@ -212,9 +212,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.madeLines(
 private fun Note(text: String) =
     Text(text, style = FocusType.rowDetail, color = FocusColors.muted, modifier = Modifier.padding(horizontal = FocusDimens.side, vertical = 12.dp))
 
+/** An ingredient's quantity to 4 decimals, as the portal shows it: a formula's yield makes long ones. */
+internal fun partQtyText(qty: Double): String = qtyText(kotlin.math.round(qty * 10_000) / 10_000)
+
 /** "Uses 2 × CHP-1001, 1 × CHP-1002" - what one kit takes. */
 private fun componentsText(kit: BomKit): String =
-    if (kit.components.isEmpty()) "" else "Uses " + kit.components.joinToString(", ") { "${qtyText(it.qty)} ${it.unit.ifBlank { "×" }} ${it.itemId}" }
+    if (kit.components.isEmpty()) "" else "Uses " + kit.components.joinToString(", ") { "${partQtyText(it.qty)} ${it.unit.ifBlank { "×" }} ${it.itemId}" }
 
 @Composable
 private fun BomDialogs(state: BomState, viewModel: BomCreateViewModel) {
