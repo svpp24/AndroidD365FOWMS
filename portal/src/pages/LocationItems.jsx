@@ -63,8 +63,8 @@ export default function LocationItems({ company, route, go }) {
         try {
           const all = await api.locationItems(company, route.id, { all: 1, filter, q, sort: 'loc', dir: 1 })
           downloadXlsx(`${c.countId} items by location`, 'Items by location', [
-            ['Location', 'Item', 'Name', 'Dimensions', 'Bins', 'On-hand', 'Counted', 'Variance', 'Unit cost', 'Variance value'],
-            ...all.rows.map((r) => [r.loc, r.itemId, r.name, r.dims, Object.entries(r.bins).map(([b, n]) => `${b}: ${n}`).join(', '), r.onHand ?? '', r.qty, r.vq ?? '', r.cost ?? '', r.vv ?? '']),
+            ['Location', 'Item', 'Name', 'Dimensions', ...(c.noBins ? [] : ['Bins']), 'On-hand', 'Counted', 'Variance', 'Unit cost', 'Variance value'],
+            ...all.rows.map((r) => [r.loc, r.itemId, r.name, r.dims, ...(c.noBins ? [] : [Object.entries(r.bins).map(([b, n]) => `${b}: ${n}`).join(', ')]), r.onHand ?? '', r.qty, r.vq ?? '', r.cost ?? '', r.vv ?? '']),
           ])
         } finally { setExporting(false) }
       }
@@ -79,45 +79,45 @@ export default function LocationItems({ company, route, go }) {
         <div className="chips-row"><span className="st navy">{typeLabel(c.type)}</span>{c.location ? <LocTag loc={c.location} /> : <span className="st grey">All locations</span>}</div>
         {t && <Tiles items={[
           ['Locations', allLocs.filter(Boolean).length],
-          ['Locations with no bins counted', noBins.length, noBins.length ? 'amber' : ''],
+          [c.noBins ? 'Locations not counted' : 'Locations with no bins counted', noBins.length, noBins.length ? 'amber' : ''],
           ['Items', t.items],
           [`Counted (on-hand ${t.onHand})`, t.counted],
           ['Variance value', signed(t.varianceValue, money), t.varianceValue < 0 ? 'red' : ''],
         ]} />}
         {pg?.noLocationBins?.length > 0 && <div className="warn mb">Some items have no location. Ask a recount of {pg.noLocationBins.join(', ')} to place them.</div>}
         <div className="seg">{[['grouped', 'By location'], ['flat', 'One list']].map(([k, tx]) => <button key={k} className={view === k ? 'on' : ''} onClick={() => { setView(k); setPage(1) }}>{tx}</button>)}</div>
-        <div className="card"><header><h2>Items</h2><span className="note">Latest round of every bin, added together per item and location.</span><span className="grow" />
+        <div className="card"><header><h2>Items</h2><span className="note">{c.noBins ? "Each location's latest round." : 'Latest round of every bin, added together per item and location.'}</span><span className="grow" />
           <input type="search" placeholder="Find an item" value={find} onChange={(e) => setFind(e.target.value)} aria-label="Find an item" />
           {!flat && <button className="btn" onClick={() => setOpen(opened.size === allLocs.length ? new Set() : new Set(allLocs))}>{opened.size === allLocs.length ? 'Collapse all' : 'Expand all'}</button>}
           <button className="btn" disabled={!pg?.filterCounts?.all || exporting} onClick={exportAll}>{exporting ? 'Exporting…' : 'Export to Excel'}</button>
         </header>
-          <div className="ftags">{FILTERS.map(([k, tx]) => <button key={k} className={filter === k ? 'on' : ''} onClick={() => { setFilter(k); setPage(1) }}>{tx}{pg ? ` (${pg.filterCounts[k]})` : ''}</button>)}</div>
+          <div className="ftags">{FILTERS.filter(([k]) => !c.noBins || k !== 'multi').map(([k, tx]) => <button key={k} className={filter === k ? 'on' : ''} onClick={() => { setFilter(k); setPage(1) }}>{tx}{pg ? ` (${pg.filterCounts[k]})` : ''}</button>)}</div>
           {list.error ? <LoadError error={list.error} retry={list.reload} /> : !pg ? <Loading /> : (<>
             {flat && <div className="pager-top"><Pager page={pg.page} pages={pg.pages} total={pg.total} size={pg.size} label="items" onPage={setPage} onSize={(n) => { setSize(n); setPage(1) }} /></div>}
             <div className="scroll"><table className="locitems">
               {!flat ? (<>
-                <thead><tr><th>Location / item</th><th>Bins</th><th className="num">On-hand</th><th className="num">Counted</th><th className="num">Variance</th><th className="num">Unit cost</th><th className="num">Variance value</th><th>Status</th></tr></thead>
+                <thead><tr><th>Location / item</th><th>{c.noBins ? 'Round' : 'Bins'}</th><th className="num">On-hand</th><th className="num">Counted</th><th className="num">Variance</th><th className="num">Unit cost</th><th className="num">Variance value</th><th>Status</th></tr></thead>
                 <tbody>{allLocs.map((l) => {
                   const s = sumOf(l); const on = opened.has(l)
                   return (<Fragment key={l || '~'}>
                     <tr className={`grp ${on ? 'open' : ''}`} onClick={() => toggle(l)}>
                       <td><span className="grp" style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}><button className="twist" aria-label={on ? 'Collapse' : 'Expand'}>{on ? '▾' : '▸'}</button><LocTag loc={l} /><span className="note">{s?.items ?? 0} item(s)</span></span></td>
-                      <td><div className="bins">{s?.bins.length ? s.bins.map((b) => <Fragment key={b.binId}><span className="st loc">{b.binId}</span><Round i={b.round} /></Fragment>) : l ? <span className="st red">No bins counted</span> : null}</div></td>
+                      <td><div className="bins">{s?.bins.length ? s.bins.map((b) => <Fragment key={b.binId}>{!c.noBins && <span className="st loc">{b.binId}</span>}<Round i={b.round} /></Fragment>) : l ? <span className="st red">{c.noBins ? 'Not counted' : 'No bins counted'}</span> : null}</div></td>
                       <Num n={s?.items ? s.onHand : null} /><td className="num"><b>{s?.items ? s.counted : '—'}</b></td>
                       <Num n={s?.items ? s.variance : null} sign /><td />
                       <Num n={s?.items ? s.varianceValue : null} sign money /><td />
                     </tr>
-                    {on && s?.items > 0 && <LocationRows company={company} id={route.id} loc={l} filter={filter} q={q} pageSize={pageSize} />}
+                    {on && s?.items > 0 && <LocationRows noBins={c.noBins} company={company} id={route.id} loc={l} filter={filter} q={q} pageSize={pageSize} />}
                   </Fragment>)
                 })}
                 {!allLocs.length && <tr><td colSpan="8" className="empty">Nothing counted yet.</td></tr>}</tbody>
               </>) : (<>
-                <thead><tr><Th col="loc">Location</Th><Th col="item">Item</Th><th>Bins</th><Th col="onhand" className="num">On-hand</Th><Th col="qty" className="num">Counted</Th><Th col="vq" className="num">Variance</Th><Th col="vv" className="num">Variance value</Th><th>Status</th></tr></thead>
+                <thead><tr><Th col="loc">Location</Th><Th col="item">Item</Th>{!c.noBins && <th>Bins</th>}<Th col="onhand" className="num">On-hand</Th><Th col="qty" className="num">Counted</Th><Th col="vq" className="num">Variance</Th><Th col="vv" className="num">Variance value</Th><th>Status</th></tr></thead>
                 <tbody>{pg.rows.map((r) => (
-                  <tr key={r.key}><td><LocTag loc={r.loc} /></td><td><Item r={r} /></td><td><BinTags r={r} /></td><Num n={r.onHand} /><td className="num"><b>{r.qty}</b></td>
+                  <tr key={r.key}><td><LocTag loc={r.loc} /></td><td><Item r={r} /></td>{!c.noBins && <td><BinTags r={r} /></td>}<Num n={r.onHand} /><td className="num"><b>{r.qty}</b></td>
                     <Num n={r.vq} sign /><Num n={r.vv} sign money /><td><VarianceTag v={r.vq} /></td></tr>
                 ))}
-                {filter === 'all' && !q && pg.page === pg.pages && noBins.map((l) => <tr key={'nb' + l}><td><LocTag loc={l} /></td><td colSpan="7"><span className="st red">No bins counted</span></td></tr>)}
+                {filter === 'all' && !q && pg.page === pg.pages && noBins.map((l) => <tr key={'nb' + l}><td><LocTag loc={l} /></td><td colSpan="7"><span className="st red">{c.noBins ? 'Not counted' : 'No bins counted'}</span></td></tr>)}
                 {!pg.rows.length && (filter !== 'all' || q) && <tr><td colSpan="8" className="empty">No item matches.</td></tr>}</tbody>
               </>)}
             </table></div>
@@ -131,7 +131,7 @@ export default function LocationItems({ company, route, go }) {
 }
 
 /** One open location's items, a page at a time; its own pager when they don't fit one page. */
-function LocationRows({ company, id, loc, filter, q, pageSize }) {
+function LocationRows({ noBins, company, id, loc, filter, q, pageSize }) {
   const [page, setPage] = useState(1)
   const [size, setSize] = useState(null)
   useEffect(() => setPage(1), [filter, q])
@@ -141,7 +141,7 @@ function LocationRows({ company, id, loc, filter, q, pageSize }) {
   const pg = rows.data
   return (<>
     {pg.rows.map((r) => (
-      <tr key={r.key} className="kid"><td><Item r={r} /></td><td><BinTags r={r} /></td><Num n={r.onHand} /><td className="num"><b>{r.qty}</b></td>
+      <tr key={r.key} className="kid"><td><Item r={r} /></td><td>{!noBins && <BinTags r={r} />}</td><Num n={r.onHand} /><td className="num"><b>{r.qty}</b></td>
         <Num n={r.vq} sign /><Num n={r.cost} money /><Num n={r.vv} sign money /><td><VarianceTag v={r.vq} /></td></tr>
     ))}
     {!pg.rows.length && <tr className="kid"><td colSpan="8" className="empty">No item here matches.</td></tr>}

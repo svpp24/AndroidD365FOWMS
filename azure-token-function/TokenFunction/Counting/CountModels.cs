@@ -49,6 +49,11 @@ public sealed class CountHeader
     public bool Released { get; set; }
     public bool Cancelled { get; set; }
     public string ExternalRef { get; set; } = "";
+    /// <summary>
+    /// Made without bins (user, 15 Dec 2026: "the bin step in counting should be skippable"): it has one bin per location,
+    /// which the portal and the handheld show as the location (CountRules.LocationUnits, CountRules.Words).
+    /// </summary>
+    public bool NoBins { get; set; }
     /// <summary>A hazard count's items, as the outside system asked for them (HazardApi); empty: anything in the bins.</summary>
     public List<RequestedItem> Requested { get; set; } = [];
     /// <summary>A cycle count: how many items it counts (the list itself: ICountStore.GetItemsAsync) and the categories chosen for it.</summary>
@@ -121,6 +126,8 @@ public sealed class CountBin
     /// <summary>The state before the deleted marker went on, so Restore can put it back.</summary>
     public string StateBeforeDelete { get; set; } = "";
     public string DeletedBy { get; set; } = "";
+    /// <summary>The counter (user ID) the bin is for; blank: anyone (user, 15 Dec 2026: "a new step to assign bins to counters").</summary>
+    public string AssignedTo { get; set; } = "";
     /// <summary>The worker counting the bin now: nobody else can open it (user, 1 Dec 2026) until they finish or a supervisor releases it.</summary>
     public string ClaimedBy { get; set; } = "";
     public DateTimeOffset? ClaimedAt { get; set; }

@@ -157,12 +157,18 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         JsonObject Body() => string.IsNullOrWhiteSpace(req.Body) ? [] : JsonNode.Parse(req.Body) as JsonObject ?? throw new JsonException();
 
         // The counting pages are for portal admins and count supervisors (user, 2 Dec 2026); others see Feedback only.
-        if (At(0) is "stores" or "locations" or "log" or "counts" or "item-categories" or "items" && !c.Access.Counting)
+        if (At(0) is "stores" or "locations" or "counters" or "log" or "counts" or "item-categories" or "items" && !c.Access.Counting)
             return Fail(403, "NO_ACCESS", "Counting is for count supervisors. Ask your administrator to make you one in Users.");
         switch (At(0))
         {
             case "stores" when m == "GET":
                 return Ok(await Stores(c, ct));
+            case "counters" when m == "GET":
+            {
+                var shop = (req.Query.GetValueOrDefault("store") ?? "").Trim();
+                if (!MayUse(c, shop)) return Fail(403, "NO_ACCESS", $"You can't see {shop}.");
+                return Ok((await CountersAsync(c.Company, shop, ct)).Select(u => new { userId = u.UserId, name = u.Name }).ToList());
+            }
             case "locations" when m == "GET" && hub is not null:
                 return await hub.LocationsAsync(Caller(c, req), req.Query.GetValueOrDefault("store") ?? "", ct);
             case "log" when m == "GET":
@@ -239,14 +245,27 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             }
             var bins = Bins(b);
             var countLocation = (b["location"]?.ToString() ?? "").Trim();
+            // The bin step skipped (user, 15 Dec 2026): counted by location, or the store as a whole when it has none.
+            var noBins = b["noBins"]?.GetValue<bool>() == true;
+            if (noBins)
+            {
+                var places = hub is null ? null : await hub.ReadLocationsAsync(c.Company, storeId, ct);
+                if (places is null && countLocation.Length == 0)
+                    return Fail(409, "LOCATIONS_NOT_READ", $"The locations of {storeId} could not be read, so a count without bins can't be made now. Try again, or add bins.");
+                // Who counts which location: the form's rows carry the location only ("" for the store as a whole).
+                var asked = bins.Where(x => x.AssignedTo.Length > 0).GroupBy(x => x.Location.Trim(), StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First().AssignedTo, StringComparer.OrdinalIgnoreCase);
+                bins = CountRules.LocationUnits(places ?? [], countLocation, storeId).Select(x => x with { AssignedTo = asked.GetValueOrDefault(x.Location, "") }).ToList();
+            }
             // Every location gets bins (user, 7 Dec 2026): each bin is in one of the store's locations, and each
             // location of the count (one, or the store's every one) has a bin. Not checked when the middleware has
             // no copy of the store's locations.
-            if (hub is not null && CountRules.LocationProblem(bins, await hub.StoreLocationsAsync(c.Company, storeId, ct), countLocation) is { } where)
+            if (hub is not null && !(noBins && bins.All(x => x.Location.Length == 0)) && CountRules.LocationProblem(bins, await hub.StoreLocationsAsync(c.Company, storeId, ct), countLocation) is { } where)
                 return Fail(400, "BIN_LOCATIONS", where);
+            if (await NotACounter(c.Company, storeId, bins.Select(x => x.AssignedTo), ct) is { } unknown) return unknown;
             return Result(await counts.CreateAsync(defaultResource(), c.Company, storeId, type, countLocation,
                 b["description"]?.ToString() ?? "", due, bins, b["release"]?.GetValue<bool>() == true, c.Actor, ct,
-                cycleItems: cycleItems, categories: categories));
+                cycleItems: cycleItems, categories: categories, noBins: noBins));
         }
 
         var countId = At(1).ToUpperInvariant();
@@ -260,7 +279,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             // one call; nothing is asked once they are read (user, 1 Dec 2026: fewer calls).
             var onHandRead = false;
             if (view.State is CountStates.Review or CountStates.Recounts or CountStates.Accepted
-                && (op == "" && p.Length == 2 || op is "journal-lines" or "latest-lines" or "location-items" || op == "bins" && At(4) == "versions")
+                && (op == "" && p.Length == 2 || op is "journal-lines" or "latest-lines" or "location-items" or "review-items" || op == "bins" && At(4) == "versions")
                 && await OnHandForReviewAsync(c.Company, countId, ct, view) > 0)
             {
                 view = (await counts.ViewAsync(c.Company, countId, ct))!;
@@ -337,6 +356,18 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                     if (req.Query.GetValueOrDefault("lean") == "1" && !opening) answer = answer with { Locations = null };
                     return Ok(answer);
                 }
+                case "review-items":
+                {
+                    // The review's items (user, 15 Dec 2026: "display all the items counted, if expanded drill down of location,
+                    // bins"): every item counted, all its locations together, a page at a time. ?item (a row's key): its locations
+                    // and bins. The numbers are Items by location's.
+                    var defaultSize = await counts.PageSizeAsync(c.Company, ct);
+                    var rows = await LocationRowsAsync(c.Company, countId, view, onHandRead, ct);
+                    if (req.Query.GetValueOrDefault("item") is { Length: > 0 } item) return Ok(ReviewItems.Places(rows, item));
+                    return Ok(ReviewItems.Page(rows, req.Query.GetValueOrDefault("filter"), req.Query.GetValueOrDefault("q"), req.Query.GetValueOrDefault("sort"),
+                        req.Query.GetValueOrDefault("dir") == "-1" ? -1 : 1, int.TryParse(req.Query.GetValueOrDefault("page"), out var pg) ? pg : 1,
+                        req.Query.GetValueOrDefault("all") == "1" ? int.MaxValue : JournalLines.ClampSize(int.TryParse(req.Query.GetValueOrDefault("size"), out var sz) ? sz : null, defaultSize)));
+                }
                 case "item-names":
                 {
                     // Names of the items counted in any bin (bin page, Items by location; user, 3 Dec 2026). Empty when the item copy has none.
@@ -364,7 +395,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                     }
                     if (req.Query.GetValueOrDefault("q") is { Length: > 0 } find)
                         all = all.Where(e => $"{e.Who} {e.Where} {e.What}".Contains(find.Trim(), StringComparison.OrdinalIgnoreCase));
-                    var lines = all.Select(e => new { at = e.At, who = e.Who, where = e.Where, what = e.What });
+                    var lines = all.Select(e => new { at = e.At, who = e.Who, where = e.Where, what = CountRules.Words(view.Header, view.Bins, e.What ?? "") });
                     if (req.Query.GetValueOrDefault("page") is not { } pageText) return Ok(lines.ToList());
                     var list = lines.ToList();
                     var size = JournalLines.ClampSize(int.TryParse(req.Query.GetValueOrDefault("size"), out var sz) ? sz : null, await counts.PageSizeAsync(c.Company, ct));
@@ -423,12 +454,21 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             }
             case "bins" when At(4) == "delete":
                 return Result(await counts.DeleteBinAsync(c.Company, countId, At(3), c.Actor, ct));
+            case "bins" when At(4) == "empty":
+                return Result(await counts.MarkEmptyAsync(c.Company, countId, At(3), c.Actor, ct));
             case "bins" when At(4) == "restore":
                 return Result(await counts.RestoreBinAsync(c.Company, countId, At(3), c.Actor, ct));
             case "bins" when At(4) == "release":
                 return Result(await counts.ReleaseBinAsync(c.Company, countId, At(3), Body()["keep"]?.GetValue<bool>() ?? false, c.Actor, ct));
             case "bins" when At(4) == "accept":
                 return Result(await counts.AcceptAsync(c.Company, countId, At(3), Body()["version"]?.GetValue<int>() ?? 0, c.Actor, ct));
+            case "assign":
+            {
+                var b = Body();
+                var user = (b["userId"]?.ToString() ?? "").Trim().ToUpperInvariant();
+                return await NotACounter(c.Company, view.Header.Store, [user], ct)
+                    ?? Result(await counts.AssignAsync(c.Company, countId, Strings(b["bins"]), user, c.Actor, ct));
+            }
             case "release":
                 return Result(await counts.ReleaseAsync(c.Company, countId, c.Actor, ct));
             case "cancel":
@@ -901,7 +941,21 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
     private static object ItemJson(CatalogItem i) => new { itemId = i.ItemId, name = i.Name, category = i.Category };
 
     private static List<BinInput> Bins(JsonObject b) =>
-        (b["bins"] as JsonArray ?? []).Select(x => new BinInput(x?["binId"]?.ToString() ?? "", x?["location"]?.ToString() ?? "", x?["description"]?.ToString() ?? "")).ToList();
+        (b["bins"] as JsonArray ?? []).Select(x => new BinInput(x?["binId"]?.ToString() ?? "", x?["location"]?.ToString() ?? "", x?["description"]?.ToString() ?? "", (x?["assignedTo"]?.ToString() ?? "").Trim().ToUpperInvariant())).ToList();
+
+    /// <summary>Who can count in a store: active, may sign in on handhelds, has the store and the count module.</summary>
+    private async Task<List<HubUser>> CountersAsync(string company, string store, CancellationToken ct) =>
+        (await users.ListAsync(company, ct)).Where(u => u.Active && u.AllowDeviceLogin && u.Warehouses.Contains(store, StringComparer.OrdinalIgnoreCase)
+            && u.Modules.Any(m => m.Allowed && m.Module.Equals("INVENTORY_COUNT", StringComparison.OrdinalIgnoreCase))).OrderBy(u => u.UserId, StringComparer.OrdinalIgnoreCase).ToList();
+
+    private async Task<PortalAnswer?> NotACounter(string company, string store, IEnumerable<string> asked, CancellationToken ct)
+    {
+        var ids = asked.Where(a => a.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (ids.Count == 0) return null;
+        var can = (await CountersAsync(company, store, ct)).Select(u => u.UserId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var not = ids.Where(i => !can.Contains(i)).ToList();
+        return not.Count == 0 ? null : Fail(400, "NOT_A_COUNTER", $"Can't count in {store}: {string.Join(", ", not)}. A counter needs this store, the count module and device sign-in.");
+    }
 
     public static object Summary(CountView v)
     {
@@ -910,7 +964,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         return new
         {
             countId = v.Header.CountId, company = v.Header.Company, store = v.Header.Store, type = v.Header.Type, description = v.Header.Description,
-            location = v.Header.Location, due = v.Header.Due, created = v.Header.Created, createdBy = v.Header.CreatedBy, state = v.State,
+            location = v.Header.Location, noBins = v.Header.NoBins, due = v.Header.Due, created = v.Header.Created, createdBy = v.Header.CreatedBy, state = v.State,
             released = v.Header.Released, hold = v.Header.Hold, externalRef = v.Header.ExternalRef, requested = v.Header.Requested, itemCount = v.Header.ItemCount, categories = v.Header.Categories, journalId = v.Header.JournalId, journalError = v.Header.JournalError, journalStopped = v.Header.JournalStopped, journalTries = v.Header.JournalTries, journalNextTry = v.Header.JournalNextTry, posted = v.Header.Posted, postRequested = v.Header.PostRequested,
             journals = v.Header.Journals.Select(j => new { part = j.Part, journalId = j.JournalId, lines = j.Lines, journalLines = j.JournalLines, error = j.Error, written = j.Written, posted = j.Posted, missing = j.Missing }).ToList(),
             // Progress (user, 4 Dec 2026): someone is writing or posting the journals now, and whether only differences go to D365FO.
@@ -921,14 +975,14 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 recount = N(BinStates.RecountRequested), accepted = N(BinStates.Accepted), deleted = v.Bins.Count(b => b.IsDeleted),
             },
             varianceLines = live.Sum(b => (b.Accepted ?? b.Latest)?.VarianceLines ?? 0),
-            recountBins = live.Where(b => b.State == BinStates.RecountRequested).Select(b => b.BinId).ToList(),
+            recountBins = live.Where(b => b.State == BinStates.RecountRequested).Select(b => v.Header.NoBins ? CountRules.PlaceOf(v.Header, b) : b.BinId).ToList(),
         };
     }
 
     private static object BinJson(CountBin b) => new
     {
         binId = b.BinId, location = b.Location, description = b.Description, state = b.State, claimedBy = b.ClaimedBy, acceptedVersion = b.AcceptedVersion,
-        recountAskedBy = b.RecountAskedBy, deletedBy = b.DeletedBy,
+        assignedTo = b.AssignedTo, recountAskedBy = b.RecountAskedBy, deletedBy = b.DeletedBy,
         claimedAt = b.ClaimedAt, progressLines = b.ProgressLines, progressQuantity = b.ProgressQuantity, progressAt = b.ProgressAt,
         versions = b.Versions.Select(v => new
         {

@@ -106,7 +106,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
 
     public async Task<CountResult> CreateAsync(string resource, string company, string storeId, string type, string location, string description,
         DateTimeOffset? due, IReadOnlyList<BinInput> bins, bool release, Actor who, CancellationToken ct, string externalRef = "",
-        IReadOnlyList<RequestedItem>? requested = null, IReadOnlyList<string>? cycleItems = null, IReadOnlyList<string>? categories = null)
+        IReadOnlyList<RequestedItem>? requested = null, IReadOnlyList<string>? cycleItems = null, IReadOnlyList<string>? categories = null, bool noBins = false)
     {
         if (type == CountTypes.Blind) return CountResult.No("BAD_TYPE", "Blind counts are now hazard counts: choose Hazard.");
         if (!CountTypes.New.Contains(type)) return CountResult.No("BAD_TYPE", "Count type must be Hazard, Wall to wall or Cycle count.");
@@ -115,18 +115,19 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         if (items.Count > ItemPicks.MaxItems) return CountResult.No("TOO_MANY_ITEMS", $"A cycle count can have at most {ItemPicks.MaxItems:N0} items; this one has {items.Count:N0}. Choose fewer categories.");
         if (string.IsNullOrWhiteSpace(storeId)) return CountResult.No("NO_STORE", "Choose a store.");
         var add = CountRules.Add([], bins);
+        if (noBins && add.Errors.Count > 0) return CountResult.No("TOO_MANY_LOCATIONS", $"A count without bins can have at most {CountRules.MaxBins:N0} locations. Choose one location.");
         if (release && add.Added.Count == 0) return CountResult.No("NO_BINS", "Add at least one bin before releasing the count.");
         var n = await store.NextNumberAsync(company, storeId, ct);
         var h = new CountHeader
         {
             Resource = resource, Company = company, Store = storeId, CountId = $"{storeId}-C-{n:0000}", Type = type, Location = location,
-            Description = description, Due = due, CreatedBy = who.User, Created = Now, Released = release, ExternalRef = externalRef,
+            Description = description, Due = due, CreatedBy = who.User, Created = Now, Released = release, ExternalRef = externalRef, NoBins = noBins,
             Requested = requested?.ToList() ?? [], ItemCount = items.Count, Categories = type == CountTypes.Cycle ? categories?.ToList() ?? [] : [],
         };
         await store.SaveCountAsync(h, ct);
         if (items.Count > 0) await store.SaveItemsAsync(company, h.CountId, items, ct);
-        await Each(add.Added, async (b, c) => await store.SaveBinAsync(company, h.CountId, new CountBin { BinId = b.BinId, Location = b.Location, Description = b.Description }, c), ct);
-        await Log(company, h.CountId, who, $"Created with {add.Added.Count} bins{(items.Count > 0 ? $" and {items.Count} item(s) to count" : "")}{(release ? "; released" : " (draft)")}", ct);
+        await Each(add.Added, async (b, c) => await store.SaveBinAsync(company, h.CountId, new CountBin { BinId = b.BinId, Location = b.Location, Description = b.Description, AssignedTo = b.AssignedTo }, c), ct);
+        await Log(company, h.CountId, who, $"Created {(noBins ? $"without bins, {add.Added.Count} location(s)" : $"with {add.Added.Count} bins")}{(items.Count > 0 ? $" and {items.Count} item(s) to count" : "")}{(release ? "; released" : " (draft)")}", ct);
         if (release) await Tell(e => e.ReleasedAsync(h, add.Added.Count, ct));
         return CountResult.Ok(new { h.CountId, Added = add.Added.Count, add.Duplicates, add.Errors });
     }
@@ -136,8 +137,9 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         var v = await ViewAsync(company, countId, ct);
         if (v is null) return NotFound(countId);
         if (!Editable(v.State)) return Closed(v);
+        if (v.Header.NoBins) return CountResult.No("NO_BINS_HERE", $"{countId} was made without bins, so bins can't be added to it.");
         var add = CountRules.Add(v.Bins, rows, firstRow);
-        await Each(add.Added, async (b, c) => await store.SaveBinAsync(company, countId, new CountBin { BinId = b.BinId, Location = b.Location, Description = b.Description }, c), ct);
+        await Each(add.Added, async (b, c) => await store.SaveBinAsync(company, countId, new CountBin { BinId = b.BinId, Location = b.Location, Description = b.Description, AssignedTo = b.AssignedTo }, c), ct);
         // Bins added to a count already on the handhelds: they are told.
         if (add.Added.Count > 0 && v.Header.Released && v.State != CountStates.Draft)
             await Tell(e => e.BinsAddedAsync(v.Header, add.Added.Select(b => b.BinId).ToList(), ct));
@@ -208,10 +210,33 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         b.StateBeforeDelete = b.State;
         b.State = BinStates.Deleted;
         b.DeletedBy = who.User;
-        b.ClaimedBy = "";
+        // The worker counting it keeps it: restored, they carry on with every line they have (user, 15 Dec 2026).
         await store.SaveBinAsync(company, countId, b, ct);
-        await Log(company, countId, who, $"Bin {b.BinId} marked deleted", ct);
+        await Log(company, countId, who, $"Bin {b.BinId} marked deleted" + (b.ClaimedBy.Length > 0 ? $" while {b.ClaimedBy} was counting it ({b.ProgressLines} line(s) so far, kept in case it is restored)" : ""), ct);
         return CountResult.Ok(new { Removed = false });
+    }
+
+    /// <summary>Who counts these bins; blank: anyone. A bin being counted now stays with its counter until it is finished or released.</summary>
+    public async Task<CountResult> AssignAsync(string company, string countId, IReadOnlyList<string> binIds, string user, Actor who, CancellationToken ct)
+    {
+        user = user.Trim().ToUpperInvariant();
+        var ids = binIds.Select(CountRules.NormalizeBin).ToHashSet();
+        for (var attempt = 0; ; attempt++)
+        {
+            var v = await ViewAsync(company, countId, ct);
+            if (v is null) return NotFound(countId);
+            if (!Editable(v.State)) return Closed(v);
+            var picked = v.Bins.Where(b => !b.IsDeleted && ids.Contains(b.BinId)).ToList();
+            if (picked.Count == 0) return CountResult.No("NO_BIN", "Pick the bins to assign.");
+            try
+            {
+                await Each(picked.Where(b => b.AssignedTo != user), async (b, c) => { b.AssignedTo = user; await store.SaveBinAsync(company, countId, b, c); }, ct);
+            }
+            catch (ConcurrencyException) when (attempt < 4) { continue; } // a handheld saved one of them: read again
+            var names = string.Join(", ", picked.Take(20).Select(b => b.BinId)) + (picked.Count > 20 ? $" and {picked.Count - 20} more" : "");
+            await Log(company, countId, who, user.Length > 0 ? $"Assigned to {user}: {names}" : $"For any counter again: {names}", ct);
+            return CountResult.Ok(new { Assigned = picked.Count });
+        }
     }
 
     public async Task<CountResult> RestoreBinAsync(string company, string countId, string binId, Actor who, CancellationToken ct)
@@ -262,6 +287,9 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             if (b.ClaimedBy.Length > 0 && !b.ClaimedBy.Equals(who.User, StringComparison.OrdinalIgnoreCase))
                 return CountResult.No("BIN_LOCKED", $"Bin {b.BinId} is being counted by {b.ClaimedBy}. Your supervisor can release it in the portal.",
                     new { b.BinId, b.ClaimedBy });
+            // For another counter. BIN_LOCKED, as apps from before this stop on that code; a bin they already hold stays theirs.
+            if (b.ClaimedBy.Length == 0 && !CountRules.MayCount(b, who.User))
+                return CountResult.No("BIN_LOCKED", $"Bin {b.BinId} is assigned to {b.AssignedTo}. Your supervisor can change that in the portal.", new { b.BinId, b.AssignedTo });
             if (b.ClaimedBy.Length == 0 || b.ClaimId.Length == 0)
             {
                 b.ClaimedBy = who.User;
@@ -361,6 +389,23 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         await store.DeleteLinesAsync(company, countId, b.BinId, 0, ct);
         await Log(company, countId, who, $"Bin {b.BinId} released from {holder}" + (dropped > 0 ? $": their {dropped} line(s) deleted" : ""), ct);
         return CountResult.Ok(new { b.BinId, Kept = 0 });
+    }
+
+    /// <summary>
+    /// The supervisor marks a bin empty in the portal (user, 15 Dec 2026): kept as a round, as from a handheld. Only a bin
+    /// waiting for a count or recount - one being counted is released first, a counted one sent back for a recount first.
+    /// </summary>
+    public async Task<CountResult> MarkEmptyAsync(string company, string countId, string binId, Actor who, CancellationToken ct)
+    {
+        var v = await ViewAsync(company, countId, ct);
+        if (v is null) return NotFound(countId);
+        if (!Editable(v.State)) return Closed(v);
+        if (!v.Header.Released) return CountResult.No("NOT_RELEASED", "Release the count first.");
+        var b = v.Bins.FirstOrDefault(x => x.BinId == CountRules.NormalizeBin(binId));
+        if (b is null || b.IsDeleted) return CountResult.No("NO_BIN", $"Bin {binId} is not in this count.");
+        if (b.ClaimedBy.Length > 0) return CountResult.No("BIN_LOCKED", $"Bin {b.BinId} is being counted by {b.ClaimedBy}. Release it first.");
+        if (!CountRules.ToDo(b)) return CountResult.No("BIN_COUNTED", $"Bin {b.BinId} is already counted. Send it back for a recount first.");
+        return await SubmitBinAsync(company, countId, b.BinId, "portal-empty-" + Guid.NewGuid().ToString("N"), true, [], "Portal", who, ct);
     }
 
     /// <summary>Claim and progress off; a bin nobody has counted yet goes back to Not started.</summary>

@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace HsMobileOps.TokenFunction.Counting;
 
-public sealed record BinInput(string BinId, string Location = "", string Description = "");
+public sealed record BinInput(string BinId, string Location = "", string Description = "", string AssignedTo = "");
 
 public sealed record AddResult(IReadOnlyList<BinInput> Added, int Duplicates, IReadOnlyList<string> Errors);
 
@@ -31,6 +31,42 @@ public static partial class CountRules
         return missing.Count > 0 ? $"Every location needs at least one bin. No bins yet: {List(missing)}." : null;
     }
 
+    /// <summary>
+    /// A count without bins: one bin per location of the count, or one for the whole store when it has no locations.
+    /// The bin's ID is never a location's own name: apps from before this would take a scanned location label for the bin.
+    /// </summary>
+    public static IReadOnlyList<BinInput> LocationUnits(IReadOnlyList<string> storeLocations, string countLocation, string storeId)
+    {
+        var locs = (countLocation.Length > 0 ? [countLocation] : storeLocations).Select(l => l.Trim()).Where(l => l.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var taken = new HashSet<string>(storeLocations.Concat(locs).Select(l => l.Trim()), StringComparer.OrdinalIgnoreCase);
+        string IdFor(string name)
+        {
+            var stem = Regex.Replace(NormalizeBin(name), "[^A-Z0-9._-]", "-");
+            for (var n = 1; ; n++)
+            {
+                var end = n == 1 ? "-ALL" : $"-ALL{n}";
+                var id = stem[..Math.Min(stem.Length, 20 - end.Length)] + end;
+                if (taken.Add(id)) return id;
+            }
+        }
+        return locs.Count == 0 ? [new BinInput(IdFor(storeId))] : locs.Select(l => new BinInput(IdFor(l), l)).ToList();
+    }
+
+    /// <summary>A message or log line of a count without bins, naming its locations instead of its bins. Other counts: as it is.</summary>
+    public static string Words(CountHeader h, IEnumerable<CountBin> bins, string text)
+    {
+        if (!h.NoBins || text.Length == 0) return text;
+        foreach (var b in bins.OrderByDescending(b => b.BinId.Length))
+            text = Regex.Replace(text, $"(?<![A-Z0-9._-])(?<word>[Bb]in )?{Regex.Escape(b.BinId)}(?![A-Z0-9_-])", m =>
+                (m.Groups["word"].Value switch { "" => "", "Bin " => "Location ", _ => "location " }) + PlaceOf(h, b));
+        text = Regex.Replace(text, @"\bbin(s?)\b", "location$1");
+        return Regex.Replace(text, @"\bBin(s?)\b", "Location$1");
+    }
+
+    /// <summary>What a count without bins calls one of its bins: the location, or the store when it has none.</summary>
+    public static string PlaceOf(CountHeader h, CountBin b) => b.Location.Length > 0 ? b.Location : h.Store;
+
     private static string List(IReadOnlyList<string> xs) => string.Join(", ", xs.Take(10)) + (xs.Count > 10 ? $" and {xs.Count - 10} more" : "");
 }
 
@@ -41,6 +77,13 @@ public sealed record Overlap(string StockKey, string ItemId, string OtherCountId
 public static partial class CountRules
 {
     public const int MaxBins = 2000;
+
+    /// <summary>A bin this worker may count: not assigned, assigned to them, or being counted by them now (user, 15 Dec 2026). No user known: every bin.</summary>
+    public static bool MayCount(CountBin b, string user) =>
+        b.AssignedTo.Length == 0 || user.Length == 0 || b.AssignedTo.Equals(user, StringComparison.OrdinalIgnoreCase)
+        || b.ClaimedBy.Equals(user, StringComparison.OrdinalIgnoreCase);
+
+    public static bool ToDo(CountBin b) => b.State is BinStates.NotStarted or BinStates.Counting or BinStates.RecountRequested;
     public const int MaxGenerate = 500;
 
     [GeneratedRegex("^[A-Z0-9._-]{1,20}$")]
@@ -76,7 +119,7 @@ public static partial class CountRules
             if (!BinPattern().IsMatch(id)) { errors.Add($"row {row}: \"{r.BinId.Trim()}\" is not a valid bin (letters, digits, - _ . up to 20)"); continue; }
             if (!have.Add(id)) { dup++; continue; }
             if (have.Count > MaxBins) { errors.Add($"row {row}: a count can have at most {MaxBins} bins"); break; }
-            added.Add(new BinInput(id, (r.Location ?? "").Trim(), (r.Description ?? "").Trim()));
+            added.Add(new BinInput(id, (r.Location ?? "").Trim(), (r.Description ?? "").Trim(), (r.AssignedTo ?? "").Trim().ToUpperInvariant()));
         }
         return new AddResult(added, dup, errors);
     }

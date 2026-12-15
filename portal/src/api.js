@@ -126,6 +126,7 @@ export const api = {
   uploadBins: (company, id, csv) => call('POST', `${cp(id)}/bins/upload`, { company, csv }),
   deleteBin: (company, id, bin) => call('POST', `${cp(id)}/bins/${enc(bin)}/delete`, { company }),
   restoreBin: (company, id, bin) => call('POST', `${cp(id)}/bins/${enc(bin)}/restore`, { company }),
+  markEmpty: (company, id, bin) => call('POST', `${cp(id)}/bins/${enc(bin)}/empty`, { company }),
   releaseBin: (company, id, bin, keep) => call('POST', `${cp(id)}/bins/${enc(bin)}/release`, { company, body: { keep } }),
   release: (company, id) => call('POST', `${cp(id)}/release`, { company }),
   cancel: (company, id) => call('POST', `${cp(id)}/cancel`, { company }),
@@ -135,6 +136,11 @@ export const api = {
   journal: (company, id) => call('POST', `${cp(id)}/journal`, { company }),
   journalLines: (company, id, query) => call('GET', `${cp(id)}/journal-lines`, { company, query }),
   // Items by location one page at a time (4 Dec 2026): page, size, filter, q, loc ('~' = no location), sort, dir; all=1 for Excel.
+  // The review's items: a page of them, or (item) one item's locations and bins.
+  reviewItems: (company, id, query) => call('GET', `${cp(id)}/review-items`, { company, query }),
+  // Who can count in a store, and who counts these bins ('' = anyone).
+  counters: (company, store) => call('GET', '/counters', { company, query: { store } }),
+  assignBins: (company, id, bins, userId) => call('POST', `${cp(id)}/assign`, { company, body: { bins, userId } }),
   locationItems: (company, id, query) => call('GET', `${cp(id)}/location-items`, { company, query }),
   post: (company, id) => call('POST', `${cp(id)}/post`, { company }),
   rewriteJournal: (company, id) => call('POST', `${cp(id)}/rewrite-journal`, { company }),

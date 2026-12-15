@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { api, templateUrl } from '../api.js'
 import { Chip, Loaded, Pager } from '../components.jsx'
 import { useLoad } from '../hooks.js'
-import { BIN_RE, NEW_COUNT_TYPE, binId, csvToBins, dueToIso, fileToCsv, typeLabel } from '../labels.js'
+import { AssignTable } from './Assign.jsx'
+import { BIN_RE, NEW_COUNT_TYPE, binId, csvToBins, dueToIso, fileToCsv, typeLabel, unitWords } from '../labels.js'
 
 const pad = (n) => String(n).padStart(2, '0')
 function tomorrow6pm() {
@@ -37,21 +38,30 @@ function Wizard({ company, stores, go, say, run }) {
   const [cats, setCats] = useState([])
   const [preview, setPreview] = useState(null)
   const cycle = f.type === 'Cycle'
-  const steps = cycle ? ['Count', 'Items', 'Bins', 'Release'] : ['Count', 'Bins', 'Release']
+  const steps = cycle ? ['Count', 'Items', 'Bins', 'Assign', 'Release'] : ['Count', 'Bins', 'Assign', 'Release']
   // Step numbers by name, so the cycle count's extra step moves the rest along.
   const S = (name) => steps.indexOf(name) + 1
   const [mode, setMode] = useState('gen')
   const [g, setG] = useState({ loc: '', prefix: 'F', start: 1, digits: 2, n: 3 })
   const [typed, setTyped] = useState('')
   const [bins, setBins] = useState([])
+  // The bin step skipped (user, 15 Dec 2026): the count is by location. Bins typed before stay here, unused, until Next is pressed.
+  const [noBins, setNoBins] = useState(false)
+  // Who counts what: bin ID (or location) -> user ID. Nothing here: anyone (the Assign step can be skipped too).
+  const [who, setWho] = useState({})
   const [msg, setMsg] = useState(null)
   const [busy, setBusy] = useState(false)
   // The selected store's locations from D365FO (WarehouseLocations); the count may be of one, or all.
-  const locations = useLoad(() => (f.store ? api.locations(company, f.store).catch(() => []) : Promise.resolve([])), [company, f.store])
+  const locations = useLoad(() => (f.store ? api.locations(company, f.store).catch(() => null) : Promise.resolve([])), [company, f.store])
 
   // Every location gets bins (user, 7 Dec 2026): the count's one location, or every location of the store. Empty
   // while the locations load or when they can't be read - then bins need no location, as before.
   const locs = f.location.trim() ? [f.location.trim()] : (locations.data || [])
+  const notRead = !locations.loading && locations.data === null && !f.location.trim()
+  const words = unitWords({ noBins })
+  const units = (noBins ? (locs.length ? locs : ['']).map((l) => ({ id: l || f.store, name: l || f.store, location: l })) : bins.map((b) => ({ id: b.binId, name: b.binId, location: b.location })))
+    .map((u) => ({ ...u, assignedTo: who[u.id] || '' }))
+  const assigned = units.filter((u) => u.assignedTo)
   const binsIn = (l) => bins.filter((b) => b.location.toUpperCase() === l.toUpperCase())
   const missing = locs.filter((l) => binsIn(l).length === 0)
   // Generate: one location at a time; the prefix is the location (bin IDs stay unique in the count).
@@ -101,7 +111,8 @@ function Wizard({ company, stores, go, say, run }) {
   const create = async (release) => {
     setBusy(true)
     const r = await run(() => api.createCount(company, {
-      store: f.store, type: f.type, location: f.location.trim(), description: f.desc.trim(), due: dueToIso(f.due), bins, release,
+      store: f.store, type: f.type, location: f.location.trim(), description: f.desc.trim(), due: dueToIso(f.due), release, noBins,
+      bins: noBins ? assigned.map((u) => ({ location: u.location, assignedTo: u.assignedTo })) : bins.map((b) => ({ ...b, assignedTo: who[b.binId] || '' })),
       ...(cycle ? { items: picked.map((i) => i.itemId), categories: cats } : {}),
     }))
     setBusy(false)
@@ -117,7 +128,7 @@ function Wizard({ company, stores, go, say, run }) {
     {step === 1 && (<><h1>New count</h1><p className="sub">Step 1 of {steps.length} · {company}</p>
       <div className="card pad"><div className="form">
         <label>Count type<select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{Object.entries(NEW_COUNT_TYPE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
-        <label>Store<select value={f.store} onChange={(e) => { setF({ ...f, store: e.target.value, location: '' }); setPicked([]); setCats([]) }}>{stores.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>
+        <label>Store<select value={f.store} onChange={(e) => { setF({ ...f, store: e.target.value, location: '' }); setPicked([]); setCats([]); setWho({}) }}>{stores.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>
         <label>Location<select value={f.location} disabled={locations.loading} onChange={(e) => setF({ ...f, location: e.target.value })}>
           <option value="">{locations.loading ? 'Loading locations…' : 'All locations'}</option>
           {(locations.data || []).map((l) => <option key={l} value={l}>{l}</option>)}
@@ -131,7 +142,7 @@ function Wizard({ company, stores, go, say, run }) {
     {cycle && step === S('Items') && <ItemsStep company={company} store={f.store} picked={picked} setPicked={setPicked} cats={cats} setCats={setCats} say={say}
       back={() => setStep(1)} next={async () => { setPreview(await run(() => api.cyclePreview(company, f.store, picked.map((i) => i.itemId), cats))); setStep(S('Bins')) }} />}
 
-    {step === S('Bins') && (<><h1>Bins</h1><p className="sub">Step {S('Bins')} of {steps.length} · {f.store}</p>
+    {step === S('Bins') && (<><h1>Bins</h1><p className="sub">Step {S('Bins')} of {steps.length} · {f.store} · You can skip this: the count is then by location.</p>
       <div className="card pad">
         <div className="seg">{[['gen', 'Generate'], ['type', 'Type'], ['up', 'Upload file']].map(([k, l]) => <button key={k} className={mode === k ? 'on' : ''} onClick={() => setMode(k)}>{l}</button>)}</div>
         {mode === 'gen' && (<><div className="form mt">
@@ -159,7 +170,7 @@ function Wizard({ company, stores, go, say, run }) {
           {msg && <div className={msg[0]}>{msg[1]}</div>}</>)}
         <h3>Bins in this count: {bins.length}</h3>
         {locations.loading && !f.location.trim() && <p className="note">Loading the locations of {f.store}…</p>}
-        {!locations.loading && !locs.length && <p className="note">The locations of {f.store} could not be read, so bins are added without a location.</p>}
+        {!locations.loading && !locs.length && <p className="note">The locations of {f.store} could not be read, so bins are added without a location{notRead ? ', and this step can\'t be skipped' : ''}.</p>}
         {missing.length > 0 && <div className="warn mb">Every location of {f.location.trim() || f.store} needs at least one bin before the count is released. No bins yet: <b>{missing.slice(0, 20).join(', ')}{missing.length > 20 ? ` and ${missing.length - 20} more` : ''}</b>.</div>}
         {!bins.length && <span className="note">No bins yet.</span>}
         {[...locs.filter((l) => binsIn(l).length), ...(bins.some((b) => !b.location) ? [''] : [])].map((l) => {
@@ -167,7 +178,15 @@ function Wizard({ company, stores, go, say, run }) {
           return <div key={l || '-'}>{(locs.length > 0) && <p className="note mt">{l || 'No location'} · {list.length} bin{list.length > 1 ? 's' : ''}</p>}
             <div className="bins">{list.map((b) => <div key={b.binId} className="bin">{b.binId}{b.location && <small>{b.location}</small>}<button className="x" title="Remove" aria-label={`Remove ${b.binId}`} onClick={() => setBins(bins.filter((x) => x.binId !== b.binId))}>×</button></div>)}</div></div>
         })}
-        <div className="acts mt"><button className="btn" onClick={() => setStep(S('Bins') - 1)}>Back</button>{bins.length > 0 && <button className="btn d" onClick={() => setBins([])}>Remove all</button>}<button className="btn p" disabled={!bins.length || missing.length > 0 || (locations.loading && !f.location.trim())} onClick={() => setStep(S('Release'))}>Next: release</button></div>
+        <div className="acts mt"><button className="btn" onClick={() => setStep(S('Bins') - 1)}>Back</button>{bins.length > 0 && <button className="btn d" onClick={() => setBins([])}>Remove all</button>}<button className="btn" disabled={notRead || (locations.loading && !f.location.trim())} onClick={() => { setNoBins(true); setWho({}); setStep(S('Assign')) }}>Skip: no bins</button><button className="btn p" disabled={!bins.length || missing.length > 0 || (locations.loading && !f.location.trim())} onClick={() => { if (noBins) setWho({}); setNoBins(false); setStep(S('Assign')) }}>Next: assign</button></div>
+      </div></>)}
+
+    {step === S('Assign') && (<><h1>Assign {words.many} to counters</h1><p className="sub">Step {S('Assign')} of {steps.length} · {f.store} · You can skip this: anyone in the store can then count any {words.one}.</p>
+      <div className="card pad">
+        <p className="note">An assigned {words.one} shows only on that counter's handheld. You can change it later on the count's page.</p>
+        <AssignTable company={company} store={f.store} units={units} words={words} showLocation={!noBins && locs.length > 0}
+          onAssign={(ids, user) => setWho((x) => ({ ...x, ...Object.fromEntries(ids.map((i) => [i, user])) }))} />
+        <div className="acts mt"><button className="btn" onClick={() => setStep(S('Bins'))}>Back</button><button className="btn" onClick={() => { setWho({}); setStep(S('Release')) }}>Skip: anyone can count</button><button className="btn p" disabled={!assigned.length} onClick={() => setStep(S('Release'))}>Next: release</button></div>
       </div></>)}
 
     {step === S('Release') && (<><h1>Release</h1><p className="sub">Step {S('Release')} of {steps.length}</p>
@@ -176,9 +195,10 @@ function Wizard({ company, stores, go, say, run }) {
         <tr><td>Store</td><td><Chip>{f.store}</Chip> {f.location.trim() || 'all locations'}</td></tr>
         <tr><td>Description</td><td>{f.desc.trim() || '—'}</td></tr>
         {cycle && <tr><td>Items to count</td><td><b>{preview ? preview.items.toLocaleString() : '—'}</b> item(s){picked.length > 0 && <div className="note">{picked.length} picked: {picked.slice(0, 4).map((i) => i.itemId).join(', ')}{picked.length > 4 ? ' …' : ''}</div>}{cats.length > 0 && <div className="note">Categories: {cats.join('; ')}</div>}</td></tr>}
-        <tr><td>Bins</td><td>{bins.length}{locs.length > 0
+        {noBins ? <tr><td>Bins</td><td>No bins: counted by location{locs.length > 0 && <div className="note">{locs.join(', ')}</div>}</td></tr> : <tr><td>Bins</td><td>{bins.length}{locs.length > 0
           ? <div className="note">{locs.map((l) => `${l}: ${binsIn(l).map((b) => b.binId).join(', ')}`).join(' · ')}</div>
-          : ` (${bins.slice(0, 4).map((b) => b.binId).join(', ')}${bins.length > 4 ? ' …' : ''})`}</td></tr>
+          : ` (${bins.slice(0, 4).map((b) => b.binId).join(', ')}${bins.length > 4 ? ' …' : ''})`}</td></tr>}
+        <tr><td>Counters</td><td>{assigned.length ? <>{Object.entries(assigned.reduce((m, u) => ({ ...m, [u.assignedTo]: [...(m[u.assignedTo] || []), u.name] }), {})).map(([u, names]) => <div key={u}><b>{u}</b>: {names.join(', ')}</div>)}{assigned.length < units.length && <div className="note">The other {units.length - assigned.length}: anyone</div>}</> : 'Anyone in the store'}</td></tr>
         <tr><td>Due</td><td>{f.due ? f.due.replace('T', ' ') : 'No due date'}</td></tr>
       </tbody></table></div>
         <div className="pad acts"><button className="btn" onClick={() => setStep(S('Release') - 1)} disabled={busy}>Back</button><button className="btn" disabled={busy} onClick={() => create(false)}>Save as draft</button><button className="btn o" disabled={busy} onClick={() => create(true)}>Release to store</button></div></div></>)}

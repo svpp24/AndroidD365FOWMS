@@ -356,6 +356,8 @@ public sealed class PushService(IFcmSender fcm, IPushTokens tokens, ILogger logg
     private static string BinsText(IReadOnlyCollection<string> bins) =>
         bins.Count == 1 ? $"bin {bins.First()}" : bins.Count <= 4 ? $"bins {string.Join(", ", bins)}" : $"{bins.Count} bins";
 
+    private static string PlacesText(int n) => n == 1 ? "1 location" : $"{n} locations";
+
     // ---------- the count events (ICountEvents): never stop the count's own action ----------
 
     private async Task Safe(Func<Task> send)
@@ -365,10 +367,10 @@ public sealed class PushService(IFcmSender fcm, IPushTokens tokens, ILogger logg
     }
 
     public Task ReleasedAsync(CountHeader h, int bins, CancellationToken ct) => Safe(() => NotifyStoreAsync(h.Company, h.Store,
-        Message("count", h, $"New count {h.CountId}", $"{(bins == 1 ? "1 bin" : $"{bins} bins")} to count{(h.Description.Length > 0 ? " · " + h.Description : "")}"), ct));
+        Message("count", h, $"New count {h.CountId}", $"{(h.NoBins ? PlacesText(bins) : bins == 1 ? "1 bin" : $"{bins} bins")} to count{(h.Description.Length > 0 ? " · " + h.Description : "")}"), ct));
 
     public Task RecountAsync(CountHeader h, IReadOnlyCollection<string> bins, CancellationToken ct) => Safe(() => NotifyStoreAsync(h.Company, h.Store,
-        Message("recount", h, $"Recount in {h.CountId}", $"Count {BinsText(bins)} again", bins), ct));
+        Message("recount", h, $"Recount in {h.CountId}", $"Count {(h.NoBins ? PlacesText(bins.Count) : BinsText(bins))} again", bins), ct));
 
     public Task BinsAddedAsync(CountHeader h, IReadOnlyCollection<string> bins, CancellationToken ct) => Safe(() => NotifyStoreAsync(h.Company, h.Store,
         Message("count", h, $"Bins added to {h.CountId}", $"{BinsText(bins)} to count", bins), ct));

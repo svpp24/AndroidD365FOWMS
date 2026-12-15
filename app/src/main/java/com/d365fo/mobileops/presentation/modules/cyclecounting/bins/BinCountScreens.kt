@@ -206,8 +206,8 @@ fun BinCountListScreen(
                 else "${state.notReady} opens as soon as it has downloaded.",
             )
             state.loading -> BandState(BandKind.Info, "Loading", "Asking for the counts of $store")
-            state.waiting > 0 -> BandState(BandKind.Info, "Waiting to send", binsText(state.waiting) + " counted on this device")
-            state.recount && state.recounts.isEmpty() -> BandState(BandKind.Info, "Nothing to recount", "No bins sent back in $store")
+            state.waiting > 0 -> BandState(BandKind.Info, "Waiting to send", placesText(state.waiting, state.outbox.filter { it.refused.isEmpty() }.all { it.name.isNotBlank() }) + " counted on this device")
+            state.recount && state.recounts.isEmpty() -> BandState(BandKind.Info, "Nothing to recount", "Nothing was sent back in $store")
             !state.recount && state.counts.isEmpty() -> BandState(BandKind.Info, "Nothing to count", "No counts released for $store")
             else -> null
         },
@@ -220,7 +220,7 @@ fun BinCountListScreen(
                 FocusCaption("Not taken", Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
                 state.refused.forEach { s ->
                     FocusListRow(
-                        title = s.binId,
+                        title = s.name.ifBlank { s.binId },
                         titleIsCode = true,
                         state = RowState.Warn,
                         subtitle = "${s.countId} · ${s.refused}",
@@ -231,17 +231,24 @@ fun BinCountListScreen(
                 }
             }
             if (state.recount) {
-                ListTaskBox("Choose a bin", TaskIcons.Pick)
+                ListTaskBox(
+                    when {
+                        state.recounts.isNotEmpty() && state.recounts.all { it.noBins } -> "Choose a location"
+                        state.recounts.any { it.noBins } -> "Choose what to recount"
+                        else -> "Choose a bin"
+                    },
+                    TaskIcons.Pick,
+                )
                 state.recounts.forEach { r ->
                     FocusListRow(
-                        title = r.binId,
+                        title = r.name,
                         titleIsCode = true,
                         icon = null,
                         state = RowState.Plain,
                         tag = "Recount" to com.d365fo.mobileops.presentation.common.focus.TagKind.Violet,
                         subtitle = listOfNotNull(
                             r.countId,
-                            r.location.takeIf { it.isNotBlank() },
+                            r.location.takeIf { it.isNotBlank() && !r.noBins },
                             r.description.takeIf { it.isNotBlank() },
                             r.recountAskedBy.takeIf { it.isNotBlank() }?.let { "Asked by $it" },
                         ).joinToString(" · "),
@@ -302,6 +309,15 @@ data class BinCountState(
     val waitingIn: Map<String, String> = emptyMap(),
 ) {
     private val bins: List<CountBin> get() = detail?.bins.orEmpty()
+    /** A count without bins (15 Dec 2026): a location is what is counted, so choosing one starts counting it. */
+    val noBins: Boolean get() = detail?.count?.noBins == true
+    fun nameOf(b: CountBin): String = detail?.count?.nameOf(b) ?: b.binId
+    /** Without bins: what is counted in [loc]. */
+    fun unitIn(loc: String): CountBin? = bins.firstOrNull { it.location.trim().equals(loc.trim(), ignoreCase = true) }
+    /** The counter a scanned bin or location was given to, when it is not this worker's. */
+    fun othersName(value: String): String? = detail?.others.orEmpty()
+        .firstOrNull { (if (noBins) it.location.trim() else it.binId).equals(value, ignoreCase = true) }?.assignedTo
+    val othersOpen: Boolean get() = detail?.others.orEmpty().any { it.open }
     fun localDone(b: CountBin): Boolean = b.binId.uppercase() in waiting
     /** Another worker is counting it: locked until they finish or a supervisor releases it. */
     fun lockedBy(b: CountBin): String? = b.claimedBy.takeIf { it.isNotBlank() && !it.equals(user, ignoreCase = true) && b.open }
@@ -330,7 +346,7 @@ data class BinCountState(
         if (!storeMode || toCount.isNotEmpty()) emptyList()
         else locations.map { l -> l to done.filter { countedIn(it).trim().equals(l, ignoreCase = true) } }
     /** Scan a location first: none scanned yet, or the scanned one is counted and others are not. */
-    val needsLocation: Boolean get() = locations.isNotEmpty() && toCount.isNotEmpty() && (location.isBlank() || toCountHere.isEmpty())
+    val needsLocation: Boolean get() = locations.isNotEmpty() && toCount.isNotEmpty() && (noBins || location.isBlank() || toCountHere.isEmpty())
 }
 
 @HiltViewModel
@@ -393,7 +409,11 @@ class BinCountViewModel @Inject constructor(
         if (s.detail == null) return
         if (!autoLocation && s.needsLocation && s.location.isBlank()) {
             val withBins = s.locations.filter { s.toCountIn(it) > 0 }
-            if (withBins.size == 1) { autoLocation = true; setLocation(withBins.single()) }
+            if (withBins.size == 1) {
+                autoLocation = true
+                if (!s.noBins) setLocation(withBins.single())
+                else s.unitIn(withBins.single())?.takeIf { s.lockedBy(it) == null }?.let { b -> _state.update { it.copy(error = null, open = b.binId) } }
+            }
         }
         val now = _state.value
         if (!autoBin && !now.needsLocation) {
@@ -409,6 +429,17 @@ class BinCountViewModel @Inject constructor(
         if (!inFront) return
         val value = raw.trim().uppercase()
         val s = _state.value
+        s.othersName(value)?.let { who ->
+            scanFeedback.error()
+            _state.update { it.copy(error = "$value is assigned to $who. Your supervisor can change that in the portal.") }
+            return
+        }
+        if (s.noBins) {
+            val place = s.locations.firstOrNull { it.equals(value, ignoreCase = true) }
+            if (place == null) { scanFeedback.error(); _state.update { it.copy(error = "$value is not a location of $countId.") } }
+            else if (openPlace(place)) scanFeedback.success() else scanFeedback.warning()
+            return
+        }
         val bin = s.detail?.bins?.firstOrNull { it.binId.equals(value, ignoreCase = true) }
         val location = s.locations.firstOrNull { it.equals(value, ignoreCase = true) }
         // A location label: that location's bins show (also to move on to another location).
@@ -439,11 +470,26 @@ class BinCountViewModel @Inject constructor(
     fun leaveLocation() = setLocation("")
 
     /** A tap on a location: the same as scanning its label. */
-    fun chooseLocation(location: String) = setLocation(location)
+    fun chooseLocation(location: String) { if (_state.value.noBins) openPlace(location) else setLocation(location) }
+
+    /** A count without bins: a location opens for counting straight away. False: it can't be counted now, and why is shown. */
+    private fun openPlace(location: String): Boolean {
+        val s = _state.value
+        val b = s.unitIn(location) ?: return false
+        val lockedBy = s.lockedBy(b)
+        _state.update {
+            when {
+                !b.open || s.localDone(b) -> it.copy(error = "$location is counted. The supervisor sends it back if it needs a recount.")
+                lockedBy != null -> it.copy(error = lockedText(location, lockedBy))
+                else -> it.copy(error = null, open = b.binId)
+            }
+        }
+        return _state.value.open != null
+    }
 
     private companion object { const val KEY_LOCATION = "location" }
 
-    fun showLocked(b: CountBin) = _state.update { it.copy(error = lockedText(b.binId, it.lockedBy(b).orEmpty())) }
+    fun showLocked(b: CountBin) = _state.update { it.copy(error = lockedText(it.nameOf(b), it.lockedBy(b).orEmpty())) }
 }
 
 @Composable
@@ -455,14 +501,14 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
         viewModel.setInFront(true)
         onPauseOrDispose { viewModel.setInFront(false) }
     }
-    LaunchedEffect(state.open) { state.open?.let { viewModel.opened(); onBin(state.countId, it, state.location) } }
+    LaunchedEffect(state.open) { state.open?.let { viewModel.opened(); onBin(state.countId, it, if (state.noBins) state.detail?.bins?.firstOrNull { b -> b.binId == it }?.location.orEmpty() else state.location) } }
     val detail = state.detail
     val total = detail?.bins?.size ?: 0
     // One location: chosen for the worker, so Back leaves the count rather than showing a list of one.
     val inLocation = state.location.isNotBlank() && !state.needsLocation && state.locations.count { state.toCountIn(it) > 0 || it.equals(state.location, true) } > 1
     androidx.activity.compose.BackHandler(enabled = inLocation) { viewModel.leaveLocation() }
     // Side by side (a tablet on its side): the locations stay on the left, the chosen one's bins on the right.
-    val beside = isWideLayout() && state.locations.size > 1 && state.toCount.isNotEmpty()
+    val beside = isWideLayout() && !state.noBins && state.locations.size > 1 && state.toCount.isNotEmpty()
     FocusScreen(
         sideFirst = true,
         sidePane = if (beside) { {
@@ -479,14 +525,18 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
         progress = if (total > 0) state.done.size.toFloat() / total else null,
         band = when {
             state.error != null -> BandState(BandKind.Bad, if (detail == null) "Not loaded" else "Check", state.error)
-            state.loading && detail == null -> BandState(BandKind.Info, "Loading", "Reading the bins of ${state.countId}")
-            detail != null && state.toCount.isEmpty() -> BandState(BandKind.Ok, "All bins counted", "The supervisor reviews ${state.countId}")
+            state.loading && detail == null -> BandState(BandKind.Info, "Loading", "Reading ${state.countId}")
+            // The rest is assigned to other counters (15 Dec 2026).
+            detail != null && total == 0 && state.othersOpen -> BandState(BandKind.Info, "Nothing for you here", "${state.countId} is assigned to other counters")
+            detail != null && state.toCount.isEmpty() && state.othersOpen -> BandState(BandKind.Ok, "You are done here", "Other counters have the rest of ${state.countId}")
+            detail != null && state.toCount.isEmpty() -> BandState(BandKind.Ok, if (state.noBins) "All locations counted" else "All bins counted", "The supervisor reviews ${state.countId}")
             state.needsLocation && state.location.isNotBlank() -> BandState(BandKind.Ok, "${state.location} counted", "Scan the next location")
             else -> null
         },
         scanPill = when {
             state.toCount.isEmpty() -> null
             state.needsLocation -> { { ScanPillField(label = "Scan a location") } }
+            state.noBins -> null // the whole store: nothing to scan first
             else -> { { ScanPillField(label = "Scan a bin") } }
         },
         topBarTrailing = {
@@ -500,7 +550,7 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
         val choosingBin = !state.needsLocation && state.toCountHere.isNotEmpty()
         when {
             state.needsLocation && state.toCount.isNotEmpty() -> ListTaskBox("Scan a location", TaskIcons.Place, step = true)
-            choosingBin -> ListTaskBox("Choose a bin", TaskIcons.Pick, step = true)
+            choosingBin -> ListTaskBox(if (state.noBins) "Choose where to count" else "Choose a bin", TaskIcons.Pick, step = true)
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             // No type/description line above the bins (user, 1 Dec 2026): the list says enough.
@@ -524,14 +574,14 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
                 }
             }
             if (!state.needsLocation && state.toCountHere.isNotEmpty()) {
-                item(key = "bins-caption") { FocusCaption("Available bins", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)) }
+                item(key = "bins-caption") { FocusCaption(if (state.noBins) "Whole store" else "Available bins", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)) }
                 items(state.toCountHere, key = { "open-" + it.binId }) { b ->
                     val lines = state.drafts[b.binId.uppercase()] ?: 0
                     val lockedBy = state.lockedBy(b)
                     // Carbon bin list (mock, user 1 Dec 2026): the bin code, a line under it, and the
                     // state as a tag on the right - no icon.
                     FocusListRow(
-                        title = b.binId,
+                        title = state.nameOf(b),
                         titleIsCode = true,
                         icon = null,
                         state = RowState.Plain,
@@ -541,7 +591,7 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
                             else -> null
                         },
                         subtitle = listOfNotNull(
-                            b.location.takeIf { it.isNotBlank() && !inLocation },
+                            b.location.takeIf { it.isNotBlank() && !inLocation && !state.noBins },
                             b.description.takeIf { it.isNotBlank() },
                             b.recountAskedBy.takeIf { b.isRecount && it.isNotBlank() }?.let { "Recount asked by $it" },
                             lockedBy?.let { "Counting: $it" },
@@ -571,10 +621,10 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
                 item(key = "done-caption") { FocusCaption("Counted", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)) }
                 items(counted, key = { "done-" + it.binId }) { b ->
                     FocusListRow(
-                        title = b.binId,
+                        title = state.nameOf(b),
                         titleIsCode = true,
                         state = RowState.Plain,
-                        subtitle = b.location.takeIf { it.isNotBlank() && !inLocation },
+                        subtitle = b.location.takeIf { it.isNotBlank() && !inLocation && !state.noBins },
                         tag = when {
                             state.localDone(b) -> "Waiting to send" to com.d365fo.mobileops.presentation.common.focus.TagKind.Info
                             b.state == CountBin.EMPTY -> "Empty" to com.d365fo.mobileops.presentation.common.focus.TagKind.Teal
@@ -588,9 +638,40 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
     }
 }
 
+/** A location of a count without bins: it is counted itself, so its own state shows. */
+@Composable
+private fun PlaceRow(state: BinCountState, loc: String, onChoose: (String) -> Unit) {
+    val b = state.unitIn(loc) ?: return
+    val lockedBy = state.lockedBy(b)
+    val open = b.open && !state.localDone(b)
+    val lines = state.drafts[b.binId.uppercase()] ?: 0
+    FocusListRow(
+        title = loc,
+        titleIsCode = true,
+        icon = TaskIcons.Place,
+        state = if (open) RowState.Open else RowState.Done,
+        tag = when {
+            lockedBy != null -> "Locked" to com.d365fo.mobileops.presentation.common.focus.TagKind.Warn
+            state.localDone(b) -> "Waiting to send" to com.d365fo.mobileops.presentation.common.focus.TagKind.Info
+            b.isRecount -> "Recount" to com.d365fo.mobileops.presentation.common.focus.TagKind.Violet
+            b.state == CountBin.EMPTY -> "Empty" to com.d365fo.mobileops.presentation.common.focus.TagKind.Teal
+            !open -> "Counted" to com.d365fo.mobileops.presentation.common.focus.TagKind.Ok
+            else -> null
+        },
+        subtitle = listOfNotNull(
+            b.recountAskedBy.takeIf { b.isRecount && it.isNotBlank() }?.let { "Recount asked by $it" },
+            lockedBy?.let { "Counting: $it" },
+            lines.takeIf { open && it > 0 }?.let { if (it == 1) "1 line here" else "$it lines here" },
+        ).joinToString(" · ").ifEmpty { null },
+        chevron = open && lockedBy == null,
+        onClick = { if (open) onChoose(loc) },
+    )
+}
+
 /** A location of the count: its bins still to count; the open one is tinted. */
 @Composable
 private fun LocationRow(state: BinCountState, loc: String, onChoose: (String) -> Unit) {
+    if (state.noBins) return PlaceRow(state, loc, onChoose)
     val left = state.toCountIn(loc)
     FocusListRow(
         title = loc,
@@ -633,7 +714,15 @@ data class BinCountBinState(
     val scanned: Boolean = false,
     /** A cycle count: the menu offers Items in count. */
     val cycle: Boolean = false,
-)
+    /** A count without bins: the location's (or store's) name, shown instead of the bin. Blank in every other count. */
+    val placeName: String = "",
+) {
+    val name: String get() = placeName.ifBlank { binId }
+    val unit: String get() = if (placeName.isBlank()) "bin" else "location"
+    val unitTitle: String get() = if (placeName.isBlank()) "Bin" else "Location"
+    /** "A-01 › BIN-7", or the location alone in a count without bins. */
+    val place: String get() = if (placeName.isNotBlank()) placeName else listOf(location, binId).filter { it.isNotBlank() }.joinToString(" › ").ifBlank { binId }
+}
 
 @HiltViewModel
 class BinCountBinViewModel @Inject constructor(
@@ -656,7 +745,8 @@ class BinCountBinViewModel @Inject constructor(
     private var online = true
 
     private val saved = repository.draft(countId, binId)
-    private val _state = MutableStateFlow(BinCountBinState(countId = countId, binId = binId, lines = saved?.lines.orEmpty(), scanned = !saved?.lines.isNullOrEmpty()))
+    private val _state = MutableStateFlow(BinCountBinState(countId = countId, binId = binId, lines = saved?.lines.orEmpty(), scanned = !saved?.lines.isNullOrEmpty(),
+        placeName = repository.cachedCount(countId)?.let { d -> d.bins.firstOrNull { it.binId.equals(binId, true) }?.takeIf { d.count.noBins }?.let(d.count::nameOf) }.orEmpty()))
     val state = _state.asStateFlow()
 
     /** A cycle count's items (upper case): any other item is refused. Null for the other types. */
@@ -678,6 +768,7 @@ class BinCountBinViewModel @Inject constructor(
             _state.update {
                 it.copy(
                     bin = bin,
+                    placeName = if (detail?.count?.noBins == true && bin != null) detail.count.nameOf(bin) else it.placeName,
                     // A recount stays where the bin was counted last when nothing else says where it is.
                     location = bin?.location?.takeIf { l -> l.isNotBlank() } ?: detail?.count?.location?.takeIf { l -> l.isNotBlank() }
                         ?: chosenLocation.takeIf { l -> l.isNotBlank() } ?: bin?.countedIn.orEmpty(),
@@ -712,10 +803,10 @@ class BinCountBinViewModel @Inject constructor(
             is NetworkResult.Error -> {
                 val code = (r.failure as? com.d365fo.mobileops.util.AppFailure.BusinessRule)?.d365ErrorCode
                 when (code) {
-                    "BIN_LOCKED" -> block("Bin locked", r.failure.message)
+                    "BIN_LOCKED" -> block("${_state.value.unitTitle} locked", r.failure.message, keepLines = true)
                     "BIN_COUNTED" -> {
                         if (claimId.isNotBlank()) repository.dropDraft(countId, binId)
-                        block("Bin counted", r.failure.message)
+                        block("${_state.value.unitTitle} counted", r.failure.message)
                     }
                     "BIN_DELETED", "COUNT_CANCELLED" -> block("Not counted", r.failure.message)
                     else -> Unit // no answer: count on, it is sent when the connection is back
@@ -725,16 +816,16 @@ class BinCountBinViewModel @Inject constructor(
         }
     }
 
-    private fun block(title: String, message: String) {
+    private fun block(title: String, message: String, keepLines: Boolean = false) {
         scanFeedback.error()
-        _state.update { it.copy(blocked = message, blockedTitle = title, pending = null, lines = if (title == "Bin locked") it.lines else emptyList()) }
+        _state.update { it.copy(blocked = message, blockedTitle = title, pending = null, lines = if (keepLines) it.lines else emptyList()) }
     }
 
     /** The supervisor released this bin: the lines here are not sent (the portal kept or deleted them). */
     private fun released() {
         repository.dropDraft(countId, binId)
         claimId = ""
-        block("Bin released", "Bin $binId was released - by your supervisor in the portal, or after an hour with nothing counted. The lines on this handheld were not sent.")
+        block("${_state.value.unitTitle} released", "${_state.value.unitTitle} ${_state.value.name} was released - by your supervisor in the portal, or after an hour with nothing counted. The lines on this handheld were not sent.")
     }
 
     /** The bin's lines as the middleware holds them become this handheld's, with item names from the device's item copy. */
@@ -758,9 +849,9 @@ class BinCountBinViewModel @Inject constructor(
                 location = it.location.ifBlank { location.orEmpty() },
                 scanned = true,
                 carried = when {
-                    !fromOtherDevice -> "${lines.size} line(s) counted earlier in this bin are back."
-                    replaced > 0 -> "This bin was carried on on another handheld: its ${lines.size} line(s) are here now, in place of the $replaced on this one."
-                    else -> "${lines.size} line(s) counted in this bin on another handheld are here. Carry on counting."
+                    !fromOtherDevice -> "${lines.size} line(s) counted earlier in this ${it.unit} are back."
+                    replaced > 0 -> "This ${it.unit} was carried on on another handheld: its ${lines.size} line(s) are here now, in place of the $replaced on this one."
+                    else -> "${lines.size} line(s) counted in this ${it.unit} on another handheld are here. Carry on counting."
                 },
             )
         }
@@ -776,7 +867,15 @@ class BinCountBinViewModel @Inject constructor(
             kotlinx.coroutines.delay(PROGRESS_DELAY_MS)
             val s = _state.value
             val r = repository.saveProgress(countId, binId, claimId, s.lines, s.location)
-            if (r is NetworkResult.Error && (r.failure as? com.d365fo.mobileops.util.AppFailure.BusinessRule)?.d365ErrorCode == "BIN_RELEASED") released()
+            when (((r as? NetworkResult.Error)?.failure as? com.d365fo.mobileops.util.AppFailure.BusinessRule)?.d365ErrorCode) {
+                "BIN_RELEASED" -> released()
+                // Said at once, not when the worker closes it (user, 15 Dec 2026); the lines stay on the device, for a restore.
+                "BIN_DELETED" -> block(
+                    "${s.unitTitle} deleted",
+                    "Your supervisor deleted ${s.unit} ${s.name} in the portal. Your lines are kept on this handheld in case it is restored.",
+                    keepLines = true,
+                )
+            }
         }
     }
 
@@ -931,9 +1030,9 @@ class BinCountBinViewModel @Inject constructor(
         val bin = s.bin ?: return
         if (s.blocked != null) return
         if (!empty && s.lines.isEmpty()) return
-        if (empty && (s.lines.isNotEmpty() || s.scanned)) return _state.update { it.copy(error = "Items were scanned in this bin, so it can't be marked empty.") }
+        if (empty && (s.lines.isNotEmpty() || s.scanned)) return _state.update { it.copy(error = "Items were scanned in this ${it.unit}, so it can't be marked empty.") }
         progressJob?.cancel()
-        repository.finish(countId, bin, warehouse, empty, s.lines, s.location, claimId)
+        repository.finish(countId, bin, warehouse, empty, s.lines, s.location, claimId, name = s.placeName)
         _state.update { it.copy(finished = true) }
     }
 }
@@ -956,14 +1055,14 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
     val blocked = state.blocked
     if (blocked != null) {
         FocusScreen(
-            title = state.binId,
+            title = state.name,
             onBack = onBack,
             actions = { FocusButton("Back", onClick = onBack, primary = true, modifier = Modifier.weight(1f)) },
         ) {
             FocusCenter(
                 task = FocusTask(state.blockedTitle, null, Icons.Outlined.Lock, warn = true),
-                caption = "Bin",
-                code = listOf(state.location, state.binId).filter { it.isNotBlank() }.joinToString(" › ").ifBlank { state.binId },
+                caption = state.unitTitle,
+                code = state.place,
                 description = blocked,
             )
         }
@@ -972,19 +1071,19 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
     val bin = state.bin
     val recount = bin?.isRecount == true
     val padOpen = pending != null && !pending.needsVariant && !pending.needsBatch && !pending.needsSerial
-    val place = listOf(state.location, state.binId).filter { it.isNotBlank() }.joinToString(" › ")
+    val place = state.place
     val onePane = tabletMode() == TabletMode.Phone
     var typing by remember { mutableStateOf<BinDraftLine?>(null) }
     FocusScreen(
         // With the room for it, the bin's lines show beside (or under) the scan.
         sidePane = {
-            FocusCaption("Counted in this bin · ${state.lines.size}", Modifier.padding(start = FocusDimens.side, top = 14.dp, bottom = 6.dp))
+            FocusCaption("Counted in this ${state.unit} · ${state.lines.size}", Modifier.padding(start = FocusDimens.side, top = 14.dp, bottom = 6.dp))
             if (state.lines.isEmpty()) {
                 Text("Counted items show here.", style = FocusType.rowDetail, color = FocusColors.muted, modifier = Modifier.padding(FocusDimens.side))
             }
             BinLineList(state, onRemove = viewModel::remove, onSetQuantity = viewModel::setLineQuantity, onType = { typing = it }, modifier = Modifier.weight(1f))
         },
-        title = state.binId,
+        title = state.name,
         onBack = onBack,
         counter = state.lines.size.takeIf { it > 0 }?.let { if (it == 1) "1 line" else "$it lines" },
         band = when {
@@ -993,12 +1092,12 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
             state.scanned && state.lines.isEmpty() && pending == null -> BandState(
                 BandKind.Warn,
                 "No lines",
-                "Items were scanned here, so the bin can't be marked empty. Scan its items and close it, or ask your supervisor to release it.",
+                "Items were scanned here, so the ${state.unit} can't be marked empty. Scan its items and close it, or ask your supervisor to release it.",
             )
             recount && state.lines.isEmpty() && pending == null -> BandState(
                 BandKind.Warn,
                 "Recount",
-                listOfNotNull(bin?.recountAskedBy?.takeIf { it.isNotBlank() }?.let { "Asked by $it" }, "count the bin again from the start").joinToString(" - "),
+                listOfNotNull(bin?.recountAskedBy?.takeIf { it.isNotBlank() }?.let { "Asked by $it" }, "count the ${state.unit} again from the start").joinToString(" - "),
             )
             else -> null
         },
@@ -1037,7 +1136,7 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
                 pending != null && (pending.needsBatch || pending.needsSerial) ->
                     FocusButton("Undo", onClick = viewModel::cancelPending, icon = Icons.AutoMirrored.Filled.Undo, modifier = Modifier.weight(1f))
                 state.lines.isEmpty() -> HoldToConfirmButton(
-                    "Bin is empty",
+                    "${state.unitTitle} is empty",
                     onConfirm = { viewModel.finish(empty = true) },
                     // Not once anything was scanned here (user, 1 Dec 2026).
                     enabled = !state.busy && !state.scanned,
@@ -1046,7 +1145,7 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
                 else -> {
                     if (onePane) FocusButton("Lines", onClick = { showLines = true }, icon = Icons.AutoMirrored.Filled.ListAlt, enabled = !state.busy, modifier = Modifier.weight(1f))
                     HoldToConfirmButton(
-                        if (recount) "Close recount" else "Close bin",
+                        if (recount) "Close recount" else "Close ${state.unit}",
                         onConfirm = { viewModel.finish(empty = false) },
                         enabled = !state.busy,
                         modifier = Modifier.weight(1f),
@@ -1093,7 +1192,7 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 4.dp))
         val last = state.lines.firstOrNull()
         when {
-            bin == null -> FocusCenter(caption = "Bin", code = state.binId, description = state.countId)
+            bin == null -> FocusCenter(caption = state.unitTitle, code = state.name, description = state.countId)
             pending != null && !pending.needsVariant -> FocusCenter(
                 task = when {
                     pending.needsBatch -> FocusTask("Scan the batch", "on the box of ${pending.item.itemId}", Icons.Outlined.QrCodeScanner)
@@ -1110,9 +1209,9 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
                 unitLine = place,
             )
             last == null -> FocusCenter(
-                task = FocusTask(if (recount) "Recount the bin" else "Scan an item", "or hold the button if the bin is empty", Icons.Outlined.QrCodeScanner),
-                caption = "Bin",
-                code = place.ifBlank { state.binId },
+                task = FocusTask(if (recount) "Recount the ${state.unit}" else "Scan an item", "or hold the button if the ${state.unit} is empty", Icons.Outlined.QrCodeScanner),
+                caption = state.unitTitle,
+                code = place,
                 description = listOfNotNull(state.countId, bin.description.takeIf { it.isNotBlank() }).joinToString(" · "),
             )
             else -> FocusCenter(
@@ -1141,7 +1240,7 @@ private fun BinLines(
 ) {
     var typing by remember { mutableStateOf<BinDraftLine?>(null) }
     FocusScreen(
-        title = "Lines in ${state.binId}",
+        title = "Lines in ${state.name}",
         onBack = onClose,
         counter = state.lines.size.toString(),
         overlay = typing?.let { line -> { LineQuantityPad(line, onSet = onSetQuantity, onClose = { typing = null }) } },
@@ -1219,6 +1318,7 @@ private const val PROGRESS_DELAY_MS = 1_500L
 private fun lockedText(bin: String, by: String) = "$bin is being counted by $by. Your supervisor can release it in the portal."
 
 private fun binsText(n: Int) = if (n == 1) "1 bin" else "$n bins"
+private fun placesText(n: Int, noBins: Boolean) = if (!noBins) binsText(n) else if (n == 1) "1 location" else "$n locations"
 private fun qtyText(qty: Double): String = java.math.BigDecimal.valueOf(qty).stripTrailingZeros().toPlainString()
 
 /** "2026-12-01T16:00:00.0000000+00:00" in the device's time zone: "1 Dec 20:00". */

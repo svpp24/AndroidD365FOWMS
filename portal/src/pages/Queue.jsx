@@ -18,7 +18,7 @@ export default function Queue({ counts, go, route }) {
         <div className="acts mb">
           <div className="seg">{TABS.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l} ({all.filter((c) => inTab(c, k)).length})</button>)}</div>
         </div>
-        <div className="card scroll"><table><thead><tr><th>Count</th><th>Store</th><th>Type</th><th>Bins</th><th className="num">Lines with variance</th><th>Recounts</th><th>Due</th><th>State</th><th /></tr></thead><tbody>
+        <div className="card scroll"><table><thead><tr><th>Count</th><th>Store</th><th>Type</th><th>Progress</th><th className="num">Lines with variance</th><th>Recounts</th><th>Due</th><th>State</th><th /></tr></thead><tbody>
           {list.map((c) => {
             const p = binProgress(c)
             return (

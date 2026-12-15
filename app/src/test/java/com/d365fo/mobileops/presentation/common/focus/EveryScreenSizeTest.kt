@@ -101,6 +101,26 @@ class EveryScreenSizeTest {
         }
     }
 
+    /** A count without bins (15 Dec 2026): locations only, no bin step and no "bin" on the counting screen. */
+    @Test
+    fun aCountWithoutBins() {
+        val units = listOf(
+            CountBin("SALES-ALL", location = "SALES", state = "NotStarted"), CountBin("BACKROOM-ALL", location = "BACKROOM", state = "Counting", claimedBy = "AISHA"),
+            CountBin("COLDROOM-ALL", location = "COLDROOM", state = "RecountRequested", recountAskedBy = "SAHMED"), CountBin("RETURNS-ALL", location = "RETURNS", state = "Counted"),
+        )
+        val state = BinCountState("CHFT-BL-0010", BinCountDetail(BinCount("CHFT-BL-0010", "CHFT", "Blind", noBins = true), units), loading = false, user = "T01")
+        org.junit.Assert.assertTrue(state.needsLocation)
+        org.junit.Assert.assertEquals(listOf("SALES", "BACKROOM", "COLDROOM", "RETURNS"), state.locations)
+        val list = mockk<BinCountViewModel>(relaxed = true)
+        every { list.state } returns MutableStateFlow(state)
+        check("no-bins-locations") { BinCountScreen(onBack = {}, onBin = { _, _, _ -> }, viewModel = list) }
+        val vm = mockk<BinCountBinViewModel>(relaxed = true)
+        val open = BinCountBinState(countId = "CHFT-BL-0010", binId = "SALES-ALL", bin = units[0], location = "SALES", placeName = "SALES")
+        org.junit.Assert.assertEquals("SALES", open.place)
+        every { vm.state } returns MutableStateFlow(open)
+        check("no-bins-counting") { BinCountBinScreen(onBack = {}, viewModel = vm) }
+    }
+
     @Test
     fun assembleKit() {
         val parts = listOf(BomPart("CHP-KIT-PART-1", "Gift box, printed", 1.0, "Pieces"), BomPart("CHP-KIT-PART-2", "Chocolate bar 80 g", 2.0, "Pieces"))

@@ -86,7 +86,7 @@ export default function Journal({ company, route, go, run }) {
                   const d = known(l) ? l.counted - l.onHand : null
                   const cost = l.unitCost
                   const has = cost !== null && cost !== undefined
-                  return <tr key={keyOf(l)}><td><span className="iid">{l.itemId}</span>{dimsOf(l) && <div className="note">{dimsOf(l)}</div>}{bins(l.bins) && <div className="note">bins {bins(l.bins)}</div>}</td>
+                  return <tr key={keyOf(l)}><td><span className="iid">{l.itemId}</span>{dimsOf(l) && <div className="note">{dimsOf(l)}</div>}{!c.noBins && bins(l.bins) && <div className="note">bins {bins(l.bins)}</div>}</td>
                     <td className="num">{l.counted}</td><td className="num">{known(l) ? l.onHand : <span className="note">not read</span>}</td><td className={`num ${d < 0 ? 'diff' : d > 0 ? 'pos' : ''}`}>{d === null ? '' : `${d > 0 ? '+' : ''}${d}`}</td>
                     <td className="num">{has ? money(cost, true) : <span className="note">not known</span>}</td>
                     <td className="num">{has ? money(l.counted * cost) : ''}</td><td className="num">{has && known(l) ? money(l.onHand * cost) : ''}</td>
@@ -100,7 +100,7 @@ export default function Journal({ company, route, go, run }) {
           }}</Loaded></div>
         {/* Not found as grids of their own under the lines (user, 7 Dec 2026: "go with B"). */}
         {lines.data?.summary?.missingCount > 0 && <NotFoundCard company={company} countId={route.id} kind="missing" count={lines.data.summary.missingCount} stamp={`${lines.data.summary.lines}|${lines.data.summary.notFoundOnHand}`}
-          title="Not found: counted as 0" note={c.type === 'WallToWall' ? "Items D365FO holds in these locations that no bin found. Each goes to the journal as 0, so its on-hand here becomes 0." : "Items of this count nobody found. Each goes to the journal as 0, so its on-hand here becomes 0."} />}
+          title="Not found: counted as 0" note={c.type === 'WallToWall' ? `Items D365FO holds in these locations that ${c.noBins ? 'nobody' : 'no bin'} found. Each goes to the journal as 0, so its on-hand here becomes 0.` : "Items of this count nobody found. Each goes to the journal as 0, so its on-hand here becomes 0."} />}
         {lines.data?.summary?.otherStockCount > 0 && <NotFoundCard company={company} countId={route.id} kind="other" count={lines.data.summary.otherStockCount} stamp={`${lines.data.summary.lines}|${lines.data.summary.notFoundOnHand}`}
           title="Other stock counted as 0" note="Items counted by batch above. Their stock here in any batch not counted goes to the journal as 0; the batches counted keep their count." />}
       </>)

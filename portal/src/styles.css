@@ -602,3 +602,15 @@ input.qty{width:110px;text-align:right}
 tr.total td{border-top:2px solid var(--line2)}
 tr.ingredient td:first-child{padding-left:40px}
 .form .full{grid-column:1/-1}
+
+/* Review: items, opening into their locations and bins (15 Dec 2026) */
+.reviewitems td{vertical-align:top}
+.reviewitems .lead{display:flex;gap:8px;align-items:flex-start}
+.reviewitems .by{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}
+.reviewitems tr.item td{cursor:pointer}
+.reviewitems tr.item.open td{background:var(--hover)}
+.reviewitems tr.place td:first-child{padding-left:52px}
+.reviewitems tr.inbin td:first-child{padding-left:84px}
+.reviewitems tr.place td,.reviewitems tr.inbin td{background:var(--canvas)}
+.assignlist{max-height:420px;overflow-y:auto}
+.assignlist thead th{position:sticky;top:0;z-index:1}

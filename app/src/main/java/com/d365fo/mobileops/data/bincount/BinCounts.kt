@@ -158,7 +158,12 @@ data class BinCount(
     @SerialName("Bins") val bins: Int = 0,
     @SerialName("ToCount") val toCount: Int = 0,
     @SerialName("ToRecount") val toRecount: Int = 0,
+    /** Made without bins (15 Dec 2026): it is counted by location, and nothing here says "bin". */
+    @SerialName("NoBins") val noBins: Boolean = false,
 ) {
+    /** What to call [b]: the bin, or in a count without bins its location (the store when it has none). */
+    fun nameOf(b: CountBin): String = if (noBins) b.location.trim().ifBlank { store }.ifBlank { b.binId } else b.binId
+
     val typeLabel: String get() = when (type) {
         "WallToWall" -> "Wall to wall count"
         "Hazard" -> "Hazard count"
@@ -204,6 +209,17 @@ data class BinCountDetail(
     @SerialName("Items") val items: List<String> = emptyList(),
     /** "All locations" with bins that have none: the store's locations, to choose one before the bins. */
     @SerialName("Locations") val storeLocations: List<String> = emptyList(),
+    /** Bins assigned to other counters (15 Dec 2026): not in [bins]; only said when one is scanned. */
+    @SerialName("Others") val others: List<OthersBin> = emptyList(),
+)
+
+/** A bin the supervisor gave to another counter. */
+@Serializable
+data class OthersBin(
+    @SerialName("BinId") val binId: String = "",
+    @SerialName("Location") val location: String = "",
+    @SerialName("AssignedTo") val assignedTo: String = "",
+    @SerialName("Open") val open: Boolean = false,
 )
 
 /** myLines: one bin as this worker counted it last (version 0 = counting it now). */
@@ -235,7 +251,11 @@ data class RecountBin(
     @SerialName("RecountAskedBy") val recountAskedBy: String = "",
     /** Versions so far: the recount will be the next one. */
     @SerialName("Recount") val versions: Int = 0,
-)
+    /** Of a count without bins: shown as its location. */
+    @SerialName("NoBins") val noBins: Boolean = false,
+) {
+    val name: String get() = if (noBins) location.trim().ifBlank { "Whole store" } else binId
+}
 
 /** A line as the middleware keeps it (CountLine). */
 @Serializable
@@ -299,6 +319,8 @@ data class BinSubmission(
     val refused: String = "",
     val wasRecount: Boolean = false,
     val claimId: String = "",
+    /** The location, for a count without bins: shown instead of the bin. */
+    val name: String = "",
 )
 
 @Singleton
@@ -491,7 +513,7 @@ class BinCountRepository @Inject constructor(
      * The bin is finished on this device: it goes into the outbox (kept across restarts), its
      * draft is cleared, and it is sent now - or by WorkManager once there is a connection.
      */
-    fun finish(countId: String, bin: CountBin, warehouseId: String, empty: Boolean, lines: List<BinDraftLine>, location: String, claimId: String = "") {
+    fun finish(countId: String, bin: CountBin, warehouseId: String, empty: Boolean, lines: List<BinDraftLine>, location: String, claimId: String = "", name: String = "") {
         val sub = BinSubmission(
             submissionId = UUID.randomUUID().toString(),
             company = company(),
@@ -505,6 +527,7 @@ class BinCountRepository @Inject constructor(
             queuedAt = System.currentTimeMillis(),
             wasRecount = bin.isRecount,
             claimId = claimId,
+            name = name,
         )
         updateOutbox { it + sub }
         removeWork(draftKey(countId, bin.binId))

@@ -33,8 +33,10 @@ public sealed class CountBinApi(CountService counts, Push.PushService? push = nu
 
         var result = operation switch
         {
-            "listCounts" => CountResult.Ok((await counts.WorkAsync(company, S("WarehouseId"), ct)).Select(Summary).ToList()),
-            "getCount" => await GetCount(company, S("CountId"), ct),
+            "listCounts" => CountResult.Ok((await counts.WorkAsync(company, S("WarehouseId"), ct))
+                // Assigned bins (user, 15 Dec 2026): a count with nothing left for this worker is not on their list.
+                .Where(v => v.Bins.Any(b => CountRules.ToDo(b) && CountRules.MayCount(b, S("UserName")))).Select(v => Summary(v, S("UserName"))).ToList()),
+            "getCount" => await GetCount(company, S("CountId"), S("UserName"), ct),
             // The worker's own counted lines in a count (the handheld's "Items in count" enquiry); never anybody else's.
             "myLines" => CountResult.Ok((await counts.CountedByAsync(company, S("CountId"), who.User, ct)).Select(m => new
             {
@@ -42,10 +44,10 @@ public sealed class CountBinApi(CountService counts, Push.PushService? push = nu
                 Lines = m.Lines.Select(l => new { l.ItemId, l.Quantity, l.UnitId }).ToList(),
             }).ToList()),
             "listRecounts" => CountResult.Ok((await counts.WorkAsync(company, S("WarehouseId"), ct))
-                .SelectMany(v => v.Bins.Where(b => b.State == BinStates.RecountRequested).Select(b => new
+                .SelectMany(v => v.Bins.Where(b => b.State == BinStates.RecountRequested && CountRules.MayCount(b, S("UserName"))).Select(b => new
                 {
                     // The location to recount in: the bin's own, else where it was counted last (an "All locations" count).
-                    v.Header.CountId, b.BinId, Location = b.Location.Length > 0 ? b.Location : b.Latest?.Location ?? "", b.Description, b.RecountAskedBy, Recount = b.Versions.Count,
+                    v.Header.CountId, b.BinId, Location = b.Location.Length > 0 ? b.Location : b.Latest?.Location ?? "", b.Description, b.RecountAskedBy, Recount = b.Versions.Count, v.Header.NoBins,
                 })).ToList()),
             "claimBin" => await counts.ClaimBinAsync(company, S("CountId"), S("BinId"), who, ct, session.DeviceId),
             "submitBin" => await Submit(company, S("CountId"), S("BinId"), S("SubmissionId"), S("Empty").Equals("true", StringComparison.OrdinalIgnoreCase),
@@ -59,21 +61,27 @@ public sealed class CountBinApi(CountService counts, Push.PushService? push = nu
                 : await push.RegisterAsync(company, S("WarehouseId").ToUpperInvariant(), session.DeviceId, who.User, S("FcmToken"), S("Package"), ct),
             _ => null,
         };
+        // A count without bins: what the handheld is told names the location, not the bin behind it.
+        if (result is { Success: false, Message.Length: > 0 } && S("CountId").Length > 0
+            && await counts.ViewAsync(company, S("CountId"), ct) is { Header.NoBins: true } noBins)
+            result = result with { Message = CountRules.Words(noBins.Header, noBins.Bins, result.Message) };
         return result is null
             ? Answer(404, CountResult.No("NO_OPERATION", $"The middleware has no operation {operation}."))
             : Answer(200, result);
     }
 
-    private static object Summary(CountView v) => new
+    /// <summary>The numbers are this worker's: bins assigned to another counter are not in them.</summary>
+    private static object Summary(CountView v, string user) => new
     {
         v.Header.CountId, v.Header.Store, v.Header.Type, v.Header.Description, v.Header.Location,
         Due = v.Header.Due?.ToString("o", CultureInfo.InvariantCulture) ?? "", v.State,
-        Bins = v.Bins.Count(b => !b.IsDeleted),
-        ToCount = v.Bins.Count(b => b.State is BinStates.NotStarted or BinStates.Counting),
-        ToRecount = v.Bins.Count(b => b.State == BinStates.RecountRequested),
+        Bins = v.Bins.Count(b => !b.IsDeleted && CountRules.MayCount(b, user)),
+        v.Header.NoBins,
+        ToCount = v.Bins.Count(b => b.State is (BinStates.NotStarted or BinStates.Counting) && CountRules.MayCount(b, user)),
+        ToRecount = v.Bins.Count(b => b.State == BinStates.RecountRequested && CountRules.MayCount(b, user)),
     };
 
-    private async Task<CountResult> GetCount(string company, string countId, CancellationToken ct)
+    private async Task<CountResult> GetCount(string company, string countId, string user, CancellationToken ct)
     {
         var v = await counts.ViewAsync(company, countId, ct);
         if (v is null) return CountResult.No("NO_COUNT", $"Count {countId} was not found.");
@@ -89,11 +97,13 @@ public sealed class CountBinApi(CountService counts, Push.PushService? push = nu
         }
         return CountResult.Ok(new
         {
-            Count = Summary(v),
+            Count = Summary(v, user),
+            // Bins for other counters: not in BinList, so no handheld offers them; this says whose they are when one is scanned.
+            Others = live.Where(b => !CountRules.MayCount(b, user)).Select(b => new { b.BinId, b.Location, b.AssignedTo, Open = CountRules.ToDo(b) }).ToList(),
             Items = items,
             Locations = locations,
             // Blind: the handheld gets the bins and their state, never quantities or on-hand.
-            BinList = v.Bins.Where(b => !b.IsDeleted).Select(b => new
+            BinList = live.Where(b => CountRules.MayCount(b, user)).Select(b => new
             {
                 b.BinId, b.Location, b.Description, b.State, b.ClaimedBy, b.RecountAskedBy, Versions = b.Versions.Count,
                 CountedIn = b.Latest?.Location ?? "",

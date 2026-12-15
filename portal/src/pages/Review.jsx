@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { api } from '../api.js'
 import { Chip, Confirm, LoadError, Loaded, LocTag, Pill, Round, roundName } from '../components.jsx'
 import { useLoad } from '../hooks.js'
-import { REVIEW_BIN_STATE, typeLabel, money, downloadXlsx, sortRows } from '../labels.js'
+import { REVIEW_BIN_STATE, typeLabel, money, downloadXlsx, sortRows, unitName, unitWords } from '../labels.js'
+import ReviewItems from './ReviewItems.jsx'
 
 /** POST /journal: this count's own accepted totals, one click (3 Dec 2026). Refusals show the server's message. */
 export async function createJournal({ company, id, go, say }) {
@@ -27,6 +28,8 @@ export default function Review({ company, route, go, say, run }) {
   const [sel, setSel] = useState(new Set())
   const [busy, setBusy] = useState(false)
   const [ask, setAsk] = useState(null)
+  // Every item counted, opening into its locations and bins (user, 15 Dec 2026); the second tab has the bins, the empty ones too.
+  const [tab, setTab] = useState('items')
   // Sorting and Excel export of the bins (user, 3 Dec 2026).
   const [sort, setSort] = useState({ col: 'bin', dir: 1 })
   const act = async (fn, ok) => { setBusy(true); const r = await run(fn, ok); setBusy(false); q.reload(); return r }
@@ -36,10 +39,13 @@ export default function Review({ company, route, go, say, run }) {
     <Confirm ask={ask} onClose={() => setAsk(null)} />
     <Loaded q={q}>{({ count: c, bins, maxRecounts: max }) => {
       const st = c.state
+      const w = unitWords(c)
+      const name = (b) => unitName(c, b)
+      const named = (id) => { const b = bins.find((x) => x.binId === id); return b ? name(b) : id }
       const live = bins.filter((b) => b.state !== 'Deleted')
       const picked = [...sel].filter((id) => live.some((b) => b.binId === id && CAN_PICK.includes(b.state)))
       const recount = async (ids) => {
-        const r = await act(() => api.recount(company, c.countId, ids), (x) => `Recount asked for ${x?.bins?.length ?? ids?.length ?? 'all'} bin(s). Handhelds in ${c.store} notified.${x?.atLimit?.length ? ` Not asked, all ${max} recounts used: ${x.atLimit.join(', ')}.` : ''}`)
+        const r = await act(() => api.recount(company, c.countId, ids), (x) => `Recount asked for ${x?.bins?.length ?? ids?.length ?? 'all'} ${w.one}(s). Handhelds in ${c.store} notified.${x?.atLimit?.length ? ` Not asked, all ${max} recounts used: ${x.atLimit.map(named).join(', ')}.` : ''}`)
         if (r) setSel(new Set())
       }
       const journal = async () => { setBusy(true); await createJournal({ company, id: c.countId, go, say }); setBusy(false); q.reload() }
@@ -47,7 +53,7 @@ export default function Review({ company, route, go, say, run }) {
       const latestOf = (b) => (b.versions?.length ? b.versions[b.versions.length - 1] : null)
       const stateText = (b) => (REVIEW_BIN_STATE[b.state] || [b.state])[0]
       const cols = {
-        bin: (b) => b.binId, version: (b) => latestOf(b)?.number ?? null,
+        bin: name, version: (b) => latestOf(b)?.number ?? null,
         by: (b) => latestOf(b)?.countedBy || (b.state === 'Counting' && b.claimedBy) || null,
         lines: (b) => { const v = latestOf(b); return v && !v.empty ? v.lineCount : null },
         qty: (b) => { const v = latestOf(b); return v ? (v.empty ? 0 : v.quantity) : null },
@@ -61,10 +67,10 @@ export default function Review({ company, route, go, say, run }) {
           {children}{sort.col === col && <span className="sortmark">{sort.dir > 0 ? ' ▲' : ' ▼'}</span>}
         </th>
       )
-      const exportBins = () => downloadXlsx(`${c.countId} bins`, 'Bins', [
-        ['Bin', 'Location', 'Round', 'Accepted round', 'Counted by', 'Qty', 'Empty', 'Lines with variance', 'Value', 'Variance value', 'Status'],
+      const exportBins = () => downloadXlsx(`${c.countId} ${w.many}`, w.Many, [
+        [...(c.noBins ? [] : ['Bin']), 'Location', 'Round', 'Accepted round', 'Counted by', 'Qty', 'Empty', 'Lines with variance', 'Value', 'Variance value', 'Status'],
         ...sorted.map((b) => { const v = latestOf(b); return [
-          b.binId, (v?.location || b.location || ''), v ? roundName(b.versions.length - 1) : '', b.acceptedVersion ? roundName(b.versions.findIndex((x) => x.number === b.acceptedVersion)) : '', cols.by(b) || '',
+          ...(c.noBins ? [name(b)] : [b.binId, (v?.location || b.location || '')]), v ? roundName(b.versions.length - 1) : '', b.acceptedVersion ? roundName(b.versions.findIndex((x) => x.number === b.acceptedVersion)) : '', cols.by(b) || '',
           v ? (v.empty ? 0 : v.quantity) : '', v?.empty ? 'Yes' : '', v ? v.varianceLines ?? '' : '', v?.value ?? '', v?.varianceValue ?? '', stateText(b),
         ] }),
       ])
@@ -72,23 +78,25 @@ export default function Review({ company, route, go, say, run }) {
         <div className="titlerow"><Chip>{c.store}</Chip><h1>Review {c.countId}</h1><Pill s={st} /></div>
         <p className="sub">{[c.description, typeLabel(c.type)].filter(Boolean).join(' · ')}</p>
         {q.error && <LoadError error={q.error} />}
-        {st === 'WaitingForRecounts' && <div className="warn mb">Waiting for recounts: {(c.recountBins?.length ? c.recountBins : live.filter((b) => b.state === 'RecountRequested').map((b) => b.binId)).join(', ')}. The rest can be accepted meanwhile.</div>}
+        {st === 'WaitingForRecounts' && <div className="warn mb">Waiting for recounts: {(c.recountBins?.length ? c.recountBins : live.filter((b) => b.state === 'RecountRequested').map(name)).join(', ')}. The rest can be accepted meanwhile.</div>}
         {st === 'Counting' && <div className="warn mb">Still counting.</div>}
-        <div className="card"><header><h2>Bins</h2><span className="grow" />
+        <div className="card"><header><div className="seg" role="tablist">{[['items', 'Items'], ['bins', `${w.Many} (${live.length})`]].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div><span className="grow" />
           <button className="btn v" disabled={busy || !picked.length} onClick={() => recount(picked)}>Recount selected ({picked.length})</button>
-          <button className="btn v" disabled={busy || !live.some((b) => CAN_PICK.includes(b.state))} onClick={() => setAsk({ title: `Recount every bin in ${c.countId}?`, text: 'Every bin goes back to the handhelds to be counted again.', yes: 'Recount all bins', no: 'Not now', danger: false, run: () => recount(null) })}>Recount all bins</button>
-          <button className="btn p" disabled={busy || !toAccept} onClick={() => act(() => api.acceptAll(company, c.countId), (r) => `${r?.accepted ?? 0} bin(s) accepted.`)}>Accept all</button>
+          <button className="btn v" disabled={busy || !live.some((b) => CAN_PICK.includes(b.state))} onClick={() => setAsk({ title: `Recount every ${w.one} in ${c.countId}?`, text: `Every ${w.one} goes back to the handhelds to be counted again.`, yes: `Recount all ${w.many}`, no: 'Not now', danger: false, run: () => recount(null) })}>Recount all {w.many}</button>
+          <button className="btn p" disabled={busy || !toAccept} onClick={() => act(() => api.acceptAll(company, c.countId), (r) => `${r?.accepted ?? 0} ${w.one}(s) accepted.`)}>Accept all</button>
           <button className="btn o" disabled={busy || st !== 'Accepted'} onClick={journal}>Create journal</button>
           <button className="btn" disabled={!live.some((b) => latestOf(b))} onClick={() => go('locitems', { id: c.countId })}>Items by location</button>
-          <button className="btn" disabled={!live.length} onClick={exportBins}>Export to Excel</button></header>
-          <div className="scroll"><table className="nowrap-h"><thead><tr><th /><Th col="bin">Bin</Th><Th col="version">Round</Th><Th col="by">Counted by</Th><Th col="qty" className="num">Qty</Th><Th col="varLines" className="num">Lines with variance</Th><Th col="value" className="num">Value</Th><Th col="varValue" className="num">Variance value</Th><Th col="status">Status</Th><th /></tr></thead><tbody>
+          {tab === 'bins' && <button className="btn" disabled={!live.length} onClick={exportBins}>Export to Excel</button>}</header>
+          {tab === 'items' && <ReviewItems company={company} c={c} bins={live} sel={sel} setSel={setSel} go={go}
+            stamp={live.map((b) => `${b.binId}${b.versions?.length || 0}`).join()} />}
+          {tab === 'bins' && <div className="scroll"><table className="nowrap-h"><thead><tr><th /><Th col="bin">{w.One}</Th><Th col="version">Round</Th><Th col="by">Counted by</Th><Th col="qty" className="num">Qty</Th><Th col="varLines" className="num">Lines with variance</Th><Th col="value" className="num">Value</Th><Th col="varValue" className="num">Variance value</Th><Th col="status">Status</Th><th /></tr></thead><tbody>
             {sorted.map((b) => {
               const v = b.versions?.length ? b.versions[b.versions.length - 1] : null
               const can = CAN_PICK.includes(b.state)
               return (
                 <tr key={b.binId}>
-                  <td><input type="checkbox" aria-label={`Select ${b.binId}`} disabled={!can} checked={can && sel.has(b.binId)} onChange={(e) => { const s = new Set(sel); if (e.target.checked) s.add(b.binId); else s.delete(b.binId); setSel(s) }} /></td>
-                  <td><b>{b.binId}</b><div className="mt4"><LocTag loc={(v?.location || b.location || '').trim()} /></div></td>
+                  <td><input type="checkbox" aria-label={`Select ${name(b)}`} disabled={!can} checked={can && sel.has(b.binId)} onChange={(e) => { const s = new Set(sel); if (e.target.checked) s.add(b.binId); else s.delete(b.binId); setSel(s) }} /></td>
+                  <td><b>{name(b)}</b>{!c.noBins && <div className="mt4"><LocTag loc={(v?.location || b.location || '').trim()} /></div>}</td>
                   <td>{v ? <Round i={b.versions.length - 1} /> : '—'}{b.acceptedVersion ? <div className="note">{roundName(b.versions.findIndex((x) => x.number === b.acceptedVersion))} accepted</div> : null}</td>
                   <td>{v?.countedBy || (b.state === 'Counting' && b.claimedBy) || '—'}</td>
                   <td className="num">{v ? (v.empty ? 'Empty' : v.quantity) : '—'}</td>
@@ -100,10 +108,10 @@ export default function Review({ company, route, go, say, run }) {
                 </tr>
               )
             })}
-            {bins.filter((b) => b.state === 'Deleted').map((b) => <tr key={b.binId} className="muted"><td /><td><s>{b.binId}</s></td><td colSpan="8">Deleted{b.deletedBy ? ` by ${b.deletedBy}` : ''}</td></tr>)}
-            {!bins.length && <tr><td colSpan="10" className="empty">No bins.</td></tr>}
-          </tbody></table></div></div>
-        {!c.location && <LocationsCard company={company} c={c} live={live} />}
+            {bins.filter((b) => b.state === 'Deleted').map((b) => <tr key={b.binId} className="muted"><td /><td><s>{name(b)}</s></td><td colSpan="8">Deleted{b.deletedBy ? ` by ${b.deletedBy}` : ''}</td></tr>)}
+            {!bins.length && <tr><td colSpan="10" className="empty">No {w.many}.</td></tr>}
+          </tbody></table></div>}</div>
+        {tab === 'bins' && !c.location && !c.noBins && <LocationsCard company={company} c={c} live={live} />}
       </>)
     }}</Loaded>
   </>)

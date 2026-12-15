@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api } from '../api.js'
 import { CountLogCard, Loaded, LocTag, Pager, Pill, RecountsUsed, Round, VarianceTag, roundName } from '../components.jsx'
 import { useLoad } from '../hooks.js'
-import { REVIEW_BIN_STATE, when, money, downloadXlsx } from '../labels.js'
+import { REVIEW_BIN_STATE, when, money, downloadXlsx, unitName, unitWords } from '../labels.js'
 
 // One row per item in the bin (user, 3 Dec 2026): the location is shown once for the bin, so it is not part of the row key.
 const DIMS = ['configId', 'inventSizeId', 'inventColorId', 'inventStyleId', 'inventBatchId', 'inventSerialId']
@@ -31,10 +31,12 @@ export default function BinVersions({ company, route, go, run }) {
   }, [company, route.id, route.bin])
 
   return (<>
-    <div className="crumb"><a onClick={() => go('review', { id: route.id })}>Review {route.id}</a> › {route.bin}</div>
+    <div className="crumb"><a onClick={() => go('review', { id: route.id })}>Review {route.id}</a> › {q.data?.bin ? unitName(q.data.count, q.data.bin) : q.data ? route.bin : ''}</div>
     <Loaded q={q}>{({ count: c, bin: b, lines, max, names, pageSize }) => {
       if (!b) return <div className="warn">Bin {route.bin} is not in {route.id}.</div>
       const versions = b.versions || []
+      const w = unitWords(c)
+      const name = unitName(c, b)
       const last = versions.length - 1
       const lastV = versions[last]
       const used = Math.max(0, versions.length - 1)
@@ -44,13 +46,13 @@ export default function BinVersions({ company, route, go, run }) {
       const nameOf = (n) => roundName(versions.findIndex((v) => v.number === n))
       const accept = async (n) => {
         setBusy(true)
-        const r = await run(() => api.acceptBin(company, c.countId, b.binId, n), `${nameOf(n)} accepted for ${b.binId}.`)
+        const r = await run(() => api.acceptBin(company, c.countId, b.binId, n), `${nameOf(n)} accepted for ${name}.`)
         setBusy(false)
         if (r) go('review', { id: c.countId })
       }
       const recount = async () => {
         setBusy(true)
-        const r = await run(() => api.recount(company, c.countId, [b.binId]), `${roundName(versions.length)} asked for ${b.binId}.`)
+        const r = await run(() => api.recount(company, c.countId, [b.binId]), `${roundName(versions.length)} asked for ${name}.`)
         setBusy(false)
         if (r) go('review', { id: c.countId })
       }
@@ -105,20 +107,20 @@ export default function BinVersions({ company, route, go, run }) {
       const totOh = sum(data.map((d) => d.oh ?? 0))
       const totVar = sum(data.map((d) => d.variance ?? 0))
       const totVal = sum(data.map((d) => d.value ?? 0))
-      const exportLines = () => downloadXlsx(`${c.countId} ${b.binId}`, b.binId, [
+      const exportLines = () => downloadXlsx(`${c.countId} ${name}`, name, [
         ['Item', 'Name', 'Dimensions', 'Location', 'Unit', 'On-hand', ...versions.map((v, i) => `${roundName(i)}${v.countedBy ? ' ' + v.countedBy : ''}`), 'Variance', 'Unit cost', 'Variance value'],
         ...shown.map((d) => [d.row.itemId, names[d.row.itemId] || '', dimsText(d.row), location, d.row.unitId || '', d.oh ?? '', ...d.per.map((x) => x ?? ''), d.variance ?? '', d.cost ?? '', d.value ?? '']),
       ])
       return (<>
-        <h1>Bin {b.binId} · {c.countId}</h1>
+        <h1>{w.One} {name} · {c.countId}</h1>
         <div className="chips-row">
-          <LocTag loc={location} />
+          {!c.noBins && <LocTag loc={location} />}
           {lastV && <Round i={last} />}
           <Pill s={b.state} map={REVIEW_BIN_STATE} />
           {b.acceptedVersion ? <span className="st green">{nameOf(b.acceptedVersion)} accepted</span> : null}
           {versions.length > 0 && <RecountsUsed used={used} max={max} />}
         </div>
-        {!versions.length && <div className="warn">Nobody has counted this bin yet.</div>}
+        {!versions.length && <div className="warn">Nobody has counted this {w.one} yet.</div>}
         {versions.length > 0 && (
           <div className="card"><header><h2>Lines</h2><span className="note">{data.length} item(s)</span><span className="grow" />
             <label className="cb"><input type="checkbox" checked={onlyVariance} onChange={(e) => { setOnlyVariance(e.target.checked); setPage(1) }} /><span>Only lines with variance ({data.filter(varied).length} of {data.length})</span></label>
@@ -152,7 +154,7 @@ export default function BinVersions({ company, route, go, run }) {
               </tr>
             ))}
             {rows.size > 0 && !shown.length && <tr><td colSpan={versions.length + 7} className="empty">No line differs from on-hand.</td></tr>}
-            {!rows.size && <tr><td colSpan={versions.length + 7} className="empty">{versions.every((v) => v.empty) ? 'Every round marked the bin empty.' : 'No lines.'}</td></tr>}
+            {!rows.size && <tr><td colSpan={versions.length + 7} className="empty">{versions.every((v) => v.empty) ? `Every round marked the ${w.one} empty.` : 'No lines.'}</td></tr>}
           </tbody>{rows.size > 0 && <tfoot><tr>
             <th>Total</th><th />
             <th className="num">{totOh}</th>
@@ -165,7 +167,7 @@ export default function BinVersions({ company, route, go, run }) {
           <div className="acts mt">
             {[...versions].map((v, i) => [v, i]).reverse().map(([v, i]) => <button key={v.number} className={i === last ? 'btn p' : 'btn'} disabled={busy || b.acceptedVersion === v.number} onClick={() => accept(v.number)}>Accept {roundName(i)}</button>)}
             <button className="btn v" disabled={busy || b.state === 'RecountRequested' || atLimit} onClick={recount}>Ask {roundName(versions.length)}</button>
-            {atLimit && <span className="note">This bin has had all {max} recounts allowed (Count setup).</span>}
+            {atLimit && <span className="note">This {w.one} has had all {max} recounts allowed (Count setup).</span>}
           </div>
         )}
         {b.state === 'RecountRequested' && <p className="note mt">{roundName(versions.length)} is out on the handhelds.</p>}

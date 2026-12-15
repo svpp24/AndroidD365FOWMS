@@ -116,7 +116,7 @@ export function BinRing({ c }) {
     at += l
     return el
   }) : []
-  const say = [`${done} of ${total} bins counted`, n.counting && `${n.counting} being counted now`, n.recount && `${n.recount} sent back for a recount`, b.deleted && `${b.deleted} deleted`].filter(Boolean).join(', ')
+  const say = [`${done} of ${total} ${c.noBins ? 'locations' : 'bins'} counted`, n.counting && `${n.counting} being counted now`, n.recount && `${n.recount} sent back for a recount`, b.deleted && `${b.deleted} deleted`].filter(Boolean).join(', ')
   return (<span className="binring" title={say} aria-label={say}>
     <span className="pill"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle r={r} cx="7" cy="7" fill="none" stroke="var(--line)" strokeWidth="3" />{arcs}</svg><b>{done}/{total}</b></span>
     {n.counting > 0 && <span className="bdg counting">{n.counting}</span>}
@@ -127,7 +127,7 @@ export function BinRing({ c }) {
 export function CountTable({ counts, go }) {
   if (!counts.length) return <div className="empty">No counts.</div>
   return (
-    <div className="scroll"><table><thead><tr><th>Count</th><th>Store</th><th>Type</th><th>Bins</th><th>Due</th><th>Status</th></tr></thead><tbody>
+    <div className="scroll"><table><thead><tr><th>Count</th><th>Store</th><th>Type</th><th>Progress</th><th>Due</th><th>Status</th></tr></thead><tbody>
       {counts.map((c) => {
         return (
           <tr key={c.countId} className="click" onClick={() => go('count', { id: c.countId })}>

@@ -70,6 +70,8 @@ data class CountItemRow(
     val barcodes: List<String>,
     /** Bin -> quantity and unit, as this worker counted them. Empty: not counted by them. */
     val bins: List<Triple<String, Double, String>>,
+    /** A count without bins: [bins] are its locations. */
+    val byLocation: Boolean = false,
 ) {
     val counted: Boolean get() = bins.isNotEmpty()
     /** "16 Pcs" - per unit when the lines used more than one. */
@@ -134,6 +136,7 @@ class BinCountItemsViewModel @Inject constructor(
             else repository.myCounted(countId, detail.bins.map { it.binId }).let { it.first to false }
             val items = ids.chunked(500).flatMap { itemDao.itemsByIds(it) }.associateBy { it.itemId.uppercase() }
             val barcodes = ids.chunked(500).flatMap { itemDao.barcodesOfItems(it) }.groupBy({ it.itemId.uppercase() }, { it.barcode })
+            val names = if (detail.count.noBins) detail.bins.associate { it.binId.uppercase() to detail.count.nameOf(it) } else emptyMap()
             val byItem = mine.groupBy { it.itemId.uppercase() }
             val rows = ids.map { id ->
                 val key = id.uppercase()
@@ -146,8 +149,9 @@ class BinCountItemsViewModel @Inject constructor(
                     barcodes = barcodes[key].orEmpty(),
                     bins = byItem[key].orEmpty()
                         .groupBy { it.binId.uppercase() to it.unitId.uppercase() }
-                        .map { (_, l) -> Triple(l.first().binId, l.sumOf { it.quantity }, l.first().unitId) }
+                        .map { (_, l) -> Triple(names[l.first().binId.uppercase()] ?: l.first().binId, l.sumOf { it.quantity }, l.first().unitId) }
                         .sortedWith(compareBy(NaturalOrder) { it.first }),
+                    byLocation = detail.count.noBins,
                 )
             }.sortedWith(compareBy(NaturalOrder) { it.itemId })
             _state.update { it.copy(loading = false, rows = rows, deviceOnly = !fromServer) }
@@ -294,16 +298,16 @@ private fun ItemDetail(r: CountItemRow) {
         if (r.unit.isNotBlank()) DetailLine("Unit", r.unit)
         if (r.barcodes.isNotEmpty()) DetailLine("Barcodes", r.barcodes.joinToString("\n"), code = true)
         if (r.bins.isEmpty()) {
-            Text("You have not counted it in any bin.", style = FocusType.rowDetail, color = FocusColors.muted)
+            Text(if (r.byLocation) "You have not counted it in any location." else "You have not counted it in any bin.", style = FocusType.rowDetail, color = FocusColors.muted)
         } else {
             Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
                 Row(Modifier.fillMaxWidth().background(FocusColors.divider).padding(horizontal = 8.dp, vertical = 6.dp)) {
-                    Text("Your bin", style = FocusType.unitLine, color = FocusColors.ink, modifier = Modifier.weight(1f))
+                    Text(if (r.byLocation) "Your location" else "Your bin", style = FocusType.unitLine, color = FocusColors.ink, modifier = Modifier.weight(1f))
                     Text("Counted", style = FocusType.unitLine, color = FocusColors.ink)
                 }
                 r.bins.forEach { (bin, q, u) ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
-                        Text(bin, style = FocusType.rowDetail, color = FocusColors.ink, softWrap = false, modifier = Modifier.weight(1f))
+                        Text(bin, style = FocusType.rowDetail, color = FocusColors.ink, softWrap = r.byLocation, modifier = Modifier.weight(1f))
                         Text(qty(q) + if (u.isBlank()) "" else " $u", style = FocusType.rowDetail, color = FocusColors.ink)
                     }
                 }

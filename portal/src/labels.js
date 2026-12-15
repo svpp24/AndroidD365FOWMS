@@ -44,6 +44,11 @@ export const REVIEWABLE = ['ToReview', 'WaitingForRecounts', 'Accepted']
 export const HAS_JOURNAL = ['JournalWaiting', 'JournalCreated', 'Posted']
 export const CLOSED = ['Posted', 'Cancelled']
 
+/** What a count is split into: its bins or, made without bins (user, 15 Dec 2026), its locations. */
+export const unitWords = (c) => (c?.noBins ? { one: 'location', many: 'locations', One: 'Location', Many: 'Locations' } : { one: 'bin', many: 'bins', One: 'Bin', Many: 'Bins' })
+/** What to call one of them: the bin ID, or the location (the store when it has none). */
+export const unitName = (c, b) => (c?.noBins ? b.location || c.store : b.binId)
+
 /** Bins in play (total; deleted bins are counted separately) and how many of them are done. */
 export function binProgress(c) {
   const b = c.binCounts || {}

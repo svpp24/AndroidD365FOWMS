@@ -156,13 +156,15 @@ class BinCountWatch @Inject constructor(
         var told = 0
         counts.filter { it.toCount > 0 && "C|${it.countId.uppercase()}" !in seen }.forEach { c ->
             notifier.notifyCountPush(("count" + c.countId).hashCode(), "New count ${c.countId}",
-                (if (c.bins == 1) "1 bin" else "${c.bins} bins") + " to count" + (if (c.description.isNotBlank()) " · ${c.description}" else ""), "count:${c.countId}")
+                (if (c.noBins) (if (c.bins == 1) "1 location" else "${c.bins} locations") else if (c.bins == 1) "1 bin" else "${c.bins} bins") + " to count" + (if (c.description.isNotBlank()) " · ${c.description}" else ""), "count:${c.countId}")
             told++
         }
         recounts.filter { "R|${it.countId.uppercase()}|${it.binId.uppercase()}" !in seen }.groupBy { it.countId }.forEach { (countId, rows) ->
             val list = rows.map { it.binId }
+            val one = if (rows.all { it.noBins }) "location" else "bin"
+            val names = rows.map { it.name }
             notifier.notifyCountPush(("recount" + countId + list.joinToString(",")).hashCode(), "Recount in $countId",
-                "Count " + (if (list.size == 1) "bin ${list[0]}" else if (list.size <= 4) "bins ${list.joinToString(", ")}" else "${list.size} bins") + " again", "recount")
+                "Count " + (if (list.size == 1) "$one ${names[0]}" else if (list.size <= 4) "${one}s ${names.joinToString(", ")}" else "${list.size} ${one}s") + " again", "recount")
             told++
         }
         return told
