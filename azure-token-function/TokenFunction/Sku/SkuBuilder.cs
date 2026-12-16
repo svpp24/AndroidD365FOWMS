@@ -36,14 +36,14 @@ public sealed class SkuBuildOptions
     public TimeSpan ListsEvery { get; init; } = TimeSpan.FromMinutes(30);
     /// <summary>How long files of a replaced snapshot stay, for handhelds part way through a download.</summary>
     public TimeSpan KeepReplaced { get; init; } = TimeSpan.FromHours(6);
-    /// <summary>Feeds read side by side, one request each (items, barcodes, variants, units): the read takes as long as the slowest feed, not their sum.</summary>
-    public int ReadLanes { get; init; } = 4;
+    /// <summary>Requests sent to D365FO side by side. One at a time (user, 16 Dec 2026); more is faster and heavier on D365FO.</summary>
+    public int ReadLanes { get; init; } = 1;
 
     public static SkuBuildOptions FromSettings(Func<string, string?> setting) => new()
     {
         ReadHourUtc = int.TryParse(setting("SKU_READ_HOUR_UTC"), out var h) && h is >= 0 and < 24 ? h : 21,
         FullReadDays = int.TryParse(setting("SKU_FULL_READ_DAYS"), out var d) && d >= 0 ? d : 7,
-        ReadLanes = int.TryParse(setting("SKU_READ_LANES"), out var l) && l is >= 1 and <= 8 ? l : 4,
+        ReadLanes = int.TryParse(setting("SKU_READ_LANES"), out var l) && l is >= 1 and <= 8 ? l : 1,
     };
 }
 

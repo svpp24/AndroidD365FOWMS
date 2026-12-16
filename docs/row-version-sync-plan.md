@@ -1,6 +1,6 @@
 # Plan: D365FO to middleware sync by row versions
 
-16 December 2026. Status: **proposed, nothing built**. Chosen by the user over business events, Synapse Link and BYOD.
+16 December 2026. Status: **approved; phase 1 done, paused for review before phase 2**. Chosen by the user over business events, Synapse Link and BYOD.
 
 ## Goal
 
@@ -95,6 +95,47 @@ needed (decision 1 below).
 - The same method for the small copies.
 - Full reads go from weekly to monthly only after a month in which they found nothing missing.
 
+## Phase 1 results (dev VM, 16 December 2026)
+
+BSP has about 1 million items, and 5.6 million purchase lines.
+
+**Late commit, with one test row and a transaction held open for 15 seconds**
+
+| Method | Next read finds the row |
+|---|---|
+| Modified date (overlap scaled down to 5 seconds) | No |
+| Highest number used (`@@DBTS`) | No |
+| Safe point (`MIN_ACTIVE_ROWVERSION()`) | Yes |
+
+The safe point was read from X++ with D365FO's own database user. On this VM that user is sysadmin, so it proves nothing about
+the rights in Microsoft's cloud. The test row and the test class were removed.
+
+**Cost of "what changed?"** (one run each, page reads of 8 KB)
+
+| Table | Index on the row version | Page reads | Time |
+|---|---|---|---|
+| InventTable, PurchLine, PurchTable, product names, product categories, unit conversions, transfers, VendTable | Yes | 2 to 5 | 0 to 109 ms |
+| InventTableModule (3.1 million rows) | No | 20,066 | 1,478 ms (319 ms when run again) |
+| InventItemBarcode | No | 6,588 | 413 ms |
+| InventItemPurchSetup | No | 5,262 | 499 ms |
+| InventModelGroupItem | No | 4,560 | 91 ms |
+| EcoResTrackingDimensionGroupItem | No | 4,427 | 294 ms |
+| EcoResStorageDimensionGroupItem | No | 4,420 | 334 ms |
+| RetailAssortmentLookup, WMSLocation, InventDimCombination | No | 6 to 177 | 0 to 6 ms |
+
+Today's date question on InventTable alone takes 17,886 page reads, and on InventTableModule 20,564. `ModifiedDateTime` has no
+index on any watched table.
+
+**Conclusions**
+- The method works, and it costs far less than the date method where there is an index.
+- The 1-second target is missed without more indexes: the six large tables without one took about 3.1 seconds together.
+  They need an index, and so does our own HSMobileOpsSyncAssortItem (2.6 million rows).
+- The existing indexes are not in the standard table definition (checked for InventTable), and where they came from is not known.
+  **A customer may not have them.** The "changed keys" feed must check for the index, and use the date method for a table without one.
+
+**Changed for this phase:** HSMobileOpsSyncAssortItem has "Allow Row Version Change Tracking" on (deployed and synchronised on
+the dev VM), and the middleware's item reads are one at a time by default.
+
 ## Cases to test
 
 | Case | Expected |
@@ -124,7 +165,7 @@ If the safe point has not moved for 30 minutes, it says so.
 - **Feature off at a customer:** it needs version 10.0.34 or later and the configuration key
   "Sql row version change tracking", which is switched on in maintenance mode.
 
-## Decisions needed
+## Decisions (all approved by the user, 16 December 2026)
 
 1. **Index on standard tables, only if phase 1 shows it is needed.** It is added by a table extension in our model and makes each
    write to that table slightly slower. Recommended: only on the tables that need it, never on InventSum or InventTrans.

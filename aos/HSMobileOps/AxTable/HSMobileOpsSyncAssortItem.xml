@@ -121,6 +121,7 @@ public class HSMobileOpsSyncAssortItem extends common
 	<Label>Mobile store item list</Label>
 	<TitleField1>Warehouse</TitleField1>
 	<TitleField2>ItemId</TitleField2>
+	<AllowRowVersionChangeTracking>Yes</AllowRowVersionChangeTracking>
 	<CacheLookup>None</CacheLookup>
 	<ClusteredIndex>WarehouseItemIdx</ClusteredIndex>
 	<PrimaryIndex>WarehouseItemIdx</PrimaryIndex>

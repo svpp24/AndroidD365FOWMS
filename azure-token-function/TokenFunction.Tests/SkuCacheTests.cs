@@ -126,7 +126,7 @@ public class SkuCacheTests
 
     private sealed record World(SkuCache Cache, SkuBuilder Builder, FakeSkuD365 Fake, MemorySkuFiles Files, SkuStore Store, SkuLookups Lookups);
 
-    private World New(int items = 12)
+    private World New(int items = 12, int lanes = 1)
     {
         var fake = new FakeSkuD365();
         for (var i = 1; i <= items; i++)
@@ -146,7 +146,7 @@ public class SkuCacheTests
         fake.Stores["AAE"] = ["A1", "A2"];
         var files = new MemorySkuFiles(() => _now);
         var store = new SkuStore(files);
-        var options = new SkuBuildOptions { PageSize = 5, KeyPageSize = 4, PartBytes = 200, GroupsPerPass = 2 };
+        var options = new SkuBuildOptions { PageSize = 5, KeyPageSize = 4, PartBytes = 200, GroupsPerPass = 2, ReadLanes = lanes };
         var lookups = new SkuLookups(fake, store, NullLogger.Instance, () => _now);
         return new World(new SkuCache(fake, store, NullLogger.Instance, () => _now), new SkuBuilder(fake, store, NullLogger.Instance, () => _now, options, lookups), fake, files, store, lookups);
     }
@@ -277,7 +277,7 @@ public class SkuCacheTests
     [Fact]
     public async Task A_big_full_read_is_split_into_ranges_read_side_by_side_with_nothing_lost_or_twice()
     {
-        var w = New(items: 450);
+        var w = New(items: 450, lanes: 4);
         await w.Builder.AskAsync(D365, "BSP", "full", "", "test", default);
         await RunAll(w);
         var rows = await Download(w, "ZZZ");
