@@ -183,6 +183,23 @@ by comparing keys.
 
 The user approved our own index on InventTable, EcoResProductTranslation and EcoResProductCategory too: ten in all.
 
+### Results on dev, 16 December 2026 (BSP, five CHP- test items, changed and put back)
+
+| Change | By date | By row version |
+|---|---|---|
+| Barcode quantity (CHP-1002) | found | found |
+| Category (CHP-1003) | found | found |
+| Product name (CHP-1001) | **missed** | found |
+| Standard purchase quantity (CHP-1004) | **missed** | found |
+| Barcode quantity in a transaction open for 13 minutes (CHP-1005) | **missed** | found |
+| All five put back | 3 of 5 found, the copy right | 5 of 5 found |
+
+- The name and purchase misses are an existing fault, not a matter of timing: ITEMINFO by date looks only at InventTable's modified
+  date. Such a change reaches the middleware with the next full read.
+- The checks cost 7 to 9 extra requests and 1 to 3 s a read with changes, 1 request for the starting read.
+- D365FO moves an item to another category by deleting the assignment and adding a new one, and the new one is found. An assignment
+  deleted without a new one leaves no row version and is found by neither way: only a full read shows it.
+
 **Done when** real changes have been compared on dev (item edit, barcode, category move, name, purchase setup, a long transaction)
 with nothing missed by row version.
 
