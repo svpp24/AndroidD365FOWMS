@@ -40,6 +40,13 @@ public sealed class SkuBase
     /// <summary>When a read was last queued by a saved schedule (UTC, o).</summary>
     public string ScheduledUtc { get; set; } = "";
     public Dictionary<string, List<PartFile>> Parts { get; set; } = [];
+    /// <summary>Every change up to this row version is in the copy (SkuBuilder.Changes.cs); 0: not known. With the database it belongs to.</summary>
+    public long RowVersionPoint { get; set; }
+    public string RowVersionDatabase { get; set; } = "";
+    /// <summary>The change log has everything found since then.</summary>
+    public string LogFromUtc { get; set; } = "";
+    /// <summary>Another read changed the copy without logging: the next one by row version logs every row it reads.</summary>
+    public bool LogAll { get; set; }
 }
 
 /// <summary>

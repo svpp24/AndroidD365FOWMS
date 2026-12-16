@@ -40,6 +40,8 @@ public sealed class SkuBuildOptions
     public int ReadLanes { get; init; } = 1;
     /// <summary>SKU_ROW_VERSION=compare: row versions asked next to the modified dates, and what each misses noted (SkuBuilder.RowVersion.cs).</summary>
     public bool CompareRowVersions { get; init; }
+    /// <summary>More changed items than this: a full read, which is lighter than reading them by number.</summary>
+    public int MaxByNumber { get; init; } = 20_000;
 
     public static SkuBuildOptions FromSettings(Func<string, string?> setting) => new()
     {
@@ -93,6 +95,15 @@ public sealed class SkuJob
     public string RowVersionScope { get; set; } = "";
     public double RowVersionSeconds { get; set; }
     public int RowVersionCalls { get; set; }
+    /// <summary>A read by row version (SkuBuilder.Changes.cs): the changed items by number.</summary>
+    public bool ByRowVersion { get; set; }
+    /// <summary>A full read's safe point, taken before its first page.</summary>
+    public long FullPoint { get; set; }
+    public int ChangedItems { get; set; }
+    public List<string> ChangedAreas { get; set; } = [];
+    public int FilesWritten { get; set; }
+    public int LoggedRows { get; set; }
+    public int CutGroups { get; set; }
 }
 
 /// <summary>One feed to read: full, changed since, or after a key.</summary>
@@ -110,6 +121,8 @@ public sealed class SkuRead
     public int Page { get; set; }
     public bool Done { get; set; }
     public bool Started { get; set; }
+    /// <summary>The lot of changed items asked for by number; null: the whole feed.</summary>
+    public int? Lot { get; set; }
 }
 
 public sealed partial class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Func<DateTimeOffset>? clock = null, SkuBuildOptions? options = null,
@@ -134,7 +147,6 @@ public sealed partial class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger lo
         foreach (var company in await store.CompaniesAsync(resource, ct))
         {
             var root = SkuStore.Root(resource, company);
-            await ScheduleAsync(root, ct);
             // The small copies the lookups answer from (warehouses, vendors, return reasons, approved vendors): hourly.
             if (lookups is not null)
             {
@@ -146,14 +158,16 @@ public sealed partial class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger lo
             if (!await TryLockAsync(root, "timer", budget, ct)) continue;
             try
             {
+                await ScheduleAsync(root, ct);
+                await CheckChangesAsync(resource, root, company, ct);
                 while (watch.Elapsed < budget && !ct.IsCancellationRequested)
                 {
                     if (!await StepAsync(resource, root, company, ct)) break;
                     steps++;
                 }
+                if (Now.Minute < 5) await CleanupAsync(root, ct);
             }
             finally { await UnlockAsync(root, "timer", ct); }
-            if (Now.Minute < 5) await CleanupAsync(root, ct);
         }
         return steps;
     }
@@ -244,6 +258,16 @@ public sealed partial class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger lo
         return true;
     }
 
+    private async Task<SkuJob> NewJobAsync(string root, string kind, string forStore, string by, string asked, CancellationToken ct)
+    {
+        var last = await store.ReadAsync<SkuJob>(LastPath(root), ct);
+        var id = Math.Max(Now.ToUnixTimeSeconds(), long.TryParse(last?.Id, out var l) ? l + 1 : 0);
+        return new SkuJob
+        {
+            Id = id.ToString(CultureInfo.InvariantCulture), Kind = kind, Store = forStore, By = by, Asked = asked, Started = Now.ToString("o"), Step = "lists",
+        };
+    }
+
     private async Task<SkuJob?> NextAsync(string root, CancellationToken ct)
     {
         var asked = await Files.ListAsync($"{root}/queue/", ct);
@@ -253,13 +277,7 @@ public sealed partial class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger lo
         var q = await store.ReadJsonAsync(pick.Path, ct);
         await Files.DeleteAsync(pick.Path, ct);
         if (q is null) return null;
-        var last = await store.ReadAsync<SkuJob>(LastPath(root), ct);
-        var id = Math.Max(Now.ToUnixTimeSeconds(), long.TryParse(last?.Id, out var l) ? l + 1 : 0);
-        var job = new SkuJob
-        {
-            Id = id.ToString(CultureInfo.InvariantCulture), Kind = q["kind"]?.ToString() ?? "", Store = q["store"]?.ToString() ?? "",
-            By = q["by"]?.ToString() ?? "", Asked = q["asked"]?.ToString() ?? "", Started = Now.ToString("o"), Step = "lists",
-        };
+        var job = await NewJobAsync(root, q["kind"]?.ToString() ?? "", q["store"]?.ToString() ?? "", q["by"]?.ToString() ?? "", q["asked"]?.ToString() ?? "", ct);
         var b = await store.ReadAsync<SkuBase>(BasePath(root), ct);
         // No copy yet: whatever was asked, the first read is a full one.
         if (b is null && job.Kind != "lists") { job.Kind = "full"; job.Store = ""; }
@@ -393,6 +411,7 @@ public sealed partial class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger lo
             if (old is null || !SkuStore.Gunzip(old).AsSpan().SequenceEqual(text))
             {
                 await Files.PutAsync(path, SkuStore.Gzip(text), "application/gzip", ct);
+                store.Forget(root); // not the list kept in memory: the cut uses the new one
                 job.ChangedGroups.Add(group);
             }
             newGroups[group] = items.Count;
@@ -421,6 +440,11 @@ public sealed partial class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger lo
             // The switched-on stores changed: their items are read in full.
             logger.LogInformation("item read {Root}: Inventory hub stores changed ({Old} -> {New}) - full read", root, hubBase.HubStores, job.HubStores);
             job.Kind = "full";
+        }
+        if (job.Kind == "incremental" && hubBase is not null && await PlanByRowVersionAsync(resource, root, company, job, hubBase, ct))
+        {
+            job.Step = "read";
+            return true;
         }
         if (job.Hub.Count > 0 && job.Kind == "full")
         {
@@ -571,6 +595,7 @@ public sealed partial class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger lo
         }
         // Before anything is read: a change after this point is in the next stretch.
         await RowVersionStartAsync(resource, root, company, job, ct);
+        await FullReadPointAsync(resource, root, company, job, ct);
         // The first page of each feed starts the clock only when nothing has been read yet: changes after the
         // earliest start are read next time.
         var first = job.StartUtc.Length == 0;
@@ -590,7 +615,7 @@ public sealed partial class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger lo
             job.Rows[r.Feed] = job.Rows.GetValueOrDefault(r.Feed) + (SkuStore.Long(page["RowCount"]) ?? 0);
             var next = page["NextKey"]?.ToString() ?? "";
             if (next.Length > 0) r.Cursor = next;
-            if (r.Feed == "VARIANTS" && next.Length > 0 && next != "0") job.VariantAfter = next;
+            if (r.Feed == "VARIANTS" && next.Length > 0 && next != "0" && (r.Lot is null || SkuStore.Long(next) > (SkuStore.Long(job.VariantAfter) ?? 0))) job.VariantAfter = next;
             r.Page++;
             if (!SkuStore.True(page["HasMore"])) r.Done = true;
         }
@@ -604,7 +629,8 @@ public sealed partial class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger lo
     {
         if (!r.Started) { r.Cursor = r.After; r.Started = true; }
         var key = r.UpTo.Length > 0 ? r.Cursor + ".." + r.UpTo : r.Cursor;
-        var page = await CallAsync(resource, company, job, r.Feed, key, r.Since, r.Warehouse, r.Keys ? _o.KeyPageSize : _o.PageSize, ct);
+        var page = await CallAsync(resource, company, job, r.Feed, key, r.Since, r.Warehouse, r.Keys ? _o.KeyPageSize : _o.PageSize, ct,
+            r.Lot is { } lot ? Encoding.UTF8.GetString(await Files.GetAsync(LotPath(root, job, lot), ct) ?? throw new InvalidOperationException("The changed items to read are missing.")) : "");
         var rows = page["RowsJson"]?.ToString() ?? "[]";
         // Named by the read's place in the plan, then the page: a feed's ranges are merged in key order.
         if (rows.Length > 2)
@@ -644,6 +670,12 @@ public sealed partial class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger lo
         }
         var area = SkuStore.CopyAreas[job.Index];
         var b = await store.ReadAsync<SkuBase>(BasePath(root), ct);
+        if (job.ByRowVersion)
+        {
+            await MergeItemsAsync(root, job, area, b ?? throw new InvalidOperationException("No copy of the items to change."), ct);
+            job.Index++;
+            return true;
+        }
         using var writer = new PartWriter(Files, root, area, () => NextId(job), _o.PartBytes);
         var watch = Stopwatch.StartNew();
         var lookupArea = area is "ITEMINFO" or "BLOCKED";
@@ -766,7 +798,15 @@ public sealed partial class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger lo
     private async Task<bool> CommitStepAsync(string root, SkuJob job, CancellationToken ct)
     {
         var b = await store.ReadAsync<SkuBase>(BasePath(root), ct) ?? new SkuBase();
+        if (job.ByRowVersion)
+        {
+            await CommitChangesAsync(root, job, b, ct);
+            job.NewBase.Clear();
+            job.Step = "index";
+            return true;
+        }
         var companyRead = job.Store.Length == 0 || job.Kind == "incremental";
+        MarkAfterOtherRead(b, job);
         b.Parts = SkuStore.CopyAreas.ToDictionary(a => a, a => job.NewBase.GetValueOrDefault(a) ?? []);
         if (companyRead) b.BuiltAtUtc = job.StartUtc;
         if (job.Kind == "full" && job.Store.Length == 0) b.LastFullUtc = Now.ToString("o");
@@ -786,7 +826,8 @@ public sealed partial class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger lo
         if (lookups is not null && await store.ReadAsync<SkuBase>(BasePath(root), ct) is { } b)
         {
             var watch = Stopwatch.StartNew();
-            await lookups.BuildIndexAsync(root, b, ct);
+            if (!job.ByRowVersion || !await lookups.IndexedAsync(root, ct)) await lookups.BuildIndexAsync(root, b, ct);
+            else if (job.ChangedAreas.Count > 0) await IndexChangesAsync(root, job, b, ct);
             logger.LogInformation("item read {Root}: lookup index built in {Seconds:0} s", root, watch.Elapsed.TotalSeconds);
         }
         job.Step = "cut";
@@ -813,6 +854,8 @@ public sealed partial class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger lo
             groups = await store.ScopeAsync(root, job.Store, ct) is { Group.Length: > 0 } s ? [s.Group] : [];
         else if (job.Kind == "lists")
             groups = job.ChangedGroups.Where(live.Contains).ToList();
+        else if (job.ByRowVersion)
+            groups = await AffectedGroupsAsync(root, job, live, ct);
         else
             groups = live.ToList();
         // Groups gone (no store has those assortments any more, or no items today): not offered.
@@ -821,6 +864,7 @@ public sealed partial class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger lo
                 if (path.Contains("/as-", StringComparison.Ordinal) && !live.Any(g => path.EndsWith("/as-" + SkuStore.Safe(g) + ".json", StringComparison.Ordinal)))
                     await Files.DeleteAsync(path, ct);
         job.Groups = groups.Distinct().Order(StringComparer.Ordinal).ToList();
+        job.CutGroups = job.Groups.Count;
         job.Index = 0;
         job.Page = 0;
         job.Cut.Clear();
@@ -889,7 +933,9 @@ public sealed partial class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger lo
         job.Cut.Clear();
         job.Pending.Clear();
         await store.WriteAsync(LastPath(root), job, ct);
-        if (job.Kind != "lists")
+        if (job.ByRowVersion) await NoteChangesAsync(root, job, error, ct);
+        // The checks every 5 minutes have their own list (above); the history keeps the full and scheduled reads.
+        if (job.Kind is not ("lists" or "changes"))
             await store.WriteAsync($"{root}/job/history/{job.Id}.json", job, ct);
         foreach (var (path, _, _) in await Files.ListAsync(Work(root, job) + "/", ct)) await Files.DeleteAsync(path, ct);
         await Files.DeleteAsync(JobPath(root), ct);
@@ -927,6 +973,7 @@ public sealed partial class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger lo
             else keep[name] = since.ToString("o");
         }
         await store.WriteAsync($"{root}/replaced.json", keep, ct);
+        await SkuChangeLog.PruneAsync(store, root, BasePath(root), Now, ct);
         foreach (var (path, written, _) in await Files.ListAsync($"{root}/pages/", ct))
             if (Now - written > TimeSpan.FromDays(1)) await Files.DeleteAsync(path, ct);
         foreach (var (path, written, _) in await Files.ListAsync($"{root}/work/", ct))
@@ -1051,6 +1098,7 @@ public sealed partial class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger lo
             queued, history = history.Select(h => new { h.Kind, h.Store, h.By, h.Started, h.Finished, h.Error, h.D365Calls, h.D365Seconds, h.Rows }),
             snapshots = snapshots,
             rowVersion = await RowVersionStatusAsync(root, ct),
+            method = await MethodStatusAsync(root, b, ct),
         };
     }
 
@@ -1074,7 +1122,11 @@ public sealed partial class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger lo
     public async Task<List<JsonObject>> DeviceSyncsAsync(string resource, string company, CancellationToken ct)
     {
         var root = SkuStore.Root(resource, company);
-        var built = await store.ReadAsync<SkuBase>(BasePath(root), ct) is { } b ? SkuStore.ParseTime(b.BuiltAtUtc) : DateTimeOffset.MinValue;
+        var b = await store.ReadAsync<SkuBase>(BasePath(root), ct);
+        var built = SkuStore.ParseTime(b?.BuiltAtUtc);
+        // Checked every 5 minutes, the copy is newer than almost every handheld: behind means before the last scheduled read.
+        if (b is not null && await SkuChangeLog.ByRowVersionAsync(store, root, ct))
+            built = new[] { SkuStore.ParseTime(b.LastFullUtc), SkuStore.ParseTime(b.LastIncrementalUtc) }.Max();
         var list = new List<JsonObject>();
         foreach (var (path, _, _) in await Files.ListAsync(root + "/devices/", ct))
         {
@@ -1105,7 +1157,7 @@ public sealed partial class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger lo
         foreach (var (path, _, _) in await Files.ListAsync(root + "/", ct))
         {
             if (path.StartsWith(root + "/job/history/", StringComparison.Ordinal) || path.StartsWith(root + "/devices/", StringComparison.Ordinal)
-                || path == LastPath(root)) continue;
+                || path == LastPath(root) || path == SkuChangeLog.MethodPath(root)) continue;
             await Files.DeleteAsync(path, ct);
             removed++;
         }

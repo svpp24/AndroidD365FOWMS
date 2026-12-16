@@ -634,6 +634,14 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                     new Sku.SkuSchedule(Int(body?["syncMinutes"]), Int(body?["fullHours"]), Int(body?["mastersMinutes"]), AtOf(body?["syncAt"]), AtOf(body?["fullAt"]), AtOf(body?["mastersAt"])), ct);
                 return problem is null ? Ok(await sku.StatusAsync(defaultResource(), c.Company, ct)) : Fail(400, "BAD_SCHEDULE", problem);
             }
+            // How item changes are found (16 Dec 2026): row versions or modified dates.
+            case "item-sync" when m == "POST" && At(2) == "method" && sku is not null:
+            {
+                var by = (JsonNode.Parse(req.Body.Length == 0 ? "{}" : req.Body) as JsonObject)?["rowVersions"] as JsonValue;
+                if (by is null || !by.TryGetValue<bool>(out var rowVersions)) return Fail(400, "INVALID_REQUEST", "rowVersions must be true or false.");
+                await sku.SetMethodAsync(defaultResource(), c.Company, rowVersions, "portal: " + c.User.UserId, ct);
+                return Ok(await sku.StatusAsync(defaultResource(), c.Company, ct));
+            }
             // Clear sync data (2 Dec 2026): the middleware's copies deleted; the next read starts afresh.
             case "item-sync" when m == "POST" && At(2) == "clear" && sku is not null:
             {

@@ -72,6 +72,7 @@ public sealed partial class SkuBuilder
     private async Task RowVersionStartAsync(string resource, string root, string company, SkuJob job, CancellationToken ct)
     {
         if (!_o.CompareRowVersions || job.RowVersion.Length > 0 || job.StartUtc.Length > 0 || job.Store.Length > 0) return;
+        if (await SkuChangeLog.ByRowVersionAsync(store, root, ct)) return; // the dates are not read any more
         var state = await store.ReadAsync<RowVersionState>(RowVersionPath(root), ct) ?? new RowVersionState();
         var watch = Stopwatch.StartNew();
         var calls = job.D365Calls;
@@ -107,7 +108,11 @@ public sealed partial class SkuBuilder
 
     private async Task<(long Point, string Database, string Unusable)> ChangePointAsync(string resource, string company, SkuJob job, CancellationToken ct)
     {
-        var page = await CallAsync(resource, company, job, "CHANGEPOINT", "", "", "", 1, ct);
+        return ReadChangePoint(await CallAsync(resource, company, job, "CHANGEPOINT", "", "", "", 1, ct));
+    }
+
+    private static (long Point, string Database, string Unusable) ReadChangePoint(JsonObject page)
+    {
         var row = JsonNode.Parse(page["RowsJson"]?.ToString() ?? "[]")!.AsArray()[0]!.AsArray();
         var tables = (row[2] as JsonArray ?? []).OfType<JsonArray>().Where(t => SkuStore.Long(t[3]) != 1).Select(t => t[0]!.ToString()).ToList();
         var message = page["Message"]?.ToString() ?? "";

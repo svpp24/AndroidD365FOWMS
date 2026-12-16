@@ -60,6 +60,7 @@ public sealed class SkuCache(ISkuD365 d365, SkuStore store, ILogger logger, Func
     private readonly Func<DateTimeOffset> _clock = clock ?? (() => DateTimeOffset.UtcNow);
     private DateTimeOffset Now => _clock();
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _locks = new();
+    private readonly SkuChangeLog _log = new(store);
 
     public static bool Handles(string operation) => operation is "getSkuSnapshot" or "getSkuSnapshotPart" or "getSkuPage";
 
@@ -255,9 +256,11 @@ public sealed class SkuCache(ISkuD365 d365, SkuStore store, ILogger logger, Func
             ["DataAreaId"] = company, ["Feed"] = feed, ["AfterKey"] = request["AfterKey"]?.ToString() ?? "",
             ["PageSize"] = request["PageSize"]?.DeepClone(), ["ChangedSinceUtc"] = "", ["Warehouse"] = "",
         };
+        DateTimeOffset? sinceUtc = null;
         if (since.Length > 0)
         {
             if (!DateTime.TryParse(since, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var t)) return null;
+            sinceUtc = new DateTimeOffset(t, TimeSpan.Zero);
             asked["ChangedSinceUtc"] = t.Date.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
         }
         var (scope, group) = await ScopeAsync(resource, root, company, warehouse, ct);
@@ -268,6 +271,18 @@ public sealed class SkuCache(ISkuD365 d365, SkuStore store, ILogger logger, Func
             // A full paging of a store whose item list is not here yet: D365FO reads the store's items.
             if (items is null) asked["Warehouse"] = scope;
         }
+        // Changes found by row version (16 Dec 2026): from the middleware's own log, no D365FO read.
+        if (asked["Warehouse"]!.ToString().Length == 0)
+        {
+            var size = (int?)SkuStore.Long(request["PageSize"]) ?? 0;
+            if (await _log.PageAsync(root, feed, asked["AfterKey"]!.ToString(), sinceUtc, size, items, Now, ct) is { } logged)
+            {
+                logged["Scope"] = scope;
+                return logged;
+            }
+        }
+        // Part way through the log's pages when it stopped answering: D365FO's from the first (written again, none missed).
+        if (SkuChangeLog.OwnKey(asked["AfterKey"]!.ToString())) asked["AfterKey"] = "";
         // Inventory hub (2 Dec 2026): D365FO pages the hub's items only, not the company's - a store's
         // list then keeps its own. Without this a handheld paged a million items to keep 80.
         if (asked["Warehouse"]!.ToString().Length == 0 && (await store.ReadAsync<SkuBase>($"{root}/base.json", ct))?.Hub is { Count: 1 } hub)

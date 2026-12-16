@@ -118,16 +118,63 @@ public sealed class SkuLookups(ISkuD365 d365, SkuStore store, ILogger logger, Fu
             await WriteBucketsAsync(Enumerable.Range(0, Buckets).Where(x => x % Passes == pass), bk =>
                 (BarcodePath(root, bk), "{" + string.Join(",", (buckets.GetValueOrDefault(bk) ?? []).Select(kv => JsonSerializer.Serialize(kv.Key) + ":" + kv.Value)) + "}"), ct);
         }
+        await WriteVendorCheckAsync(root, b, ct);
+        await store.WriteJsonAsync(Lookup(root, "ready.json"), new JsonObject { ["built"] = Now.ToString("o"), ["copy"] = b.BuiltAtUtc }, ct);
+        foreach (var k in _cache.Keys.Where(k => k.StartsWith(root + "/lookup/", StringComparison.Ordinal)).ToList()) _cache.TryRemove(k, out _);
+    }
+
+    private async Task WriteVendorCheckAsync(string root, SkuBase b, CancellationToken ct)
+    {
         // listApprovedVendorRules: the smaller of the two sets, in D365FO's item order (the copy's).
         var off = new List<string>();
         var on = new List<string>();
-        foreach (var part in info)
+        foreach (var part in b.Parts.GetValueOrDefault("ITEMINFO") ?? [])
             await store.ForEachRowAsync(root, part, row => (Col(row, 17) == "0" ? off : on).Add(Col(row, 0)), ct);
         var mode = off.Count <= on.Count ? "UNCHECKED" : "CHECKED";
         await store.WriteJsonAsync(Lookup(root, "vendorcheck.json"), new JsonObject
         {
             ["mode"] = mode, ["items"] = new JsonArray((mode == "UNCHECKED" ? off : on).Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()),
         }, ct);
+    }
+
+    public Task<bool> IndexedAsync(string root, CancellationToken ct) => Files.ExistsAsync(Lookup(root, "ready.json"), ct);
+
+    /// <summary>
+    /// The index with a few items' changes (16 Dec 2026, reads by row version every 5 minutes): only the buckets
+    /// they are in are written, and lookups go on being answered. A barcode with no row is gone.
+    /// </summary>
+    public async Task UpdateIndexAsync(string root, SkuBase b, Dictionary<string, List<string>> info, Dictionary<string, List<string>> units,
+        Dictionary<string, List<string>> variants, Dictionary<string, string?> barcodes, bool vendorCheck, CancellationToken ct)
+    {
+        async Task<JsonObject> Read(string path) => await Files.GetAsync(path, ct) is { } z ? JsonNode.Parse(SkuStore.Gunzip(z)) as JsonObject ?? [] : [];
+        Task Write(string path, JsonObject o) => Files.PutAsync(path, SkuStore.Gzip(Encoding.UTF8.GetBytes(o.ToJsonString())), "application/gzip", ct);
+        foreach (var lot in info.Keys.Union(units.Keys).Union(variants.Keys).GroupBy(Bucket).Chunk(16))
+            await Task.WhenAll(lot.Select(async g =>
+            {
+                var o = await Read(ItemPath(root, g.Key));
+                foreach (var id in g)
+                {
+                    if (o[id] is not JsonObject e)
+                    {
+                        if (!info.ContainsKey(id)) continue; // no details: not an item lookups know
+                        o[id] = e = new JsonObject { ["u"] = null, ["v"] = new JsonArray() };
+                    }
+                    if (info.TryGetValue(id, out var i)) e["i"] = JsonNode.Parse(i[^1]);
+                    if (units.TryGetValue(id, out var u)) e["u"] = JsonNode.Parse(u[^1]);
+                    if (variants.TryGetValue(id, out var v)) e["v"] = new JsonArray(v.Take(2000).Select(x => JsonNode.Parse(x)).ToArray());
+                }
+                await Write(ItemPath(root, g.Key), o);
+            }));
+        foreach (var lot in barcodes.Keys.GroupBy(Bucket).Chunk(16))
+            await Task.WhenAll(lot.Select(async g =>
+            {
+                var o = await Read(BarcodePath(root, g.Key));
+                foreach (var code in g)
+                    if (barcodes[code] is { } raw) o[code] = JsonNode.Parse(raw);
+                    else o.Remove(code);
+                await Write(BarcodePath(root, g.Key), o);
+            }));
+        if (vendorCheck) await WriteVendorCheckAsync(root, b, ct);
         await store.WriteJsonAsync(Lookup(root, "ready.json"), new JsonObject { ["built"] = Now.ToString("o"), ["copy"] = b.BuiltAtUtc }, ct);
         foreach (var k in _cache.Keys.Where(k => k.StartsWith(root + "/lookup/", StringComparison.Ordinal)).ToList()) _cache.TryRemove(k, out _);
     }

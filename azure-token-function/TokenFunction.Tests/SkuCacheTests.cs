@@ -27,6 +27,9 @@ internal sealed class FakeSkuD365 : ISkuD365
     /// <summary>Row versions: (version, table, item). Null: an older D365FO, which does not know the feeds.</summary>
     public List<(long Version, string Table, string Item)>? Versions;
     public long SafePoint = 1000;
+    /// <summary>The Inventory hub's switched-on stores; its item list is Stores["~HUB"]. Blank: no hub.</summary>
+    public string HubStores = "";
+    private static JsonObject Hubbed(JsonObject page) { page["Scope"] = "~HUB"; return page; }
     public string Database = "2025-08-21T07:01:26";
     /// <summary>Called before a feed is answered (".../items": asked for given items): a change made while a read runs, or an error.</summary>
     public Action<string>? Before;
@@ -102,6 +105,7 @@ internal sealed class FakeSkuD365 : ISkuD365
             "BLOCKEDBARCODES" => Page(Barcodes.Where(b => b.Key > AfterId() && b.Value.Blocked)
                 .Select(b => (b.Key, (JsonNode)new JsonArray(b.Value.Barcode, b.Value.Item, "1", "ea", "", "", "", "", 1))), k => k.ToString(), size),
             "BARCODERANGE" => Page(new[] { (0L, (JsonNode)new JsonArray(Barcodes.Keys.Min(), Barcodes.Keys.Max())) }, k => "", 1),
+            "HUBSCOPE" when HubStores.Length > 0 => Hubbed(Page(new[] { ("~HUB", (JsonNode)new JsonArray("~HUB", StoreItems("~HUB").Count, HubStores)) }, k => k, 1)),
             "SCOPEREFRESH" => Page(Array.Empty<(string, JsonNode)>(), k => k, 1),
             "CHANGEPOINT" when Versions is not null => Page(new[] { (SafePoint, (JsonNode)new JsonArray(SafePoint, Database,
                 new JsonArray(new JsonArray("INVENTTABLE", 12, 1, SafePoint > 0 ? 1 : 0)))) }, k => k.ToString(), 1),
@@ -139,7 +143,7 @@ public partial class SkuCacheTests
 
     private sealed record World(SkuCache Cache, SkuBuilder Builder, FakeSkuD365 Fake, MemorySkuFiles Files, SkuStore Store, SkuLookups Lookups);
 
-    private World New(int items = 12, int lanes = 1, bool compare = false)
+    private World New(int items = 12, int lanes = 1, bool compare = false, int pageSize = 5)
     {
         var fake = new FakeSkuD365();
         for (var i = 1; i <= items; i++)
@@ -159,7 +163,7 @@ public partial class SkuCacheTests
         fake.Stores["AAE"] = ["A1", "A2"];
         var files = new MemorySkuFiles(() => _now);
         var store = new SkuStore(files);
-        var options = new SkuBuildOptions { PageSize = 5, KeyPageSize = 4, PartBytes = 200, GroupsPerPass = 2, ReadLanes = lanes, CompareRowVersions = compare };
+        var options = new SkuBuildOptions { PageSize = pageSize, KeyPageSize = Math.Max(4, pageSize - 1), PartBytes = 200, GroupsPerPass = 2, ReadLanes = lanes, CompareRowVersions = compare, MaxByNumber = 8 };
         var lookups = new SkuLookups(fake, store, NullLogger.Instance, () => _now);
         return new World(new SkuCache(fake, store, NullLogger.Instance, () => _now), new SkuBuilder(fake, store, NullLogger.Instance, () => _now, options, lookups), fake, files, store, lookups);
     }

@@ -231,6 +231,14 @@ export function ItemSyncPage({ company, run, go }) {
     yes: 'Sync now', danger: false,
     run: () => run(() => api.readItems(company, kind, store, true), 'Sync started.').then(() => q.reload()),
   })
+  const switchMethod = (rowVersions) => setAsk({
+    title: rowVersions ? 'Find item changes by row version?' : 'Find item changes by modified date?',
+    text: rowVersions
+      ? 'D365FO is asked every 5 minutes which items changed, and only those are read. Handhelds then get their item changes from the middleware. The first time, a full read runs to start from.'
+      : 'It works at once. The middleware reads changes at the times set in Settings, by modified date, and handhelds get their item changes from D365FO again.',
+    yes: rowVersions ? 'Use row versions' : 'Use modified dates', danger: false,
+    run: () => run(() => api.setItemSyncMethod(company, rowVersions), rowVersions ? 'Item changes are found by row version now.' : 'Item changes are found by modified date now.').then(() => q.reload()),
+  })
   const clear = () => setAsk({
     title: 'Clear all sync data?',
     text: 'Everything the middleware holds for ' + company + ' is deleted: items, barcodes, units, snapshots, store lists and cached pages. '
@@ -270,6 +278,7 @@ export function ItemSyncPage({ company, run, go }) {
           {s.running && <SyncProgress r={s.running} />}
           {s.queued.map((x) => <p key={x.kind + x.store} className="note">Waiting: {x.kind} read for {x.store || 'all stores'} ({x.by})</p>)}
         </div>
+        {s.method && <MethodCard m={s.method} hasCopy={!!c} onSwitch={switchMethod} />}
         <div className="info mb">How often the middleware and the handhelds sync is set in Settings: <button className="link" onClick={() => go('settings', { tab: 'middleware' })}>Middleware sync</button> · <button className="link" onClick={() => go('settings', { tab: 'handheld' })}>Handheld data</button>.</div>
         <CopiesCard company={company} run={run} items={{ c, total, schedule: s.schedule, nextUtc: s.nextUtc, masters: s.masters, running: busy, syncNow, reload: q.reload }} />
         <div className="card"><header><h2>What the middleware holds</h2></header><div className="scroll"><table><thead><tr><th>Data</th><th className="num">Lines</th><th className="num">Files</th><th className="num">Size</th></tr></thead><tbody>
@@ -296,11 +305,34 @@ export function ItemSyncPage({ company, run, go }) {
           </tr>)}
           {!s.history.length && <tr><td colSpan="5" className="empty">No reads yet.</td></tr>}
         </tbody></table></div></div>
-        {s.rowVersion && <RowVersionCard v={s.rowVersion} />}
+        {s.rowVersion && !s.method?.rowVersions && <RowVersionCard v={s.rowVersion} />}
         <Confirm ask={ask} onClose={() => setAsk(null)} />
       </>)
     }}</Loaded>
   </>)
+}
+
+/** How item changes are found (docs/row-version-sync-plan.md, phase 4, 16 Dec 2026), and the last reads by row version. */
+function MethodCard({ m, hasCopy, onSwitch }) {
+  const state = !m.rowVersions ? null : m.message ? m.message : !m.checkedUtc ? 'Not checked yet. The first check runs within 5 minutes.'
+    : `Checked ${ago(m.checkedUtc)}. D365FO's safe point last moved ${ago(m.pointMovedUtc)}.`
+  return (<div className="card"><header><h2>How item changes are found</h2></header>
+    <div className="pad">
+      <p className="mtext"><b>{m.rowVersions ? 'By row version, every 5 minutes' : 'By modified date'}</b>{m.by && <span className="note"> · set by {m.by}, {when(m.at)}</span>}</p>
+      {state && <p className={m.message ? 'warn' : 'mtext'}>{state}</p>}
+      {m.rowVersions && m.checkedUtc && !m.usable && <p className="mtext">D365FO can't give row versions now, so changes are read by modified date.</p>}
+      <button className="btn" onClick={() => onSwitch(!m.rowVersions)}>{m.rowVersions ? 'Use modified dates' : 'Use row versions'}</button>
+      {!hasCopy && <p className="note">Nothing is read yet. The first read is a full one.</p>}
+    </div>
+    {m.rowVersions && <div className="scroll"><table><thead><tr><th>Read</th><th className="num">Items changed</th><th className="num">Rows sent to handhelds</th><th className="num">Files written</th><th className="num">Store groups cut</th><th className="num">D365FO requests</th><th>Result</th></tr></thead><tbody>
+      {m.log.map((r) => <tr key={r.at}>
+        <td>{when(r.at)}<div className="note">{r.kind === 'changes' ? '5-minute check' : 'incremental read'}</div></td>
+        <td className="num">{r.items.toLocaleString()}</td><td className="num">{r.rows.toLocaleString()}</td><td className="num">{r.files.toLocaleString()}</td><td className="num">{r.stores.toLocaleString()}</td>
+        <td className="num">{r.calls} · {duration(r.seconds)}</td><td>{r.error ? <span className="warn">{r.error}</span> : 'Done'}</td>
+      </tr>)}
+      {!m.log.length && <tr><td colSpan="7" className="empty">No changes read yet. Checks that find nothing are not listed.</td></tr>}
+    </tbody></table></div>}
+  </div>)
 }
 
 /**
