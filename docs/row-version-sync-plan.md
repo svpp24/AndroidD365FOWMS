@@ -1,6 +1,6 @@
 # Plan: D365FO to middleware sync by row versions
 
-16 December 2026. Status: **approved; phases 1 and 2 done on the dev VM, paused for review before phase 3**. Chosen by the user over business events, Synapse Link and BYOD.
+16 December 2026. Status: **approved; phases 1 and 2 done; phase 3 running on dev, collecting results**. Chosen by the user over business events, Synapse Link and BYOD.
 
 ## Goal
 
@@ -166,6 +166,25 @@ Seven indexes named HSMobileOpsRowVersionIdx or RowVersionIdx were added, 33 to 
 - This is reading, not proof. A Microsoft-hosted sandbox is still needed before a customer uses it.
 
 **Not covered by row versions, left to the full read:** changes to the dimension groups and model groups themselves.
+
+## Phase 3: side by side (on dev since 16 December 2026)
+
+Switched on with the app setting `SKU_ROW_VERSION=compare`; off everywhere else. Each read of the changes then also:
+1. takes the safe point before its first page, and reads which items changed since the last one;
+2. after the copy is published, reads up to 1,000 of those items from D365FO and compares them with the copy.
+
+| Result | Meaning |
+|---|---|
+| Missed by date | D365FO has another row than the copy just made, and the item did not change again meanwhile |
+| Missed by row version | Only the dates found the item, and three further reads by row version did not give it |
+
+An error here never stops a read. The results are on the portal's Data sync page. Deletions are not compared: both ways find them
+by comparing keys.
+
+The user approved our own index on InventTable, EcoResProductTranslation and EcoResProductCategory too: ten in all.
+
+**Done when** real changes have been compared on dev (item edit, barcode, category move, name, purchase setup, a long transaction)
+with nothing missed by row version.
 
 ## Cases to test
 
