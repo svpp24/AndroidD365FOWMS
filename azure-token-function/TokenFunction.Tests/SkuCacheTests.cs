@@ -24,6 +24,12 @@ internal sealed class FakeSkuD365 : ISkuD365
     public readonly Dictionary<string, List<string>> Stores = new(StringComparer.OrdinalIgnoreCase);
     public readonly Dictionary<string, List<(long RecId, string Item, string From, string To)>> Assortments = [];
     public int ThrottleAfter = int.MaxValue;
+    /// <summary>Row versions: (version, table, item). Null: an older D365FO, which does not know the feeds.</summary>
+    public List<(long Version, string Table, string Item)>? Versions;
+    public long SafePoint = 1000;
+    public string Database = "2025-08-21T07:01:26";
+    /// <summary>Called before a feed is answered (".../items": asked for given items): a change made while a read runs, or an error.</summary>
+    public Action<string>? Before;
 
     public Task<JsonObject> CallAsync(string resource, string operation, JsonObject request, CancellationToken ct)
     {
@@ -33,15 +39,18 @@ internal sealed class FakeSkuD365 : ISkuD365
             Calls.Add((feed, (JsonObject)request.DeepClone()));
             if (Calls.Count > ThrottleAfter) throw new ThrottledException(30);
         }
+        Before?.Invoke(request.ContainsKey("ItemIdsJson") ? feed + "/items" : feed);
         var after = request["AfterKey"]?.ToString() ?? "";
         var upTo = "";
         if (after.Contains("..")) { upTo = after[(after.IndexOf("..") + 2)..]; after = after[..after.IndexOf("..")]; }
         bool Within(object key) => upTo.Length == 0 || (key is long l ? l <= long.Parse(upTo) : string.Compare(key.ToString(), upTo, StringComparison.OrdinalIgnoreCase) <= 0);
         var since = request["ChangedSinceUtc"]?.ToString() ?? "";
+        var asked = request["ItemIdsJson"] is { } ids ? JsonNode.Parse(ids.ToString())!.AsArray().Select(x => x!.ToString()).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
+        if (asked is not null) since = "1900-01-02T00:00:00";
         var size = int.TryParse(request["PageSize"]?.ToString(), out var s) && s > 0 ? s : 2000;
         var wh = request["Warehouse"]?.ToString() ?? "";
         var scope = Stores.ContainsKey(wh) && StoreItems(wh).Count > 0 ? wh.ToUpperInvariant() : "";
-        bool InScope(string item) => scope.Length == 0 || StoreItems(scope).Contains(item);
+        bool InScope(string item) => (scope.Length == 0 || StoreItems(scope).Contains(item)) && (asked is null || asked.Contains(item));
         bool Changed(string modified) => since.Length == 0 || string.CompareOrdinal(modified, since) >= 0;
         var full = since.Length == 0;
 
@@ -84,7 +93,7 @@ internal sealed class FakeSkuD365 : ISkuD365
                 .Select(l => (l.RecId, (JsonNode)new JsonArray(l.Item, l.From, l.To))), k => k.ToString(), size),
             // Phase 2: [itemId, name, inventUnit, purchUnit, config, size, color, style, batch, serial, location,
             //  negative, lowest, highest, multiple, standard, stopped, vendorCheck, active, service]
-            "ITEMINFO" => Page(Items.Where(i => string.Compare(i.Key, after, StringComparison.OrdinalIgnoreCase) > 0 && Changed(i.Value.Modified))
+            "ITEMINFO" => Page(Items.Where(i => string.Compare(i.Key, after, StringComparison.OrdinalIgnoreCase) > 0 && Changed(i.Value.Modified) && InScope(i.Key))
                 .Select(i => (i.Key, (JsonNode)new JsonArray(i.Key, i.Value.Name + " (full name)", "ea", "box", 0, 1, 0, 0, i.Key == "I02" ? 1 : 0, 0, 1,
                     0, 1, 100, 6, 12, i.Key == "I04" ? 1 : 0, i.Key == "I03" ? 0 : 1, i.Value.Active ? 1 : 0, 0))), k => k, size),
             "WAREHOUSES" => Page(new[] { ("AAC", (JsonNode)new JsonArray("AAC", "Store AAC", "S1", 1)), ("WH1", (JsonNode)new JsonArray("WH1", "Main", "S1", 0)) }, k => k, 100),
@@ -94,7 +103,11 @@ internal sealed class FakeSkuD365 : ISkuD365
                 .Select(b => (b.Key, (JsonNode)new JsonArray(b.Value.Barcode, b.Value.Item, "1", "ea", "", "", "", "", 1))), k => k.ToString(), size),
             "BARCODERANGE" => Page(new[] { (0L, (JsonNode)new JsonArray(Barcodes.Keys.Min(), Barcodes.Keys.Max())) }, k => "", 1),
             "SCOPEREFRESH" => Page(Array.Empty<(string, JsonNode)>(), k => k, 1),
-            _ => new JsonObject { ["Success"] = false, ["ErrorCode"] = "INVALID_REQUEST" },
+            "CHANGEPOINT" when Versions is not null => Page(new[] { (SafePoint, (JsonNode)new JsonArray(SafePoint, Database,
+                new JsonArray(new JsonArray("INVENTTABLE", 12, 1, SafePoint > 0 ? 1 : 0)))) }, k => k.ToString(), 1),
+            "CHANGEDITEMS" when Versions is not null => Page(Versions.Where(v => v.Version > AfterId()).OrderBy(v => v.Version)
+                .Select(v => (v.Version, (JsonNode)new JsonArray(v.Table, v.Item))), k => $"{k}..{upTo}", size),
+            _ => new JsonObject { ["Success"] = false, ["ErrorCode"] = "INVALID_REQUEST", ["Message"] = "Unknown feed " + feed },
         };
         return Task.FromResult(answer);
     }
@@ -118,7 +131,7 @@ internal sealed class FakeSkuD365 : ISkuD365
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 }
 
-public class SkuCacheTests
+public partial class SkuCacheTests
 {
     private const string D365 = "https://contoso.operations.dynamics.com";
     private const string Root = "contoso/bsp";
@@ -126,7 +139,7 @@ public class SkuCacheTests
 
     private sealed record World(SkuCache Cache, SkuBuilder Builder, FakeSkuD365 Fake, MemorySkuFiles Files, SkuStore Store, SkuLookups Lookups);
 
-    private World New(int items = 12, int lanes = 1)
+    private World New(int items = 12, int lanes = 1, bool compare = false)
     {
         var fake = new FakeSkuD365();
         for (var i = 1; i <= items; i++)
@@ -146,7 +159,7 @@ public class SkuCacheTests
         fake.Stores["AAE"] = ["A1", "A2"];
         var files = new MemorySkuFiles(() => _now);
         var store = new SkuStore(files);
-        var options = new SkuBuildOptions { PageSize = 5, KeyPageSize = 4, PartBytes = 200, GroupsPerPass = 2, ReadLanes = lanes };
+        var options = new SkuBuildOptions { PageSize = 5, KeyPageSize = 4, PartBytes = 200, GroupsPerPass = 2, ReadLanes = lanes, CompareRowVersions = compare };
         var lookups = new SkuLookups(fake, store, NullLogger.Instance, () => _now);
         return new World(new SkuCache(fake, store, NullLogger.Instance, () => _now), new SkuBuilder(fake, store, NullLogger.Instance, () => _now, options, lookups), fake, files, store, lookups);
     }

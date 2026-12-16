@@ -38,12 +38,15 @@ public sealed class SkuBuildOptions
     public TimeSpan KeepReplaced { get; init; } = TimeSpan.FromHours(6);
     /// <summary>Requests sent to D365FO side by side. One at a time (user, 16 Dec 2026); more is faster and heavier on D365FO.</summary>
     public int ReadLanes { get; init; } = 1;
+    /// <summary>SKU_ROW_VERSION=compare: row versions asked next to the modified dates, and what each misses noted (SkuBuilder.RowVersion.cs).</summary>
+    public bool CompareRowVersions { get; init; }
 
     public static SkuBuildOptions FromSettings(Func<string, string?> setting) => new()
     {
         ReadHourUtc = int.TryParse(setting("SKU_READ_HOUR_UTC"), out var h) && h is >= 0 and < 24 ? h : 21,
         FullReadDays = int.TryParse(setting("SKU_FULL_READ_DAYS"), out var d) && d >= 0 ? d : 7,
         ReadLanes = int.TryParse(setting("SKU_READ_LANES"), out var l) && l is >= 1 and <= 8 ? l : 1,
+        CompareRowVersions = string.Equals(setting("SKU_ROW_VERSION"), "compare", StringComparison.OrdinalIgnoreCase),
     };
 }
 
@@ -82,6 +85,14 @@ public sealed class SkuJob
     public Dictionary<string, long> Rows { get; set; } = [];
     public double D365Seconds { get; set; }
     public int D365Calls { get; set; }
+    /// <summary>Row versions next to this read: blank (not asked yet), off, start or compare.</summary>
+    public string RowVersion { get; set; } = "";
+    public long RowVersionFrom { get; set; }
+    public long RowVersionTo { get; set; }
+    public string RowVersionDatabase { get; set; } = "";
+    public string RowVersionScope { get; set; } = "";
+    public double RowVersionSeconds { get; set; }
+    public int RowVersionCalls { get; set; }
 }
 
 /// <summary>One feed to read: full, changed since, or after a key.</summary>
@@ -101,7 +112,7 @@ public sealed class SkuRead
     public bool Started { get; set; }
 }
 
-public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Func<DateTimeOffset>? clock = null, SkuBuildOptions? options = null,
+public sealed partial class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Func<DateTimeOffset>? clock = null, SkuBuildOptions? options = null,
     SkuLookups? lookups = null)
 {
     private readonly SkuBuildOptions _o = options ?? new SkuBuildOptions();
@@ -274,6 +285,7 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
             case "index": return await IndexStepAsync(root, job, ct);
             case "cut": return await CutStepAsync(root, job, ct);
             default:
+                await RowVersionCompareAsync(resource, root, company, job, ct);
                 await FinishAsync(root, job, "", ct);
                 return true;
         }
@@ -281,13 +293,15 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
 
     private long NextId(SkuJob job) => long.Parse(job.Id, CultureInfo.InvariantCulture) * 100_000 + ++job.Seq;
 
-    private async Task<JsonObject> CallAsync(string resource, string company, SkuJob job, string feed, string after, string since, string warehouse, int pageSize, CancellationToken ct)
+    private async Task<JsonObject> CallAsync(string resource, string company, SkuJob job, string feed, string after, string since, string warehouse, int pageSize, CancellationToken ct, string itemIds = "")
     {
         var watch = Stopwatch.StartNew();
-        var a = await d365.CallAsync(resource, "getSkuPage", new JsonObject
+        var request = new JsonObject
         {
             ["DataAreaId"] = company, ["Feed"] = feed, ["AfterKey"] = after, ["ChangedSinceUtc"] = since, ["PageSize"] = pageSize, ["Warehouse"] = warehouse,
-        }, ct);
+        };
+        if (itemIds.Length > 0) request["ItemIdsJson"] = itemIds;
+        var a = await d365.CallAsync(resource, "getSkuPage", request, ct);
         lock (job)
         {
             job.D365Seconds += watch.Elapsed.TotalSeconds;
@@ -555,6 +569,8 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
             job.After = "";
             return true;
         }
+        // Before anything is read: a change after this point is in the next stretch.
+        await RowVersionStartAsync(resource, root, company, job, ct);
         // The first page of each feed starts the clock only when nothing has been read yet: changes after the
         // earliest start are read next time.
         var first = job.StartUtc.Length == 0;
@@ -1034,6 +1050,7 @@ public sealed class SkuBuilder(ISkuD365 d365, SkuStore store, ILogger logger, Fu
                 hub = job.Hub, steps = StepNames, stepAt = Array.IndexOf(StepNames, job.Step) },
             queued, history = history.Select(h => new { h.Kind, h.Store, h.By, h.Started, h.Finished, h.Error, h.D365Calls, h.D365Seconds, h.Rows }),
             snapshots = snapshots,
+            rowVersion = await RowVersionStatusAsync(root, ct),
         };
     }
 

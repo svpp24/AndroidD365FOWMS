@@ -296,10 +296,34 @@ export function ItemSyncPage({ company, run, go }) {
           </tr>)}
           {!s.history.length && <tr><td colSpan="5" className="empty">No reads yet.</td></tr>}
         </tbody></table></div></div>
+        {s.rowVersion && <RowVersionCard v={s.rowVersion} />}
         <Confirm ask={ask} onClose={() => setAsk(null)} />
       </>)
     }}</Loaded>
   </>)
+}
+
+/**
+ * Row versions next to modified dates (docs/row-version-sync-plan.md, phase 3, 16 Dec 2026): shown only where
+ * the middleware compares them. Handhelds still get what the modified dates found.
+ */
+function RowVersionCard({ v }) {
+  return (<div className="card"><header><h2>Row versions compared with modified dates</h2></header>
+    <div className="pad">
+      <p className="mtext">A test next to the normal reads. Handhelds still get what the modified dates found.</p>
+      {v.message && <p className="warn">Not compared: {v.message}</p>}
+      {v.runs > 0 && <p className="mtext">{v.sinceUtc ? `Since ${when(v.sinceUtc)}: ` : ''}<b>{v.items.toLocaleString()}</b> changed item(s) in {v.runs} read(s). Missed by date: <b>{v.stale.toLocaleString()}</b>. Missed by row version: <b>{v.missed.toLocaleString()}</b>{v.pending ? `, ${v.pending} waiting for the next reads` : ''}.</p>}
+    </div>
+    <div className="scroll"><table><thead><tr><th>Read</th><th className="num">By row version</th><th className="num">By date</th><th className="num">Checked</th><th>Missed by date</th><th>Missed by row version</th><th className="num">Extra D365FO requests</th></tr></thead><tbody>
+      {v.log.map((r) => <tr key={r.at}>
+        <td>{when(r.at)}{r.note && <div className="note">{r.note}</div>}</td>
+        <td className="num">{r.items.toLocaleString()}</td><td className="num">{r.dateItems.toLocaleString()}</td><td className="num">{r.checked.toLocaleString()}</td>
+        <td>{r.staleCount ? <><b className="warn">{r.staleCount}</b>{r.stale.map((x) => <div key={x.item} className="note">{x.item}: {x.areas} ({x.tables})</div>)}</> : '0'}</td>
+        <td>{r.missed.length ? <><b className="warn">{r.missed.length}</b><div className="note">{r.missed.join(', ')}</div></> : '0'}</td>
+        <td className="num">{r.calls} · {duration(r.seconds)}</td>
+      </tr>)}
+      {!v.log.length && <tr><td colSpan="7" className="empty">Nothing compared yet. It starts with the next read.</td></tr>}
+    </tbody></table></div></div>)
 }
 
 /**
