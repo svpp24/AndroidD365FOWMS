@@ -16,6 +16,7 @@ class HSMobileOpsSkuPageRequest
     int pageSize;
     str warehouse;
     str callerJson;
+    str itemIdsJson;
 }
 ]]></Declaration>
 		<Methods>
@@ -108,6 +109,23 @@ class HSMobileOpsSkuPageRequest
     {
         callerJson = _value;
         return callerJson;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parmItemIdsJson</Name>
+				<Source><![CDATA[
+
+    /// <summary>
+    /// Only these items, as a JSON array of at most 1,000 item numbers (ITEMS, ITEMINFO, BARCODES, VARIANTS,
+    /// UNITS, BLOCKEDBARCODES): what changed, stopped and blocked too. Ask only a D365FO that answers CHANGEPOINT:
+    /// an older one ignores it and sends every item.
+    /// </summary>
+    [DataMemberAttribute('ItemIdsJson')]
+    public str parmItemIdsJson(str _value = itemIdsJson)
+    {
+        itemIdsJson = _value;
+        return itemIdsJson;
     }
 ]]></Source>
 			</Method>

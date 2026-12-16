@@ -118,6 +118,8 @@ public class HSMobileOpsWarehouseControl extends common
         HSMobileOpsSyncAssortItem   storeItem;
         HSMobileOpsSyncAssortItem   hubItem;
         RecordInsertList            rows;
+        Set                         wanted = new Set(Types::String);
+        SetEnumerator               itemEnum;
         boolean                     any;
 
         if (!HSMobileOpsCountParameters::find().AssortmentSync)
@@ -155,16 +157,34 @@ public class HSMobileOpsWarehouseControl extends common
         {
             rows = new RecordInsertList(tableNum(HSMobileOpsSyncAssortItem));
             ttsbegin;
-            delete_from hubItem where hubItem.Warehouse == HSMobileOpsWarehouseControl::hubKey();
+            // Only what differs is written: a row made again gets a new row version, and the middleware
+            // would read its item again (row version sync, 16 Dec 2026).
             while select ItemId from storeItem
                 group by storeItem.ItemId
                 exists join control
                     where control.Warehouse    == storeItem.Warehouse
                        && control.InventoryHub == NoYes::Yes
             {
+                wanted.add(storeItem.ItemId);
+            }
+            while select forUpdate hubItem
+                where hubItem.Warehouse == HSMobileOpsWarehouseControl::hubKey()
+            {
+                if (wanted.in(hubItem.ItemId))
+                {
+                    wanted.remove(hubItem.ItemId);
+                }
+                else
+                {
+                    hubItem.delete();
+                }
+            }
+            itemEnum = wanted.getEnumerator();
+            while (itemEnum.moveNext())
+            {
                 hubItem.clear();
                 hubItem.Warehouse = HSMobileOpsWarehouseControl::hubKey();
-                hubItem.ItemId    = storeItem.ItemId;
+                hubItem.ItemId    = itemEnum.current();
                 rows.add(hubItem);
             }
             rows.insertDatabase();

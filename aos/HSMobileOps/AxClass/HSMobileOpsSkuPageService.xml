@@ -65,6 +65,7 @@ class HSMobileOpsSkuPageService
         str          upToKey;
         int          rangeAt = strScan(afterKey, '..', 1, strLen(afterKey));
         utcdatetime  since = DateTimeUtil::minValue();
+        Set          itemIds;
 
         response.parmSuccess(false);
         response.parmServerUtc(DateTimeUtil::toStr(DateTimeUtil::utcNow()));
@@ -94,6 +95,21 @@ class HSMobileOpsSkuPageService
             // The warehouse's store assortment, or '' for every item - Warehouse control.
             InventLocationId scope = HSMobileOpsWarehouseControl::itemScope(_request.parmWarehouse());
             response.parmScope(scope);
+            if (_request.parmItemIdsJson())
+            {
+                // Given items only (row version sync, 16 Dec 2026): read as an item list of their own, which is
+                // never saved. Not a full read, so stopped items and blocked barcodes come too.
+                if (!conFind(['ITEMS', 'ITEMINFO', 'BARCODES', 'VARIANTS', 'UNITS', 'BLOCKEDBARCODES'], _request.parmFeed()))
+                {
+                    response.parmErrorCode('INVALID_REQUEST');
+                    response.parmMessage(strFmt('Feed %1 cannot be asked for given items', _request.parmFeed()));
+                    return response;
+                }
+                itemIds = HSMobileOpsRowVersion::itemIds(_request.parmItemIdsJson());
+                since   = DateTimeUtil::newDateTime(2\1\1900, 0);
+                ttsbegin;
+                scope   = HSMobileOpsRowVersion::keyScope(itemIds, scope);
+            }
             switch (_request.parmFeed())
             {
                 case 'ITEMS':
@@ -109,7 +125,7 @@ class HSMobileOpsSkuPageService
                     HSMobileOpsSkuPageService::categoryPage(response, _request.parmAfterKey(), since, pageSize, scope);
                     break;
                 case 'UNITS':
-                    HSMobileOpsSkuPageService::unitPage(response, afterKey, since, pageSize, upToKey, scope);
+                    HSMobileOpsSkuPageService::unitPage(response, afterKey, since, pageSize, upToKey, scope, itemIds);
                     break;
                 // For the middleware, which builds the item snapshots (1 Dec 2026): light reads only.
                 case 'STORES':
@@ -154,10 +170,21 @@ class HSMobileOpsSkuPageService
                 case 'SCOPEREFRESH':
                     HSMobileOpsSkuPageService::scopeRefresh(response, _request.parmWarehouse());
                     break;
+                // What changed, by row version (docs/row-version-sync-plan.md, 16 Dec 2026).
+                case 'CHANGEPOINT':
+                    HSMobileOpsRowVersion::changePoint(response);
+                    break;
+                case 'CHANGEDITEMS':
+                    HSMobileOpsRowVersion::changedItems(response, _request.parmAfterKey(), pageSize, scope);
+                    break;
                 default:
                     response.parmErrorCode('INVALID_REQUEST');
                     response.parmMessage(strFmt('Unknown feed %1', _request.parmFeed()));
                     return response;
+            }
+            if (itemIds)
+            {
+                ttsabort;
             }
         }
         response.parmSuccess(true);
@@ -674,6 +701,11 @@ class HSMobileOpsSkuPageService
         if (flagCache.exists(groups))
         {
             flags = flagCache.lookup(groups);
+        }
+        else if (!trackingItem.TrackingDimensionGroup || !storageItem.StorageDimensionGroup)
+        {
+            // Not set up yet: InventDimGroupSetup stops with an error, which stopped the read of every item (16 Dec 2026).
+            flags = [false, false, false, false, false, false, false];
         }
         else
         {
@@ -1396,7 +1428,7 @@ class HSMobileOpsSkuPageService
     /// The UNITS feed - see getSkuPage. A full refresh walks the released items as ITEMS does; a
     /// delta walks only the items whose unit setup changed since _since.
     /// </summary>
-    internal static void unitPage(HSMobileOpsSkuPageResponse _response, ItemId _after, utcdatetime _since, int _pageSize, ItemId _upTo = '', InventLocationId _scope = '')
+    internal static void unitPage(HSMobileOpsSkuPageResponse _response, ItemId _after, utcdatetime _since, int _pageSize, ItemId _upTo = '', InventLocationId _scope = '', Set _itemIds = null)
     {
         HSMobileOpsSyncAssortItem   scopeItem;
         InventTable                 inventTable;
@@ -1509,7 +1541,7 @@ class HSMobileOpsSkuPageService
         else
         {
             // A Set enumerates in key order, so paging by ItemId works as for a full refresh.
-            changed = HSMobileOpsSkuPageService::unitChangesSince(_since);
+            changed = _itemIds ? _itemIds : HSMobileOpsSkuPageService::unitChangesSince(_since);
             itemEnum = changed.getEnumerator();
             while (itemEnum.moveNext())
             {
@@ -1958,7 +1990,7 @@ class HSMobileOpsSkuPageService
 				<Source><![CDATA[
 
     /// <summary>The company's retail product hierarchy - where an item's category comes from.</summary>
-    private static RefRecId retailHierarchy()
+    internal static RefRecId retailHierarchy()
     {
         EcoResCategoryHierarchyRole role;
 

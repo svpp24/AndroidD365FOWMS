@@ -1,0 +1,429 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxClass xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+	<Name>HSMobileOpsRowVersion</Name>
+	<SourceCode>
+		<Declaration><![CDATA[
+using System.Data.SqlClient;
+
+/// <summary>
+/// What changed in D365FO by SQL row version, for the middleware (docs/row-version-sync-plan.md, phase 2,
+/// 16 Dec 2026): the CHANGEPOINT and CHANGEDITEMS feeds of HSMobileOpsSkuPageService, and the item feeds
+/// asked for given items. Only reads.
+/// </summary>
+internal final class HSMobileOpsRowVersion
+{
+    // Below this many rows a table is read without an index.
+    private const int64 SmallTable = 100000;
+    private const int MaxItems = 1000;
+    // Steps of changedItems that differ: see stepRows.
+    private const int NodeStep = 13;
+    private const int VariantNameStep = 15;
+}
+]]></Declaration>
+		<Methods>
+			<Method>
+				<Name>watched</Name>
+				<Source><![CDATA[
+    /// <summary>The tables the handhelds' items are made of, in the order changedItems reads them.</summary>
+    private static container watched()
+    {
+        return ['INVENTTABLE', 'INVENTTABLEMODULE', 'INVENTITEMPURCHSETUP', 'INVENTMODELGROUPITEM',
+            'ECORESTRACKINGDIMENSIONGROUPITEM', 'ECORESSTORAGEDIMENSIONGROUPITEM', 'ECORESPRODUCTDIMENSIONGROUPPRODUCT',
+            'ECORESPRODUCTTRANSLATION', 'ECORESPRODUCTCATEGORY', 'INVENTITEMBARCODE', 'INVENTDIMCOMBINATION',
+            'UNITOFMEASURECONVERSION', 'ECORESCATEGORY', 'HSMOBILEOPSSYNCASSORTITEM'];
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>changePoint</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// CHANGEPOINT: [[safe point, database, [[table, rows, indexed(0/1), usable(0/1)], ...]]]. The safe
+    /// point is the last row version before the oldest unfinished transaction, so a late commit is
+    /// always above it; 0 when a table is not usable: the caller keeps the modified dates. Usable: the
+    /// row version column is there, with an index unless the table is small. Database: when this
+    /// database was created or restored - another value means earlier safe points say nothing.
+    /// </summary>
+    internal static void changePoint(HSMobileOpsSkuPageResponse _response)
+    {
+        System.Exception ex;
+
+        // Fail safe: Microsoft can switch row versions off, and a production database can refuse what a
+        // development one allows. Then nothing is usable, and the caller keeps the modified dates.
+        _response.parmRowCount(1);
+        _response.parmNextKey('0');
+        _response.parmHasMore(false);
+        _response.parmRowsJson('[[0,"",[]]]');
+        if (!AifSqlRowVersionUtility::isSqlRowVersionConfigurationKeyEnabled() || AifSqlRowVersionUtility::isDisableSqlRowVersionFlightEnabled())
+        {
+            _response.parmMessage('Row version change tracking is off');
+            return;
+        }
+        try
+        {
+            HSMobileOpsRowVersion::readPoint(_response);
+        }
+        catch (ex)
+        {
+            _response.parmMessage(strFmt('Row versions cannot be read: %1', ex.Message));
+        }
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>readPoint</Name>
+				<Source><![CDATA[
+    /// <summary>The answer of changePoint, read from the database.</summary>
+    private static void readPoint(HSMobileOpsSkuPageResponse _response)
+    {
+        System.Text.StringBuilder   json = new System.Text.StringBuilder();
+        container                   tables = HSMobileOpsRowVersion::watched();
+        container                   state;
+        boolean                     all = true;
+        boolean                     usable;
+        int64                       safe;
+        str                         sql;
+        int                         i;
+
+        for (i = 1; i <= conLen(tables); i++)
+        {
+            // The names come from watched(), never from the request.
+            sql = strFmt("SELECT CAST(ISNULL(COL_LENGTH('%1', 'SYSROWVERSION'), 0) AS nvarchar(20)), "
+                + "(SELECT ISNULL(SUM(p.rows), 0) FROM sys.partitions p WHERE p.object_id = OBJECT_ID('%1') AND p.index_id IN (0, 1)), "
+                + "(SELECT COUNT_BIG(*) FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id "
+                + "JOIN sys.indexes x ON x.object_id = ic.object_id AND x.index_id = ic.index_id AND x.is_disabled = 0 AND x.has_filter = 0 "
+                + "WHERE ic.object_id = OBJECT_ID('%1') AND ic.key_ordinal > 0 AND c.name = 'SYSROWVERSION' "
+                // D365FO puts the partition and the company first; every step asks for one of each.
+                + "AND NOT EXISTS (SELECT 1 FROM sys.index_columns b JOIN sys.columns d ON d.object_id = b.object_id AND d.column_id = b.column_id "
+                + "WHERE b.object_id = ic.object_id AND b.index_id = ic.index_id AND b.key_ordinal > 0 AND b.key_ordinal < ic.key_ordinal "
+                + "AND d.name NOT IN ('PARTITION', 'DATAAREAID')))", conPeek(tables, i));
+            state  = conPeek(HSMobileOpsRowVersion::read(sql, conNull(), 3), 1);
+            usable = conPeek(state, 1) != '0' && (conPeek(state, 3) > 0 || conPeek(state, 2) < SmallTable);
+            all    = all && usable;
+            if (i > 1)
+            {
+                json.Append(',');
+            }
+            json.Append(strFmt('["%1",%2,%3,%4]', conPeek(tables, i), int642Str(conPeek(state, 2)), conPeek(state, 3) > 0 ? 1 : 0, usable ? 1 : 0));
+        }
+        if (all)
+        {
+            safe = AifSqlRowVersionChangeTracking::getMinActiveRowVersionMinusOne();
+        }
+        state = conPeek(HSMobileOpsRowVersion::read(
+            "SELECT CONVERT(nvarchar(30), create_date, 126), CAST(0 AS bigint), CAST(0 AS bigint) FROM sys.databases WHERE database_id = DB_ID()", conNull(), 3), 1);
+        _response.parmRowsJson(strFmt('[[%1,%2,[%3]]]', int642Str(safe), HSMobileOpsSkuPageService::jsonStr(conPeek(state, 1)), json.ToString()));
+        _response.parmNextKey(int642Str(safe));
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>changedItems</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// CHANGEDITEMS: the items changed after one safe point, up to another - [[table, itemId], ...]. AfterKey
+    /// "from..upTo"; then NextKey as it came ("from..upTo@step:key"). An item can come more than once.
+    /// A blank item: a standard unit conversion changed, which can change any item's units.
+    /// A scope (an item list): only its items, and items put on the list. Deleted rows have no row
+    /// version: those are found by comparing keys (ITEMKEYS, BARCODEKEYS).
+    /// </summary>
+    internal static void changedItems(HSMobileOpsSkuPageResponse _response, str _key, int _pageSize, InventLocationId _scope)
+    {
+        System.Text.StringBuilder   json = new System.Text.StringBuilder();
+        int                         dots = strScan(_key, '..', 1, strLen(_key));
+        int                         at   = strScan(_key, '@', 1, strLen(_key));
+        str                         span = at ? subStr(_key, 1, at - 1) : _key;
+        str                         place = at ? subStr(_key, at + 1, strLen(_key)) : '';
+        int                         colon = strScan(place, ':', 1, strLen(place));
+        int64                       start;
+        int64                       upTo;
+        int64                       after;
+        int                         step = 1;
+        int                         steps = conLen(HSMobileOpsRowVersion::watched()) + 1;
+        int                         rows;
+        int                         i;
+        container                   page;
+        container                   row;
+        Set                         sent = new Set(Types::String);
+        str                         line;
+
+        if (!dots)
+        {
+            throw error(strFmt('CHANGEDITEMS needs from..upTo, got %1', _key));
+        }
+        start = str2Int64(subStr(span, 1, dots - 1));
+        upTo  = str2Int64(subStr(span, dots + 2, strLen(span)));
+        after = start;
+        if (colon)
+        {
+            step  = str2Int(subStr(place, 1, colon - 1));
+            after = str2Int64(subStr(place, colon + 1, strLen(place)));
+        }
+        json.Append('[');
+        while (step <= steps && rows < _pageSize)
+        {
+            page = HSMobileOpsRowVersion::stepRows(step, start, after, upTo, _pageSize, _scope);
+            for (i = 1; i <= conLen(page); i++)
+            {
+                row   = conPeek(page, i);
+                after = conPeek(row, 2);
+                line  = strFmt('["%1",%2]', HSMobileOpsRowVersion::stepTable(step), HSMobileOpsSkuPageService::jsonStr(conPeek(row, 1)));
+                if (sent.in(line))
+                {
+                    continue;
+                }
+                sent.add(line);
+                if (rows)
+                {
+                    json.Append(',');
+                }
+                json.Append(line);
+                rows++;
+            }
+            if (conLen(page) < _pageSize)
+            {
+                step++;
+                // The categories' step goes by the product's own key, not by a row version.
+                after = step == NodeStep ? 0 : start;
+            }
+        }
+        json.Append(']');
+        _response.parmRowsJson(json.ToString());
+        _response.parmRowCount(rows);
+        _response.parmNextKey(strFmt('%1@%2:%3', span, step, int642Str(after)));
+        _response.parmHasMore(step <= steps);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>stepTable</Name>
+				<Source><![CDATA[
+    /// <summary>The table a step of changedItems reads: the watched tables in order, then the variants' names.</summary>
+    private static str stepTable(int _step)
+    {
+        return _step == VariantNameStep ? 'ECORESPRODUCTTRANSLATION' : conPeek(HSMobileOpsRowVersion::watched(), _step);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>stepRows</Name>
+				<Source><![CDATA[
+    /// <summary>One step of changedItems: [[itemId, key], ...] after _after in key order, _max or a few more (no key is split).</summary>
+    private static container stepRows(int _step, int64 _from, int64 _after, int64 _upTo, int _max, InventLocationId _scope)
+    {
+        str         changed = ' x.PARTITION = @p AND x.SYSROWVERSION > CAST(@after AS binary(8)) AND x.SYSROWVERSION <= CAST(@upto AS binary(8))';
+        str         product = ' JOIN INVENTTABLE i ON i.PRODUCT = x.PRODUCT AND i.PARTITION = x.PARTITION AND i.DATAAREAID = @c';
+        str         item    = 'x.ITEMID';
+        str         key     = 'x.SYSROWVERSION';
+        str         nodes;
+        str         body;
+        container   parms;
+
+        switch (_step)
+        {
+            case 1:
+            case 2:
+            case 3:
+            case 10:
+            case 11:
+                body = strFmt(' FROM %1 x WHERE x.DATAAREAID = @c AND', HSMobileOpsRowVersion::stepTable(_step)) + changed;
+                break;
+            case 4:
+            case 5:
+            case 6:
+                body = strFmt(' FROM %1 x WHERE x.ITEMDATAAREAID = @c AND', HSMobileOpsRowVersion::stepTable(_step)) + changed;
+                break;
+            case 7:
+                item = 'i.ITEMID';
+                body = ' FROM ECORESPRODUCTDIMENSIONGROUPPRODUCT x' + product + ' WHERE' + changed;
+                break;
+            case 8:
+                item = 'i.ITEMID';
+                body = ' FROM ECORESPRODUCTTRANSLATION x' + product + ' WHERE x.LANGUAGEID = @l AND' + changed;
+                break;
+            case 9:
+                item = 'i.ITEMID';
+                body = ' FROM ECORESPRODUCTCATEGORY x' + product + ' WHERE x.CATEGORYHIERARCHY = @h AND' + changed;
+                break;
+            case 12:
+                // Product 0: a standard conversion, for every item.
+                item = "ISNULL(i.ITEMID, N'')";
+                body = ' FROM UNITOFMEASURECONVERSION x LEFT' + product + ' WHERE (x.PRODUCT = 0 OR i.ITEMID IS NOT NULL) AND' + changed;
+                break;
+            case NodeStep:
+                // Items under a renamed or moved category: its path is in theirs.
+                nodes = ' ECORESCATEGORY n WHERE n.PARTITION = @p AND n.CATEGORYHIERARCHY = @h AND n.SYSROWVERSION > CAST(@from AS binary(8)) AND n.SYSROWVERSION <= CAST(@upto AS binary(8))';
+                if (!conLen(HSMobileOpsRowVersion::read("SELECT TOP (1) N'', n.RECID FROM" + nodes, HSMobileOpsRowVersion::parms(_from, _after, _upTo, 1, _scope), 2)))
+                {
+                    return conNull();
+                }
+                item = 'i.ITEMID';
+                key  = 'x.RECID';
+                body = ' FROM ECORESPRODUCTCATEGORY x' + product
+                    + ' JOIN ECORESCATEGORY g ON g.RECID = x.CATEGORY AND g.PARTITION = x.PARTITION'
+                    + ' WHERE x.PARTITION = @p AND x.CATEGORYHIERARCHY = @h AND x.RECID > @after AND EXISTS (SELECT 1 FROM' + nodes
+                    + ' AND n.NESTEDSETLEFT <= g.NESTEDSETLEFT AND n.NESTEDSETRIGHT >= g.NESTEDSETRIGHT)';
+                break;
+            case 14:
+                if (!_scope)
+                {
+                    return conNull();
+                }
+                // Put on the item list: a new item for this scope, however old its own rows are.
+                body = ' FROM HSMOBILEOPSSYNCASSORTITEM x WHERE x.DATAAREAID = @c AND x.WAREHOUSE = @s AND' + changed;
+                break;
+            case VariantNameStep:
+                item = 'i.ITEMID';
+                body = ' FROM ECORESPRODUCTTRANSLATION x JOIN INVENTDIMCOMBINATION i ON i.DISTINCTPRODUCTVARIANT = x.PRODUCT AND i.PARTITION = x.PARTITION AND i.DATAAREAID = @c'
+                    + ' WHERE x.LANGUAGEID = @l AND' + changed;
+                break;
+            default:
+                return conNull();
+        }
+        if (_scope && _step != 14)
+        {
+            body += strFmt(' AND (EXISTS (SELECT 1 FROM HSMOBILEOPSSYNCASSORTITEM s WHERE s.PARTITION = @p AND s.DATAAREAID = @c AND s.WAREHOUSE = @s AND s.ITEMID = %1)%2)',
+                item, _step == 12 ? ' OR x.PRODUCT = 0' : '');
+        }
+        parms = HSMobileOpsRowVersion::parms(_from, _after, _upTo, _max, _scope);
+        return HSMobileOpsRowVersion::read(
+            'SELECT TOP (@n) WITH TIES ' + item + ', CAST(' + key + ' AS bigint)' + body + ' ORDER BY ' + key, parms, 2);
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>parms</Name>
+				<Source><![CDATA[
+    /// <summary>The values every step's query may name.</summary>
+    private static container parms(int64 _from, int64 _after, int64 _upTo, int _max, InventLocationId _scope)
+    {
+        InventTable inventTable;
+        DataAreaId  company;
+
+        // The items' own company, also when InventTable is shared between companies.
+        select firstonly DataAreaId from inventTable;
+        company = inventTable.DataAreaId ? inventTable.DataAreaId : curExt();
+        return [['@p', getCurrentPartitionRecId()], ['@c', company], ['@from', _from], ['@after', _after], ['@upto', _upTo],
+            ['@n', _max], ['@s', _scope], ['@l', CompanyInfo::languageId()], ['@h', HSMobileOpsSkuPageService::retailHierarchy()]];
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>read</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// A read-only query's rows: the first column text, the others whole numbers. ADO.NET, as
+    /// AifSqlRowVersionChangeTracking does: X++ queries cannot compare a row version.
+    /// </summary>
+    private static container read(str _sql, container _parms, int _columns)
+    {
+        container   rows;
+        container   row;
+        container   parm;
+        int         i;
+
+        new SqlStatementExecutePermission(_sql).assert();
+        try
+        {
+            using (SqlConnection connection = new SqlConnection(SqlSystem::managedConnectionString()))
+            {
+                connection.Open();
+                using (SqlCommand command = connection.CreateCommand())
+                {
+                    command.set_CommandText(_sql);
+                    command.set_CommandTimeout(60);
+                    for (i = 1; i <= conLen(_parms); i++)
+                    {
+                        parm = conPeek(_parms, i);
+                        command.get_Parameters().AddWithValue(conPeek(parm, 1), conPeek(parm, 2));
+                    }
+                    using (SqlDataReader reader = command.ExecuteReader())
+                    {
+                        while (reader.Read())
+                        {
+                            row = [reader.GetString(0)];
+                            for (i = 1; i < _columns; i++)
+                            {
+                                row += [reader.GetInt64(i)];
+                            }
+                            rows += [row];
+                        }
+                    }
+                }
+            }
+        }
+        finally
+        {
+            CodeAccessPermission::revertAssert();
+        }
+        return rows;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>keyScope</Name>
+				<Source><![CDATA[
+    /// <summary>
+    /// The asked items as an item list of their own, so the feeds read them exactly as they read a
+    /// store's list. Called inside a transaction that the caller always takes back (ttsabort):
+    /// the list is never saved and nobody else sees it. Only items of _scope's list, when given.
+    /// </summary>
+    internal static InventLocationId keyScope(Set _itemIds, InventLocationId _scope)
+    {
+        HSMobileOpsSyncAssortItem   row;
+        RecordInsertList            list = new RecordInsertList(tableNum(HSMobileOpsSyncAssortItem));
+        SetEnumerator               itemEnum = _itemIds.getEnumerator();
+        InventLocationId            scope = '~K' + subStr(guid2Str(newGuid()), 2, 8);
+
+        if (appl.ttsLevel() == 0)
+        {
+            throw error(Error::wrongUseOfFunction(funcName()));
+        }
+        while (itemEnum.moveNext())
+        {
+            if (_scope && !HSMobileOpsSyncAssortItem::exist(_scope, itemEnum.current()))
+            {
+                continue;
+            }
+            row.clear();
+            row.Warehouse = scope;
+            row.ItemId    = itemEnum.current();
+            list.add(row);
+        }
+        list.insertDatabase();
+        return scope;
+    }
+]]></Source>
+			</Method>
+			<Method>
+				<Name>itemIds</Name>
+				<Source><![CDATA[
+    /// <summary>The item numbers of a JSON array, each once; at most MaxItems.</summary>
+    internal static Set itemIds(str _json)
+    {
+        Newtonsoft.Json.Linq.JArray items = Newtonsoft.Json.Linq.JArray::Parse(_json);
+        Set                         ids = new Set(Types::String);
+        System.Object               item;
+        str                         itemId;
+        int                         i;
+
+        if (items.Count > MaxItems)
+        {
+            throw error(strFmt('At most %1 items in one request', MaxItems));
+        }
+        for (i = 0; i < items.Count; i++)
+        {
+            item   = items.get_Item(i);
+            itemId = item.ToString();
+            if (itemId)
+            {
+                ids.add(itemId);
+            }
+        }
+        return ids;
+    }
+]]></Source>
+			</Method>
+		</Methods>
+	</SourceCode>
+</AxClass>

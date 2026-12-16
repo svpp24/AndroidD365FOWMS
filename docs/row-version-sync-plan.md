@@ -1,6 +1,6 @@
 # Plan: D365FO to middleware sync by row versions
 
-16 December 2026. Status: **approved; phase 1 done, paused for review before phase 2**. Chosen by the user over business events, Synapse Link and BYOD.
+16 December 2026. Status: **approved; phases 1 and 2 done on the dev VM, paused for review before phase 3**. Chosen by the user over business events, Synapse Link and BYOD.
 
 ## Goal
 
@@ -135,6 +135,37 @@ index on any watched table.
 
 **Changed for this phase:** HSMobileOpsSyncAssortItem has "Allow Row Version Change Tracking" on (deployed and synchronised on
 the dev VM), and the middleware's item reads are one at a time by default.
+
+## Phase 2 results (dev VM, 16 December 2026)
+
+Built in X++, next to today's feeds, which still answer as before:
+
+| Feed | Answer |
+|---|---|
+| `CHANGEPOINT` | The safe point, when the database was created or restored, and whether each watched table can be used |
+| `CHANGEDITEMS` (from..upTo) | The items changed between two safe points, and by which table |
+| `ItemIdsJson` on ITEMS, ITEMINFO, BARCODES, VARIANTS, UNITS, BLOCKEDBARCODES | Only the given items, at most 1,000 |
+
+Checked on BSP: the counts per table equal SQL's, pages of 500 and 5,000 give the same items, and 200 items asked for by number
+come back the same as through today's reads. Nothing changed: about 0.1 seconds for the question, after about 1 to 2 seconds the
+first time following a restart. A renamed category takes about 7 seconds without an item list.
+
+Seven indexes named HSMobileOpsRowVersionIdx or RowVersionIdx were added, 33 to 106 MB each where measured.
+
+**Two faults found and fixed**
+- An item without storage or tracking dimension groups (BSPGIFT) stopped the item details read with an error.
+- The hub item list was deleted and made again on every read, so each of its items would have looked changed every time.
+
+**Will it work in production?** From reading Microsoft's code in every module on the dev VM:
+- Microsoft's Dataverse sync (`CDSVirtualEntityController`) reads the same safe point through the method we call
+  (`AifSqlRowVersionChangeTracking::getMinActiveRowVersionMinusOne`). Data management and Commerce also open the database this way.
+- Microsoft can switch row versions off with a flight, and the configuration key can be off. `CHANGEPOINT` checks both. Any error
+  while reading answers "not usable", and the sync stays on dates.
+- Microsoft has flights for creating and for dropping row version indexes. The indexes already on InventTable, EcoResProductTranslation
+  and EcoResProductCategory probably come from there, so **a customer may not have them, or may lose them**.
+- This is reading, not proof. A Microsoft-hosted sandbox is still needed before a customer uses it.
+
+**Not covered by row versions, left to the full read:** changes to the dimension groups and model groups themselves.
 
 ## Cases to test
 
