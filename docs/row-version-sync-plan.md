@@ -1,6 +1,6 @@
 # Plan: D365FO to middleware sync by row versions
 
-16 December 2026. Status: **approved; phases 1 and 2 done; phase 3 running on dev, collecting results**. Chosen by the user over business events, Synapse Link and BYOD.
+16 December 2026. Status: **approved; phases 1 to 3 done; phase 4 built and deployed to dev, not switched on yet**. Chosen by the user over business events, Synapse Link and BYOD.
 
 ## Goal
 
@@ -202,6 +202,24 @@ The user approved our own index on InventTable, EcoResProductTranslation and Eco
 
 **Done when** real changes have been compared on dev (item edit, barcode, category move, name, purchase setup, a long transaction)
 with nothing missed by row version.
+
+## Phase 4: items by row version (deployed to dev 16 December 2026, off until a company is switched)
+
+The switch is per company, on the portal's Data sync page. With it on:
+
+| When | What |
+|---|---|
+| Every 5 minutes | Safe point, and the items changed since the copy's mark: 2 requests. Nothing changed: no item file is written |
+| Something changed | Those items are read by number. Only the files and the store groups they are in are written again |
+| Every 30 minutes | D365FO makes the Inventory hub's item list again; an item put on it counts as changed |
+| The scheduled read (Settings) | The same, plus the item and barcode keys, to find what was deleted |
+| More than 20,000 items changed, or D365FO's database replaced | A full read, and a new mark |
+| Row versions not available, or an older D365FO | By date at the scheduled times, as before |
+
+- **The mark** is saved in the same write as the copy, so a stop half way only means reading the same changes again.
+- **Handhelds' change pages** come from a log of the changed rows, kept 14 days, in the shape they always had. D365FO still answers
+  when a handheld asks for a time before the log began, when the last check is over 20 minutes old, and for full paging.
+- **Deleted** items and barcodes still leave a handheld with its own full sync, as before. So do changes to an existing variant.
 
 ## Cases to test
 
