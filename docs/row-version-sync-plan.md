@@ -1,6 +1,6 @@
 # Plan: D365FO to middleware sync by row versions
 
-16 December 2026. Status: **approved; phases 1 to 3 done; phase 4 built and deployed to dev, not switched on yet**. Chosen by the user over business events, Synapse Link and BYOD.
+16 December 2026. Status: **approved; phases 1 to 3 done; phase 4 on dev, BSP switched on 17 December 2026; paused for review before phase 5**. Chosen by the user over business events, Synapse Link and BYOD.
 
 ## Goal
 
@@ -203,7 +203,7 @@ The user approved our own index on InventTable, EcoResProductTranslation and Eco
 **Done when** real changes have been compared on dev (item edit, barcode, category move, name, purchase setup, a long transaction)
 with nothing missed by row version.
 
-## Phase 4: items by row version (deployed to dev 16 December 2026, off until a company is switched)
+## Phase 4: items by row version (on dev; BSP switched on 17 December 2026)
 
 The switch is per company, on the portal's Data sync page. With it on:
 
@@ -220,6 +220,18 @@ The switch is per company, on the portal's Data sync page. With it on:
 - **Handhelds' change pages** come from a log of the changed rows, kept 14 days, in the shape they always had. D365FO still answers
   when a handheld asks for a time before the log began, when the last check is over 20 minutes old, and for full paging.
 - **Deleted** items and barcodes still leave a handheld with its own full sync, as before. So do changes to an existing variant.
+
+### Results on dev, 17 December 2026 (BSP, 80 Inventory hub items)
+
+| Step | Result |
+|---|---|
+| Switched on | The next timer run made a full read: 10 s, 13 requests |
+| Barcode quantity of all 80 items, 1 to 2, in one transaction | At the next check: 80 of 80 in the copy, 1 file written, 3 store groups cut, 8 requests, 5 s |
+| Put back to 1 | At the next check: 80 of 80, the same work. D365FO's 80 rows are as they were |
+| Nothing changed | Data not written again |
+
+Not tested on dev: a handheld taking its changes from the log, D365FO away during a check, a large import (20,000 items and the
+full read above that are covered by tests with a fake D365FO only), and a Microsoft-hosted sandbox.
 
 ## Cases to test
 
