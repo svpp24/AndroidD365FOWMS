@@ -1,0 +1,142 @@
+# Plan: D365FO to middleware sync by row versions
+
+16 December 2026. Status: **proposed, nothing built**. Chosen by the user over business events, Synapse Link and BYOD.
+
+## Goal
+
+A change in D365FO reaches the middleware within minutes, none is missed, and D365FO does less work than today.
+No app change is needed, and every installed app version keeps working.
+
+## What is wrong today
+
+From reading the code; none of these has been reproduced as a test yet.
+
+| # | Gap | Effect |
+|---|---|---|
+| 1 | Changes are found by modified date, with a 10-minute overlap | A transaction that commits more than 10 minutes after it wrote the row can be missed until the weekly full read |
+| 2 | Item details come from about 10 tables, but only `InventTable`'s date is checked | A changed product name, dimension group, purchase quantity or stop flag can wait for the full read |
+| 3 | An item newly added to a store's assortment has no new date of its own | It can wait for the full read |
+| 4 | Handhelds' change pages still go to D365FO (shared for 15 minutes) | D365FO is asked the same question again for every feed |
+| 5 | Every changes read rewrites the whole item copy and every store's cut | Too heavy to run every few minutes with a large item list |
+| 6 | Open orders in use are all read again every 5 minutes, changed or not | Needless D365FO load, and up to 5 minutes' delay |
+| 7 | Item reads run 4 at a time by default (`SKU_READ_LANES`) | Against the one-read-at-a-time rule |
+
+## How it will work
+
+SQL Server gives every changed row a new, always higher number (`SysRowVersion`).
+
+1. The middleware asks D365FO for the **safe point**: the lowest number still used by an unfinished transaction
+   (`MIN_ACTIVE_ROWVERSION()`).
+2. It reads the **keys** of rows numbered from its last safe point up to this one. Rows of an unfinished
+   transaction are left for next time, so a late commit is not skipped.
+3. It reads the full rows of those keys only, through the feeds that exist today.
+4. It saves the rows first and the new safe point last. If it stops half way, it reads the same changes again; that is harmless.
+
+A long transaction anywhere in the database holds the safe point back. That delays changes; it does not lose them.
+
+**Deleted rows** have no row version. They are found as today, by comparing the list of keys. The same comparison will also
+find keys D365FO has and the copy does not, which closes gap 3.
+
+**Full reads stay** as a safety check.
+
+### Tables watched
+
+| Copy | Tables |
+|---|---|
+| Items | InventTable, InventTableModule, EcoResTrackingDimensionGroupItem, EcoResStorageDimensionGroupItem, EcoResProductCategory, EcoResCategory |
+| Item details | the above, EcoResProductTranslation, InventItemPurchSetup, InventModelGroupItem, EcoResProductDimensionGroupProduct |
+| Barcodes, variants, units | InventItemBarcode, InventDimCombination, UnitOfMeasureConversion |
+| Assortments | RetailAssortmentLookup, and our own HSMobileOpsSyncAssortItem |
+| Open orders | PurchTable, PurchLine, InventTransferTable, InventTransferLine, and our own HSMobileOpsPostQueue (staged quantities) |
+| Vendors and warehouses | VendTable, InventLocation, WMSLocation |
+
+On the dev VM the column is there for the 15 tables checked so far. Still to check: the dimension group, translation,
+purchase setup, model group and EcoResCategory tables. Our own tables need the property switched on.
+
+**Left out: on-hand and prices.** They stay live, as decided on 1 December. Microsoft also advises against row version
+tracking on InventSum and InventTrans.
+
+## Phases
+
+Each phase ends tested, deployed to dev, committed, and paused for your review.
+
+### 1. Measure (read-only, no code)
+- Time and logical reads of "keys changed since" per table, on BSP's data, with and without changes.
+- Whether an index on `SysRowVersion` exists, and whether D365FO's own database user may ask for the safe point.
+- Hold a transaction open in a test and confirm that the date method misses the row and the safe point does not.
+  This writes one test row of our own table, so it runs only with your yes.
+
+**Go on only if** an "anything changed?" check over all tables takes under 1 second and reads lightly. Otherwise an index is
+needed (decision 1 below).
+
+### 2. D365FO side
+- `getSkuPage` gets new feeds: the safe point, and changed keys per table. Existing feeds stay as they are.
+- The item, barcode, unit and item detail feeds can be asked for given keys.
+- A D365FO without this update answers "Unknown feed", and the middleware keeps using the date method.
+- The same happens where row versions are switched off.
+
+### 3. Run both side by side
+- The middleware reads by row version next to the date method, **serving only today's result**.
+- It records what each method found that the other did not. A problem here reaches no handheld.
+- Runs on dev with real changes: item imports, barcode changes, category moves, long transactions.
+
+### 4. Switch items over
+- Nothing changed: nothing is written.
+- Something changed: only the affected 4 MB parts and the affected stores' cuts are rewritten.
+- A change log in the middleware answers the handhelds' change pages, in today's shape. Handhelds stop causing D365FO reads for items.
+- Read every 5 minutes, one request at a time. A company setting goes back to the date method at once.
+
+### 5. Switch orders over
+- Every minute: which orders changed? Only those answers and their lists are read again.
+- A new order is still read from D365FO on the spot when a worker opens it.
+- The 5-minute re-read of every order in use stops.
+
+### 6. Vendors and warehouses, then fewer full reads
+- The same method for the small copies.
+- Full reads go from weekly to monthly only after a month in which they found nothing missing.
+
+## Cases to test
+
+| Case | Expected |
+|---|---|
+| A transaction stays open for 30 minutes, then commits | Its rows arrive in the next read |
+| A long job (such as an inventory closing) holds the safe point back | Changes arrive late, none lost; the portal shows the delay |
+| 500,000 items imported at once | Read in pages, continues after a stop, handhelds keep the old copy until it is complete |
+| The middleware stops between saving rows and saving the safe point | The same changes are read again, no duplicates |
+| The database is restored or refreshed, so numbers go back | Detected (database identity, or a safe point lower than ours); a full read runs |
+| A row is deleted; a barcode moves to another item | Leaves the copy; moves |
+| An item joins or leaves a store's assortment | Appears or leaves without a full read |
+| A key read comes back empty by mistake | Nothing is removed (as today) |
+| Old D365FO with new middleware, and the other way round | Works by date |
+| D365FO is slow or throttling | Stops and carries on later, as today |
+| Two middleware instances at once | One reads; the other waits (as today) |
+
+## What you would see in the portal
+
+Data sync shows for each copy: the method in use (row version or date), the last change read, and how far behind it is.
+If the safe point has not moved for 30 minutes, it says so.
+
+## Risks
+
+- **No index:** finding changes on a large table could mean reading all of it. Phase 1 decides.
+- **Cloud permission:** production database users may have fewer rights than the dev VM. Must be checked in a Microsoft-hosted
+  sandbox before any customer uses it; dev alone does not prove it.
+- **Feature off at a customer:** it needs version 10.0.34 or later and the configuration key
+  "Sql row version change tracking", which is switched on in maintenance mode.
+
+## Decisions needed
+
+1. **Index on standard tables, only if phase 1 shows it is needed.** It is added by a table extension in our model and makes each
+   write to that table slightly slower. Recommended: only on the tables that need it, never on InventSum or InventTrans.
+2. **How fresh:** items every 5 minutes and orders every minute. Recommended to start with these.
+3. **One read at a time:** set `SKU_READ_LANES` to 1 now. Recommended; a company's full read takes longer.
+
+## Not in this plan
+
+A signal sent from D365FO the moment something changes. With orders checked every minute it adds little, and it can be added
+later without changing anything above.
+
+## Sources
+
+- [Row version change tracking](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/data-entities/rowversion-change-track)
+- [MIN_ACTIVE_ROWVERSION](https://learn.microsoft.com/en-us/sql/t-sql/functions/min-active-rowversion-transact-sql)
