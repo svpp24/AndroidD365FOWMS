@@ -56,6 +56,9 @@ public sealed class HazardRequest
     public string Answer { get; set; } = "";
     /// <summary>For the portal only: a repeat, or bins left out of the count.</summary>
     public string Note { get; set; } = "";
+    /// <summary>A queued request's count, once made: how many bins it has, and those left out with why.</summary>
+    public int BinsAdded { get; set; }
+    public List<string> BinsNotAdded { get; set; } = [];
 }
 
 public interface IWebhookSender
@@ -96,6 +99,7 @@ public sealed class HazardHooks(IRows<HazardWebhook> hooks, IRows<HazardRequest>
     /// <summary>Waits between webhook tries: 1, 5, 15 minutes, 1 and 6 hours - then Failed (Send again in the portal).</summary>
     private static readonly TimeSpan[] Backoff = [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15), TimeSpan.FromHours(1), TimeSpan.FromHours(6)];
     private const int MaxCreateTries = 5;
+    private const int MaxLeftOut = 100;
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     private readonly Func<DateTimeOffset> _clock = clock ?? (() => DateTimeOffset.UtcNow);
 
@@ -213,10 +217,22 @@ public sealed class HazardHooks(IRows<HazardWebhook> hooks, IRows<HazardRequest>
             State = made ? Created : answer.Status < 300 ? Repeated : Failed,
             CountId = json["countId"]?.ToString() ?? "", ErrorCode = json["errorCode"]?.ToString() ?? "",
             Message = json["message"]?.ToString() ?? "", Note = answer.Note,
-            Received = _clock(), Done = _clock(), Delivery = DeliveryNone, Direct = true, HttpStatus = answer.Status, Answer = json.ToJsonString(Json),
+            Received = _clock(), Done = _clock(), Delivery = DeliveryNone, Direct = true, HttpStatus = answer.Status, Answer = Short(json),
         };
         await blobs.PutAsync(BodyPath(r.RequestId), Encoding.UTF8.GetBytes(body), "application/json", ct);
         await requests.SaveAsync(RequestPk, r.RequestId, r, ct, etag: "");
+    }
+
+    /// <summary>The answer as kept: a long list of bins left out is cut to what fits a table cell, and says so.</summary>
+    private static string Short(JsonObject json)
+    {
+        if (json["binsNotAdded"] is JsonArray { Count: > MaxLeftOut } a)
+        {
+            var more = a.Count - MaxLeftOut;
+            while (a.Count > MaxLeftOut) a.RemoveAt(a.Count - 1);
+            a.Add($"and {more} more (the system got the whole list)");
+        }
+        return json.ToJsonString(Json);
     }
 
     /// <summary>The portal's history: newest first, by state ("" for all) and text (reference, store, company, count, request or app).</summary>
@@ -306,6 +322,10 @@ public sealed class HazardHooks(IRows<HazardWebhook> hooks, IRows<HazardRequest>
             r.CountId = json["countId"]?.ToString() ?? "";
             r.ErrorCode = r.Message = "";
             r.Note = answer.Note;
+            r.BinsAdded = json["binsAdded"]?.GetValue<int>() ?? 0;
+            // In a table row: the first ones, short enough to fit; the rest as a number.
+            var left = (json["binsNotAdded"] as JsonArray ?? []).Select(x => x?.ToString() ?? "").ToList();
+            r.BinsNotAdded = left.Count > MaxLeftOut ? [.. left.Take(MaxLeftOut), $"and {left.Count - MaxLeftOut} more"] : left;
         }
         else
         {
@@ -348,6 +368,6 @@ public sealed class HazardHooks(IRows<HazardWebhook> hooks, IRows<HazardRequest>
     {
         @event = evt ?? (r.State == Created ? "count.created" : r.State == Failed ? "count.failed" : "count.queued"),
         requestId = r.RequestId, state = r.State, company = r.Company, store = r.Store, reference = r.Reference,
-        countId = r.CountId, errorCode = r.ErrorCode, message = r.Message, received = r.Received, done = r.Done,
+        countId = r.CountId, errorCode = r.ErrorCode, message = r.Message, binsAdded = r.BinsAdded, binsNotAdded = r.BinsNotAdded, received = r.Received, done = r.Done,
     };
 }

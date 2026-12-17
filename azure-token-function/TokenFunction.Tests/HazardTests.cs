@@ -223,6 +223,76 @@ public class HazardTests
         Assert.Equal(Body, await api.Hooks.BodyAsync(r.RequestId, default));
     }
 
+    [Fact]
+    public async Task An_unknown_company_or_store_is_refused_and_an_unreadable_list_stops_nothing()
+    {
+        var counts = new CountService(new MemoryCountStore(), new FakeD365Counting(), NullLogger.Instance, () => _now);
+        var check = new EntraTokenCheck(Tenant, Audience, new HashSet<string> { Client }, new HttpClient(), () => _now);
+        check.AddKey("k1", _key);
+        var hooks = new HazardHooks(new HsMobileOps.TokenFunction.Hub.MemoryRows<HazardWebhook>(), new HsMobileOps.TokenFunction.Hub.MemoryRows<HazardRequest>(HazardHooks.Columns),
+            new HsMobileOps.TokenFunction.Hub.MemoryBlobs(), new FakeSender(), () => _now);
+        var asked = new List<string>();
+        Func<IReadOnlyCollection<string>> stores = () => ["AAC"];
+        var api = new HazardApi(counts, check, () => "r", hooks, places: new HazardPlaces(_ => Task.FromResult<IReadOnlyList<string>>(["BSP"]),
+            (c, _) => { asked.Add(c); return Task.FromResult(stores()); }));
+        async Task<(int Status, string Json)> Post(string body)
+        {
+            var a = await api.HandleAsync("POST", "", new Dictionary<string, string>(), Token(), body, default);
+            return (a.Status, JsonSerializer.Serialize(a.Body));
+        }
+
+        var (status, json) = await Post(Body.Replace("\"bsp\"", "\"bspp\""));
+        Assert.Equal(400, status);
+        Assert.Contains("UNKNOWN_COMPANY", json);
+        Assert.Empty(asked); // a company that isn't ours is never read from D365FO
+        (status, json) = await Post(Body.Replace("\"aac\"", "\"aacc\""));
+        Assert.Equal(400, status);
+        Assert.Contains("UNKNOWN_STORE", json);
+        Assert.Empty(await counts.ListAsync("BSP", null, default));
+        Assert.Equal(["UNKNOWN_STORE", "UNKNOWN_COMPANY"], (await hooks.HistoryAsync("", "", default)).Select(r => r.ErrorCode).OrderDescending());
+        // Refused at once for an app with a webhook too, not queued first.
+        await hooks.SaveHookAsync(Client, "", "https://hazard.example.com/hook", true, "001", default);
+        Assert.Equal(400, (await Post(Body.Replace("\"aac\"", "\"aacc\""))).Status);
+        await hooks.DeleteHookAsync(Client, default);
+
+        Assert.Equal(201, (await Post(Body)).Status);
+        stores = () => [];
+        Assert.Equal(201, (await Post(Body.Replace("HZ-1001", "HZ-2"))).Status);
+        stores = () => throw new InvalidOperationException("down");
+        Assert.Equal(201, (await Post(Body.Replace("HZ-1001", "HZ-3"))).Status);
+        Assert.Contains("could not be checked", Assert.Single(await hooks.HistoryAsync("", "HZ-3", default)).Note);
+    }
+
+    [Fact]
+    public async Task The_answer_lists_every_bin_left_out_and_why()
+    {
+        var (api, counts, sender, _) = NewQueued();
+        const string bins = "[{\"binId\":\"A4-1\"},{\"binId\":\"BAD BIN!\"},{\"location\":\"AAC\"},{\"binId\":\"a4-1\"},\"text\",{\"binId\":\"A4-2\"}]";
+        var body = "{\"company\":\"bsp\",\"store\":\"aac\",\"reference\":\"HZ-9\",\"bins\":" + bins + "}";
+        var json = JsonSerializer.SerializeToNode((await api.HandleAsync("POST", "", new Dictionary<string, string>(), Token(), body, default)).Body)!;
+        Assert.Equal(2, json["binsAdded"]!.GetValue<int>());
+        var left = json["binsNotAdded"]!.AsArray().Select(x => x!.ToString()).ToList();
+        Assert.Equal(["row 2", "row 3", "row 4", "row 5"], left.Select(x => x.Split(':')[0]));
+        Assert.Contains("BAD BIN!", left[0]);
+        Assert.Equal(["A4-1", "A4-2"], Assert.Single(await counts.ListAsync("BSP", null, default)).Bins.Select(b => b.BinId).Order());
+
+        // Every bin good: an empty list, not a missing one.
+        json = JsonSerializer.SerializeToNode((await api.HandleAsync("POST", "", new Dictionary<string, string>(), Token(), Body, default)).Body)!;
+        Assert.Empty(json["binsNotAdded"]!.AsArray());
+
+        // More than a count can have: each one over is named; the history keeps the first 100.
+        var many = body.Replace("HZ-9", "HZ-10").Replace(bins, JsonSerializer.Serialize(Enumerable.Range(1, CountRules.MaxBins + 150).Select(i => new { binId = $"B{i}" })));
+        await api.Hooks!.SaveHookAsync(Client, "", "https://hazard.example.com/hook", true, "001", default);
+        var asked = JsonSerializer.SerializeToNode((await api.HandleAsync("POST", "", new Dictionary<string, string>(), Token(), many, default)).Body)!;
+        await api.RunQueueAsync(default);
+        // Queued: the webhook and the request's state say it.
+        var told = JsonNode.Parse(Assert.Single(sender.Calls).Body)!;
+        Assert.Equal((CountRules.MaxBins, 101), (told["binsAdded"]!.GetValue<int>(), told["binsNotAdded"]!.AsArray().Count));
+        Assert.Equal("and 50 more", told["binsNotAdded"]![100]!.ToString());
+        var state = JsonSerializer.SerializeToNode((await api.HandleAsync("GET", "requests/" + asked["requestId"], new Dictionary<string, string>(), Token(), "", default)).Body)!;
+        Assert.Equal(101, state["binsNotAdded"]!.AsArray().Count);
+    }
+
     private sealed class BrokenBlobs : HsMobileOps.TokenFunction.Hub.IBlobs
     {
         public Task PutAsync(string path, byte[] data, string contentType, CancellationToken ct) => throw new IOException("no storage");

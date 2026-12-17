@@ -89,6 +89,8 @@ public static partial class CountRules
     [GeneratedRegex("^[A-Z0-9._-]{1,20}$")]
     private static partial Regex BinPattern();
 
+    private static string Shown(string id) => id.Trim() is { Length: > 60 } t ? t[..60] + "..." : id.Trim();
+
     public static string NormalizeBin(string? id) => (id ?? "").Trim().ToUpperInvariant();
 
     /// <summary>prefix + start..start+count-1, zero-padded to digits: F, 1, 2, 12 -> F01..F12.</summary>
@@ -116,7 +118,7 @@ public static partial class CountRules
             row++;
             var id = NormalizeBin(r.BinId);
             if (id.Length == 0) continue;
-            if (!BinPattern().IsMatch(id)) { errors.Add($"row {row}: \"{r.BinId.Trim()}\" is not a valid bin (letters, digits, - _ . up to 20)"); continue; }
+            if (!BinPattern().IsMatch(id)) { errors.Add($"row {row}: \"{Shown(r.BinId)}\" is not a valid bin (letters, digits, - _ . up to 20)"); continue; }
             if (!have.Add(id)) { dup++; continue; }
             if (have.Count > MaxBins) { errors.Add($"row {row}: a count can have at most {MaxBins} bins"); break; }
             added.Add(new BinInput(id, (r.Location ?? "").Trim(), (r.Description ?? "").Trim(), (r.AssignedTo ?? "").Trim().ToUpperInvariant()));

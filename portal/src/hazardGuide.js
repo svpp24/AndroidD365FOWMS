@@ -14,8 +14,8 @@ export const requestSample = json({
 export const requestSchema = json({
   $schema: DRAFT, title: 'Hazard count request', type: 'object', required: ['company', 'store', 'reference'],
   properties: {
-    company: str('D365FO legal entity.', { minLength: 1 }),
-    store: str('Warehouse (store) ID in D365FO. Not checked against D365FO.', { minLength: 1 }),
+    company: str('D365FO legal entity. It must be set up in Inventory hub.', { minLength: 1 }),
+    store: str('Warehouse (store) ID in D365FO. It must be an Inventory hub store of the company.', { minLength: 1 }),
     reference: str("The calling system's own number for this request. The same reference again answers the count already made.", { minLength: 1, maxLength: 60 }),
     description: str('What the count is for. Left out: "Hazard " and the reference.'),
     due: str('When it must be done, ISO 8601. Without an offset it is read as UTC. A date that cannot be read is left out.', { format: 'date-time' }),
@@ -45,7 +45,7 @@ const result = (evt) => {
   const bad = evt === 'count.failed'
   return {
     event: evt, requestId: 'HZQ-20261217-0A1B2C3D4E', state: bad ? 'Failed' : 'Created', company: 'BSP', store: 'S0104', reference: 'HZ-1001',
-    countId: bad ? '' : 'S0104-C-0012', errorCode: bad ? 'INVALID_REQUEST' : '', message: bad ? 'What was wrong, in words.' : '',
+    countId: bad ? '' : 'S0104-C-0012', errorCode: bad ? 'UNKNOWN_STORE' : '', message: bad ? 'S0104 is not an Inventory hub store of BSP.' : '', binsAdded: bad ? 0 : 12, binsNotAdded: [],
     received: '2026-12-17T08:15:02.1234567+00:00', done: '2026-12-17T08:16:00.5432100+00:00',
   }
 }
@@ -54,23 +54,27 @@ const resultSchema = {
   properties: {
     event: { enum: ['count.queued', 'count.created', 'count.failed'] }, requestId: str('The queued request.'), state: { enum: ['Queued', 'Created', 'Failed'] },
     company: { type: 'string' }, store: { type: 'string' }, reference: { type: 'string' }, countId: str('Blank until the count is made.'),
-    errorCode: str('Blank unless it failed.'), message: { type: 'string' }, received: { type: 'string', format: 'date-time' }, done: { type: ['string', 'null'], format: 'date-time' },
+    errorCode: str('Blank unless it failed.'), message: { type: 'string' },
+    binsAdded: { type: 'integer' }, binsNotAdded: { type: 'array', items: { type: 'string' }, description: 'Bins left out and why: the first 100, then how many more.' },
+    received: { type: 'string', format: 'date-time' }, done: { type: ['string', 'null'], format: 'date-time' },
   },
 }
 
 /** Every answer: [key, label, when, sample]. */
 export const responses = [
-  ['made', '201 Created', 'The count is made, in Draft. The supervisor adds bins if needed and releases it in the portal.', json({ success: true, created: true, countId: 'S0104-C-0012', state: 'Draft' })],
+  ['made', '201 Created', 'The count is made, in Draft. The supervisor adds bins if needed and releases it in the portal. binsNotAdded lists every bin left out, and why (row 1 is the first).', json({ success: true, created: true, countId: 'S0104-C-0012', state: 'Draft', binsAdded: 1, binsNotAdded: ['row 2: "BAD BIN!" is not a valid bin (letters, digits, - _ . up to 20)'] })],
   ['again', '200 Already made', 'The same company and reference again: the count already made, with its state now. No second count.', json({ success: true, created: false, countId: 'S0104-C-0012', state: 'Counting' })],
   ['queued', '202 Queued', 'The system has a webhook, or the request is big. The count is made within about a minute. Ask statusUrl, or wait for the webhook.',
     json({ success: true, queued: true, requestId: 'HZQ-20261217-0A1B2C3D4E', state: 'Queued', statusUrl: '/api/counts/hazard/requests/HZQ-20261217-0A1B2C3D4E' })],
   ['error', '4xx, 503 Refused', 'No count was made.', json({ success: false, errorCode: 'INVALID_REQUEST', message: 'company, store and reference (up to 60 characters) are required.' })],
 ]
+// Bins left out: in the 201 answer only, not when the count was already made.
+const BINS = { binsAdded: { type: 'integer', description: '201 only: bins in the count.' }, binsNotAdded: { type: 'array', items: { type: 'string' }, description: '201 only: every bin left out and why. Empty when all were added.' } }
 export const responseSchema = json({
   $schema: DRAFT, title: 'Answer to a hazard count request',
   oneOf: [
     { title: '201 made, 200 already made', type: 'object', required: ['success', 'created', 'countId', 'state'],
-      properties: { success: { const: true }, created: { type: 'boolean', description: 'false: the count was already made for this reference.' }, countId: { type: 'string' }, state: { enum: STATES } } },
+      properties: { success: { const: true }, created: { type: 'boolean', description: 'false: the count was already made for this reference.' }, countId: { type: 'string' }, state: { enum: STATES }, ...BINS } },
     { title: '202 queued', type: 'object', required: ['success', 'queued', 'requestId', 'state', 'statusUrl'],
       properties: { success: { const: true }, queued: { const: true }, requestId: { type: 'string' }, state: { const: 'Queued' }, statusUrl: str('Path on the same host.') } },
     { title: '4xx, 503 refused', ...error },
@@ -96,6 +100,8 @@ export const resultSchemaText = json({ $schema: DRAFT, title: 'Result of a queue
 /** [HTTP status, errorCode, what it means, what to do]. */
 export const errors = [
   ['400', 'INVALID_REQUEST', 'The body is not JSON, a required field is missing, or an item has no itemId.', 'Correct the request. The message says what is wrong.'],
+  ['400', 'UNKNOWN_COMPANY', 'The company is not set up in Inventory hub.', 'Check the company.'],
+  ['400', 'UNKNOWN_STORE', 'The store is not an Inventory hub store of the company. A new store is known within about an hour.', 'Check the store.'],
   ['401', 'NOT_ALLOWED', 'The token is missing, expired, for another audience or tenant, or from an app that is not allowed.', 'Get a new token. If it goes on, check the client ID and the scope.'],
   ['404', 'NO_COUNT', 'No hazard count with this reference in the company.', 'Check the reference and ?company=.'],
   ['404', 'NO_REQUEST', 'No queued request with this ID from this system.', 'Use the requestId from the 202 answer.'],

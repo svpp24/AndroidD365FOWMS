@@ -4,7 +4,7 @@
 //   POST /api/counts/hazard            {company, store, reference, description, due, location,
 //                                       items: [{itemId, configId, inventSizeId, inventColorId,
 //                                       inventStyleId, inventBatchId}], bins: [{binId, location}]}
-//        -> {countId, state, created}  A Hazard count in Draft for the supervisor to finish (bins)
+//        -> {countId, state, created, binsAdded, binsNotAdded}  A Hazard count in Draft for the supervisor to finish (bins)
 //                                       and release in the portal. The same reference again
 //                                       answers the count already made (created false).
 //   GET  /api/counts/hazard/{reference}?company=  -> {countId, state, journalId, posted, ...}
@@ -100,7 +100,34 @@ public sealed class EntraTokenCheck(string tenantId, string audience, IReadOnlyS
     }
 }
 
-public sealed class HazardApi(CountService counts, EntraTokenCheck? tokens, Func<string> defaultResource, HazardHooks? hooks = null, ILogger? logger = null)
+/// <summary>
+/// Whether a request's company and store are Inventory hub's (user, 17 Dec 2026: a typo made a count nobody could do).
+/// The companies are those with portal or handheld users; the stores come from the middleware's own copy of D365FO's
+/// warehouses, so D365FO is not asked. A list that can't be read never stops a request: it goes on, unchecked.
+/// </summary>
+public sealed class HazardPlaces(Func<CancellationToken, Task<IReadOnlyList<string>>> companies, Func<string, CancellationToken, Task<IReadOnlyCollection<string>>> stores, ILogger? logger = null)
+{
+    /// <summary>Why not, as (errorCode, message), else null. Checked is false when a list could not be read.</summary>
+    public async Task<(string Code, string Message, bool Checked)> CheckAsync(string company, string store, CancellationToken ct)
+    {
+        try
+        {
+            var known = await companies(ct);
+            if (known.Count == 0) return ("", "", false);
+            if (!known.Contains(company, StringComparer.OrdinalIgnoreCase)) return ("UNKNOWN_COMPANY", $"{company} is not a company in Inventory hub.", true);
+            var ids = await stores(company, ct);
+            if (ids.Count == 0) return ("", "", false);
+            return ids.Contains(store, StringComparer.OrdinalIgnoreCase) ? ("", "", true) : ("UNKNOWN_STORE", $"{store} is not an Inventory hub store of {company}.", true);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger?.LogWarning(e, "hazard request: company and store not checked");
+            return ("", "", false);
+        }
+    }
+}
+
+public sealed class HazardApi(CountService counts, EntraTokenCheck? tokens, Func<string> defaultResource, HazardHooks? hooks = null, ILogger? logger = null, HazardPlaces? places = null)
 {
     /// <summary>The queue and webhooks, when set up (HazardHooks.cs).</summary>
     public HazardHooks? Hooks => hooks;
@@ -176,13 +203,15 @@ public sealed class HazardApi(CountService counts, EntraTokenCheck? tokens, Func
         // The same reference again: the count already made, not a second one.
         if (await FindAsync(company, reference, ct) is { } existing)
             return new(200, new { success = true, created = false, countId = existing.Header.CountId, state = existing.State }, "The same reference again: the count already made was answered.");
+        var place = places is null ? ("", "", Checked: true) : await places.CheckAsync(company, store, ct);
+        if (place.Item1.Length > 0) return Fail(400, place.Item1, place.Item2);
         DateTimeOffset? due = DateTimeOffset.TryParse(S("due"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var d) ? d : null;
         List<RequestedItem> items;
         try { items = b["items"] is JsonArray a ? JsonSerializer.Deserialize<List<RequestedItem>>(a.ToJsonString(), Json) ?? [] : []; }
         catch (JsonException) { return Fail(400, "INVALID_REQUEST", "items must be [{itemId, configId, inventSizeId, inventColorId, inventStyleId, inventBatchId}]."); }
         if (items.Any(i => string.IsNullOrWhiteSpace(i.ItemId))) return Fail(400, "INVALID_REQUEST", "Every item needs an itemId.");
-        var bins = (b["bins"] as JsonArray ?? []).OfType<JsonObject>()
-            .Select(x => new BinInput(x["binId"]?.ToString() ?? "", x["location"]?.ToString() ?? "", x["description"]?.ToString() ?? "")).ToList();
+        var bins = (b["bins"] as JsonArray ?? []).Select(x => x as JsonObject) // not an object: a bin without an ID
+            .Select(x => new BinInput(x?["binId"]?.ToString() ?? "", x?["location"]?.ToString() ?? "", x?["description"]?.ToString() ?? "")).ToList();
         // Big, or the app has a webhook: "queued" now, the count made by the hazardQueue timer.
         if (mayQueue && hooks is not null && await hooks.ShouldQueueAsync(client, bins.Count + items.Count, ct))
         {
@@ -197,9 +226,29 @@ public sealed class HazardApi(CountService counts, EntraTokenCheck? tokens, Func
             externalRef: reference, requested: items);
         if (!r.Success) return Fail(400, r.ErrorCode, r.Message);
         var countId = (string)r.Payload!.GetType().GetProperty("CountId")!.GetValue(r.Payload)!;
-        var skipped = (JsonSerializer.SerializeToNode(r.Payload)?["Errors"] as JsonArray ?? []).Select(x => x?.ToString() ?? "").Where(x => x.Length > 0).ToList();
-        return new(201, new { success = true, created = true, countId, state = CountStates.Draft },
-            skipped.Count == 0 ? "" : $"{skipped.Count} bin(s) not added: {string.Join(" ", skipped.Take(5))}{(skipped.Count > 5 ? " ..." : "")}");
+        var binsAdded = (int)r.Payload!.GetType().GetProperty("Added")!.GetValue(r.Payload)!;
+        var left = LeftOut(bins);
+        var notes = new List<string>();
+        if (left.Count > 0) notes.Add($"{left.Count} bin(s) not added: {string.Join("; ", left.Take(5))}{(left.Count > 5 ? "; ..." : "")}.");
+        if (!place.Checked) notes.Add("The company and store could not be checked.");
+        return new(201, new { success = true, created = true, countId, state = CountStates.Draft, binsAdded, binsNotAdded = left }, string.Join(" ", notes));
+    }
+
+    /// <summary>Every bin of the request the count doesn't have, and why, by its place in the list (row 1 is the first).</summary>
+    private static List<string> LeftOut(IReadOnlyList<BinInput> bins)
+    {
+        var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var left = new List<string>();
+        for (var i = 0; i < bins.Count; i++)
+        {
+            var id = CountRules.NormalizeBin(bins[i].BinId);
+            if (id.Length == 0) left.Add($"row {i + 1}: no binId");
+            else if (CountRules.Add([], [bins[i]], i + 1).Errors is [var bad, ..]) left.Add(bad);
+            else if (have.Contains(id)) left.Add($"row {i + 1}: \"{id}\" is already in the list");
+            else if (have.Count == CountRules.MaxBins) left.Add($"row {i + 1}: a count can have at most {CountRules.MaxBins} bins");
+            else have.Add(id);
+        }
+        return left;
     }
 
     private async Task<CountView?> FindAsync(string company, string reference, CancellationToken ct) =>

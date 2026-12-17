@@ -84,6 +84,9 @@ Azure admin --(function key)----> /api/backup-admin/*                 backups an
   `X-InventoryHub-Signature: sha256=HMAC-SHA256(secret, "{X-InventoryHub-Timestamp}.{body}")`, plus
   `X-InventoryHub-Event` and `X-InventoryHub-Delivery` (the request ID). No 2xx: tried again after 1, 5,
   15 minutes, 1 and 6 hours, then "Not delivered" (Send again in the portal). The secret is shown once.
+- **Hazard requests checked** (17 Dec 2026): a company without Inventory hub users (`UNKNOWN_COMPANY`) or a store not in
+  the middleware's warehouse copy (`UNKNOWN_STORE`) is refused, before queueing; a list that can't be read stops nothing.
+  The 201 answer, the webhook and the queued request's state carry `binsAdded` and `binsNotAdded` (each bin and why).
 - **Hazard request history** (17 Dec 2026): every POST from an allowed app is kept in `HsmoHazardRequests` with its
   body, also the ones answered at once, refused or sent again (`Direct`). Shown on the portal's Hazard requests page;
   clean-up removes them (Hazard count requests, 90 days). Calls refused for their token are not kept. The Hazard API
