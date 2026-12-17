@@ -84,6 +84,10 @@ Azure admin --(function key)----> /api/backup-admin/*                 backups an
   `X-InventoryHub-Signature: sha256=HMAC-SHA256(secret, "{X-InventoryHub-Timestamp}.{body}")`, plus
   `X-InventoryHub-Event` and `X-InventoryHub-Delivery` (the request ID). No 2xx: tried again after 1, 5,
   15 minutes, 1 and 6 hours, then "Not delivered" (Send again in the portal). The secret is shown once.
+- **Hazard request history** (17 Dec 2026): every POST from an allowed app is kept in `HsmoHazardRequests` with its
+  body, also the ones answered at once, refused or sent again (`Direct`). Shown on the portal's Hazard requests page;
+  clean-up removes them (Hazard count requests, 90 days). Calls refused for their token are not kept. The Hazard API
+  setup page has the addresses, schemas, samples and calls for the other system's team.
 - **Blind counts are gone** (1 Dec 2026): new counts are Hazard, Wall to wall or Cycle; a hazard count
   is the same count and can also come from another system. Old blind counts finish as before and
   follow Hazard's auto-post switch.

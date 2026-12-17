@@ -5,6 +5,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using HsMobileOps.TokenFunction.Hub;
 
 namespace HsMobileOps.TokenFunction.Counting;
@@ -23,7 +24,10 @@ public sealed class HazardWebhook
     public DateTimeOffset? SecretMade { get; set; }
 }
 
-/// <summary>A queued hazard request: its body waits in blob storage until the count is made.</summary>
+/// <summary>
+/// A hazard request, queued or answered at once (Direct). Its body is in blob storage: a queued one's waits there
+/// until the count is made, and stays for the history (17 Dec 2026) until clean-up removes both.
+/// </summary>
 public sealed class HazardRequest
 {
     public string RequestId { get; set; } = "";
@@ -32,7 +36,7 @@ public sealed class HazardRequest
     public string Store { get; set; } = "";
     public string Reference { get; set; } = "";
     public int Lines { get; set; }
-    /// <summary>Queued, Created or Failed.</summary>
+    /// <summary>Queued, Created, Failed, or Repeated (the same reference again: no new count).</summary>
     public string State { get; set; } = HazardHooks.Queued;
     public string CountId { get; set; } = "";
     public string ErrorCode { get; set; } = "";
@@ -46,6 +50,12 @@ public sealed class HazardRequest
     public DateTimeOffset? NextDelivery { get; set; }
     public DateTimeOffset? Delivered { get; set; }
     public string DeliveryError { get; set; } = "";
+    /// <summary>Answered at once, never in the queue: no webhook call. HttpStatus and Answer are what the system got.</summary>
+    public bool Direct { get; set; }
+    public int HttpStatus { get; set; }
+    public string Answer { get; set; } = "";
+    /// <summary>For the portal only: a repeat, or bins left out of the count.</summary>
+    public string Note { get; set; } = "";
 }
 
 public interface IWebhookSender
@@ -77,7 +87,7 @@ public sealed class HttpWebhookSender(HttpClient http) : IWebhookSender
 
 public sealed class HazardHooks(IRows<HazardWebhook> hooks, IRows<HazardRequest> requests, IBlobs blobs, IWebhookSender sender, Func<DateTimeOffset>? clock = null)
 {
-    public const string Queued = "Queued", Created = "Created", Failed = "Failed";
+    public const string Queued = "Queued", Created = "Created", Failed = "Failed", Repeated = "Repeated";
     public const string DeliveryNone = "None", DeliveryWaiting = "Waiting", DeliveryDone = "Delivered", DeliveryFailed = "Failed";
     /// <summary>Bins plus items above this: queued even for an app without a webhook (it asks for the state).</summary>
     public const int LargeRequest = 1000;
@@ -187,6 +197,39 @@ public sealed class HazardHooks(IRows<HazardWebhook> hooks, IRows<HazardRequest>
         return r;
     }
 
+    /// <summary>The history's record of a request answered at once (or a repeat of a queued one).</summary>
+    public async Task KeepAsync(string client, string body, HazardAnswer answer, CancellationToken ct)
+    {
+        JsonObject? b = null;
+        try { b = JsonNode.Parse(body) as JsonObject; } catch (JsonException) { /* not JSON: kept as it came */ }
+        string S(string name, int max) { var v = b?[name]?.ToString().Trim() ?? ""; return v.Length > max ? v[..max] : v; }
+        var json = JsonSerializer.SerializeToNode(answer.Body, Json)!.AsObject();
+        var made = answer.Status == 201;
+        var r = new HazardRequest
+        {
+            RequestId = "HZR-" + _clock().ToString("yyyyMMdd") + "-" + Guid.NewGuid().ToString("N")[..10].ToUpperInvariant(),
+            Client = client.ToLowerInvariant(), Company = S("company", 20).ToUpperInvariant(), Store = S("store", 20).ToUpperInvariant(), Reference = S("reference", 60),
+            Lines = ((b?["items"] as JsonArray)?.Count ?? 0) + ((b?["bins"] as JsonArray)?.Count ?? 0),
+            State = made ? Created : answer.Status < 300 ? Repeated : Failed,
+            CountId = json["countId"]?.ToString() ?? "", ErrorCode = json["errorCode"]?.ToString() ?? "",
+            Message = json["message"]?.ToString() ?? "", Note = answer.Note,
+            Received = _clock(), Done = _clock(), Delivery = DeliveryNone, Direct = true, HttpStatus = answer.Status, Answer = json.ToJsonString(Json),
+        };
+        await blobs.PutAsync(BodyPath(r.RequestId), Encoding.UTF8.GetBytes(body), "application/json", ct);
+        await requests.SaveAsync(RequestPk, r.RequestId, r, ct, etag: "");
+    }
+
+    /// <summary>The portal's history: newest first, by state ("" for all) and text (reference, store, company, count, request or app).</summary>
+    public async Task<IReadOnlyList<HazardRequest>> HistoryAsync(string state, string find, CancellationToken ct) =>
+        (await requests.ListAsync(RequestPk, ct)).Select(r => r.Value)
+            .Where(r => (state.Length == 0 || r.State == state) && (find.Length == 0
+                || new[] { r.Reference, r.Store, r.Company, r.CountId, r.RequestId, r.Client }.Any(x => x.Contains(find, StringComparison.OrdinalIgnoreCase))))
+            .OrderByDescending(r => r.Received).ToList();
+
+    /// <summary>The request as it came; null when it is no longer kept (queued ones made before 17 Dec 2026).</summary>
+    public async Task<string?> BodyAsync(string id, CancellationToken ct) =>
+        await blobs.GetAsync(BodyPath(id), ct) is { } b ? Encoding.UTF8.GetString(b.Data) : null;
+
     public async Task<HazardRequest?> RequestAsync(string id, CancellationToken ct) => (await requests.GetAsync(RequestPk, id.ToUpperInvariant(), ct))?.Value;
 
     /// <summary>The same reference already waiting in the queue: that request, not a second one.</summary>
@@ -195,13 +238,13 @@ public sealed class HazardHooks(IRows<HazardWebhook> hooks, IRows<HazardRequest>
             .FirstOrDefault(r => r.State == Queued && r.Company == company && string.Equals(r.Reference, reference, StringComparison.OrdinalIgnoreCase));
 
     public async Task<IReadOnlyList<HazardRequest>> RecentAsync(int take, CancellationToken ct) =>
-        (await requests.ListAsync(RequestPk, ct)).Select(r => r.Value).OrderByDescending(r => r.Received).Take(take).ToList();
+        (await requests.ListAsync(RequestPk, ct)).Select(r => r.Value).Where(r => !r.Direct).OrderByDescending(r => r.Received).Take(take).ToList();
 
     /// <summary>Send again (portal): the result goes to the webhook once more, tries from the start.</summary>
     public async Task<HazardRequest?> ResendAsync(string id, CancellationToken ct)
     {
         var row = await requests.GetAsync(RequestPk, id.ToUpperInvariant(), ct);
-        if (row is null || row.Value.State == Queued) return null;
+        if (row is null || row.Value.State == Queued || row.Value.Direct) return null;
         var r = row.Value;
         r.Delivery = DeliveryWaiting;
         r.DeliveryTries = 0;
@@ -262,6 +305,7 @@ public sealed class HazardHooks(IRows<HazardWebhook> hooks, IRows<HazardRequest>
             r.State = Created;
             r.CountId = json["countId"]?.ToString() ?? "";
             r.ErrorCode = r.Message = "";
+            r.Note = answer.Note;
         }
         else
         {
@@ -273,7 +317,6 @@ public sealed class HazardHooks(IRows<HazardWebhook> hooks, IRows<HazardRequest>
         var hook = await HookAsync(r.Client, ct);
         r.Delivery = hook is { Enabled: true, Url.Length: > 0 } ? DeliveryWaiting : DeliveryNone;
         r.NextDelivery = _clock();
-        await blobs.DeleteAsync(BodyPath(r.RequestId), ct);
     }
 
     private async Task DeliverAsync(HazardRequest r, CancellationToken ct)

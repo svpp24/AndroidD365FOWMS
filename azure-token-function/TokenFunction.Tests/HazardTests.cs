@@ -12,7 +12,7 @@ namespace HsMobileOps.TokenFunction.Tests;
 public class HazardTests
 {
     private const string Tenant = "11111111-2222-3333-4444-555555555555", Audience = "api://inventory-hub-middleware", Client = "aaaaaaaa-0000-0000-0000-000000000001";
-    private readonly DateTimeOffset _now = DateTimeOffset.Parse("2026-12-01T12:00:00Z");
+    private DateTimeOffset _now = DateTimeOffset.Parse("2026-12-01T12:00:00Z");
     private readonly RSA _key = RSA.Create(2048);
 
     private static string B64(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -175,5 +175,69 @@ public class HazardTests
         Assert.Null(HazardHooks.UrlProblem("https://a.example.com/x"));
         Assert.NotNull(HazardHooks.UrlProblem("http://a.example.com/x"));
         Assert.NotNull(HazardHooks.UrlProblem("https://localhost/x"));
+    }
+
+    [Fact]
+    public async Task Every_request_of_an_allowed_app_is_in_the_history_with_its_body_and_answer()
+    {
+        var (api, _, _, move) = NewQueued();
+        Task<HazardAnswer> Post(string body, string? auth = null) { move(_now = _now.AddSeconds(1)); return api.HandleAsync("POST", "", new Dictionary<string, string>(), auth ?? Token(), body, default); }
+        Assert.Equal(201, (await Post(Body)).Status);
+        Assert.Equal(200, (await Post(Body)).Status);
+        Assert.Equal(400, (await Post("{\"company\":\"bsp\"}")).Status);
+        Assert.Equal(400, (await Post("not json")).Status);
+        Assert.Equal(401, (await Post(Body, Token(aud: "api://something-else"))).Status);
+        await api.HandleAsync("GET", "HZ-1001", new Dictionary<string, string> { ["company"] = "BSP" }, Token(), "", default);
+
+        var all = await api.Hooks!.HistoryAsync("", "", default);
+        Assert.Equal([HazardHooks.Failed, HazardHooks.Failed, HazardHooks.Repeated, HazardHooks.Created], all.Select(r => r.State));
+        var made = all[^1];
+        Assert.Equal((true, 201, "BSP", "AAC", "HZ-1001", 2, "AAC-C-0001", Client), (made.Direct, made.HttpStatus, made.Company, made.Store, made.Reference, made.Lines, made.CountId, made.Client));
+        Assert.Contains("\"countId\":\"AAC-C-0001\"", made.Answer);
+        Assert.Equal(Body, await api.Hooks.BodyAsync(made.RequestId, default));
+        Assert.Equal("not json", await api.Hooks.BodyAsync(all[0].RequestId, default));
+        Assert.Equal("INVALID_REQUEST", all[1].ErrorCode);
+        Assert.Single(await api.Hooks.HistoryAsync(HazardHooks.Created, "hz-10", default));
+        // Not work for the queue, not on the webhooks page, and nothing to send again.
+        Assert.Equal(0, await api.RunQueueAsync(default));
+        Assert.Empty(await api.Hooks.RecentAsync(10, default));
+        Assert.Null(await api.Hooks.ResendAsync(made.RequestId, default));
+    }
+
+    [Fact]
+    public async Task A_queued_request_is_one_record_and_keeps_its_body_after_the_count_is_made()
+    {
+        var (api, _, _, _) = NewQueued();
+        await api.Hooks!.SaveHookAsync(Client, "Hazard system", "https://hazard.example.com/hook", true, "001", default);
+        await api.HandleAsync("POST", "", new Dictionary<string, string>(), Token(), Body, default);
+        var r = Assert.Single(await api.Hooks.HistoryAsync("", "", default));
+        Assert.Equal((HazardHooks.Queued, false), (r.State, r.Direct));
+        await api.HandleAsync("POST", "", new Dictionary<string, string>(), Token(), Body, default);
+        Assert.Contains(r.RequestId, Assert.Single(await api.Hooks.HistoryAsync(HazardHooks.Repeated, "", default)).Note);
+        await api.RunQueueAsync(default);
+        Assert.Equal(HazardHooks.Created, (await api.Hooks.RequestAsync(r.RequestId, default))!.State);
+        // A bin that can't be used is left out of the count: the history says so.
+        await api.HandleAsync("POST", "", new Dictionary<string, string>(), Token(), Body.Replace("HZ-1001", "HZ-3").Replace("A4-1", "BAD BIN!"), default);
+        await api.RunQueueAsync(default);
+        Assert.StartsWith("1 bin(s) not added", Assert.Single(await api.Hooks.HistoryAsync("", "HZ-3", default)).Note);
+        Assert.Equal(Body, await api.Hooks.BodyAsync(r.RequestId, default));
+    }
+
+    private sealed class BrokenBlobs : HsMobileOps.TokenFunction.Hub.IBlobs
+    {
+        public Task PutAsync(string path, byte[] data, string contentType, CancellationToken ct) => throw new IOException("no storage");
+        public Task<(byte[] Data, string ContentType)?> GetAsync(string path, CancellationToken ct) => throw new IOException("no storage");
+        public Task DeleteAsync(string path, CancellationToken ct) => throw new IOException("no storage");
+    }
+
+    [Fact]
+    public async Task A_history_that_cannot_be_written_does_not_change_the_answer()
+    {
+        var (_, counts) = New();
+        var check = new EntraTokenCheck(Tenant, Audience, new HashSet<string> { Client }, new HttpClient(), () => _now);
+        check.AddKey("k1", _key);
+        var hooks = new HazardHooks(new HsMobileOps.TokenFunction.Hub.MemoryRows<HazardWebhook>(), new HsMobileOps.TokenFunction.Hub.MemoryRows<HazardRequest>(HazardHooks.Columns), new BrokenBlobs(), new FakeSender(), () => _now);
+        var api = new HazardApi(counts, check, () => "r", hooks);
+        Assert.Equal(201, (await api.HandleAsync("POST", "", new Dictionary<string, string>(), Token(), Body, default)).Status);
     }
 }

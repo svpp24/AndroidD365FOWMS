@@ -20,6 +20,7 @@ import { MenusPage } from './pages/Menus.jsx'
 import { DevicesPage, DevicePage, SetupCodesPage, LicencePage } from './pages/Devices.jsx'
 import { HubUsersPage } from './pages/HubUsers.jsx'
 import { FeedbackPage, FailedPostingsPage, DeviceHealthPage, ItemSyncPage, DataInquiryPage } from './pages/Operations.jsx'
+import { HazardRequestsPage, HazardSetupPage } from './pages/HazardApi.jsx'
 import { PurchaseOrdersPage, TransferOrdersPage, AdjustmentsPage, BomJournalsPage, BreakdownsPage } from './pages/Documents.jsx'
 
 const PAGES = {
@@ -27,12 +28,13 @@ const PAGES = {
   journal: Journal, counters: Counters, log: LogPage, settings: SettingsPage, stores: StoresPage, users: HubUsersPage, status: StatusPage,
   devices: DevicesPage, device: DevicePage, codes: SetupCodesPage, licence: LicencePage, menus: MenusPage,
   feedback: FeedbackPage, failed: FailedPostingsPage,
-  purchase: PurchaseOrdersPage, transfer: TransferOrdersPage, adjustments: AdjustmentsPage, bomjournals: BomJournalsPage, breakdowns: BreakdownsPage, health: DeviceHealthPage, itemsync: ItemSyncPage, data: DataInquiryPage,
+  purchase: PurchaseOrdersPage, transfer: TransferOrdersPage, adjustments: AdjustmentsPage, bomjournals: BomJournalsPage, breakdowns: BreakdownsPage, health: DeviceHealthPage, itemsync: ItemSyncPage, data: DataInquiryPage, hazardlog: HazardRequestsPage, hazardsetup: HazardSetupPage,
 }
-const ADMIN_PAGES = ['settings', 'menus', 'stores', 'users', 'status', 'devices', 'device', 'codes', 'licence', 'failed', 'health', 'itemsync', 'data']
+const ADMIN_PAGES = ['settings', 'menus', 'stores', 'users', 'status', 'devices', 'device', 'codes', 'licence', 'failed', 'health', 'itemsync', 'data', 'hazardlog', 'hazardsetup']
 // Home-row menu, grouped as in the portal mock: [caption, [[page, label, icon, badge key, admin only]]].
 const NAV = [
   ['Counting', [['overview', 'Overview', 'home'], ['counts', 'Counts', 'count', 'open'], ['queue', 'To review', 'review', 'toReview'], ['counters', 'Counters', 'badge'], ['log', 'Count log', 'log']]],
+  ['Hazard counts', [['hazardlog', 'Requests', 'download', null, true], ['hazardsetup', 'API setup', 'link', null, true]]],
   // Documents (user, 14 Dec 2026): what handhelds and the portal created, and New... for each.
   ['Documents', [['purchase', 'Purchase orders', 'cart'], ['transfer', 'Transfer orders', 'truck'], ['adjustments', 'Adjustments', 'plusminus'], ['bomjournals', 'BOM journals', 'layers'], ['breakdowns', 'Breakdowns', 'split']]],
   ['Operations', [['failed', 'Failed postings', 'alert', 'failed', true], ['feedback', 'Feedback', 'msg', 'feedback']]],

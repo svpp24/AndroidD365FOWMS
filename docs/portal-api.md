@@ -113,5 +113,9 @@ These need `admin` in the company; otherwise 403. The hub's admin pages (devices
 Counts carry `externalRef` and `requested` (a hazard count's reference and items). Bin versions carry
 `value` and `varianceValue`; version lines carry `onHand` and `unitCost`, read when the review opens.
 
+Hazard API pages (admins, every company's requests): `GET /admin/hazard/requests?q=&state=&store=&page=&size=` (the
+history, `state` Created, Queued, Failed or Repeated), `GET /admin/hazard/requests/{id}` `{request, body, answer}`,
+`GET /admin/hazard/setup` `{configured, tenantId, audience, largeRequest, apps}` (no secrets).
+
 Outside the portal: `POST /api/counts/hazard` and `GET /api/counts/hazard/{reference}?company=`
 (Entra app token) - see `docs/middleware-spec.md`.

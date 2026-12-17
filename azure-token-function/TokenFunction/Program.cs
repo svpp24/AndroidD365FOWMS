@@ -101,7 +101,7 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.
         HsMobileOps.TokenFunction.Hub.AzureBlobs.FromSettings(Environment.GetEnvironmentVariable),
         new HsMobileOps.TokenFunction.Counting.HttpWebhookSender(sp.GetRequiredService<IHttpClientFactory>().CreateClient("webhooks")));
     return new HsMobileOps.TokenFunction.Counting.HazardApi(sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountService>>().Value, check,
-        () => sp.GetRequiredService<Lazy<TokenService>>().Value.DefaultResource, hooks);
+        () => sp.GetRequiredService<Lazy<TokenService>>().Value.DefaultResource, hooks, sp.GetRequiredService<ILoggerFactory>().CreateLogger("Hazard"));
 }));
 // Clean-up (moved from D365FO): daily, per company; settings in the portal.
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Cleanup.CleanupService>(() => new HsMobileOps.TokenFunction.Cleanup.CleanupService(

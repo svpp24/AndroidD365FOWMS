@@ -9,6 +9,10 @@
 //                                       answers the count already made (created false).
 //   GET  /api/counts/hazard/{reference}?company=  -> {countId, state, journalId, posted, ...}
 //
+// Every POST from an allowed app is kept for the portal's Hazard requests page (user, 17 Dec 2026), with its body and
+// the answer: queued ones are their own record (HazardHooks), the others get one here. Calls refused for their token
+// are answered 401 and not kept; neither are the status calls. Clean-up removes them (Hazard count requests, 90 days).
+//
 // Settings: HAZARD_API_CLIENTS (comma-separated app (client) IDs allowed to call), HAZARD_API_AUDIENCE
 // (the token's aud: this middleware's app ID URI or app ID), TENANT_ID. Without them: 503 NOT_CONFIGURED.
 using System.Collections.Concurrent;
@@ -17,6 +21,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging;
 
 namespace HsMobileOps.TokenFunction.Counting;
 
@@ -31,7 +36,8 @@ public sealed class RequestedItem
     public string InventBatchId { get; set; } = "";
 }
 
-public sealed record HazardAnswer(int Status, object Body);
+/// <summary>Note: what the history says about it besides the answer. Kept: the queue has the request already.</summary>
+public sealed record HazardAnswer(int Status, object Body, string Note = "", bool Kept = false);
 
 /// <summary>Checks an Entra access token: RS256 signature against the tenant's keys, issuer, audience, expiry and the calling app.</summary>
 public sealed class EntraTokenCheck(string tenantId, string audience, IReadOnlySet<string> allowedClients, HttpClient http, Func<DateTimeOffset>? clock = null)
@@ -40,6 +46,8 @@ public sealed class EntraTokenCheck(string tenantId, string audience, IReadOnlyS
     private DateTimeOffset _keysAt = DateTimeOffset.MinValue;
     private DateTimeOffset Now => (clock ?? (() => DateTimeOffset.UtcNow))();
     public IReadOnlyCollection<string> Clients => allowedClients;
+    public string TenantId => tenantId;
+    public string Audience => audience;
 
     /// <summary>For tests: keys known without fetching.</summary>
     public void AddKey(string kid, RSA key) { _keys[kid] = key; _keysAt = Now; }
@@ -92,12 +100,14 @@ public sealed class EntraTokenCheck(string tenantId, string audience, IReadOnlyS
     }
 }
 
-public sealed class HazardApi(CountService counts, EntraTokenCheck? tokens, Func<string> defaultResource, HazardHooks? hooks = null)
+public sealed class HazardApi(CountService counts, EntraTokenCheck? tokens, Func<string> defaultResource, HazardHooks? hooks = null, ILogger? logger = null)
 {
     /// <summary>The queue and webhooks, when set up (HazardHooks.cs).</summary>
     public HazardHooks? Hooks => hooks;
     /// <summary>The apps allowed to call (HAZARD_API_CLIENTS).</summary>
     public IReadOnlyCollection<string> Clients => tokens?.Clients ?? [];
+    /// <summary>What a calling system needs to know (the portal's Hazard API setup page); no secrets in it.</summary>
+    public (bool Configured, string TenantId, string Audience) Setup => (tokens is not null, tokens?.TenantId ?? "", tokens?.Audience ?? "");
 
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
@@ -110,11 +120,32 @@ public sealed class HazardApi(CountService counts, EntraTokenCheck? tokens, Func
         if (client is null) return Fail(401, "NOT_ALLOWED", problem);
         return method switch
         {
-            "POST" when reference.Length == 0 => await CreateAsync(client, body, ct, mayQueue: true),
+            "POST" when reference.Length == 0 => await ReceiveAsync(client, body, ct),
             "GET" when reference.StartsWith("requests/", StringComparison.OrdinalIgnoreCase) => await RequestStatusAsync(client, reference["requests/".Length..], ct),
             "GET" when reference.Length > 0 && !reference.Contains('/') => await StatusAsync(query.GetValueOrDefault("company")?.ToUpperInvariant() ?? "", reference, ct),
             _ => Fail(404, "NOT_FOUND", "POST /api/counts/hazard, GET /api/counts/hazard/{reference}?company=... or GET /api/counts/hazard/requests/{requestId}"),
         };
+    }
+
+    /// <summary>One POST: answered as always, then written to the history. The history never changes or stops an answer.</summary>
+    private async Task<HazardAnswer> ReceiveAsync(string client, string body, CancellationToken ct)
+    {
+        HazardAnswer answer;
+        try { answer = await CreateAsync(client, body, ct, mayQueue: true); }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            await KeepAsync(client, body, new HazardAnswer(500, new { success = false, errorCode = "FAILED", message = e.Message }), ct);
+            throw;
+        }
+        if (!answer.Kept) await KeepAsync(client, body, answer, ct);
+        return answer;
+    }
+
+    private async Task KeepAsync(string client, string body, HazardAnswer answer, CancellationToken ct)
+    {
+        if (hooks is null) return;
+        try { await hooks.KeepAsync(client, body, answer, ct); }
+        catch (Exception e) when (e is not OperationCanceledException) { logger?.LogWarning(e, "hazard request not written to the history"); }
     }
 
     /// <summary>A queued request's state - only to the app that sent it.</summary>
@@ -144,7 +175,7 @@ public sealed class HazardApi(CountService counts, EntraTokenCheck? tokens, Func
             return Fail(400, "INVALID_REQUEST", "company, store and reference (up to 60 characters) are required.");
         // The same reference again: the count already made, not a second one.
         if (await FindAsync(company, reference, ct) is { } existing)
-            return new(200, new { success = true, created = false, countId = existing.Header.CountId, state = existing.State });
+            return new(200, new { success = true, created = false, countId = existing.Header.CountId, state = existing.State }, "The same reference again: the count already made was answered.");
         DateTimeOffset? due = DateTimeOffset.TryParse(S("due"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var d) ? d : null;
         List<RequestedItem> items;
         try { items = b["items"] is JsonArray a ? JsonSerializer.Deserialize<List<RequestedItem>>(a.ToJsonString(), Json) ?? [] : []; }
@@ -155,9 +186,10 @@ public sealed class HazardApi(CountService counts, EntraTokenCheck? tokens, Func
         // Big, or the app has a webhook: "queued" now, the count made by the hazardQueue timer.
         if (mayQueue && hooks is not null && await hooks.ShouldQueueAsync(client, bins.Count + items.Count, ct))
         {
-            var waiting = await hooks.WaitingAsync(company, reference, ct)
-                ?? await hooks.EnqueueAsync(client, company, store, reference, bins.Count + items.Count, body, ct);
-            return new(202, new { success = true, queued = true, requestId = waiting.RequestId, state = waiting.State, statusUrl = $"/api/counts/hazard/requests/{waiting.RequestId}" });
+            var before = await hooks.WaitingAsync(company, reference, ct);
+            var waiting = before ?? await hooks.EnqueueAsync(client, company, store, reference, bins.Count + items.Count, body, ct);
+            return new(202, new { success = true, queued = true, requestId = waiting.RequestId, state = waiting.State, statusUrl = $"/api/counts/hazard/requests/{waiting.RequestId}" },
+                before is null ? "" : $"The same reference again: already queued as {waiting.RequestId}.", Kept: before is null);
         }
         var who = new Actor("App " + client, "Hazard API");
         var description = S("description").Length > 0 ? S("description") : "Hazard " + reference;
@@ -165,7 +197,9 @@ public sealed class HazardApi(CountService counts, EntraTokenCheck? tokens, Func
             externalRef: reference, requested: items);
         if (!r.Success) return Fail(400, r.ErrorCode, r.Message);
         var countId = (string)r.Payload!.GetType().GetProperty("CountId")!.GetValue(r.Payload)!;
-        return new(201, new { success = true, created = true, countId, state = CountStates.Draft });
+        var skipped = (JsonSerializer.SerializeToNode(r.Payload)?["Errors"] as JsonArray ?? []).Select(x => x?.ToString() ?? "").Where(x => x.Length > 0).ToList();
+        return new(201, new { success = true, created = true, countId, state = CountStates.Draft },
+            skipped.Count == 0 ? "" : $"{skipped.Count} bin(s) not added: {string.Join(" ", skipped.Take(5))}{(skipped.Count > 5 ? " ..." : "")}");
     }
 
     private async Task<CountView?> FindAsync(string company, string reference, CancellationToken ct) =>

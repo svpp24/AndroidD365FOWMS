@@ -29,11 +29,11 @@ public class PortalTests
         public DateTimeOffset? Now;
         public string? Idle;
 
-        public World(byte[]? mfaKey = null)
+        public World(byte[]? mfaKey = null, HazardApi? hazard = null)
         {
             Users = mfaKey is null ? new UserDirectory(new MemoryUserStore()) : new UserDirectory(new MemoryUserStore(), () => Now ?? DateTimeOffset.UtcNow, mfaKey: mfaKey);
             Counts = new CountService(Store, D365, NullLogger.Instance);
-            Api = new PortalApi(Users, Counts, Store, new SessionTokens(Key), () => "https://contoso.operations.dynamics.com", clock: () => Now ?? DateTimeOffset.UtcNow, rowFiles: Blobs);
+            Api = new PortalApi(Users, Counts, Store, new SessionTokens(Key), () => "https://contoso.operations.dynamics.com", clock: () => Now ?? DateTimeOffset.UtcNow, rowFiles: Blobs, hazard: hazard);
         }
 
         public async Task<(int Status, JsonNode? Body)> Call(string method, string path, object? body = null, string company = "BSP", string? raw = null,
@@ -57,6 +57,38 @@ public class PortalTests
             Company = company, UserId = id, Name = id, PasswordHash = UserDirectory.Hash("pass1234", Salt, 1000, sha256: false), PasswordSalt = Salt, HashIterations = 1000,
             Active = true, CountSupervisor = true, PortalAdmin = admin, Warehouses = stores.ToList(),
         }, default);
+    }
+
+    [Fact]
+    public async Task Hazard_requests_and_api_setup_are_for_admins()
+    {
+        var hooks = new HazardHooks(new MemoryRows<HazardWebhook>(), new MemoryRows<HazardRequest>(HazardHooks.Columns), new MemoryBlobs(), new HttpWebhookSender(new HttpClient()));
+        var w = new World(hazard: new HazardApi(null!, null, () => "r", hooks));
+        await hooks.KeepAsync("APP-1", "{\"company\":\"bsp\",\"store\":\"s0104\",\"reference\":\"HZ-1\",\"items\":[{\"itemId\":\"1\"}]}",
+            new HazardAnswer(201, new { success = true, created = true, countId = "S0104-C-0001", state = "Draft" }), default);
+        await hooks.KeepAsync("APP-1", "{\"reference\":\"HZ-2\"}", new HazardAnswer(400, new { success = false, errorCode = "INVALID_REQUEST", message = "no" }), default);
+        await w.Push("BSP", "BOSS", true);
+        await w.Push("BSP", "SAHMED", false, "S0104");
+        await w.Call("POST", "signin", new { userId = "SAHMED", pin = "pass1234" });
+        Assert.Equal(403, (await w.Call("GET", "admin/hazard/requests")).Status);
+        Assert.Equal(403, (await w.Call("GET", "admin/hazard/setup")).Status);
+        await w.Call("POST", "signin", new { userId = "BOSS", pin = "pass1234" });
+
+        var (status, list) = await w.Call("GET", "admin/hazard/requests", query: new() { ["state"] = "Created" });
+        Assert.Equal(200, status);
+        Assert.Equal((1, 2, 1, 1), (list!["total"]!.GetValue<int>(), list["all"]!.GetValue<int>(), list["created"]!.GetValue<int>(), list["failed"]!.GetValue<int>()));
+        var row = list["rows"]![0]!;
+        Assert.Equal(("HZ-1", "S0104", "S0104-C-0001"), (row["reference"]!.GetValue<string>(), row["store"]!.GetValue<string>(), row["countId"]!.GetValue<string>()));
+        Assert.Equal(1, (await w.Call("GET", "admin/hazard/requests", query: new() { ["store"] = "S0104" })).Body!["all"]!.GetValue<int>());
+        var one = (await w.Call("GET", "admin/hazard/requests/" + row["requestId"]!.GetValue<string>())).Body!;
+        Assert.Contains("\"itemId\":\"1\"", one["body"]!.GetValue<string>());
+        Assert.Contains("S0104-C-0001", one["answer"]!.GetValue<string>());
+        Assert.Equal(201, one["request"]!["httpStatus"]!.GetValue<int>());
+        Assert.Equal(404, (await w.Call("GET", "admin/hazard/requests/HZR-NONE")).Status);
+
+        var setup = (await w.Call("GET", "admin/hazard/setup")).Body!;
+        Assert.False(setup["configured"]!.GetValue<bool>());
+        Assert.Equal(1000, setup["largeRequest"]!.GetValue<int>());
     }
 
     [Fact]

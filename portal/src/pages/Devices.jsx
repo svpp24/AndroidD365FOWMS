@@ -17,7 +17,7 @@ function deviceState(d, newest, known) {
 const devName = (d) => d.name || d.deviceId
 const model = (d) => [d.brand, d.model].filter(Boolean).join(' ') + (d.platform ? ` · ${d.platform}` : '')
 
-async function copyText(text) {
+export async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true } catch { /* not allowed: fall back */ }
   try {
     const t = document.createElement('textarea')

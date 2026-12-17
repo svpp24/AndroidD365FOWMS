@@ -154,7 +154,8 @@ public sealed class CleanupService(ICountStore countStore, CountService counts, 
     {
         if (days <= 0 || hazardRequests is null) return 0;
         var old = (await hazardRequests.ListAsync(HazardHooks.RequestPk, ct, "Open", "0"))
-            .Where(r => r.Value.Company.Equals(company, StringComparison.OrdinalIgnoreCase) && r.Value.Received < Before(days)
+            // No company (a request refused for not giving one): removed by any company's run, like feedback.
+            .Where(r => (r.Value.Company.Length == 0 || r.Value.Company.Equals(company, StringComparison.OrdinalIgnoreCase)) && r.Value.Received < Before(days)
                 && r.Value.State != HazardHooks.Queued && r.Value.Delivery != HazardHooks.DeliveryWaiting).ToList();
         await Parallel.ForEachAsync(old, new ParallelOptions { MaxDegreeOfParallelism = 16, CancellationToken = ct }, async (r, c) =>
         {

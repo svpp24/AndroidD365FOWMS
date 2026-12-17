@@ -148,6 +148,9 @@ export const api = {
   log: (company, query) => call('GET', '/log', { company, query }),
 
   // admin: Hub users (the middleware is the master; docs/middleware-v2.md section 3)
+  hazardRequests: (company, query) => call('GET', '/admin/hazard/requests', { company, query }),
+  hazardRequest: (company, id) => call('GET', `/admin/hazard/requests/${enc(id)}`, { company }),
+  hazardSetup: (company) => call('GET', '/admin/hazard/setup', { company }),
   webhooks: (company) => call('GET', '/admin/webhooks', { company }),
   saveWebhook: (company, body) => call('POST', '/admin/webhooks', { company, body }),
   webhookSecret: (company, id) => call('POST', `/admin/webhooks/${enc(id)}/secret`, { company }),

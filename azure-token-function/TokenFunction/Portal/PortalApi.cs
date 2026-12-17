@@ -560,6 +560,59 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         return Fail(404, "NOT_FOUND", "No such call.");
     }
 
+    /// <summary>
+    /// The hazard API's two pages (user, 17 Dec 2026): the requests that came in, and what a calling system needs to
+    /// know. Environment-wide like the webhooks: the apps are not a company's.
+    /// </summary>
+    private async Task<PortalAnswer> HazardAsync(Ctx c, string m, string a2, string a3, IReadOnlyDictionary<string, string> query, CancellationToken ct)
+    {
+        var hooks = hazard!.Hooks!;
+        if (m != "GET") return Fail(404, "NOT_FOUND", "No such call.");
+        var names = (await hooks.HooksAsync(ct)).ToDictionary(h => h.ClientId, h => h.Name, StringComparer.OrdinalIgnoreCase);
+        object Row(HazardRequest r) => new
+        {
+            r.RequestId, r.Client, clientName = names.GetValueOrDefault(r.Client, ""), r.Company, r.Store, r.Reference, r.Lines, r.State, r.CountId, r.ErrorCode, r.Message, r.Note,
+            r.Received, r.Done, r.Direct, r.HttpStatus, r.Delivery, r.DeliveryTries, r.NextDelivery, r.Delivered, r.DeliveryError,
+        };
+        switch (a2, a3)
+        {
+            case ("requests", ""):
+            {
+                var all = await hooks.HistoryAsync("", (query.GetValueOrDefault("q") ?? "").Trim(), ct);
+                var store = (query.GetValueOrDefault("store") ?? "").Trim();
+                if (store.Length > 0) all = all.Where(r => r.Store.Equals(store, StringComparison.OrdinalIgnoreCase)).ToList();
+                var state = query.GetValueOrDefault("state") ?? "";
+                var list = state.Length == 0 ? all : all.Where(r => r.State == state).ToList();
+                var size = int.TryParse(query.GetValueOrDefault("size"), out var z) ? Math.Clamp(z, 10, 500) : 50;
+                var pages = Math.Max(1, (list.Count + size - 1) / size);
+                var page = Math.Clamp(int.TryParse(query.GetValueOrDefault("page"), out var n) ? n : 1, 1, pages);
+                return Ok(new
+                {
+                    rows = list.Skip((page - 1) * size).Take(size).Select(Row).ToList(), total = list.Count, page, pages, size, all = all.Count,
+                    created = all.Count(r => r.State == HazardHooks.Created), queued = all.Count(r => r.State == HazardHooks.Queued),
+                    failed = all.Count(r => r.State == HazardHooks.Failed), repeated = all.Count(r => r.State == HazardHooks.Repeated),
+                    keptDays = cleanup is null ? 0 : (await cleanup.SetupAsync(c.Company, ct)).HazardRequestDays,
+                });
+            }
+            case ("requests", _):
+            {
+                var r = await hooks.RequestAsync(a3, ct);
+                if (r is null) return Fail(404, "NO_REQUEST", $"No request {a3}.");
+                return Ok(new { request = Row(r), body = await hooks.BodyAsync(r.RequestId, ct), answer = r.Direct ? r.Answer : JsonSerializer.Serialize(HazardHooks.Payload(r), Json) });
+            }
+            case ("setup", ""):
+            {
+                var (configured, tenantId, audience) = hazard.Setup;
+                return Ok(new
+                {
+                    configured, tenantId, audience, largeRequest = HazardHooks.LargeRequest,
+                    apps = hazard.Clients.Order().Select(id => new { clientId = id, name = names.GetValueOrDefault(id, ""), webhook = names.ContainsKey(id) }).ToList(),
+                });
+            }
+        }
+        return Fail(404, "NOT_FOUND", "No such call.");
+    }
+
     private async Task<PortalAnswer> Admin(Ctx c, string m, string[] p, PortalRequest req, CancellationToken ct)
     {
         if (!c.Access.Admin) return Fail(403, "NO_ACCESS", "Only portal admins can open this.");
@@ -672,6 +725,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 await cleanup.SaveAsync(c.Company, s, ct);
                 return Ok(new { });
             }
+            case "hazard" when hazard?.Hooks is not null:
+                return await HazardAsync(c, m, At(2), At(3), req.Query, ct);
             // Hazard API webhooks (1 Dec 2026): environment-wide, one per calling app.
             case "webhooks" when hazard?.Hooks is not null:
                 return await WebhooksAsync(c, m, At(2), At(3), req.Body, ct);
