@@ -784,3 +784,34 @@ html[data-scheme="W2"]{--hdr:#0F548C;--hdrLine:#479EF5;--accent:#0F6CBD;--accent
 .cause{margin-top:4px;max-width:340px;white-space:normal;overflow-wrap:anywhere}
 .cause .note{display:inline}
 .cause div.note{display:block}
+
+/* Overview graphs (counting plan phase 3). Colours follow the scheme. */
+.tile.kpi .tbody{gap:2px}
+.tile.kpi .note{white-space:normal}
+.graphs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:16px;margin-top:16px}
+.graphs .card{margin:0;min-width:0}
+.card.graph header{flex-wrap:wrap;gap:8px}
+.bars.cols{display:flex;align-items:flex-end;gap:8px;min-height:200px;overflow-x:auto;padding-top:8px}
+.bars.cols .col{flex:1 1 0;min-width:48px;display:flex;flex-direction:column;align-items:center;gap:4px}
+.bars.cols .pair{display:flex;align-items:flex-end;gap:3px;height:170px;width:100%;justify-content:center}
+.vbar{flex:1 1 0;max-width:40px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
+.vbar .v,.hbar .v,.diverge .v{font-size:11px;color:var(--ink2);white-space:nowrap}
+.vbar .na{margin-bottom:2px}
+.vbar .fill{width:100%;display:block}
+.fill.a{background:var(--sec)}.fill.b{background:var(--accent)}.fill.c{background:var(--sec)}
+.fill.o{background:var(--sec)}.fill.s{background:var(--action)}
+.bars.rows{display:flex;flex-direction:column;gap:6px}
+.bars.rows .row{display:grid;grid-template-columns:minmax(120px,38%) 1fr;align-items:center;gap:12px;text-align:left;background:none;border:0;padding:4px 0;font:inherit;color:inherit}
+.bars.rows button.row{cursor:pointer}
+.bars.rows button.row:hover{background:var(--hover)}
+.bars.rows .lbl{white-space:normal;overflow-wrap:anywhere}
+.hbar{display:flex;align-items:center;gap:8px;min-width:0}
+.hbar .fill{height:16px;display:block;flex:none;max-width:calc(100% - 90px)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;margin-right:6px;vertical-align:middle}
+.diverge .col{height:auto}
+.diverge .up,.diverge .down{height:90px;width:60%;max-width:40px;display:flex;flex-direction:column;align-items:center}
+.diverge .up{justify-content:flex-end}
+.diverge .down{justify-content:flex-start;border-top:1px solid var(--line2)}
+.diverge .fill{width:100%;display:block}
+.tiles:has(.kpi){grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}

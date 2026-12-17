@@ -175,9 +175,10 @@ public sealed class CountResults(IRows<ItemResult> rows, CountService counts, IC
         }
     }
 
-    /// <summary>A company's rows from day <paramref name="from"/> (yyyy-MM-dd), optionally one store's; oldest first.</summary>
-    public async Task<List<ItemResult>> ListAsync(string company, string from, string? storeId, CancellationToken ct)
+    /// <summary>A company's rows from day <paramref name="from"/> to <paramref name="to"/> (yyyy-MM-dd, null: today), optionally one store's; oldest first.</summary>
+    public async Task<List<ItemResult>> ListAsync(string company, string from, string? storeId, CancellationToken ct, string? to = null)
     {
+        var last = to?.Replace("-", "");
         var list = new List<ItemResult>();
         var after = from.Replace("-", "");
         // Rows sort by day first, so the page starts at the day before (any row key of it sorts before "yyyyMMdd|").
@@ -185,8 +186,10 @@ public sealed class CountResults(IRows<ItemResult> rows, CountService counts, IC
         while (true)
         {
             var page = await rows.PageAsync(Pk(company), cursor, 1000, ct);
-            list.AddRange(page.Select(r => r.Value).Where(r => storeId is null || r.Store.Equals(storeId, StringComparison.OrdinalIgnoreCase)));
-            if (page.Count < 1000) return list;
+            var beyond = last is not null && page.Count > 0 && string.CompareOrdinal(page[^1].Rk[..Math.Min(8, page[^1].Rk.Length)], last) > 0;
+            list.AddRange(page.Where(r => last is null || string.CompareOrdinal(r.Rk[..Math.Min(8, r.Rk.Length)], last) <= 0).Select(r => r.Value)
+                .Where(r => storeId is null || r.Store.Equals(storeId, StringComparison.OrdinalIgnoreCase)));
+            if (page.Count < 1000 || beyond) return list;
             cursor = page[^1].Rk;
         }
     }

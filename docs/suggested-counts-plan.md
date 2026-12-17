@@ -1,6 +1,6 @@
 # Counting first: suggested counts, causes, accuracy and count rules: plan
 
-Status: **17 December 2026. Parts A (the menu), D (saved counts) and phases 1 and 2 are built** (18 Dec: the user said to build the rest without asking, with the recommended answers below).
+Status: **17 December 2026. Parts A (the menu), D (saved counts) and phases 1 to 3 are built** (18 Dec: the user said to build the rest without asking, with the recommended answers below).
 Mocks (sample data): `docs/mocks/portal-counting-first.html` is the current one: Overview, menu, count rules, recounts and
 saved counts. `docs/mocks/portal-insights.html` is the earlier one. Where a mock and this plan differ, this plan counts; see
 *Changes to the mocks*.
@@ -136,6 +136,13 @@ Overview stays the page the portal opens on and holds the five graphs. There is 
 - **Chosen counts** includes saved counts of picked items or categories (part D).
 - **Daily totals, not raw rows.** The nightly timer adds the result rows up per store, day, category and cause; the page reads
   the totals, so 2 million rows don't slow it.
+
+**Built 18 December 2026** (Counting/CountTotals.cs, table HsmoCountTotals, portal route overview). Totals are added up
+per day, store, group (fair = wall-to-wall, chosen, hazard, old), category and cause: again for the day when a count is posted,
+and by the nightly clean-up (the whole history the first night, then the last two days), which also lists the items different
+in 2 or more counts in the last 12 weeks. Overview shows the four tiles, the five graphs (each also as a table; the per-store
+graph for portal admins only, by store code), the repeated items, and chosen and hazard counts apart. Counts has the six status
+tiles. Not yet: the 1% tolerance for weighed items (results don't say which items are weighed).
 
 ## Phase 4: causes that need open orders
 

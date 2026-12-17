@@ -68,7 +68,7 @@ public sealed class D365Cleanup(Func<TokenService> tokens) : ID365Cleanup
 }
 
 public sealed class CleanupService(ICountStore countStore, CountService counts, HubStores hub, ID365Cleanup d365, ILogger logger,
-    Func<DateTimeOffset>? clock = null, IRows<HazardRequest>? hazardRequests = null, CountResults? results = null)
+    Func<DateTimeOffset>? clock = null, IRows<HazardRequest>? hazardRequests = null, CountResults? results = null, CountTotals? totals = null)
 {
     public const string SettingName = "CLEANUP";
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -116,6 +116,8 @@ public sealed class CleanupService(ICountStore countStore, CountService counts, 
                 {
                     await results.BackfillOnceAsync(company, ct);
                     resultRows = await results.CleanAsync(company, s.CountResultDays, ct);
+                    // The Overview's daily totals and repeated differences (counting plan phase 3).
+                    if (totals is not null) await totals.NightlyAsync(company, s.CountResultDays, ct);
                 }
                 catch (Exception e) when (e is not OperationCanceledException) { logger.LogWarning(e, "Results history of {Company} not cleaned", company); }
             }

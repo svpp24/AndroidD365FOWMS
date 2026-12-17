@@ -22,7 +22,7 @@ public sealed record PortalAnswer(int Status, IReadOnlyDictionary<string, string
 public sealed class PortalApi(UserDirectory users, CountService counts, ICountStore store, SessionTokens sessions, Func<string> defaultResource,
     Func<DateTimeOffset>? clock = null, HubAdmin? hub = null, Sku.SkuBuilder? sku = null, Cleanup.CleanupService? cleanup = null,
     Push.PushService? push = null, IItemCatalog? catalog = null, Sku.SkuInquiry? inquiry = null, HazardApi? hazard = null, Hub.IBlobs? rowFiles = null,
-    Documents? documents = null, SavedCounts? saved = null, CauseFinder? causes = null)
+    Documents? documents = null, SavedCounts? saved = null, CauseFinder? causes = null, CountTotals? totals = null)
 {
     public const string CookieName = "hsmo_portal";
     /// <summary>A portal session ends after this long without use, and this long after signing in (user, 6 Dec 2026).</summary>
@@ -157,7 +157,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         JsonObject Body() => string.IsNullOrWhiteSpace(req.Body) ? [] : JsonNode.Parse(req.Body) as JsonObject ?? throw new JsonException();
 
         // The counting pages are for portal admins and count supervisors (user, 2 Dec 2026); others see Feedback only.
-        if (At(0) is "stores" or "locations" or "counters" or "log" or "counts" or "saved-counts" or "item-categories" or "items" && !c.Access.Counting)
+        if (At(0) is "stores" or "locations" or "counters" or "log" or "counts" or "saved-counts" or "item-categories" or "items" or "overview" && !c.Access.Counting)
             return Fail(403, "NO_ACCESS", "Counting is for count supervisors. Ask your administrator to make you one in Users.");
         switch (At(0))
         {
@@ -218,6 +218,29 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 return await ItemsAsync(c, m, p, req, ct);
             case "counts":
                 break;
+            // The Overview's graphs (counting plan phase 3): from the daily totals; ?store, ?weeks 4, 8 or 12.
+            case "overview" when m == "GET" && totals is not null:
+            {
+                var shop = (req.Query.GetValueOrDefault("store") ?? "").Trim();
+                if (shop.Length > 0 && !MayUse(c, shop)) return Fail(403, "NO_ACCESS", $"You can't see {shop}.");
+                var mayAll = c.Access.Admin || c.Access.Stores.Contains("*");
+                var weeks = int.TryParse(req.Query.GetValueOrDefault("weeks"), out var wk) ? wk : 4;
+                if (At(1) == "differences")
+                {
+                    // A cause's bar opened: its differences in those weeks, the largest value first.
+                    var cause = req.Query.GetValueOrDefault("cause") ?? "";
+                    var from = DateTime.Parse(CountTotals.WeekOf(DateTimeOffset.UtcNow.UtcDateTime.ToString("yyyy-MM-dd")), System.Globalization.CultureInfo.InvariantCulture)
+                        .AddDays(-7 * ((weeks is 4 or 8 or 12 ? weeks : 4) - 1)).ToString("yyyy-MM-dd");
+                    var list = (await totals.Results.ListAsync(c.Company, from, shop.Length > 0 ? shop : null, ct))
+                        .Where(r => MayUse(c, r.Store) && r.Method != ResultMethods.OldMethod && r.Difference is { } d && d != 0
+                            && (r.Cause.Length == 0 ? Causes.NoCause : r.Cause) == cause)
+                        .OrderByDescending(r => Math.Abs(r.Difference!.Value) * (r.UnitCost ?? 0)).Take(500)
+                        .Select(r => new { store = r.Store, countId = r.CountId, day = r.Day, itemId = r.ItemId, category = r.Category, location = r.Location,
+                            counted = r.Quantity, onHand = r.OnHand, difference = r.Difference, value = r.Difference * (r.UnitCost ?? 0), strength = r.CauseStrength }).ToList();
+                    return Ok(list);
+                }
+                return Ok(await totals.OverviewAsync(c.Company, mayAll ? null : c.Access.Stores.ToList(), shop, weeks, ct));
+            }
             // Saved counts (user, 18 Dec 2026): Counting/SavedCounts.cs.
             case "saved-counts" when saved is not null:
                 return await SavedCountsAsync(saved, c, m, At(1), At(2), Body(), ct);
@@ -1102,6 +1125,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 recount = N(BinStates.RecountRequested), accepted = N(BinStates.Accepted), deleted = v.Bins.Count(b => b.IsDeleted),
             },
             varianceLines = live.Sum(b => (b.Accepted ?? b.Latest)?.VarianceLines ?? 0),
+            // Differences nobody has decided yet (the Overview's "Items that need you"): bins counted, not accepted.
+            undecidedLines = v.State is CountStates.Posted or CountStates.Cancelled ? 0 : live.Where(b => b.State == BinStates.Counted).Sum(b => b.Latest?.VarianceLines ?? 0),
             recountBins = live.Where(b => b.State == BinStates.RecountRequested).Select(b => v.Header.NoBins ? CountRules.PlaceOf(v.Header, b) : b.BinId).ToList(),
         };
     }

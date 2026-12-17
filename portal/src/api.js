@@ -106,6 +106,9 @@ export const api = {
   workers: (company) => call('GET', '/admin/workers', { company }),
   warehouses: (company) => call('GET', '/admin/warehouses', { company }),
   counts: (company, store) => call('GET', '/counts', { company, query: { store } }),
+  // Overview (counting plan phase 3): the graphs, and one cause's differences.
+  overview: (company, query) => call('GET', '/overview', { company, query }),
+  overviewDifferences: (company, query) => call('GET', '/overview/differences', { company, query }),
   createCount: (company, body) => call('POST', '/counts', { company, body }),
   // Cycle counts: the store's items and categories, from the middleware's item copy.
   itemCategories: (company, store) => call('GET', '/item-categories', { company, query: { store } }),
