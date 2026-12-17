@@ -138,6 +138,7 @@ export const api = {
   // Items by location one page at a time (4 Dec 2026): page, size, filter, q, loc ('~' = no location), sort, dir; all=1 for Excel.
   // The review's items: a page of them, or (item) one item's locations and bins.
   reviewItems: (company, id, query) => call('GET', `${cp(id)}/review-items`, { company, query }),
+  reviewCauses: (company, id) => call('GET', `${cp(id)}/causes`, { company }),
   // Who can count in a store, and who counts these bins ('' = anyone).
   counters: (company, store) => call('GET', '/counters', { company, query: { store } }),
   assignBins: (company, id, bins, userId) => call('POST', `${cp(id)}/assign`, { company, body: { bins, userId } }),

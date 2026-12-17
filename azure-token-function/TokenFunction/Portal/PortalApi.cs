@@ -22,7 +22,7 @@ public sealed record PortalAnswer(int Status, IReadOnlyDictionary<string, string
 public sealed class PortalApi(UserDirectory users, CountService counts, ICountStore store, SessionTokens sessions, Func<string> defaultResource,
     Func<DateTimeOffset>? clock = null, HubAdmin? hub = null, Sku.SkuBuilder? sku = null, Cleanup.CleanupService? cleanup = null,
     Push.PushService? push = null, IItemCatalog? catalog = null, Sku.SkuInquiry? inquiry = null, HazardApi? hazard = null, Hub.IBlobs? rowFiles = null,
-    Documents? documents = null, SavedCounts? saved = null)
+    Documents? documents = null, SavedCounts? saved = null, CauseFinder? causes = null)
 {
     public const string CookieName = "hsmo_portal";
     /// <summary>A portal session ends after this long without use, and this long after signing in (user, 6 Dec 2026).</summary>
@@ -282,7 +282,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             // one call; nothing is asked once they are read (user, 1 Dec 2026: fewer calls).
             var onHandRead = false;
             if (view.State is CountStates.Review or CountStates.Recounts or CountStates.Accepted
-                && (op == "" && p.Length == 2 || op is "journal-lines" or "latest-lines" or "location-items" or "review-items" || op == "bins" && At(4) == "versions")
+                && (op == "" && p.Length == 2 || op is "journal-lines" or "latest-lines" or "location-items" or "review-items" or "causes" || op == "bins" && At(4) == "versions")
                 && await OnHandForReviewAsync(c.Company, countId, ct, view) > 0)
             {
                 view = (await counts.ViewAsync(c.Company, countId, ct))!;
@@ -370,6 +370,21 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                     return Ok(ReviewItems.Page(rows, req.Query.GetValueOrDefault("filter"), req.Query.GetValueOrDefault("q"), req.Query.GetValueOrDefault("sort"),
                         req.Query.GetValueOrDefault("dir") == "-1" ? -1 : 1, int.TryParse(req.Query.GetValueOrDefault("page"), out var pg) ? pg : 1,
                         req.Query.GetValueOrDefault("all") == "1" ? int.MaxValue : JournalLines.ClampSize(int.TryParse(req.Query.GetValueOrDefault("size"), out var sz) ? sz : null, defaultSize)));
+                }
+                case "causes" when causes is not null:
+                {
+                    // Likely causes of the review's differences (counting plan phase 2): asked after the items, so they never
+                    // hold the review up. Per location row, and per item the first Strong one of its rows.
+                    var rows = await LocationRowsAsync(c.Company, countId, view, onHandRead, ct);
+                    var found = await causes.FindAsync(view.Header, ReviewItems.CauseLines(rows), ct);
+                    var items = new Dictionary<string, Cause>();
+                    foreach (var r in rows)
+                        if (found.TryGetValue(r.Key, out var cause))
+                        {
+                            var k = ReviewItems.ItemKey(r);
+                            if (!items.TryGetValue(k, out var had) || had.Name == Causes.NoCause || had.Strength != Causes.Strong && cause.Strength == Causes.Strong) items[k] = cause;
+                        }
+                    return Ok(new { places = found, items });
                 }
                 case "item-names":
                 {

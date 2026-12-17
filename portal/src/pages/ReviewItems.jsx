@@ -17,6 +17,25 @@ const Var = ({ n, f }) => <td className={`num ${n < 0 ? 'diff' : n > 0 ? 'pos' :
 const OnHand = ({ n }) => <td className="num">{blank(n) ? <span className="note">not read yet</span> : n}</td>
 const COLS = 9
 
+/**
+ * The likely cause of a difference (counting plan phase 2): what the middleware holds points to it, a person decides.
+ * Shown to supervisors only; it never accepts or recounts anything.
+ */
+function CauseNote({ cause, go }) {
+  if (!cause) return null
+  if (cause.name === 'No cause found') return <div className="note">No cause found. Check by hand.</div>
+  const strength = cause.strength === 'Strong' ? 'strong match' : cause.strength === 'Possible' ? 'possible' : ''
+  return (<div className="cause">
+    <b>Likely: {cause.name}</b>{strength && <span className="note"> · {strength}</span>}
+    <div className="note">{cause.evidence}</div>
+    {cause.posting && (() => {
+      const [page, label] = / is failed /.test(cause.evidence) ? ['failed', 'Open failed postings']
+        : cause.name === 'Receipt not posted' ? ['purchase', 'Open purchase orders'] : ['transfer', 'Open transfer orders']
+      return <button className="linkbtn" onClick={(e) => { e.stopPropagation(); go(page) }}>{label}</button>
+    })()}
+  </div>)
+}
+
 export default function ReviewItems({ company, c, bins, sel, setSel, go, stamp }) {
   const w = unitWords(c)
   const [find, setFind] = useState('')
@@ -30,6 +49,8 @@ export default function ReviewItems({ company, c, bins, sel, setSel, go, stamp }
   useEffect(() => { const t = setTimeout(() => { setQ(find.trim()); setPage(1) }, 400); return () => clearTimeout(t) }, [find])
   const list = useLoad(() => api.reviewItems(company, c.countId, { page, size, filter, q, sort: sort.col, dir: sort.dir }),
     [company, c.countId, page, size, filter, q, sort.col, sort.dir, stamp], { keep: true })
+  // Causes come after the items, so they never hold the review up (phase 2).
+  const causes = useLoad(() => api.reviewCauses(company, c.countId).catch(() => null), [company, c.countId, stamp], { keep: true }).data
   const pg = list.data
   const toggle = (k) => setOpen((s0) => { const s = new Set(s0); if (s.has(k)) s.delete(k); else s.add(k); return s })
   const allOpen = pg?.rows.length > 0 && pg.rows.every((r) => open.has(r.key))
@@ -67,9 +88,9 @@ export default function ReviewItems({ company, c, bins, sel, setSel, go, stamp }
           <tr className={`item ${on ? 'open' : ''}`} onClick={() => toggle(r.key)}>
             <td><div className="lead"><button className="twist" aria-expanded={on} aria-label={`${on ? 'Close' : 'Open'} ${r.itemId}`}>{on ? '▾' : '▸'}</button><div><span className="iid">{r.itemId}</span>{r.name && <div className="note">{r.name}</div>}{r.variant && <div className="note">{r.variant}</div>}</div></div></td>
             <td>{n(r.places, 'location', 'locations')}{!c.noBins && <>, {n(r.bins, 'bin', 'bins')}</>}</td>
-            <OnHand n={r.onHand} /><td className="num"><b>{r.qty}</b></td><Var n={r.vq} /><td className="num">{blank(r.cost) ? '—' : money(r.cost, true)}</td><Var n={r.vv} f={money} /><td><VarianceTag v={r.vq} />{r.atReview && r.vq < 0 && <div className="note">Sales may be pending: on-hand was read at review, not at the count</div>}</td><td />
+            <OnHand n={r.onHand} /><td className="num"><b>{r.qty}</b></td><Var n={r.vq} /><td className="num">{blank(r.cost) ? '—' : money(r.cost, true)}</td><Var n={r.vv} f={money} /><td><VarianceTag v={r.vq} />{r.atReview && r.vq < 0 && <div className="note">Sales may be pending: on-hand was read at review, not at the count</div>}<CauseNote cause={causes?.items?.[r.key]} go={go} /></td><td />
           </tr>
-          {on && <Places company={company} c={c} item={r.key} bins={bins} sel={sel} setSel={setSel} go={go} stamp={stamp} />}
+          {on && <Places company={company} c={c} item={r.key} bins={bins} sel={sel} setSel={setSel} go={go} stamp={stamp} causes={causes} />}
         </Fragment>)
       })}
       {!pg.rows.length && <tr><td colSpan={COLS} className="empty">{q || filter !== 'all' ? 'No item matches.' : 'No items counted yet.'}</td></tr>}
@@ -80,7 +101,7 @@ export default function ReviewItems({ company, c, bins, sel, setSel, go, stamp }
 }
 
 /** An open item: each location it was counted in, with the bins there under it. */
-function Places({ company, c, item, bins, sel, setSel, go, stamp }) {
+function Places({ company, c, item, bins, sel, setSel, go, stamp, causes }) {
   const q = useLoad(() => api.reviewItems(company, c.countId, { item }), [company, c.countId, item, stamp], { keep: true })
   if (q.error) return <tr className="place"><td colSpan={COLS}><LoadError error={q.error} retry={q.reload} /></td></tr>
   if (!q.data) return <tr className="place"><td colSpan={COLS}><Loading /></td></tr>
@@ -96,7 +117,7 @@ function Places({ company, c, item, bins, sel, setSel, go, stamp }) {
       <tr className="place">
         <td><div className="lead">{whole && tick(whole, p.loc || c.store)}<LocTag loc={p.loc || (c.noBins ? c.store : '')} />{[p.batch && `Batch ${p.batch}`, p.serial && `Serial ${p.serial}`].filter(Boolean).map((t) => <span key={t} className="note">{t}</span>)}</div></td>
         <td>{whole && counted(whole)}</td><OnHand n={p.onHand} /><td className="num"><b>{p.qty}</b></td><Var n={p.vq} /><td /><Var n={p.vv} f={money} />
-        <td>{whole ? <Pill s={whole.state} map={REVIEW_BIN_STATE} /> : <VarianceTag v={p.vq} />}</td><td>{whole && openIt(whole)}</td>
+        <td>{whole ? <Pill s={whole.state} map={REVIEW_BIN_STATE} /> : <VarianceTag v={p.vq} />}<CauseNote cause={causes?.places?.[`${p.loc}|${item}|${p.batch}|${p.serial}`.toUpperCase()]} go={go} /></td><td>{whole && openIt(whole)}</td>
       </tr>
       {!c.noBins && Object.entries(p.bins).map(([id, qty]) => {
         const b = byId.get(id)

@@ -88,6 +88,12 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.
     // Once a count's journals are all posted: its results history rows (counting plan phase 1).
     Posted = (h, ct) => sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountResults>>().Value.RecordAsync(h, ct),
 }));
+// Likely causes of count differences (counting plan phase 2, 18 Dec 2026): the outbox and the item copy's unit factors.
+builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.CauseFinder>(() => new HsMobileOps.TokenFunction.Counting.CauseFinder(
+    async (company, ct) => await sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Postings.Outbox>>().Value.ListAsync(company, ct),
+    (resource, company, items, ct) => HsMobileOps.TokenFunction.Counting.CauseFinder.UnitsFromCopyAsync(
+        (r, path, request, c) => sp.GetRequiredService<HsMobileOps.TokenFunction.Sku.SkuLookups>().HandleAsync(r, path, request, c), resource, company, items, ct),
+    sp.GetRequiredService<ILoggerFactory>().CreateLogger("Causes"))));
 // The results history of posted counts (counting plan phase 1, 18 Dec 2026): Counting/CountResults.cs.
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.CountResults>(() => new HsMobileOps.TokenFunction.Counting.CountResults(
     new HsMobileOps.TokenFunction.Hub.TableRows<HsMobileOps.TokenFunction.Counting.ItemResult>(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable),
@@ -95,7 +101,8 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.
     sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountService>>().Value,
     new HsMobileOps.TokenFunction.Counting.TableCountStore(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)),
     sp.GetRequiredService<ILoggerFactory>().CreateLogger("CountResults"),
-    sp.GetRequiredService<HsMobileOps.TokenFunction.Counting.SkuItemCatalog>())));
+    sp.GetRequiredService<HsMobileOps.TokenFunction.Counting.SkuItemCatalog>(),
+    causes: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CauseFinder>>().Value)));
 // Hazard counts from outside systems: on when HAZARD_API_CLIENTS and HAZARD_API_AUDIENCE are set.
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.HazardApi>(() =>
 {
@@ -163,7 +170,8 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Portal.Po
             sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Users.UserDirectory>>().Value,
             () => sp.GetRequiredService<Lazy<TokenService>>().Value.DefaultResource,
             sp.GetRequiredService<HsMobileOps.TokenFunction.Sku.SkuLookups>()),
-        saved: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.SavedCounts>>().Value);
+        saved: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.SavedCounts>>().Value,
+        causes: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CauseFinder>>().Value);
 }));
 // The item sync (phase 4a; the middleware builds the snapshots, 1 Dec 2026): files in the hsmo-sku container.
 builder.Services.AddSingleton(sp => new HsMobileOps.TokenFunction.Sku.SkuStore(HsMobileOps.TokenFunction.Sku.AzureSkuFiles.FromSettings(Environment.GetEnvironmentVariable)));

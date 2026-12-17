@@ -18,6 +18,13 @@ public static class ReviewItems
     public static readonly string[] Filters = ["all", "over", "short"];
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<LocationItemRow>, List<ReviewItem>> Memo = new();
 
+    /// <summary>The item a review row is of (its key on the review); used for causes too.</summary>
+    public static string ItemKey(LocationItemRow r) => KeyOf(r);
+
+    /// <summary>Lines a cause can be looked for on: rows with D365FO's on-hand.</summary>
+    public static List<CauseLine> CauseLines(IEnumerable<LocationItemRow> rows) => rows.Where(r => r.OnHand is not null)
+        .Select(r => new CauseLine(r.Key, r.ItemId, KeyOf(r) + "|" + r.InventBatchId.ToUpperInvariant() + "|" + r.InventSerialId.ToUpperInvariant(), r.Loc, r.Qty, r.OnHand!.Value)).ToList();
+
     private static string KeyOf(LocationItemRow r) =>
         string.Join("|", r.ItemId, r.ConfigId, r.InventSizeId, r.InventColorId, r.InventStyleId).ToUpperInvariant();
 

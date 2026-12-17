@@ -53,7 +53,7 @@ public sealed class ItemResult
 /// Table HsmoCountResults: partition = company, row = day|store|count|item|location, so old rows come first.
 /// </summary>
 public sealed class CountResults(IRows<ItemResult> rows, CountService counts, ICountStore store, ILogger logger,
-    IItemCatalog? catalog = null, Func<DateTimeOffset>? clock = null)
+    IItemCatalog? catalog = null, Func<DateTimeOffset>? clock = null, CauseFinder? causes = null)
 {
     public const string Table = "HsmoCountResults";
     private const string BackfillSetting = "results-backfill";
@@ -113,13 +113,27 @@ public sealed class CountResults(IRows<ItemResult> rows, CountService counts, IC
                 Method = method ?? (atCount ? ResultMethods.AtCount : ResultMethods.AtReview),
             };
         }).ToList();
+        // The likely cause of each difference, as the review would show it (phase 2); kept with the row for the graphs.
+        if (causes is not null)
+        {
+            var asLines = made.Where(r => r.OnHand is not null)
+                .Select(r => new CauseLine(Place(r.ItemId, r.Location), r.ItemId, r.ItemId.ToUpperInvariant(), r.Location, r.Quantity, r.OnHand!.Value)).ToList();
+            try
+            {
+                var found = await causes.FindAsync(h, asLines, ct);
+                foreach (var r in made)
+                    if (found.TryGetValue(Place(r.ItemId, r.Location), out var c)) (r.Cause, r.CauseStrength) = (c.Name, c.Strength);
+            }
+            catch (Exception e) when (e is not OperationCanceledException) { logger.LogWarning(e, "Causes of {CountId} not kept with its results", h.CountId); }
+        }
         var pk = Pk(h.Company);
         await Parallel.ForEachAsync(made, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct },
             async (r, c) => await rows.SaveAsync(pk, Rk(r), r, c));
         return made.Count;
     }
 
-    private static string Place(CountLine l) => $"{l.ItemId.Trim()}\t{l.WMSLocationId.Trim()}".ToUpperInvariant();
+    private static string Place(CountLine l) => Place(l.ItemId, l.WMSLocationId);
+    private static string Place(string item, string location) => $"{item.Trim()}\t{location.Trim()}".ToUpperInvariant();
 
     /// <summary>
     /// Once per company: the posted counts still in the middleware, marked <see cref="ResultMethods.OldMethod"/> (their

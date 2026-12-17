@@ -1,6 +1,6 @@
 # Counting first: suggested counts, causes, accuracy and count rules: plan
 
-Status: **17 December 2026. Parts A (the menu), D (saved counts) and phase 1 are built** (18 Dec: the user said to build the rest without asking, with the recommended answers below).
+Status: **17 December 2026. Parts A (the menu), D (saved counts) and phases 1 and 2 are built** (18 Dec: the user said to build the rest without asking, with the recommended answers below).
 Mocks (sample data): `docs/mocks/portal-counting-first.html` is the current one: Overview, menu, count rules, recounts and
 saved counts. `docs/mocks/portal-insights.html` is the earlier one. Where a mock and this plan differ, this plan counts; see
 *Changes to the mocks*.
@@ -93,6 +93,12 @@ Worked out when the review opens, only for lines with a difference. No new D365F
 - The review opens as fast as today: causes are filled in after the lines, and missing ones never block it.
 
 Done when: one made-up case per row is found on dev, and the same cases with the direction reversed are not.
+
+**Built 18 December 2026** (Counting/Causes.cs, portal route counts/{id}/causes). The review asks for causes after its items;
+each item and location shows "Likely: <cause>", strong match or possible, the evidence, and a link to the purchase orders,
+transfer orders or failed postings page. Unit factors come from the item copy (getItemUnits). Wrong location looks at this count
+only, not at other open counts yet. Causes are kept with the result rows when a count is posted. Checked with made-up cases in
+CauseTests (each cause, and the same case reversed) and on sample data; on dev once D365FO answers (it timed out on 18 Dec).
 
 ## Phase 3: the new Overview
 

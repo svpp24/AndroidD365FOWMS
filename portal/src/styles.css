@@ -779,3 +779,8 @@ html[data-scheme="W2"]{--hdr:#0F548C;--hdrLine:#479EF5;--accent:#0F6CBD;--accent
 .scheme .swatch i{display:block;width:16px;height:32px}
 .scheme .sname{display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere;min-width:0}
 .scheme .sname small{color:var(--muted);font-size:13px}
+
+/* Likely causes on the review (counting plan phase 2) */
+.cause{margin-top:4px;max-width:340px;white-space:normal;overflow-wrap:anywhere}
+.cause .note{display:inline}
+.cause div.note{display:block}
