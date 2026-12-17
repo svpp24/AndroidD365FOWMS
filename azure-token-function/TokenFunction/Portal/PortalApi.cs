@@ -22,7 +22,7 @@ public sealed record PortalAnswer(int Status, IReadOnlyDictionary<string, string
 public sealed class PortalApi(UserDirectory users, CountService counts, ICountStore store, SessionTokens sessions, Func<string> defaultResource,
     Func<DateTimeOffset>? clock = null, HubAdmin? hub = null, Sku.SkuBuilder? sku = null, Cleanup.CleanupService? cleanup = null,
     Push.PushService? push = null, IItemCatalog? catalog = null, Sku.SkuInquiry? inquiry = null, HazardApi? hazard = null, Hub.IBlobs? rowFiles = null,
-    Documents? documents = null)
+    Documents? documents = null, SavedCounts? saved = null)
 {
     public const string CookieName = "hsmo_portal";
     /// <summary>A portal session ends after this long without use, and this long after signing in (user, 6 Dec 2026).</summary>
@@ -157,7 +157,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         JsonObject Body() => string.IsNullOrWhiteSpace(req.Body) ? [] : JsonNode.Parse(req.Body) as JsonObject ?? throw new JsonException();
 
         // The counting pages are for portal admins and count supervisors (user, 2 Dec 2026); others see Feedback only.
-        if (At(0) is "stores" or "locations" or "counters" or "log" or "counts" or "item-categories" or "items" && !c.Access.Counting)
+        if (At(0) is "stores" or "locations" or "counters" or "log" or "counts" or "saved-counts" or "item-categories" or "items" && !c.Access.Counting)
             return Fail(403, "NO_ACCESS", "Counting is for count supervisors. Ask your administrator to make you one in Users.");
         switch (At(0))
         {
@@ -218,6 +218,9 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 return await ItemsAsync(c, m, p, req, ct);
             case "counts":
                 break;
+            // Saved counts (user, 18 Dec 2026): Counting/SavedCounts.cs.
+            case "saved-counts" when saved is not null:
+                return await SavedCountsAsync(saved, c, m, At(1), At(2), Body(), ct);
             // Purchase orders, transfer orders, inventory adjustments and BOM journals (user, 14 Dec 2026): Portal/Documents.cs.
             case "documents" when documents is not null:
                 return await DocumentsAsync(c, m, p, req, ct);
@@ -937,6 +940,55 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         return a.Code.Length == 0 ? Ok(a.Payload ?? new { }) : Fail(a.Status, a.Code, a.Message);
     }
 
+    // ---------- saved counts: whoever can make counts in the store ----------
+
+    private async Task<PortalAnswer> SavedCountsAsync(SavedCounts all, Ctx c, string m, string id, string op, JsonObject b, CancellationToken ct)
+    {
+        if (id.Length == 0 && m == "GET")
+        {
+            var mine = (await all.ListAsync(c.Company, ct)).Where(s => MayUse(c, s.Store)).ToList();
+            var last = new CountView?[mine.Count];
+            await Parallel.ForEachAsync(Enumerable.Range(0, mine.Count), new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct },
+                async (i, t) => last[i] = mine[i].LastCountId.Length > 0 ? await counts.ViewAsync(c.Company, mine[i].LastCountId, t) : null);
+            return Ok(mine.Select((s, i) => new
+            {
+                id = s.Id, name = s.Name, store = s.Store, type = s.Type, location = s.Location, noBins = s.NoBins, bins = s.NoBins ? 0 : s.Bins.Count,
+                items = s.Items.Count, categories = s.Categories, release = s.Release, dueHours = s.DueHours, repeat = s.Repeat, day = s.Day, at = s.At, timeZone = s.TimeZone,
+                paused = s.Paused, next = s.Next, retryAt = s.RetryAt, message = s.Message, messageAt = s.MessageAt, updated = s.Updated, updatedBy = s.UpdatedBy,
+                lastCountId = last[i] is null ? "" : s.LastCountId, lastMade = s.LastMade, lastState = last[i]?.State ?? "", lastOpen = SavedCounts.StillOpen(last[i]),
+            }).ToList());
+        }
+        if (id.Length > 0)
+        {
+            if (await all.GetAsync(c.Company, id, ct) is not { } s || !MayUse(c, s.Store)) return Fail(404, "NO_SAVED_COUNT", "This saved count was not found. It may have been deleted.");
+            if (m == "GET" && op.Length == 0)
+                return Ok(new
+                {
+                    id = s.Id, name = s.Name, store = s.Store, type = s.Type, location = s.Location, noBins = s.NoBins, items = s.Items, categories = s.Categories,
+                    bins = s.Bins.Select(x => new { binId = x.BinId, location = x.Location, description = x.Description, assignedTo = x.AssignedTo }),
+                    release = s.Release, dueHours = s.DueHours, repeat = s.Repeat, day = s.Day, at = s.At, timeZone = s.TimeZone,
+                });
+            if (m == "POST" && op == "use") return Result(await all.UseAsync(c.Company, id, c.Actor, ct));
+            if (m == "POST" && op == "pause") return Result(await all.PauseAsync(c.Company, id, b["paused"]?.GetValue<bool>() == true, c.Actor, ct));
+            if (m == "POST" && op == "delete") return Result(await all.DeleteAsync(c.Company, id, ct));
+        }
+        if (m != "POST" || op.Length > 0) return Fail(404, "NOT_FOUND", "No such call.");
+        string Text(string key) => (b[key]?.ToString() ?? "").Trim();
+        int Number(string key) => int.TryParse(Text(key), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n) ? n : Text(key).Length == 0 ? 0 : -1;
+        var noBins = b["noBins"]?.GetValue<bool>() == true;
+        var cycle = Text("type") == CountTypes.Cycle;
+        var form = new SavedCount
+        {
+            Name = Text("name"), Store = Text("store").ToUpperInvariant(), Type = Text("type"), Location = Text("location"), NoBins = noBins,
+            Bins = noBins ? Bins(b).Where(x => x.AssignedTo.Length > 0).ToList() : Bins(b),
+            Items = cycle ? Strings(b["items"]).Distinct(StringComparer.OrdinalIgnoreCase).ToList() : [], Categories = cycle ? Strings(b["categories"]) : [],
+            Release = b["release"]?.GetValue<bool>() == true, DueHours = Number("dueHours"), Repeat = Text("repeat"), Day = Number("day"), At = Number("at"), TimeZone = Text("timeZone"),
+        };
+        if (form.Store.Length == 0) return Fail(400, "NO_STORE", "Choose a store.");
+        if (!MayUse(c, form.Store)) return Fail(403, "NO_ACCESS", $"You can't make counts in {form.Store}.");
+        return Result(await all.SaveAsync(c.Company, id, form, c.Actor, ct));
+    }
+
     // ---------- helpers ----------
 
     private static bool MayUse(Ctx c, string storeId) =>
@@ -1006,10 +1058,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
     private static List<BinInput> Bins(JsonObject b) =>
         (b["bins"] as JsonArray ?? []).Select(x => new BinInput(x?["binId"]?.ToString() ?? "", x?["location"]?.ToString() ?? "", x?["description"]?.ToString() ?? "", (x?["assignedTo"]?.ToString() ?? "").Trim().ToUpperInvariant())).ToList();
 
-    /// <summary>Who can count in a store: active, may sign in on handhelds, has the store and the count module.</summary>
-    private async Task<List<HubUser>> CountersAsync(string company, string store, CancellationToken ct) =>
-        (await users.ListAsync(company, ct)).Where(u => u.Active && u.AllowDeviceLogin && u.Warehouses.Contains(store, StringComparer.OrdinalIgnoreCase)
-            && u.Modules.Any(m => m.Allowed && m.Module.Equals("INVENTORY_COUNT", StringComparison.OrdinalIgnoreCase))).OrderBy(u => u.UserId, StringComparer.OrdinalIgnoreCase).ToList();
+    private Task<List<HubUser>> CountersAsync(string company, string store, CancellationToken ct) => Counters.InStoreAsync(users, company, store, ct);
 
     private async Task<PortalAnswer?> NotACounter(string company, string store, IEnumerable<string> asked, CancellationToken ct)
     {
@@ -1305,7 +1354,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
     private static PortalAnswer Result(CountResult r, bool conflict = false)
     {
         if (r.Success) return Ok(r.Payload ?? new { });
-        var status = r.ErrorCode is "NO_COUNT" or "NO_BIN" or "NO_VERSION" ? 404 : conflict ? 409 : 400;
+        var status = r.ErrorCode is "NO_COUNT" or "NO_BIN" or "NO_VERSION" or "NO_SAVED_COUNT" ? 404 : conflict ? 409 : 400;
         return Fail(status, r.ErrorCode, r.Message, r.Payload);
     }
 

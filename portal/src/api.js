@@ -146,6 +146,13 @@ export const api = {
   rewriteJournal: (company, id) => call('POST', `${cp(id)}/rewrite-journal`, { company }),
   hold: (company, id, hold) => call('POST', `${cp(id)}/hold`, { company, body: { hold } }),
   log: (company, query) => call('GET', '/log', { company, query }),
+  // Saved counts (18 Dec 2026): set up once, used again by hand, every week or every month.
+  savedCounts: (company) => call('GET', '/saved-counts', { company }),
+  savedCount: (company, id) => call('GET', `/saved-counts/${enc(id)}`, { company }),
+  saveSavedCount: (company, id, body) => call('POST', id ? `/saved-counts/${enc(id)}` : '/saved-counts', { company, body }),
+  useSavedCount: (company, id) => call('POST', `/saved-counts/${enc(id)}/use`, { company }),
+  pauseSavedCount: (company, id, paused) => call('POST', `/saved-counts/${enc(id)}/pause`, { company, body: { paused } }),
+  deleteSavedCount: (company, id) => call('POST', `/saved-counts/${enc(id)}/delete`, { company }),
 
   // admin: Hub users (the middleware is the master; docs/middleware-v2.md section 3)
   hazardRequests: (company, query) => call('GET', '/admin/hazard/requests', { company, query }),

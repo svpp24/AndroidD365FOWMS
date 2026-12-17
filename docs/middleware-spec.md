@@ -95,6 +95,21 @@ Azure admin --(function key)----> /api/backup-admin/*                 backups an
   is the same count and can also come from another system. Old blind counts finish as before and
   follow Hazard's auto-post switch.
 
+### Saved counts (18 Dec 2026)
+
+A count set up once (store, type, location, bins or none, counters, items and categories) in table HsmoSavedCounts, one row
+per saved count, partition = company. Portal: Plan > Saved counts, for anyone who can make counts in the store
+(`GET/POST /saved-counts`, `GET/POST /saved-counts/{id}`, `POST .../use`, `.../pause`, `.../delete`).
+
+- Repeat: none (Use now only), weekly (day, time) or monthly (day 1-28, time), in the store's time zone (IANA).
+- Timer `savedCounts`, every minute: due rows are claimed (BusyUntil, ETag) before the count is made; the count carries
+  SavedCountId and SavedTurn, so a run that stopped is not made twice. Turns missed while down: made once.
+- No new count while the last one is a draft or open; the turn is skipped and the row says so.
+- Categories are worked out each time; picked items the store no longer has are left out and named. A location or
+  counter that is gone: made as a draft, the reason in the row and the count's log. Items or locations not readable
+  now: tried again every 15 minutes.
+- Deleting a saved count leaves its counts.
+
 ## Data sync (portal page; the item copy - the middleware builds the snapshots; D365FO keeps none - 1 Dec 2026)
 - **The copy.** The middleware keeps its own copy of the company's items, barcodes, variants and
   units (with conversions) in the `hsmo-sku` container (`Sku/SkuBuilder.cs`). It is read from

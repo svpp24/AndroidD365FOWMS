@@ -116,6 +116,14 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Cleanup.C
     sp.GetRequiredService<ILoggerFactory>().CreateLogger("Cleanup"),
     hazardRequests: new HsMobileOps.TokenFunction.Hub.TableRows<HsMobileOps.TokenFunction.Counting.HazardRequest>(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable),
         "HsmoHazardRequests", HsMobileOps.TokenFunction.Counting.HazardHooks.Columns))));
+// Saved counts (user, 18 Dec 2026): used again by hand, every week or every month (Counting/SavedCounts.cs).
+builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.SavedCounts>(() => new HsMobileOps.TokenFunction.Counting.SavedCounts(
+    new HsMobileOps.TokenFunction.Hub.TableRows<HsMobileOps.TokenFunction.Counting.SavedCount>(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable),
+        HsMobileOps.TokenFunction.Counting.SavedCounts.Table),
+    sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountService>>().Value,
+    sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Users.UserDirectory>>().Value,
+    () => sp.GetRequiredService<Lazy<TokenService>>().Value.DefaultResource, sp.GetRequiredService<ILoggerFactory>().CreateLogger("SavedCounts"),
+    sp.GetRequiredService<HsMobileOps.TokenFunction.Counting.SkuItemCatalog>(), (company, store, ct) => Hub(sp).ReadLocationsAsync(company, store, ct))));
 // The portal (phase 3): its sessions are signed with a key derived from SESSION_KEY, so a device
 // session can't be used as a portal cookie, or the other way round.
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Portal.PortalApi>(() =>
@@ -141,7 +149,8 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Portal.Po
             new HsMobileOps.TokenFunction.Sku.D365Sku(sp.GetRequiredService<Lazy<TokenService>>().Value),
             sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Users.UserDirectory>>().Value,
             () => sp.GetRequiredService<Lazy<TokenService>>().Value.DefaultResource,
-            sp.GetRequiredService<HsMobileOps.TokenFunction.Sku.SkuLookups>()));
+            sp.GetRequiredService<HsMobileOps.TokenFunction.Sku.SkuLookups>()),
+        saved: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.SavedCounts>>().Value);
 }));
 // The item sync (phase 4a; the middleware builds the snapshots, 1 Dec 2026): files in the hsmo-sku container.
 builder.Services.AddSingleton(sp => new HsMobileOps.TokenFunction.Sku.SkuStore(HsMobileOps.TokenFunction.Sku.AzureSkuFiles.FromSettings(Environment.GetEnvironmentVariable)));

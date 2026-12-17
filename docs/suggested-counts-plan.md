@@ -1,6 +1,6 @@
 # Counting first: suggested counts, causes, accuracy and count rules: plan
 
-Status: **draft, 17 December 2026. Only part A (the menu) is built.** Pause for review after each phase.
+Status: **draft, 17 December 2026. Parts A (the menu) and D (saved counts) are built.** Pause for review after each phase.
 Mocks (sample data): `docs/mocks/portal-counting-first.html` is the current one: Overview, menu, count rules, recounts and
 saved counts. `docs/mocks/portal-insights.html` is the earlier one. Where a mock and this plan differ, this plan counts; see
 *Changes to the mocks*.
@@ -234,6 +234,10 @@ A page "Saved counts": a count set up once, with its store, what to count, bins 
 - The middleware was down at that time: made once when it is back, not once for each turn missed.
 
 Done when: a weekly count is made once at its time, and not again while the first is open.
+
+**Built 18 December 2026,** not deployed: page Plan > Saved counts (New saved count uses the New count steps, with a Schedule step
+instead of Release), table HsmoSavedCounts, timer savedCounts every minute (Counting/SavedCounts.cs). Who: anyone who can make
+counts in the store. A draft nobody released also counts as open. "Due after" (no due date, 4 hours to 7 days) replaces the due date.
 
 ## Order of work
 

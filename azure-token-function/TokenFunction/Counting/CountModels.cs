@@ -49,6 +49,9 @@ public sealed class CountHeader
     public bool Released { get; set; }
     public bool Cancelled { get; set; }
     public string ExternalRef { get; set; } = "";
+    /// <summary>Made from a saved count (SavedCounts): its ID, and the turn it was made for.</summary>
+    public string SavedCountId { get; set; } = "";
+    public string SavedTurn { get; set; } = "";
     /// <summary>
     /// Made without bins (user, 15 Dec 2026: "the bin step in counting should be skippable"): it has one bin per location,
     /// which the portal and the handheld show as the location (CountRules.LocationUnits, CountRules.Words).

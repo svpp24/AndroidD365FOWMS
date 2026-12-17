@@ -4,6 +4,7 @@ import { Chip, Loaded, Pager } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { AssignTable } from './Assign.jsx'
 import { BIN_RE, NEW_COUNT_TYPE, binId, csvToBins, dueToIso, fileToCsv, typeLabel, unitWords } from '../labels.js'
+import { DAYS, hhmm, repeatWords } from './SavedCounts.jsx'
 
 const pad = (n) => String(n).padStart(2, '0')
 function tomorrow6pm() {
@@ -30,25 +31,34 @@ export default function NewCount({ company, go, say, run }) {
   )
 }
 
-function Wizard({ company, stores, go, say, run }) {
+// The browser's time zone, the first guess at the store's.
+const HERE = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch { return 'UTC' } })()
+const ZONES = (() => { try { return Intl.supportedValuesOf('timeZone') } catch { return [HERE] } })()
+const DUE_HOURS = [[0, 'No due date'], [4, '4 hours'], [8, '8 hours'], [12, '12 hours'], [24, '1 day'], [48, '2 days'], [72, '3 days'], [168, '7 days']]
+
+/** saved: set up a saved count instead ({} new, or the saved count to edit): no due date, and a schedule at the end. */
+export function Wizard({ company, stores, go, say, run, saved }) {
+  const sv = saved || null
   const [step, setStep] = useState(1)
-  const [f, setF] = useState({ type: 'Hazard', store: stores[0], location: '', due: tomorrow6pm(), desc: '' })
+  const [f, setF] = useState({ type: sv?.type || 'Hazard', store: sv?.store || stores[0], location: sv?.location || '', due: tomorrow6pm(), desc: sv?.name || '' })
   // A cycle count counts only chosen items: picked one by one, or every item of the chosen categories.
-  const [picked, setPicked] = useState([])
-  const [cats, setCats] = useState([])
+  const [picked, setPicked] = useState(sv?.picked || [])
+  const [cats, setCats] = useState(sv?.categories || [])
+  const [sch, setSch] = useState({ release: !!sv?.release, dueHours: sv?.id ? sv.dueHours : 24, repeat: sv?.id ? sv.repeat : 'Weekly', day: sv?.id ? sv.day : 1, at: hhmm(sv?.id ? sv.at : 360), timeZone: sv?.timeZone || HERE })
   const [preview, setPreview] = useState(null)
   const cycle = f.type === 'Cycle'
-  const steps = cycle ? ['Count', 'Items', 'Bins', 'Assign', 'Release'] : ['Count', 'Bins', 'Assign', 'Release']
+  const last = sv ? 'Schedule' : 'Release'
+  const steps = cycle ? ['Count', 'Items', 'Bins', 'Assign', last] : ['Count', 'Bins', 'Assign', last]
   // Step numbers by name, so the cycle count's extra step moves the rest along.
   const S = (name) => steps.indexOf(name) + 1
   const [mode, setMode] = useState('gen')
   const [g, setG] = useState({ loc: '', prefix: 'F', start: 1, digits: 2, n: 3 })
   const [typed, setTyped] = useState('')
-  const [bins, setBins] = useState([])
+  const [bins, setBins] = useState(sv?.noBins ? [] : (sv?.bins || []).map(({ binId: b, location, description }) => ({ binId: b, location, description })))
   // The bin step skipped (user, 15 Dec 2026): the count is by location. Bins typed before stay here, unused, until Next is pressed.
-  const [noBins, setNoBins] = useState(false)
+  const [noBins, setNoBins] = useState(!!sv?.noBins)
   // Who counts what: bin ID (or location) -> user ID. Nothing here: anyone (the Assign step can be skipped too).
-  const [who, setWho] = useState({})
+  const [who, setWho] = useState(() => Object.fromEntries((sv?.bins || []).filter((b) => b.assignedTo).map((b) => [sv.noBins ? b.location || sv.store : b.binId, b.assignedTo])))
   const [msg, setMsg] = useState(null)
   const [busy, setBusy] = useState(false)
   // The selected store's locations from D365FO (WarehouseLocations); the count may be of one, or all.
@@ -122,10 +132,27 @@ function Wizard({ company, stores, go, say, run }) {
     go('count', { id: r.countId })
   }
 
+  const save = async () => {
+    const [h, m] = sch.at.split(':').map((x) => parseInt(x, 10))
+    setBusy(true)
+    const r = await run(() => api.saveSavedCount(company, sv.id || '', {
+      name: f.desc.trim(), store: f.store, type: f.type, location: f.location.trim(), noBins,
+      bins: noBins ? assigned.map((u) => ({ location: u.location, assignedTo: u.assignedTo })) : bins.map((b) => ({ ...b, assignedTo: who[b.binId] || '' })),
+      ...(cycle ? { items: picked.map((i) => i.itemId), categories: cats } : {}),
+      release: sch.release, dueHours: sch.dueHours, repeat: sch.repeat, day: sch.day, at: (h || 0) * 60 + (m || 0), timeZone: sch.timeZone,
+    }))
+    setBusy(false)
+    if (!r) return
+    say(`${f.desc.trim()} saved.`)
+    go('saved')
+  }
+  const dayChoices = sch.repeat === 'Weekly' ? DAYS.map((d, i) => [i, d]) : Array.from({ length: 28 }, (_, i) => [i + 1, String(i + 1)])
+  const pickRepeat = (repeat) => setSch((x) => ({ ...x, repeat, day: repeat === 'Weekly' ? (x.day <= 6 ? x.day : 1) : repeat === 'Monthly' ? Math.min(Math.max(x.day, 1), 28) : x.day }))
+
   return (<>
     <div className="stepper">{steps.map((s, i) => <span key={s} className={step === i + 1 ? 'on' : step > i + 1 ? 'done' : ''}>{i + 1} {s}</span>)}</div>
 
-    {step === 1 && (<><h1>New count</h1><p className="sub">Step 1 of {steps.length} · {company}</p>
+    {step === 1 && (<><h1>{sv ? (sv.id ? `Edit ${sv.name}` : 'New saved count') : 'New count'}</h1><p className="sub">Step 1 of {steps.length} · {company}</p>
       <div className="card pad"><div className="form">
         <label>Count type<select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{Object.entries(NEW_COUNT_TYPE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
         <label>Store<select value={f.store} onChange={(e) => { setF({ ...f, store: e.target.value, location: '' }); setPicked([]); setCats([]); setWho({}) }}>{stores.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>
@@ -133,11 +160,14 @@ function Wizard({ company, stores, go, say, run }) {
           <option value="">{locations.loading ? 'Loading locations…' : 'All locations'}</option>
           {(locations.data || []).map((l) => <option key={l} value={l}>{l}</option>)}
         </select></label>
-        <label>Due<input type="datetime-local" value={f.due} onChange={(e) => setF({ ...f, due: e.target.value })} /></label>
-        <label>Description<input value={f.desc} placeholder="e.g. December front-shop count" onChange={(e) => setF({ ...f, desc: e.target.value })} /></label>
+        {!sv && <label>Due<input type="datetime-local" value={f.due} onChange={(e) => setF({ ...f, due: e.target.value })} /></label>}
+        {sv
+          ? <label>Name<input value={f.desc} maxLength={100} placeholder="e.g. Monday front-shop count" onChange={(e) => setF({ ...f, desc: e.target.value })} /></label>
+          : <label>Description<input value={f.desc} placeholder="e.g. December front-shop count" onChange={(e) => setF({ ...f, desc: e.target.value })} /></label>}
       </div>
-        {cycle && <p className="note">A cycle count counts only the items you choose next. Handhelds refuse any other item, and a chosen item nobody finds goes to the journal as 0.</p>}
-        <div className="acts"><button className="btn" onClick={() => go('counts')}>Cancel</button><button className="btn p" onClick={() => setStep(2)}>{cycle ? 'Next: items' : 'Next: bins'}</button></div></div></>)}
+        {cycle && <p className="note">A cycle count counts only the items you choose next. Handhelds refuse any other item, and a chosen item nobody finds goes to the journal as 0.{sv && ' The categories are worked out each time the count is made, so new items are in it.'}</p>}
+        {sv && <p className="note">The name is also the description of each count made from it.</p>}
+        <div className="acts"><button className="btn" onClick={() => go(sv ? 'saved' : 'counts')}>Cancel</button><button className="btn p" disabled={!!sv && !f.desc.trim()} onClick={() => setStep(2)}>{cycle ? 'Next: items' : 'Next: bins'}</button></div></div></>)}
 
     {cycle && step === S('Items') && <ItemsStep company={company} store={f.store} picked={picked} setPicked={setPicked} cats={cats} setCats={setCats} say={say}
       back={() => setStep(1)} next={async () => { setPreview(await run(() => api.cyclePreview(company, f.store, picked.map((i) => i.itemId), cats))); setStep(S('Bins')) }} />}
@@ -186,10 +216,24 @@ function Wizard({ company, stores, go, say, run }) {
         <p className="note">An assigned {words.one} shows only on that counter's handheld. You can change it later on the count's page.</p>
         <AssignTable company={company} store={f.store} units={units} words={words} showLocation={!noBins && locs.length > 0}
           onAssign={(ids, user) => setWho((x) => ({ ...x, ...Object.fromEntries(ids.map((i) => [i, user])) }))} />
-        <div className="acts mt"><button className="btn" onClick={() => setStep(S('Bins'))}>Back</button><button className="btn" onClick={() => { setWho({}); setStep(S('Release')) }}>Skip: anyone can count</button><button className="btn p" disabled={!assigned.length} onClick={() => setStep(S('Release'))}>Next: release</button></div>
+        <div className="acts mt"><button className="btn" onClick={() => setStep(S('Bins'))}>Back</button><button className="btn" onClick={() => { setWho({}); setStep(S(last)) }}>Skip: anyone can count</button><button className="btn p" disabled={!assigned.length} onClick={() => setStep(S(last))}>{sv ? 'Next: schedule' : 'Next: release'}</button></div>
       </div></>)}
 
-    {step === S('Release') && (<><h1>Release</h1><p className="sub">Step {S('Release')} of {steps.length}</p>
+    {sv && step === S('Schedule') && (<><h1>Schedule</h1><p className="sub">Step {S('Schedule')} of {steps.length} · {f.desc.trim()} · {f.store}</p>
+      <div className="card pad"><div className="form">
+        <label>Made as<select value={sch.release ? '1' : ''} onChange={(e) => setSch({ ...sch, release: !!e.target.value })}><option value="">Draft, released by hand</option><option value="1">Released at once</option></select></label>
+        <label>Due after<select value={sch.dueHours} onChange={(e) => setSch({ ...sch, dueHours: +e.target.value })}>
+          {[...DUE_HOURS, ...(DUE_HOURS.some(([v]) => v === sch.dueHours) ? [] : [[sch.dueHours, `${sch.dueHours} hours`]])].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+        <label>Repeat<select value={sch.repeat} onChange={(e) => pickRepeat(e.target.value)}><option value="">No, only when used</option><option value="Weekly">Every week</option><option value="Monthly">Every month</option></select></label>
+        {sch.repeat && <label>{sch.repeat === 'Weekly' ? 'Day' : 'Day of the month'}<select value={sch.day} onChange={(e) => setSch({ ...sch, day: +e.target.value })}>{dayChoices.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>}
+        {sch.repeat && <label>Time<input type="time" value={sch.at} onChange={(e) => setSch({ ...sch, at: e.target.value || '00:00' })} /></label>}
+        {sch.repeat && <label>Store's time zone<select value={sch.timeZone} onChange={(e) => setSch({ ...sch, timeZone: e.target.value })}>{[...new Set([sch.timeZone, ...ZONES])].map((z) => <option key={z} value={z}>{z}</option>)}</select></label>}
+      </div>
+        <p className="note">{sch.repeat ? `${repeatWords({ ...sch, at: (() => { const [h, m] = sch.at.split(':'); return (+h || 0) * 60 + (+m || 0) })() })}, ${sch.timeZone} time` : 'Made only when someone presses Use now'}: {sch.release ? 'released to the store at once' : 'a draft to release by hand'}. No new count is made while the last one is still open. A location or counter that is gone makes a draft that says so.</p>
+        <div className="acts mt"><button className="btn" onClick={() => setStep(S('Schedule') - 1)} disabled={busy}>Back</button><button className="btn p" disabled={busy || !f.desc.trim()} onClick={save}>Save</button></div>
+      </div></>)}
+
+    {!sv && step === S('Release') && (<><h1>Release</h1><p className="sub">Step {S('Release')} of {steps.length}</p>
       <div className="card"><div className="scroll"><table><tbody>
         <tr><td>Type</td><td><b>{typeLabel(f.type)}</b></td></tr>
         <tr><td>Store</td><td><Chip>{f.store}</Chip> {f.location.trim() || 'all locations'}</td></tr>

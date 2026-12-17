@@ -4,6 +4,7 @@ import { CompanyPicker, Icon, Loading, Modal } from './components.jsx'
 import { store, useLoad } from './hooks.js'
 import SignIn from './pages/SignIn.jsx'
 import { MyMfaDialog } from './pages/MyMfa.jsx'
+import { ColoursDialog } from './pages/Colours.jsx'
 import { Overview, CountsPage } from './pages/Overview.jsx'
 import NewCount from './pages/NewCount.jsx'
 import CountPage from './pages/CountPage.jsx'
@@ -21,6 +22,7 @@ import { DevicesPage, DevicePage, SetupCodesPage, LicencePage } from './pages/De
 import { HubUsersPage } from './pages/HubUsers.jsx'
 import { FeedbackPage, FailedPostingsPage, DeviceHealthPage, ItemSyncPage, DataInquiryPage } from './pages/Operations.jsx'
 import { HazardRequestsPage, HazardSetupPage } from './pages/HazardApi.jsx'
+import { SavedCountsPage, SavedCountEdit } from './pages/SavedCounts.jsx'
 import { PurchaseOrdersPage, TransferOrdersPage, AdjustmentsPage, BomJournalsPage, BreakdownsPage } from './pages/Documents.jsx'
 
 const PAGES = {
@@ -29,14 +31,15 @@ const PAGES = {
   devices: DevicesPage, device: DevicePage, codes: SetupCodesPage, licence: LicencePage, menus: MenusPage,
   feedback: FeedbackPage, failed: FailedPostingsPage,
   purchase: PurchaseOrdersPage, transfer: TransferOrdersPage, adjustments: AdjustmentsPage, bomjournals: BomJournalsPage, breakdowns: BreakdownsPage, health: DeviceHealthPage, itemsync: ItemSyncPage, data: DataInquiryPage, hazardlog: HazardRequestsPage, hazardsetup: HazardSetupPage,
+  saved: SavedCountsPage, savededit: SavedCountEdit,
 }
 const ADMIN_PAGES = ['settings', 'menus', 'stores', 'users', 'status', 'devices', 'device', 'codes', 'licence', 'failed', 'health', 'itemsync', 'data', 'hazardlog', 'hazardsetup']
 // The menu, counting first (user, 17 Dec 2026; docs/suggested-counts-plan.md, part A): [caption, [[page, label, icon, badge
-// key, admin only]], icon]. A group with an icon folds: shut until it is opened or one of its pages is open. Saved counts
-// join Plan when they exist (part D). Page addresses are unchanged, so old links work.
+// key, admin only]], icon]. A group with an icon folds: shut until it is opened or one of its pages is open. Page addresses
+// are unchanged, so old links work.
 const NAV = [
   ['', [['overview', 'Overview', 'home']]],
-  ['Plan', [['hazardlog', 'Hazard requests', 'download', null, true], ['counters', 'Counters', 'badge']]],
+  ['Plan', [['saved', 'Saved counts', 'repeat'], ['hazardlog', 'Hazard requests', 'download', null, true], ['counters', 'Counters', 'badge']]],
   ['Count', [['counts', 'Counts', 'count', 'open']]],
   ['Review', [['queue', 'To review', 'review', 'toReview']]],
   ['Results', [['log', 'Count log', 'log']]],
@@ -48,7 +51,7 @@ const NAV = [
     ['licence', 'Licence', 'key', null, true], ['status', 'System status', 'server', null, true]], 'wrench'],
 ]
 // A page without its own menu entry belongs to the one it opens from.
-const MENU_OF = { count: 'counts', new: 'counts', journal: 'counts', review: 'queue', bin: 'queue', locitems: 'queue', device: 'devices' }
+const MENU_OF = { savededit: 'saved', count: 'counts', new: 'counts', journal: 'counts', review: 'queue', bin: 'queue', locitems: 'queue', device: 'devices' }
 const COMPANY_KEY = 'countControl.company'
 
 // Route lives in the hash (#count?id=S0104-C-0008) so reload and the back button work.
@@ -90,6 +93,7 @@ export default function App() {
 
   // Sign-in security (recovery codes, 13 Dec 2026): opened from the header, and at once after a sign-in with a
   // recovery code or for a user offered codes for the first time. mfaOn: the middleware has MFA (GET me/mfa answers).
+  const [colours, setColours] = useState(false)
   const [mfa, setMfa] = useState({ on: false, open: false, fresh: null, note: null })
   const signedIn = (user, how) => {
     setCompanyState(pickCompany(user)); setSession({ checked: true, user })
@@ -251,6 +255,7 @@ export default function App() {
         <div className="user">
           <div className="who"><b>{user.name} · {user.userId}</b><small>{isAdmin ? 'Admin · ' : ''}{allStores ? 'all stores' : (access.stores || []).join(', ') || 'no stores'}</small></div>
           {mfa.on && <button className="mfa" onClick={() => setMfa((m) => ({ ...m, open: true }))} title="Sign-in security"><Icon name="lock" size={16} /><span className="lbl">Sign-in security</span></button>}
+          <button className="mfa" onClick={() => setColours(true)} title="Colours"><Icon name="palette" size={16} /><span className="lbl">Colours</span></button>
           <button className="signout" onClick={signOut} title="Sign out"><span className="lbl">Sign out</span><Icon name="out" size={16} /></button>
         </div>
       </header>
@@ -267,6 +272,7 @@ export default function App() {
         </main>
       </div>
       {toast && <div className={`toast ${toast.bad ? 'bad' : ''}`} role="status" onClick={() => setToast(null)}>{toast.text}</div>}
+      {colours && <ColoursDialog onClose={() => setColours(false)} />}
       {mfa.open && <MyMfaDialog user={user} fresh={mfa.fresh} note={mfa.note} onClose={() => setMfa((m) => ({ ...m, open: false, note: null }))} />}
     </div>
   )

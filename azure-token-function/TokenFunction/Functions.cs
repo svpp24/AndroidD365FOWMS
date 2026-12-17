@@ -28,7 +28,8 @@ namespace HsMobileOps.TokenFunction;
 public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonces, Lazy<SessionTokens> sessions, Lazy<Gateway> gateway,
     Lazy<Counting.CountService> counts, Lazy<Portal.PortalApi> portal, ILogger<Functions> logger, Lazy<Sku.SkuBuilder> skuBuilder,
     Lazy<Cleanup.CleanupService> cleanup, Lazy<Users.UserDirectory> users, Lazy<Counting.HazardApi> hazard, Lazy<HsMobileOps.TokenFunction.Backup.BackupService> backup,
-    Lazy<Hub.ID365Hub> d365, Lazy<Orders.OrderCopy> orders, Lazy<Postings.Outbox> outbox, Lazy<Postings.Callback> callback)
+    Lazy<Hub.ID365Hub> d365, Lazy<Orders.OrderCopy> orders, Lazy<Postings.Outbox> outbox, Lazy<Postings.Callback> callback,
+    Lazy<Counting.SavedCounts> savedCounts)
 {
     /// <summary>D365FO's report of a posting's outcome, signed with the key the middleware gave it (Postings/Outbox.cs).</summary>
     public const string PortalCsp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
@@ -241,6 +242,14 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
     {
         var n = await hazard.Value.RunQueueAsync(ct);
         if (n > 0) logger.LogInformation("hazard queue: {Requests} request(s) handled", n);
+    }
+
+    /// <summary>Every minute: the saved counts whose turn has come are made (Counting/SavedCounts.cs).</summary>
+    [Function("savedCounts")]
+    public async Task SavedCounts([TimerTrigger("30 */1 * * * *")] TimerInfo timer, CancellationToken ct)
+    {
+        var n = await savedCounts.Value.RunDueAsync(ct);
+        if (n > 0) logger.LogInformation("saved counts: {Counts} count(s) made", n);
     }
 
     /// <summary>Every 5 minutes: journals still waiting go to D365FO; journals posted there are noticed.</summary>

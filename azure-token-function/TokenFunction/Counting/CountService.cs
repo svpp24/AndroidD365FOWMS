@@ -111,7 +111,8 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
 
     public async Task<CountResult> CreateAsync(string resource, string company, string storeId, string type, string location, string description,
         DateTimeOffset? due, IReadOnlyList<BinInput> bins, bool release, Actor who, CancellationToken ct, string externalRef = "",
-        IReadOnlyList<RequestedItem>? requested = null, IReadOnlyList<string>? cycleItems = null, IReadOnlyList<string>? categories = null, bool noBins = false)
+        IReadOnlyList<RequestedItem>? requested = null, IReadOnlyList<string>? cycleItems = null, IReadOnlyList<string>? categories = null, bool noBins = false,
+        SavedFrom? saved = null)
     {
         if (type == CountTypes.Blind) return CountResult.No("BAD_TYPE", "Blind counts are now hazard counts: choose Hazard.");
         if (!CountTypes.New.Contains(type)) return CountResult.No("BAD_TYPE", "Count type must be Hazard, Wall to wall or Cycle count.");
@@ -126,13 +127,14 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         var h = new CountHeader
         {
             Resource = resource, Company = company, Store = storeId, CountId = $"{storeId}-C-{n:0000}", Type = type, Location = location,
-            Description = description, Due = due, CreatedBy = who.User, Created = Now, Released = release, ExternalRef = externalRef, NoBins = noBins,
+            Description = description, Due = due, CreatedBy = who.User, Created = Now, Released = release, ExternalRef = externalRef, NoBins = noBins, SavedCountId = saved?.Id ?? "", SavedTurn = saved?.Turn ?? "",
             Requested = requested?.ToList() ?? [], ItemCount = items.Count, Categories = type == CountTypes.Cycle ? categories?.ToList() ?? [] : [],
         };
         await store.SaveCountAsync(h, ct);
         if (items.Count > 0) await store.SaveItemsAsync(company, h.CountId, items, ct);
         await Each(add.Added, async (b, c) => await store.SaveBinAsync(company, h.CountId, new CountBin { BinId = b.BinId, Location = b.Location, Description = b.Description, AssignedTo = b.AssignedTo }, c), ct);
-        await Log(company, h.CountId, who, $"Created {(noBins ? $"without bins, {add.Added.Count} location(s)" : $"with {add.Added.Count} bins")}{(items.Count > 0 ? $" and {items.Count} item(s) to count" : "")}{(release ? "; released" : " (draft)")}", ct);
+        await Log(company, h.CountId, who, $"Created{(saved is null ? "" : $" from the saved count \"{saved.Name}\"")} {(noBins ? $"without bins, {add.Added.Count} location(s)" : $"with {add.Added.Count} bins")}{(items.Count > 0 ? $" and {items.Count} item(s) to count" : "")}{(release ? "; released" : " (draft)")}", ct);
+        if (saved?.Note.Length > 0) await Log(company, h.CountId, who, saved.Note, ct);
         if (release) await Tell(e => e.ReleasedAsync(h, add.Added.Count, ct));
         return CountResult.Ok(new { h.CountId, Added = add.Added.Count, add.Duplicates, add.Errors });
     }
