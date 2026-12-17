@@ -1,0 +1,299 @@
+# Counting first: suggested counts, causes, accuracy and count rules: plan
+
+Status: **draft, 17 December 2026. Nothing built.** Pause for review after each phase.
+Mocks (sample data): `docs/mocks/portal-counting-first.html` is the current one: Overview, menu, count rules, recounts and
+saved counts. `docs/mocks/portal-insights.html` is the earlier one. Where a mock and this plan differ, this plan counts; see
+*Changes to the mocks*.
+
+Parts A to D (menu, count rules, automatic recounts, saved counts) were added to this plan on the user's request, 17 December
+2026. Being in the plan is not approval to build.
+
+## Goal
+
+- **Suggested counts:** each morning a store gets a short list of items worth counting, each with its reason. The supervisor
+  starts the count with one tap. No planning screens.
+- **Likely causes:** each difference shows the reason the data points to, and the next step. A person always decides.
+- **Accuracy trend and graphs:** is this store's stock getting more accurate, and where does it go wrong? Per store, never per
+  worker.
+
+- **Less checking by hand:** small differences can be accepted and large ones sent back by rules the company sets. Off until
+  switched on.
+- **Less setting up:** a count set up once can be used again or repeat by itself.
+
+**Portal only** (user, 17 December 2026): setting up, reviewing, suggestions, causes and graphs are not added to the handheld. Every
+count reaches it as it does today, and a recount as a normal recount.
+
+Inventory hub finds and explains; D365FO keeps the books. Nothing here adds a new document type or approval.
+
+## What exists today
+
+Checked in the code on 17 December 2026, not against the amount of real data.
+
+| Piece | State |
+|---|---|
+| Cycle count of chosen items, with assign and release | Exists. A suggestion becomes a normal cycle count |
+| Counted quantity, on-hand, unit cost per line; variance value per bin round | Exists, filled in when the review is opened |
+| Time each line was counted | Exists (`CountedAt`), when the handheld sends it |
+| Accept and recount | Exist **per bin**: a bin's whole round is accepted or sent back, not one item. See part B |
+| Max recounts per bin | Exists (Settings > Counting), 5 unless changed |
+| Who may count in a store, bins assigned to a counter | Exist |
+| Saved or repeating counts, rules that decide by themselves | Missing |
+| Nightly and 5-minute timers, middleware tables, portal | Exist |
+| Unit factors per item | Exist in the item copy. The unit the worker picked is not kept |
+| Receipts and transfers sent from handhelds, with their state | Exist (outbox): waiting, failed, done |
+| Open purchase and transfer orders | Partly. Only the answers handhelds asked for, kept warm for 12 hours |
+| On-hand **at the time of the count** | Missing. On-hand is read at review, so later sales look like variance |
+| Results kept per item after a count ends | Missing. Only inside each count's own lines, removed 90 days after posting (clean-up setting) |
+| Stock for a whole store, with value and last movement | Missing. Needs one new read from D365FO |
+| Till sales not yet in D365FO | Missing. Neither the middleware nor the AOS model reads them |
+
+## Phase 1: the right variance, and a results history
+
+Phases 2 to 5 and parts B and C depend on this.
+
+1. Keep the time each item was counted and compare with on-hand at that time: on-hand now, minus what was posted since.
+   Sales that reach D365FO late are still missing from it; such lines are marked "sales may be pending", not treated as certain.
+   **To prove first on the dev VM:** that D365FO's transactions carry a time, not only a date. If they don't, on-hand is read
+   when the bin is submitted instead, one call per bin.
+2. When a count's journal is posted, save one result row per item and location:
+   store, date, item, category, location, quantity of the first count and of the accepted one, on-hand, unit cost, count
+   type, why it was chosen, likely cause and how strong the match was.
+   **No worker name in this table**, so it cannot be used to rank people.
+3. Result rows have their own clean-up setting, 400 days by default, so the graphs don't lose their history with the counts.
+4. Fill it once from posted counts still in the middleware. Those rows are marked "old method" and left out of the trend.
+
+Done when: an item counted, then sold before review, shows no false variance.
+
+## Phase 2: likely causes from what the middleware holds
+
+Worked out when the review opens, only for lines with a difference. No new D365FO service. Plain rules, no AI.
+
+| Cause | Counted is | Rule | Match |
+|---|---|---|---|
+| **Receipt not posted** | Higher | A receipt of the item for this store is waiting or failed in the outbox | Strong when the quantity is the same, else Possible |
+| **Transfer not received** | Higher | A transfer receipt of the item is waiting or failed in the outbox | The same |
+| **Transfer not shipped** | Lower | A shipment of the item from this store is waiting or failed in the outbox | The same |
+| **Wrong unit** | Either | Counted is on-hand times, or divided by, one of the item's unit factors (not 1) | Strong when exact and on-hand is not 0 |
+| **Wrong location** | Either | The same stock is off by the opposite quantity at another location of the store, in this count or one open with it | Strong when equal, else Possible |
+| **No cause found** | Either | None of the above | Check by hand |
+
+- **Direction matters.** Goods that arrived but were not received make the count higher than D365FO, never lower.
+- **One cause per line:** the first Strong match in the order above, else the first Possible one. The evidence is always shown.
+- **Bins are not locations.** A move between bins of one D365FO location cannot make a difference, so it is never given as a cause.
+- **Supervisors only.** The cause tells what D365FO expects, so a worker counting or recounting never sees it.
+- **A cause never decides anything.** Only the count rules (parts B and C) do, and they look at the size of a difference, not
+  its cause. The line offers the next step (open the posting, ask for a recount) or *Keep the difference*.
+- The review opens as fast as today: causes are filled in after the lines, and missing ones never block it.
+
+Done when: one made-up case per row is found on dev, and the same cases with the direction reversed are not.
+
+## Phase 3: the new Overview
+
+Overview stays the page the portal opens on and holds the five graphs. There is no separate "Stock accuracy" page.
+
+- **Tiles:** Stock accuracy, Value of differences, Counting now (opens Counts), Items that need you (opens Review).
+- **The graphs replace what Overview shows today,** the six status tiles, the list of open counts and the New count button.
+  The Counts page has the list and the button already; it gets the status tiles too, so nothing is lost.
+- **Before there are results** (a new customer, or the first weeks), each graph says "not enough counted" and the two counting
+  tiles still work, so the page is never empty.
+- "Items that need you" counts lines with a difference nobody has decided yet. With the count rules off that is every
+  undecided difference.
+
+| Figure | How it is worked out |
+|---|---|
+| **Accuracy** (the headline) | Items with no difference **the first time they were counted** / items counted, per store and week. A recount or an automatic accept never makes it look better |
+| **Difference in value** | Sum of absolute differences x unit cost, as % of the value counted. Plus and minus do not cancel out |
+| **Net difference** | The same with plus and minus, to tell loss from misplacement |
+
+| Graph | Question it answers | Counts used |
+|---|---|---|
+| Stock accuracy by week, the store against all the user's stores | Are we improving? | Fair sample |
+| Value of differences by likely cause; a bar opens its differences | What should we fix first? | All |
+| Found more or less than D365FO, by week | Losing stock, or recording errors? | All |
+| Value of differences per 100 lines, by store | Which store needs help, whatever its size? | Fair sample |
+| Share of lines with a difference, by store and category | Where exactly do counts go wrong? | Fair sample |
+
+- **Fair sample.** Suggestions pick problem items on purpose, which would make a store look worse the harder it works. So the
+  headline, and every graph that compares stores or weeks, uses only wall-to-wall counts and the random items in suggestions
+  (phase 5). Until phase 5 it uses wall-to-wall only. Chosen and hazard counts are shown apart. Each graph says which counts it uses.
+- **Too little data is said plainly.** Under 50 items in a week: no percentage, "not enough counted".
+- **On the page:** filters for store and 4, 8 or 12 weeks; this week against the 4-week average; the items with the most repeated
+  differences; every graph can also be shown as a table. No currency is mixed: values are in the company's own.
+- A store user sees their own stores only. No league table; stores are listed by code (see decision 4).
+- **Chosen counts** includes saved counts of picked items or categories (part D).
+- **Daily totals, not raw rows.** The nightly timer adds the result rows up per store, day, category and cause; the page reads
+  the totals, so 2 million rows don't slow it.
+
+## Phase 4: causes that need open orders
+
+One new D365FO read: for one store and only the items with a difference, the open transfer and purchase order lines with their
+shipped, received and remaining quantities. One call per review, nothing in parallel, measured on the dev VM before it ships.
+
+| Cause | Added rule |
+|---|---|
+| **Transfer not received** | A transfer to this store is shipped and has the item still to receive |
+| **Receipt not posted** | A purchase order for this store has the item still to receive, and its delivery date has come. Possible only, unless the quantity is the same |
+
+D365FO not reached, or older than this service: the phase 2 causes still show, and the line says orders were not checked.
+
+## Phase 5: suggested counts
+
+Worked out in the middleware at night, per store, from the results history and one stock read.
+
+| Reason shown | Rule |
+|---|---|
+| Below zero in D365FO | On-hand < 0. Always first |
+| Keeps coming out different | Different in 2 of the last 3 counts |
+| High value, not counted lately | In the store's top 20% by stock value, not counted for 30 days |
+| Not counted for a long time | Not counted for 90 days |
+| Random check | About 1 in 5 items, picked by chance. Feeds the accuracy headline |
+
+- **Short list:** 20 items per store per day. Not repeated if counted in the last 7 days or already in an open count.
+- **The worker sees the item and where to look, never the reason or the expected quantity.** "Below zero" would give the count away.
+- **Portal:** a "Suggested" tab where counts are created: items, reasons, Remove, **Start count**. Not used today: replaced
+  tomorrow, nothing piles up.
+- **Settings:** items per day, and on/off per store. Nothing else; the rules above are fixed until stores have used them.
+- A count is never released by itself.
+
+### The D365FO read
+
+Item, location, on-hand and last movement for one store, from InventSum by warehouse. One store at a time, at night, nothing in
+parallel. Measured on the dev VM before it ships. D365FO not reached, or older than this service: yesterday's list stays, with
+its date shown; without any list the tab says why.
+
+## Part A: the new menu
+
+| Group | Pages |
+|---|---|
+| (top) | Overview |
+| **Plan** | Saved counts (part D), Hazard requests, Counters |
+| **Count** | Counts |
+| **Review** | To review |
+| **Results** | Count log |
+| **Other stock work** (folded) | Purchase orders, Transfer orders, Adjustments, BOM journals, Breakdowns, Failed postings, Feedback |
+| **Setup** (folded) | Settings, Devices, Setup codes, Device health, Data sync, Data inquiry, Users, Menus and switches, Stores, Hazard API setup, Licence, System status |
+
+- Every page of today keeps a place. Addresses stay the same, so saved links work.
+- Who sees what does not change. A group with no page for the user is not shown.
+- A folded group opens when one of its pages is open. **Failed postings must stay noticeable:** its number shows on the folded
+  group too, which the mock does not do yet.
+- Still to design: the menu folded to icons, and the strip on tablets and phones, where groups have no captions today.
+
+Done when: every page is reached from the new menu as an admin, a supervisor and a feedback-only user, at all screen sizes.
+
+## Part B: count rules, accepting small differences
+
+A card "Count rules" in Settings > Counting, **off until switched on**. With it off, everything works as today.
+
+- **Accepted automatically only when inside BOTH limits:** the value of the difference, and the difference as % of on-hand.
+- **Never automatic** when on-hand is none, below zero or could not be read, or when the item has no cost price (its value
+  would look like 0).
+- **Judged once every bin of the location is counted,** because D365FO keeps on-hand by location, not by bin. An item also
+  waits while a bin it was counted in is out for a recount.
+- **Every automatic decision is in the count log** as made by the count rules, with the limits used. It can be taken back
+  until the journal is created, and a taken-back item is not decided by the rules again.
+- The journal is still created, and posted, by a person.
+- Changed limits apply to decisions from then on; decisions already made stay. The card shows what the limits would do to a
+  count under review before they are saved.
+
+**To design first: items, not bins.** Today a bin's whole round is accepted at once. A rule has to decide per item, and one bin
+can hold an item inside the limits beside one far outside. Proposed: keep a decision per item and location beside the bins, and
+treat a bin as accepted when every item in it is decided. This changes how review, Accept all and the journal read a count, so
+it is the largest piece of work in this plan. Counts already open when it is deployed must carry on as they are.
+
+Done when: at each limit, just inside is accepted and just outside is not; taking back works until the journal, not after.
+
+## Part C: automatic recounts
+
+Part of the same card, with its own switch, also off until switched on.
+
+- A difference **at or over a set value** goes back for a recount, **once** per item and location. After that a person decides,
+  whatever the second count says.
+- **To a different counter** when the store has another one; otherwise to the same one. Never to somebody who may not count in
+  that store.
+- It counts towards **Max recounts per bin**. A bin that has reached it is not sent back; the item needs a person.
+- **The counter sees only the bins,** never the reason, the item or the on-hand.
+- A recount is by bin, so **all the bins that item was counted in go back, with everything in them.** Their other items are
+  judged again with the new quantities. Several large differences in one bin make one recount, not several.
+- On-hand none, below zero or not read: not sent back by the rule, it needs a person.
+- The two rules must not overlap: the recount value has to be above the accept value, and Save refuses otherwise.
+
+Done when: one item in two bins gives one recount of both bins to a second counter, and the next difference waits for a person.
+
+## Part D: saved counts
+
+A page "Saved counts": a count set up once, with its store, what to count, bins and counters, then used again.
+
+- **Use now,** or repeat every week (day and time) or every month (day 1 to 28 and time), in the store's own time.
+- **Made as a draft** to release by hand, or **released** at once. Each saved count says which; draft unless changed.
+- **No second count while the last one is still open.** That turn is skipped and said on the page, so nothing piles up.
+- Pause, edit and delete. Deleting a saved count leaves the counts it made.
+- Categories are worked out each time, so new items are included. Picked items the store no longer has are left out and named.
+- A bin, location or counter that is gone: the count is made as a **draft** with a message, never released without it.
+- The middleware was down at that time: made once when it is back, not once for each turn missed.
+
+Done when: a weekly count is made once at its time, and not again while the first is open.
+
+## Order of work
+
+1. **Part A and part D** need nothing from phases 1 to 5 and can come first.
+2. **Parts B and C need phase 1.** Until on-hand is compared at the time of the count, sales after counting look like
+   differences, and the rules would accept or send back on wrong numbers.
+3. **The new Overview needs phase 1's results history.** Until then Overview stays as it is today.
+
+## Phase 6: use it, then tune
+
+Two stores for four weeks. Measure: lists started, items found different per reason, and time per list. A reason that finds no
+more than the random items do is removed. For causes: how often the supervisor took the suggested step. A cause that is mostly
+ignored is changed or removed. For the count rules: how many decisions were taken back, and how often a recount changed the number.
+
+## Changes to the mocks
+
+- **Time and "likely difference" on suggestions:** left out. There is no data behind them yet.
+- **Suggestions by area** ("Meat room, 14 items"): become the 20-item list of phase 5.
+- **The handheld screens:** dropped, portal only. The portal's Today page would be a later plan of its own.
+- **The separate "Stock accuracy" page:** its graphs are on Overview.
+- **Limits of 20, 2% and 500:** sample numbers, not decided values. The fields start empty.
+- **Sales not in D365 yet:** left out until it is known how each customer's till sales reach D365FO. Until then these are "No
+  cause found", or "sales may be pending" (phase 1).
+
+## Cases to test
+
+**Counts and results:** item sold between count and review; same item in two locations; catch weight and batch items; unit
+conversion; recount after acceptance; cancelled count (no result rows); journal deleted in D365FO; a journal in several parts;
+2 million result rows; an older app version.
+
+**Causes:** two causes fit one line; a receipt that failed, then posted before the review; a partly received transfer; two
+transfers with the same item; on-hand 0 or below zero; an item whose units have the same factor; a weighed item; stock swapped
+between three locations; order read not available.
+
+**Graphs:** a week with no counts; a new store; one store only; a store user with no data; an item without a category or cost.
+
+**Count rules and recounts:** exactly at each limit; on-hand none, below zero, not read; no cost price; a weighed item; one item
+in two bins and in two locations; a bin added after its location was judged; a bin marked empty; two items in one bin, one
+inside and one outside; taken back, then Accept all; max recounts reached; a store with one counter; rules changed while a count
+is open; the last two bins sent at the same moment; a count opened before the update.
+
+**Saved counts:** the last one still open; paused at its time; store closed or removed; its category now empty; time change; two
+middleware instances at the same minute; the person who made it no longer has access.
+
+**Suggestions:** new store with no history; store with fewer items than the list; item blocked or removed overnight; all
+suggestions removed; D365FO down at night.
+
+## Not in this plan
+
+Worker ranking, count calendars beyond the weekly and monthly repeat of part D, ABC class set-up, approval steps, forecasts,
+automatic posting, AI. Suggested counts are still released by a person; only a saved count can be set to release itself.
+
+## Decisions for the user
+
+1. List size: 20 items a day?
+2. Accuracy counts an item as right only with no difference at all. Or allow a tolerance for weighed items?
+   Recommended: 1% for weighed items, none for the rest.
+3. Who may start a suggested count: supervisors only (recommended, as today), or workers too?
+4. The mock ranks stores by differences; this plan said no league table. Recommended: show the graph to portal admins only,
+   in store-code order.
+5. Keep result rows 400 days, so this year can be compared with last? Recommended: yes.
+6. Count rules: the same limits for the whole company at first, or per store? Recommended: the whole company.
+7. Who may change the count rules? Recommended: portal admins only.
+8. The limits themselves: accept up to which value and which %, and recount from which value?
