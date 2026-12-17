@@ -1,6 +1,6 @@
 # Counting first: suggested counts, causes, accuracy and count rules: plan
 
-Status: **draft, 17 December 2026. Parts A (the menu) and D (saved counts) are built.** Pause for review after each phase.
+Status: **17 December 2026. Parts A (the menu), D (saved counts) and phase 1 are built** (18 Dec: the user said to build the rest without asking, with the recommended answers below).
 Mocks (sample data): `docs/mocks/portal-counting-first.html` is the current one: Overview, menu, count rules, recounts and
 saved counts. `docs/mocks/portal-insights.html` is the earlier one. Where a mock and this plan differ, this plan counts; see
 *Changes to the mocks*.
@@ -63,6 +63,13 @@ Phases 2 to 5 and parts B and C depend on this.
 4. Fill it once from posted counts still in the middleware. Those rows are marked "old method" and left out of the trend.
 
 Done when: an item counted, then sold before review, shows no false variance.
+
+**Built 18 December 2026.** D365FO's inventory transactions carry dates, not times, so the plan's second route was taken: on-hand
+and cost are read straight after each bin is sent (CountService.OnHandAtCountAsync), one read at a time for the whole middleware;
+the handheld waits 3 seconds at most. When D365FO is not reached then, the review reads it as before and the review marks short
+items "Sales may be pending". Results: table HsmoCountResults (Counting/CountResults.cs), written when a count's journals are all
+posted (in the portal or seen posted in D365FO); clean-up "Count results history", 400 days; posted counts still in the
+middleware filled once by the nightly clean-up as "OldMethod". Not-found lines (counted 0) are kept without on-hand.
 
 ## Phase 2: likely causes from what the middleware holds
 

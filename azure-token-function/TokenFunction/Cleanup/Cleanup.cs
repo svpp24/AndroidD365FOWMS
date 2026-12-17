@@ -29,6 +29,8 @@ public sealed class CleanupSetup
     public int FinishedCountDays { get; set; } = 90;
     /// <summary>Hazard count requests from the outside system, once handled and their webhook done (user, 6 Dec 2026: none were ever removed).</summary>
     public int HazardRequestDays { get; set; } = 90;
+    /// <summary>The results history of posted counts (counting plan phase 1): 400 days, so this year can be compared with last.</summary>
+    public int CountResultDays { get; set; } = 400;
     // The handhelds
     public bool DeviceCleanup { get; set; } = true;
     public int FinishedJournalDays { get; set; } = 7;
@@ -39,7 +41,7 @@ public sealed class CleanupSetup
     public string LastRunResult { get; set; } = "";
 
     public string? Problem() =>
-        new[] { PostedPostingsDays, FailedPostingsDays, SignInLogDays, FeedbackDays, FinishedCountDays, HazardRequestDays, FinishedJournalDays, OrderHistoryDays, OldWorkDays }
+        new[] { PostedPostingsDays, FailedPostingsDays, SignInLogDays, FeedbackDays, FinishedCountDays, HazardRequestDays, CountResultDays, FinishedJournalDays, OrderHistoryDays, OldWorkDays }
             .Any(d => d is < 0 or > 3650) ? "Days must be 0 to 3650 (0 keeps the records)." : null;
 }
 
@@ -66,7 +68,7 @@ public sealed class D365Cleanup(Func<TokenService> tokens) : ID365Cleanup
 }
 
 public sealed class CleanupService(ICountStore countStore, CountService counts, HubStores hub, ID365Cleanup d365, ILogger logger,
-    Func<DateTimeOffset>? clock = null, IRows<HazardRequest>? hazardRequests = null)
+    Func<DateTimeOffset>? clock = null, IRows<HazardRequest>? hazardRequests = null, CountResults? results = null)
 {
     public const string SettingName = "CLEANUP";
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -106,11 +108,22 @@ public sealed class CleanupService(ICountStore countStore, CountService counts, 
             string inD365;
             try { inD365 = await d365.CleanUpAsync(company, s.PostedPostingsDays, s.FailedPostingsDays, ct); }
             catch (Exception e) when (e is UnavailableException or ThrottledException or HttpRequestException) { inD365 = "D365FO not reached - tried again tomorrow."; }
+            // The results history: posted counts from before it was kept, once; then its old rows.
+            var resultRows = 0;
+            if (results is not null)
+            {
+                try
+                {
+                    await results.BackfillOnceAsync(company, ct);
+                    resultRows = await results.CleanAsync(company, s.CountResultDays, ct);
+                }
+                catch (Exception e) when (e is not OperationCanceledException) { logger.LogWarning(e, "Results history of {Company} not cleaned", company); }
+            }
             var signIns = await SignInLogAsync(company, s.SignInLogDays, ct);
             var feedback = await FeedbackAsync(company, s.FeedbackDays, ct);
             var finished = await FinishedCountsAsync(company, s.FinishedCountDays, ct);
             var requests = await HazardRequestsAsync(company, s.HazardRequestDays, ct);
-            result = $"D365FO: {inD365} Middleware: {signIns} sign-ins, {feedback} feedback, {finished} finished counts, {requests} hazard requests.";
+            result = $"D365FO: {inD365} Middleware: {signIns} sign-ins, {feedback} feedback, {finished} finished counts, {requests} hazard requests, {resultRows} count results.";
         }
         s.LastRunUtc = Now;
         s.LastRunResult = result;

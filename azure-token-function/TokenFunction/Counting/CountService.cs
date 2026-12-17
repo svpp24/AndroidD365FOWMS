@@ -513,8 +513,8 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
                 if (l.WMSLocationId.Trim().Length == 0 && place.Length > 0) l.WMSLocationId = place;
                 return l;
             }).ToList();
-            // On-hand and cost are not read here, bin by bin: the review reads them for the whole
-            // count in one call (OnHandForReviewAsync) - far fewer calls to D365FO (user, 1 Dec 2026).
+            // On-hand and cost are read straight after this bin is saved (OnHandAtCountAsync, counting plan phase 1);
+            // what that could not read, the review reads for the whole count in one call (OnHandForReviewAsync).
             b.Versions.Add(new BinVersion
             {
                 Number = number, CountedBy = who.User, DeviceId = deviceId, SubmissionId = submissionId, Submitted = Now, Empty = empty,
@@ -536,6 +536,14 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             }
             if (hadProgress) await store.DeleteLinesAsync(company, countId, b.BinId, 0, ct);
             await Log(company, countId, who, $"{b.BinId} v{number} {(empty ? "marked empty" : $"counted ({keep.Count} lines)")}{(recount ? " - recount" : "")}{(late ? " - arrived after the bin was closed, kept for reference" : "")}", ct);
+            if (!empty && !late && keep.Count > 0 && ReadOnHandAtCount)
+            {
+                // On-hand at the time of the count (counting plan phase 1, 18 Dec 2026): read now, so sales after
+                // counting are not differences. The handheld waits OnHandWait at most; the read carries on after.
+                var read = OnHandAtCountAsync(v.Header, b.BinId, number, CancellationToken.None);
+                if (await Task.WhenAny(read, Task.Delay(OnHandWait, ct)) == read) await read;
+                else _ = read.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+            }
             return CountResult.Ok(new { b.BinId, Version = number, Existing = false, Late = late });
         }
     }
@@ -584,19 +592,16 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             if (answer is null) return 0; // D365FO not reached: tried again the next time the review opens
             for (var i = 0; i < chunk.Length; i++) read[chunk[i].StockKey] = answer[i];
         }
+        var at = Now;
         foreach (var (_, _, lines) in todo)
             foreach (var l in lines)
-                if (read.TryGetValue(l.StockKey, out var r)) { l.OnHand ??= r.OnHand; l.UnitCost ??= r.UnitCost; }
+                if (read.TryGetValue(l.StockKey, out var r)) { l.OnHandAt ??= l.OnHand is null ? at : null; l.OnHand ??= r.OnHand; l.UnitCost ??= r.UnitCost; }
         await Each(todo, async (t, c) => await store.SaveLinesAsync(company, countId, t.Bin.BinId, t.Version.Number, t.Lines, c), ct);
         var filled = 0;
         foreach (var (bin, ver, lines) in todo)
         {
-            // Scans of the same item add up before on-hand is taken off - once per item, not per scan (3 Dec 2026).
-            var perItem = lines.GroupBy(l => l.StockKey).Select(g => (Qty: g.Sum(l => l.Quantity), g.First().OnHand, g.First().UnitCost)).ToList();
-            ver.VarianceLines = perItem.Count(x => x.OnHand is { } oh && oh != x.Qty);
-            ver.Value = Math.Round(perItem.Where(x => x.UnitCost is not null).Sum(x => x.Qty * x.UnitCost!.Value), 2);
-            ver.VarianceValue = Math.Round(perItem.Where(x => x.UnitCost is not null && x.OnHand is not null).Sum(x => (x.Qty - x.OnHand!.Value) * x.UnitCost!.Value), 2);
-            ver.OnHandRead = true;
+            Summarize(ver, lines);
+            ver.OnHandAt ??= at;
             filled++;
         }
         await Each(todo.Select(t => t.Bin).Distinct(), async (bin, c) =>
@@ -606,6 +611,86 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         }, ct);
         if (keys.Count > 0) await Log(company, countId, new Actor("Middleware", "D365FO"), $"On-hand and cost read for {keys.Count} item(s) in {(keys.Count + OnHandBatch - 1) / OnHandBatch} call(s)", ct);
         return filled;
+    }
+
+    /// <summary>Scans of the same item add up before on-hand is taken off - once per item, not per scan (3 Dec 2026).</summary>
+    private static void Summarize(BinVersion ver, IReadOnlyList<CountLine> lines)
+    {
+        var perItem = lines.GroupBy(l => l.StockKey).Select(g => (Qty: g.Sum(l => l.Quantity), g.First().OnHand, g.First().UnitCost)).ToList();
+        ver.VarianceLines = perItem.Count(x => x.OnHand is { } oh && oh != x.Qty);
+        ver.Value = Math.Round(perItem.Where(x => x.UnitCost is not null).Sum(x => x.Qty * x.UnitCost!.Value), 2);
+        ver.VarianceValue = Math.Round(perItem.Where(x => x.UnitCost is not null && x.OnHand is not null).Sum(x => (x.Qty - x.OnHand!.Value) * x.UnitCost!.Value), 2);
+        ver.OnHandRead = true;
+    }
+
+    /// <summary>Read on-hand when a bin is sent (counting plan phase 1); off only in tests that count D365FO's calls.</summary>
+    public bool ReadOnHandAtCount { get; set; } = true;
+    /// <summary>How long a handheld's send waits for that read; past it the read carries on without it.</summary>
+    public static readonly TimeSpan OnHandWait = TimeSpan.FromSeconds(3);
+    /// <summary>One on-hand read at a time from the whole middleware (D365FO load rule): sends from many handhelds queue here.</summary>
+    private static readonly SemaphoreSlim OnHandGate = new(1, 1);
+
+    /// <summary>
+    /// D365FO on-hand and cost for one bin round, straight after it was sent. Fills its lines and the round's
+    /// differences, marked as read at the count. Anything that fails leaves the round to the review, as before.
+    /// </summary>
+    private async Task OnHandAtCountAsync(CountHeader h, string binId, int number, CancellationToken ct)
+    {
+        await OnHandGate.WaitAsync(ct);
+        try
+        {
+            var lines = (await store.GetLinesAsync(h.Company, h.CountId, binId, number, ct)).ToList();
+            if (lines.Count == 0) return;
+            var read = await OnHandOfAsync(h, lines, ct);
+            if (read is null) return; // D365FO not reached: the review reads it
+            var at = Now;
+            foreach (var l in lines)
+                if (read.TryGetValue(l.StockKey, out var r)) { l.OnHand = r.OnHand; l.UnitCost = r.UnitCost; l.OnHandAt = at; }
+            await store.SaveLinesAsync(h.Company, h.CountId, binId, number, lines, ct);
+            for (var attempt = 0; attempt < 5; attempt++)
+            {
+                var v = await ViewAsync(h.Company, h.CountId, ct);
+                var b = v?.Bins.FirstOrDefault(x => x.BinId == binId);
+                var ver = b?.Versions.FirstOrDefault(x => x.Number == number);
+                if (b is null || ver is null) return;
+                Summarize(ver, lines);
+                ver.OnHandAt = at;
+                ver.OnHandAtCount = true;
+                try { await store.SaveBinAsync(h.Company, h.CountId, b, ct); return; }
+                catch (ConcurrencyException) { /* the bin changed meanwhile: read it again */ }
+            }
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogWarning(e, "On-hand at count for {Company}/{CountId} bin {Bin} v{Version} not read; the review reads it", h.Company, h.CountId, binId, number);
+        }
+        finally { OnHandGate.Release(); }
+    }
+
+    /// <summary>Called once a count's journals are all posted (the results history, CountResults).</summary>
+    public Func<CountHeader, CancellationToken, Task>? Posted { get; set; }
+
+    private async Task TellPosted(string company, string countId, CancellationToken ct)
+    {
+        if (Posted is null) return;
+        try
+        {
+            if (await store.GetCountAsync(company, StoreOf(countId), countId, ct) is { Posted: not null } h) await Posted(h, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogWarning(e, "Results of {Company}/{CountId} not kept after posting; the nightly pass keeps them", company, countId);
+        }
+    }
+
+    /// <summary>The posted journal's lines with the bins each came from (accepted rounds, plus lines of 0 for stock not found).</summary>
+    public async Task<(CountView? View, List<(CountLine Key, decimal Counted, List<string> Bins)> Lines)> ResultLinesAsync(CountHeader h, CancellationToken ct)
+    {
+        var (v, totals) = await JournalTotalsAsync(h.Company, h.CountId, ct);
+        var lines = totals.Select(t => (t.Value.Key, t.Value.Quantity, t.Value.Bins)).ToList();
+        foreach (var (key, counted) in await NotFoundLinesAsync(h, v?.Bins, lines.Select(l => l.Key).ToList(), live: false, ct) ?? [])
+            lines.Add((key, counted, []));
+        return (v, lines);
     }
 
     /// <summary>Recounts a bin may have after its first count (user, 3 Dec 2026: "max recount parameter per bin, 5 by default").</summary>
@@ -1206,6 +1291,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             else if (x.JournalError.StartsWith("Not posted: ", StringComparison.Ordinal)) x.JournalError = "";
         }, ct);
         if (error.Length > 0) return CountResult.No("POST_FAILED", error);
+        if (all) await TellPosted(company, countId, ct);
         return all ? CountResult.Ok() : CountResult.No("POSTING", $"{journals.Count(p => p.Posted is not null)} of {journals.Count} journals posted; the rest are posted in the background.");
     }
 
@@ -1309,6 +1395,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
                 try { await store.SaveCountAsync(h, ct); }
                 catch (ConcurrencyException) { continue; } // seen again next time
                 await Log(company, h.CountId, timer, seen.Count == 1 ? $"Journal {seen[0].JournalId} posted in D365FO" : $"{seen.Count} journals posted in D365FO", ct);
+                if (h.Posted is not null) await TellPosted(company, h.CountId, ct);
                 done++;
             }
         }

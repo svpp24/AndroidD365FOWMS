@@ -305,6 +305,7 @@ public class CountTests
     public async Task A_count_runs_from_release_through_recount_to_the_journal()
     {
         var (svc, d365, store) = New();
+        svc.ReadOnHandAtCount = false; // the review's own read (CountResultTests: the read when a bin is sent)
         var id = await Released(svc, "F01", "F02", "F03");
         Assert.Equal("S0104-C-0001", id);
         Assert.Equal(CountStates.Counting, (await svc.ViewAsync(Co, id, default))!.State);

@@ -3,8 +3,10 @@ namespace HsMobileOps.TokenFunction.Counting;
 /// <summary>One item at one location on Items by location: the latest round of every bin, added together.</summary>
 public sealed record LocationItemRow(
     string Key, string Loc, string ItemId, string Name, string ConfigId, string InventSizeId, string InventColorId, string InventStyleId,
-    string InventBatchId, string InventSerialId, decimal Qty, decimal? OnHand, decimal? Cost, SortedDictionary<string, decimal> Bins)
+    string InventBatchId, string InventSerialId, decimal Qty, decimal? OnHand, decimal? Cost, SortedDictionary<string, decimal> Bins,
+    bool AtReview = false)
 {
+    // AtReview: on-hand was read when the review opened, not when the bin was sent, so sales since can show as short (phase 1).
     public decimal? Vq => OnHand is { } h ? Qty - h : null;
     public decimal? Vv => Vq is { } v && Cost is { } c ? v * c : null;
     public int NBins => Bins.Count;
@@ -40,22 +42,23 @@ public static class LocationItems
 
     public static List<LocationItemRow> Build(IEnumerable<(CountBin Bin, IReadOnlyList<CountLine> Lines)> bins, IReadOnlyDictionary<string, string> names)
     {
-        var by = new Dictionary<string, (string Loc, CountLine Row, decimal Qty, decimal? OnHand, decimal? Cost, SortedDictionary<string, decimal> Bins)>();
+        var by = new Dictionary<string, (string Loc, CountLine Row, decimal Qty, decimal? OnHand, decimal? Cost, SortedDictionary<string, decimal> Bins, bool AtReview)>();
         foreach (var (bin, lines) in bins)
             foreach (var l in lines)
             {
                 var loc = (l.WMSLocationId is { Length: > 0 } w ? w : BinLocation(bin)).Trim();
                 var key = string.Join("|", loc, l.ItemId, l.ConfigId, l.InventSizeId, l.InventColorId, l.InventStyleId, l.InventBatchId, l.InventSerialId).ToUpperInvariant();
-                var r = by.TryGetValue(key, out var x) ? x : (loc, l, 0m, null, null, new SortedDictionary<string, decimal>(StringComparer.Ordinal));
+                var r = by.TryGetValue(key, out var x) ? x : (loc, l, 0m, null, null, new SortedDictionary<string, decimal>(StringComparer.Ordinal), false);
                 r.Qty += l.Quantity;
                 r.Bins[bin.BinId] = r.Bins.GetValueOrDefault(bin.BinId) + l.Quantity;
                 r.OnHand ??= l.OnHand;
                 r.Cost ??= l.UnitCost;
+                r.AtReview |= l.OnHand is not null && bin.Shown?.OnHandAtCount != true;
                 by[key] = r;
             }
         return by.Select(kv => new LocationItemRow(kv.Key, kv.Value.Loc, kv.Value.Row.ItemId, names.GetValueOrDefault(kv.Value.Row.ItemId) ?? "",
                 kv.Value.Row.ConfigId, kv.Value.Row.InventSizeId, kv.Value.Row.InventColorId, kv.Value.Row.InventStyleId, kv.Value.Row.InventBatchId,
-                kv.Value.Row.InventSerialId, kv.Value.Qty, kv.Value.OnHand, kv.Value.Cost, kv.Value.Bins))
+                kv.Value.Row.InventSerialId, kv.Value.Qty, kv.Value.OnHand, kv.Value.Cost, kv.Value.Bins, kv.Value.AtReview))
             .OrderBy(r => r.ItemId, Natural).ThenBy(r => r.Dims, StringComparer.Ordinal).ToList();
     }
 

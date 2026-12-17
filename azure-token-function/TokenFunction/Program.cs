@@ -83,7 +83,19 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.
     new HsMobileOps.TokenFunction.Counting.TableCountStore(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)),
     new HsMobileOps.TokenFunction.Counting.D365Counting(sp.GetRequiredService<Lazy<TokenService>>().Value),
     sp.GetRequiredService<ILoggerFactory>().CreateLogger("Counts"),
-    events: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Push.PushService>>().Value)));
+    events: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Push.PushService>>().Value)
+{
+    // Once a count's journals are all posted: its results history rows (counting plan phase 1).
+    Posted = (h, ct) => sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountResults>>().Value.RecordAsync(h, ct),
+}));
+// The results history of posted counts (counting plan phase 1, 18 Dec 2026): Counting/CountResults.cs.
+builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.CountResults>(() => new HsMobileOps.TokenFunction.Counting.CountResults(
+    new HsMobileOps.TokenFunction.Hub.TableRows<HsMobileOps.TokenFunction.Counting.ItemResult>(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable),
+        HsMobileOps.TokenFunction.Counting.CountResults.Table),
+    sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountService>>().Value,
+    new HsMobileOps.TokenFunction.Counting.TableCountStore(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)),
+    sp.GetRequiredService<ILoggerFactory>().CreateLogger("CountResults"),
+    sp.GetRequiredService<HsMobileOps.TokenFunction.Counting.SkuItemCatalog>())));
 // Hazard counts from outside systems: on when HAZARD_API_CLIENTS and HAZARD_API_AUDIENCE are set.
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.HazardApi>(() =>
 {
@@ -115,7 +127,8 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Cleanup.C
     new HsMobileOps.TokenFunction.Cleanup.D365Cleanup(() => sp.GetRequiredService<Lazy<TokenService>>().Value),
     sp.GetRequiredService<ILoggerFactory>().CreateLogger("Cleanup"),
     hazardRequests: new HsMobileOps.TokenFunction.Hub.TableRows<HsMobileOps.TokenFunction.Counting.HazardRequest>(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable),
-        "HsmoHazardRequests", HsMobileOps.TokenFunction.Counting.HazardHooks.Columns))));
+        "HsmoHazardRequests", HsMobileOps.TokenFunction.Counting.HazardHooks.Columns),
+    results: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountResults>>().Value)));
 // Saved counts (user, 18 Dec 2026): used again by hand, every week or every month (Counting/SavedCounts.cs).
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.SavedCounts>(() => new HsMobileOps.TokenFunction.Counting.SavedCounts(
     new HsMobileOps.TokenFunction.Hub.TableRows<HsMobileOps.TokenFunction.Counting.SavedCount>(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable),

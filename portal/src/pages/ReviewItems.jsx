@@ -67,7 +67,7 @@ export default function ReviewItems({ company, c, bins, sel, setSel, go, stamp }
           <tr className={`item ${on ? 'open' : ''}`} onClick={() => toggle(r.key)}>
             <td><div className="lead"><button className="twist" aria-expanded={on} aria-label={`${on ? 'Close' : 'Open'} ${r.itemId}`}>{on ? '▾' : '▸'}</button><div><span className="iid">{r.itemId}</span>{r.name && <div className="note">{r.name}</div>}{r.variant && <div className="note">{r.variant}</div>}</div></div></td>
             <td>{n(r.places, 'location', 'locations')}{!c.noBins && <>, {n(r.bins, 'bin', 'bins')}</>}</td>
-            <OnHand n={r.onHand} /><td className="num"><b>{r.qty}</b></td><Var n={r.vq} /><td className="num">{blank(r.cost) ? '—' : money(r.cost, true)}</td><Var n={r.vv} f={money} /><td><VarianceTag v={r.vq} /></td><td />
+            <OnHand n={r.onHand} /><td className="num"><b>{r.qty}</b></td><Var n={r.vq} /><td className="num">{blank(r.cost) ? '—' : money(r.cost, true)}</td><Var n={r.vv} f={money} /><td><VarianceTag v={r.vq} />{r.atReview && r.vq < 0 && <div className="note">Sales may be pending: on-hand was read at review, not at the count</div>}</td><td />
           </tr>
           {on && <Places company={company} c={c} item={r.key} bins={bins} sel={sel} setSel={setSel} go={go} stamp={stamp} />}
         </Fragment>)

@@ -95,6 +95,15 @@ Azure admin --(function key)----> /api/backup-admin/*                 backups an
   is the same count and can also come from another system. Old blind counts finish as before and
   follow Hazard's auto-post switch.
 
+### On-hand at count and the results history (18 Dec 2026)
+
+Counting plan phase 1. When a bin is sent, the middleware reads D365FO on-hand and cost for its lines (one read at a time across
+the middleware; the handheld waits 3 s at most, then the read carries on). Lines keep `OnHandAt`; the round keeps `OnHandAt` and
+`OnHandAtCount`. The review only reads rounds that are still unread, and marks those as read at review. When all of a count's
+journals are posted, table `HsmoCountResults` gets one row per item and location (partition company, row day|store|count|item|
+location): first and final quantity, on-hand, unit cost, category, count type, reason, method (AtCount, AtReview, OldMethod). No
+worker. Clean-up keeps it `CountResultDays` (400); the first nightly run fills posted counts still in the middleware as OldMethod.
+
 ### Saved counts (18 Dec 2026)
 
 A count set up once (store, type, location, bins or none, counters, items and categories) in table HsmoSavedCounts, one row

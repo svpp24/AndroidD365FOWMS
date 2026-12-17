@@ -175,6 +175,10 @@ public sealed class BinVersion
     public decimal? Value { get; set; }
     /// <summary>(Counted - on-hand) x unit cost, over the lines with both (null until read).</summary>
     public decimal? VarianceValue { get; set; }
+    /// <summary>When on-hand was read for this round (counting plan phase 1, 18 Dec 2026).</summary>
+    public DateTimeOffset? OnHandAt { get; set; }
+    /// <summary>Read straight after the bin was sent, so later sales are not differences; false: read at review.</summary>
+    public bool OnHandAtCount { get; set; }
 }
 
 /// <summary>A counted item in a bin version. The stock key is what D365FO knows; the bin is not part of it.</summary>
@@ -196,6 +200,8 @@ public sealed class CountLine
     public decimal? OnHand { get; set; }
     /// <summary>The item's cost price per inventory unit at the store (D365FO); value = quantity x UnitCost.</summary>
     public decimal? UnitCost { get; set; }
+    /// <summary>When <see cref="OnHand"/> was read: straight after the bin was sent, or at review.</summary>
+    public DateTimeOffset? OnHandAt { get; set; }
 
     public string StockKey => string.Join("|", ItemId, ConfigId, InventSizeId, InventColorId, InventStyleId, InventBatchId, InventSerialId, WMSLocationId).ToUpperInvariant();
 }

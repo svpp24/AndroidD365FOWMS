@@ -1,7 +1,8 @@
 namespace HsMobileOps.TokenFunction.Counting;
 
 /// <summary>One item of a count's review: every location, batch and serial number of it together.</summary>
-public sealed record ReviewItem(string Key, string ItemId, string Name, string Variant, decimal Qty, decimal? OnHand, decimal? Cost, decimal? Vq, decimal? Vv, int Places, int Bins);
+public sealed record ReviewItem(string Key, string ItemId, string Name, string Variant, decimal Qty, decimal? OnHand, decimal? Cost, decimal? Vq, decimal? Vv, int Places, int Bins,
+    bool AtReview = false);
 
 public sealed record ReviewItemsPage(List<ReviewItem> Rows, int Total, int Page, int Size, int Pages, Dictionary<string, int> FilterCounts, LocationItemsTotals Totals);
 
@@ -32,7 +33,7 @@ public static class ReviewItems
         var one = g.First();
         return new ReviewItem(g.Key, one.ItemId, one.Name, string.Join(" · ", new[] { one.ConfigId, one.InventSizeId, one.InventColorId, one.InventStyleId }.Where(d => d.Length > 0)),
             g.Sum(r => r.Qty), Sum(g.Select(r => r.OnHand)), g.Select(r => r.Cost).FirstOrDefault(x => x is not null), Sum(g.Select(r => r.Vq)), Sum(g.Select(r => r.Vv)),
-            g.Select(r => r.Loc.ToUpperInvariant()).Distinct().Count(), g.SelectMany(r => r.Bins.Keys).Distinct().Count());
+            g.Select(r => r.Loc.ToUpperInvariant()).Distinct().Count(), g.SelectMany(r => r.Bins.Keys).Distinct().Count(), g.Any(r => r.AtReview));
     }).ToList());
 
     private static bool Passes(ReviewItem r, string filter) => filter switch { "over" => r.Vq > 0, "short" => r.Vq < 0, _ => true };
