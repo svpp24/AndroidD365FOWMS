@@ -73,7 +73,8 @@ These need `admin` in the company; otherwise 403. The hub's admin pages (devices
 
 | Call | Body | Answer |
 |---|---|---|
-| `GET /admin/users?company=` | | `[{userId, name, active, countSupervisor, portalAdmin, allowDeviceLogin, canPostJournals, supervisor, warehouses, lockedUntil, lastSignIn}]` |
+| `GET /admin/users?company=` | | `[{userId, name, active, countSupervisor, portalAdmin, allowDeviceLogin, canPostJournals, supervisor, microsoftAccount, warehouses, lockedUntil, lastSignIn}]` |
+| `POST /admin/users?company=` | a user from the list; fields left out keep their value | the saved user. `microsoftAccount`: the account the user counts with in Power Apps, blank when not linked; `ACCOUNT_TAKEN` (409) when another user ID has it. |
 | `POST /admin/users/{userId}/unlock?company=` | | `{}` |
 | `GET /admin/status?company=` | | `{countsOpen, journalsWaiting: [CountSummary], journalsFailed: [{countId, error}], postedLast7Days}`. |
 | `GET /admin/setup?company=` | | `{autoPost: {Blind: bool, Hazard: bool, WallToWall: bool}, autoPostHourUtc: int}` |

@@ -6,7 +6,7 @@ import { PASSWORD_RULE, passwordProblem } from './SignIn.jsx'
 import { moduleLabel, when } from '../labels.js'
 
 const isLocked = (u) => !!u.locked || (u.lockedUntil && new Date(u.lockedUntil).getTime() > Date.now())
-const BLANK = { userId: '', name: '', personnelNumber: '', active: true, allowDeviceLogin: false, countSupervisor: false, portalAdmin: false, canPostJournals: false, supervisor: false, menuId: '', warehouses: [] }
+const BLANK = { userId: '', name: '', personnelNumber: '', microsoftAccount: '', active: true, allowDeviceLogin: false, countSupervisor: false, portalAdmin: false, canPostJournals: false, supervisor: false, menuId: '', warehouses: [] }
 // Flags (user, 2 Dec 2026): the portal is for count supervisors and portal admins; handhelds for users
 // with Allow device login.
 const FLAGS = [
@@ -155,11 +155,14 @@ function UserPanel({ company, run, user, isNew, menus, stores, allUsers = [], on
   const makeDefault = (id) => set('warehouses', u.warehouses.map((w) => ({ ...w, default: w.id === id })))
 
   const pinOk = !isNew || (!passwordProblem(pin.pin) && pin.pin === pin.again)
-  const ok = u.userId.trim() && u.name.trim() && pinOk && !takenNow
+  // The account this user counts with in Power Apps (17 Dec 2026). The middleware refuses one another user has.
+  const account = (u.microsoftAccount || '').trim().toLowerCase()
+  const accountOk = !account || account.includes('@')
+  const ok = u.userId.trim() && u.name.trim() && pinOk && !takenNow && accountOk
   const save = async () => {
     setBusy(true)
     const { locked: _l, lockedUntil: _lu, lastSignIn: _ls, ...rest } = u
-    const body = { ...rest, userId: u.userId.trim(), name: u.name.trim(), personnelNumber: (u.personnelNumber || '').trim() }
+    const body = { ...rest, userId: u.userId.trim(), name: u.name.trim(), personnelNumber: (u.personnelNumber || '').trim(), microsoftAccount: account }
     if (isNew) body.pin = pin.pin
     const r = await run(() => api.saveUser(company, body), isNew ? `${body.userId} added. They change the password at first sign-in.` : `${body.userId} saved.`)
     setBusy(false)
@@ -197,6 +200,8 @@ function UserPanel({ company, run, user, isNew, menus, stores, allUsers = [], on
             {menus.map((m) => <option key={m.menuId} value={m.menuId}>{m.name || m.menuId}{m.isDefault ? ' (default)' : ''}</option>)}
             {u.menuId && !menus.some((m) => m.menuId === u.menuId) && <option value={u.menuId}>{u.menuId}</option>}
           </select></label>
+          <label>Microsoft account<input type="email" autoComplete="off" spellCheck={false} placeholder="name@company.com" value={u.microsoftAccount || ''} onChange={(e) => set('microsoftAccount', e.target.value)} maxLength={200} />
+            {accountOk ? <span className="note">For counting in Power Apps. Blank: not linked.</span> : <span className="err">Enter the account as name@company.com.</span>}</label>
         </div>
         {isNew && <p className="note">{pin.pin && passwordProblem(pin.pin) ? <span className="warn">{passwordProblem(pin.pin)}</span> : PASSWORD_RULE}</p>}
         {isNew && pin.again && pin.pin !== pin.again && <div className="err">The two passwords are not the same.</div>}
