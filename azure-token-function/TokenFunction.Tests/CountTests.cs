@@ -17,6 +17,9 @@ internal sealed class FakeD365Counting : ID365Counting
     public int OnHandCalls;
     /// <summary>On-hand and cost per item; others have 10 at 2.50.</summary>
     public Dictionary<string, (decimal OnHand, decimal? UnitCost)> OnHandOf { get; } = [];
+    /// <summary>The store's stock for suggested counts; null: D365FO not reached.</summary>
+    public List<StockRow>? Stock { get; set; }
+    public Task<IReadOnlyList<StockRow>?> StoreStockAsync(string resource, string company, string store, CancellationToken ct) => Task.FromResult<IReadOnlyList<StockRow>?>(Stock);
     public Task<IReadOnlyList<(decimal OnHand, decimal? UnitCost)>?> OnHandAsync(string resource, string company, string store, IReadOnlyList<CountLine> lines, CancellationToken ct)
     {
         OnHandCalls++;

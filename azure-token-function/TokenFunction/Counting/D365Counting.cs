@@ -10,6 +10,12 @@ public sealed record CountParameter(string CountType, string JournalNameId, stri
 
 public sealed record JournalStatus(string JournalId, bool Exists, bool Posted, DateTimeOffset? PostedAt, int LineCount);
 
+/// <summary>An open order line of a store (counting plan phase 4), in the inventory unit. Kind "Transfer" (to the store) or "Purchase".</summary>
+public sealed record OpenOrderLine(string Kind, string OrderId, string ItemId, decimal Ordered, decimal Shipped, decimal Received, decimal Remaining, DateOnly? DeliveryDate);
+
+/// <summary>A store's stock of one item at one location (counting plan phase 5).</summary>
+public sealed record StockRow(string ItemId, string Location, decimal OnHand, decimal Value, DateOnly? LastMovement);
+
 public interface ID365Counting
 {
     /// <summary>Physical on-hand and unit cost per line's stock key, in the same order; null when D365FO can't be asked.</summary>
@@ -27,6 +33,12 @@ public interface ID365Counting
     /// </summary>
     Task<IReadOnlyList<string>?> LocationItemsAsync(string resource, string company, string store, string location, CancellationToken ct);
     Task<IReadOnlyList<JournalStatus>> StatusAsync(string resource, string company, IReadOnlyList<string> journalIds, CancellationToken ct);
+    /// <summary>Open transfer and purchase order lines of the store for these items (getOpenOrderLines); null when D365FO can't be asked or is older.</summary>
+    Task<IReadOnlyList<OpenOrderLine>?> OpenOrderLinesAsync(string resource, string company, string store, IReadOnlyList<string> items, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<OpenOrderLine>?>(null);
+    /// <summary>The store's stock by item and location (getStoreStock, all pages); null when D365FO can't be asked or is older.</summary>
+    Task<IReadOnlyList<StockRow>?> StoreStockAsync(string resource, string company, string store, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<StockRow>?>(null);
 }
 
 public sealed class D365Counting(TokenService tokens) : ID365Counting
@@ -79,6 +91,58 @@ public sealed class D365Counting(TokenService tokens) : ID365Counting
         }, ct);
         var err = Fail(a);
         return err.Length > 0 ? ("", err, 0) : (a["JournalId"]?.ToString() ?? "", "", int.TryParse(a["LineCount"]?.ToString(), out var n) ? n : 0);
+    }
+
+    private static decimal Dec(JsonNode? n) => decimal.TryParse(n?.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var d) ? d : 0;
+    private static DateOnly? Day(JsonNode? n) => DateOnly.TryParseExact(n?.ToString() ?? "", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) && d.Year > 1900 ? d : null;
+
+    public async Task<IReadOnlyList<OpenOrderLine>?> OpenOrderLinesAsync(string resource, string company, string store, IReadOnlyList<string> items, CancellationToken ct)
+    {
+        if (items.Count == 0) return [];
+        try
+        {
+            var a = await Call(resource, "getOpenOrderLines", new JsonObject
+            {
+                ["DataAreaId"] = company, ["InventLocationId"] = store,
+                ["StockKeysJson"] = new JsonArray(items.Take(2000).Select(i => (JsonNode)i).ToArray()).ToJsonString(),
+            }, ct);
+            if (Fail(a).Length > 0) return null;
+            return JsonNode.Parse(a["RowsJson"]?.ToString() ?? "[]")!.AsArray().OfType<JsonObject>().Select(r => new OpenOrderLine(
+                r["Kind"]?.ToString() ?? "", r["OrderId"]?.ToString() ?? "", r["ItemId"]?.ToString() ?? "", Dec(r["Ordered"]), Dec(r["Shipped"]),
+                Dec(r["Received"]), Dec(r["Remaining"]), Day(r["DeliveryDate"]))).ToList();
+        }
+        catch (Exception e) when (e is not OperationCanceledException) // not reached, or an AOS without the operation
+        {
+            return null;
+        }
+    }
+
+    public const int StoreStockPage = 20000;
+
+    public async Task<IReadOnlyList<StockRow>?> StoreStockAsync(string resource, string company, string store, CancellationToken ct)
+    {
+        var rows = new List<StockRow>();
+        try
+        {
+            for (var after = ""; ;)
+            {
+                var a = await Call(resource, "getStoreStock", new JsonObject
+                {
+                    ["DataAreaId"] = company, ["InventLocationId"] = store, ["AfterItemId"] = after, ["PageSize"] = StoreStockPage,
+                }, ct);
+                if (Fail(a).Length > 0) return null;
+                var page = JsonNode.Parse(a["RowsJson"]?.ToString() ?? "[]")!.AsArray().OfType<JsonObject>().Select(r => new StockRow(
+                    r["ItemId"]?.ToString() ?? "", r["WMSLocationId"]?.ToString() ?? "", Dec(r["OnHand"]), Dec(r["Value"]), Day(r["LastMovement"]))).ToList();
+                rows.AddRange(page);
+                var items = int.TryParse(a["LineCount"]?.ToString(), out var n) ? n : 0;
+                if (items < StoreStockPage || page.Count == 0) return rows;
+                after = page[^1].ItemId;
+            }
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            return null;
+        }
     }
 
     public const int LocationItemsPage = 100000;

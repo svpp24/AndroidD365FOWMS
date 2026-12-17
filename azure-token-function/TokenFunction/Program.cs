@@ -101,7 +101,9 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.
     async (company, ct) => await sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Postings.Outbox>>().Value.ListAsync(company, ct),
     (resource, company, items, ct) => HsMobileOps.TokenFunction.Counting.CauseFinder.UnitsFromCopyAsync(
         (r, path, request, c) => sp.GetRequiredService<HsMobileOps.TokenFunction.Sku.SkuLookups>().HandleAsync(r, path, request, c), resource, company, items, ct),
-    sp.GetRequiredService<ILoggerFactory>().CreateLogger("Causes"))));
+    sp.GetRequiredService<ILoggerFactory>().CreateLogger("Causes"),
+    // Phase 4: D365FO's open orders, when its AOS has getOpenOrderLines.
+    d365: new HsMobileOps.TokenFunction.Counting.D365Counting(sp.GetRequiredService<Lazy<TokenService>>().Value))));
 // The results history of posted counts (counting plan phase 1, 18 Dec 2026): Counting/CountResults.cs.
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.CountResults>(() => new HsMobileOps.TokenFunction.Counting.CountResults(
     new HsMobileOps.TokenFunction.Hub.TableRows<HsMobileOps.TokenFunction.Counting.ItemResult>(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable),
@@ -151,6 +153,15 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Cleanup.C
         "HsmoHazardRequests", HsMobileOps.TokenFunction.Counting.HazardHooks.Columns),
     results: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountResults>>().Value,
     totals: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountTotals>>().Value)));
+// Suggested counts (counting plan phase 5, 18 Dec 2026): Counting/Suggestions.cs; nightly, off per store until switched on.
+builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.Suggestions>(() => new HsMobileOps.TokenFunction.Counting.Suggestions(
+    new HsMobileOps.TokenFunction.Hub.TableRows<HsMobileOps.TokenFunction.Counting.SuggestedItem>(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable), HsMobileOps.TokenFunction.Counting.Suggestions.Table),
+    new HsMobileOps.TokenFunction.Counting.TableCountStore(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)),
+    sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountService>>().Value,
+    sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountResults>>().Value,
+    new HsMobileOps.TokenFunction.Counting.D365Counting(sp.GetRequiredService<Lazy<TokenService>>().Value),
+    () => sp.GetRequiredService<Lazy<TokenService>>().Value.DefaultResource,
+    sp.GetRequiredService<ILoggerFactory>().CreateLogger("Suggestions"))));
 // Saved counts (user, 18 Dec 2026): used again by hand, every week or every month (Counting/SavedCounts.cs).
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.SavedCounts>(() => new HsMobileOps.TokenFunction.Counting.SavedCounts(
     new HsMobileOps.TokenFunction.Hub.TableRows<HsMobileOps.TokenFunction.Counting.SavedCount>(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable),
@@ -187,7 +198,8 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Portal.Po
             sp.GetRequiredService<HsMobileOps.TokenFunction.Sku.SkuLookups>()),
         saved: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.SavedCounts>>().Value,
         causes: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CauseFinder>>().Value,
-        totals: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountTotals>>().Value);
+        totals: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountTotals>>().Value,
+        suggestions: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.Suggestions>>().Value);
 }));
 // The item sync (phase 4a; the middleware builds the snapshots, 1 Dec 2026): files in the hsmo-sku container.
 builder.Services.AddSingleton(sp => new HsMobileOps.TokenFunction.Sku.SkuStore(HsMobileOps.TokenFunction.Sku.AzureSkuFiles.FromSettings(Environment.GetEnvironmentVariable)));

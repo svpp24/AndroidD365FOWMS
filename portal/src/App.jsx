@@ -23,6 +23,7 @@ import { HubUsersPage } from './pages/HubUsers.jsx'
 import { FeedbackPage, FailedPostingsPage, DeviceHealthPage, ItemSyncPage, DataInquiryPage } from './pages/Operations.jsx'
 import { HazardRequestsPage, HazardSetupPage } from './pages/HazardApi.jsx'
 import { SavedCountsPage, SavedCountEdit } from './pages/SavedCounts.jsx'
+import { SuggestedPage } from './pages/Suggested.jsx'
 import { PurchaseOrdersPage, TransferOrdersPage, AdjustmentsPage, BomJournalsPage, BreakdownsPage } from './pages/Documents.jsx'
 
 const PAGES = {
@@ -31,7 +32,7 @@ const PAGES = {
   devices: DevicesPage, device: DevicePage, codes: SetupCodesPage, licence: LicencePage, menus: MenusPage,
   feedback: FeedbackPage, failed: FailedPostingsPage,
   purchase: PurchaseOrdersPage, transfer: TransferOrdersPage, adjustments: AdjustmentsPage, bomjournals: BomJournalsPage, breakdowns: BreakdownsPage, health: DeviceHealthPage, itemsync: ItemSyncPage, data: DataInquiryPage, hazardlog: HazardRequestsPage, hazardsetup: HazardSetupPage,
-  saved: SavedCountsPage, savededit: SavedCountEdit,
+  saved: SavedCountsPage, savededit: SavedCountEdit, suggested: SuggestedPage,
 }
 const ADMIN_PAGES = ['settings', 'menus', 'stores', 'users', 'status', 'devices', 'device', 'codes', 'licence', 'failed', 'health', 'itemsync', 'data', 'hazardlog', 'hazardsetup']
 // The menu, counting first (user, 17 Dec 2026; docs/suggested-counts-plan.md, part A): [caption, [[page, label, icon, badge
@@ -39,7 +40,7 @@ const ADMIN_PAGES = ['settings', 'menus', 'stores', 'users', 'status', 'devices'
 // are unchanged, so old links work.
 const NAV = [
   ['', [['overview', 'Overview', 'home']]],
-  ['Plan', [['saved', 'Saved counts', 'repeat'], ['hazardlog', 'Hazard requests', 'download', null, true], ['counters', 'Counters', 'badge']]],
+  ['Plan', [['suggested', 'Suggested', 'spark'], ['saved', 'Saved counts', 'repeat'], ['hazardlog', 'Hazard requests', 'download', null, true], ['counters', 'Counters', 'badge']]],
   ['Count', [['counts', 'Counts', 'count', 'open']]],
   ['Review', [['queue', 'To review', 'review', 'toReview']]],
   ['Results', [['log', 'Count log', 'log']]],

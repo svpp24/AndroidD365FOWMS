@@ -29,7 +29,7 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
     Lazy<Counting.CountService> counts, Lazy<Portal.PortalApi> portal, ILogger<Functions> logger, Lazy<Sku.SkuBuilder> skuBuilder,
     Lazy<Cleanup.CleanupService> cleanup, Lazy<Users.UserDirectory> users, Lazy<Counting.HazardApi> hazard, Lazy<HsMobileOps.TokenFunction.Backup.BackupService> backup,
     Lazy<Hub.ID365Hub> d365, Lazy<Orders.OrderCopy> orders, Lazy<Postings.Outbox> outbox, Lazy<Postings.Callback> callback,
-    Lazy<Counting.SavedCounts> savedCounts)
+    Lazy<Counting.SavedCounts> savedCounts, Lazy<Counting.Suggestions> suggestions)
 {
     /// <summary>D365FO's report of a posting's outcome, signed with the key the middleware gave it (Postings/Outbox.cs).</summary>
     public const string PortalCsp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
@@ -250,6 +250,25 @@ public sealed class Functions(Lazy<TokenService> service, Lazy<TableNonces> nonc
     {
         var n = await savedCounts.Value.RunDueAsync(ct);
         if (n > 0) logger.LogInformation("saved counts: {Counts} count(s) made", n);
+    }
+
+    /// <summary>
+    /// Daily at 22:20 UTC (01:20 at UTC+3), after the clean-up: each company's suggested counts, one store at a time
+    /// (Counting/Suggestions.cs). Nothing happens for stores it is not switched on for.
+    /// </summary>
+    [Function("suggestCounts")]
+    public async Task SuggestCounts([TimerTrigger("0 20 22 * * *")] TimerInfo timer, CancellationToken ct)
+    {
+        var companies = (await counts.Value.CompaniesAsync(ct)).Concat(await users.Value.CompaniesAsync(ct)).Select(c => c.ToUpperInvariant()).Distinct();
+        foreach (var company in companies)
+        {
+            try
+            {
+                var n = await suggestions.Value.NightlyAsync(company, ct);
+                if (n > 0) logger.LogInformation("suggested counts {Company}: {Stores} store list(s) made", company, n);
+            }
+            catch (Exception e) when (e is not OperationCanceledException) { logger.LogWarning("suggested counts {Company} failed: {Error}", company, e.Message); }
+        }
     }
 
     /// <summary>Every 5 minutes: journals still waiting go to D365FO; journals posted there are noticed.</summary>

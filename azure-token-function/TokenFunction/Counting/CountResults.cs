@@ -109,7 +109,7 @@ public sealed class CountResults(IRows<ItemResult> rows, CountService counts, IC
                 FirstQuantity = first.TryGetValue(g.Key, out var f) ? f : quantity,
                 OnHand = known.Count == 0 ? null : known.Sum(l => l.Key.OnHand!.Value),
                 UnitCost = g.Select(l => l.Key.UnitCost).FirstOrDefault(c => c is not null),
-                CountType = h.Type, Reason = reason,
+                CountType = h.Type, Reason = h.SuggestedReasons.GetValueOrDefault(key.ItemId.Trim().ToUpperInvariant()) ?? reason,
                 Method = method ?? (atCount ? ResultMethods.AtCount : ResultMethods.AtReview),
             };
         }).ToList();

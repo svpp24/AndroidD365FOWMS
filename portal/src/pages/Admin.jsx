@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api.js'
 import { Chip, Loaded, Switch, Tiles } from '../components.jsx'
 import { useLoad } from '../hooks.js'
+import { SuggestionSetupCard } from './Suggested.jsx'
 import { NEW_COUNT_TYPE, when } from '../labels.js'
 
 const pad = (n) => String(n).padStart(2, '0')
@@ -26,6 +27,7 @@ export function CountingSettings({ company, run, isAdmin }) {
     </div>)}</Loaded>
     <RecountLimit company={company} run={run} />
     {isAdmin && <CountRulesCard company={company} run={run} />}
+    {isAdmin && <SuggestionSetupCard company={company} run={run} />}
     <JournalSize company={company} run={run} /></>)
 }
 

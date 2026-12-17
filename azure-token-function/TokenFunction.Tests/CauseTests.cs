@@ -78,3 +78,42 @@ public class CauseTests
         Assert.Null(Find(Line(10, 10), [p]));
     }
 }
+
+public class OrderCauseTests
+{
+    private static readonly DateOnly Today = new(2026, 12, 18);
+    private static CauseLine Line(decimal counted, decimal onHand) => new("CHP-1001|STOCK", "CHP-1001", "CHP-1001", "STOCK", counted, onHand);
+    private static Cause? Find(CauseLine l, params OpenOrderLine[] orders) => Causes.Find(l, [], [], [l], orders, Today);
+
+    [Fact]
+    public void A_transfer_shipped_and_not_received_explains_a_higher_count()
+    {
+        var t = new OpenOrderLine("Transfer", "TO-0042", "CHP-1001", 10, 6, 1, 9, null); // 5 on its way
+        Assert.Equal((Causes.TransferNotReceived, Causes.Strong), (Find(Line(15, 10), t)!.Name, Find(Line(15, 10), t)!.Strength));
+        Assert.Equal(Causes.Possible, Find(Line(12, 10), t)!.Strength);
+        Assert.Equal(Causes.NoCause, Find(Line(5, 10), t)!.Name);                                                 // lower: not this
+        Assert.Equal(Causes.NoCause, Find(Line(15, 10), t with { Shipped = 1 })!.Name);                          // nothing on its way
+    }
+
+    [Fact]
+    public void A_purchase_line_due_and_not_received_is_possible_unless_the_quantity_is_the_same()
+    {
+        var p = new OpenOrderLine("Purchase", "PO-161763", "CHP-1001", 24, 0, 0, 24, new DateOnly(2026, 12, 17));
+        Assert.Equal((Causes.ReceiptNotPosted, Causes.Possible), (Find(Line(20, 10), p)!.Name, Find(Line(20, 10), p)!.Strength));
+        Assert.Equal(Causes.Strong, Find(Line(34, 10), p)!.Strength);
+        Assert.Equal(Causes.NoCause, Find(Line(34, 10), p with { DeliveryDate = new DateOnly(2026, 12, 20) })!.Name); // not due yet
+        Assert.Equal(Causes.NoCause, Find(Line(5, 10), p)!.Name);
+    }
+
+    [Fact]
+    public async Task D365FO_not_reached_keeps_the_middleware_causes_and_says_orders_were_not_checked()
+    {
+        var finder = new CauseFinder((_, _) => Task.FromResult<IReadOnlyList<Posting>>([]),
+            (_, _, _, _) => Task.FromResult<IReadOnlyDictionary<string, IReadOnlyList<(string, decimal)>>>(new Dictionary<string, IReadOnlyList<(string, decimal)>>()),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, new FakeD365Counting());
+        var h = new CountHeader { Company = "BSP", Store = "CHFT", CountId = "CHFT-C-0011" };
+        var found = await finder.FindAsync(h, [Line(15, 10), new CauseLine("X|STOCK", "X", "X", "STOCK", 5, 10)], default);
+        Assert.Equal(CauseFinder.OrdersNotChecked, found["CHP-1001|STOCK"].OrdersNote);
+        Assert.Equal("", found["X|STOCK"].OrdersNote); // short: orders could not explain it anyway
+    }
+}

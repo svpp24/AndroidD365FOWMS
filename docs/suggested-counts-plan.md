@@ -1,6 +1,6 @@
 # Counting first: suggested counts, causes, accuracy and count rules: plan
 
-Status: **17 December 2026. Parts A to D and phases 1 to 3 are built** (18 Dec: the user said to build the rest without asking, with the recommended answers below).
+Status: **17 December 2026. Parts A to D and phases 1 to 5 are built; phases 4 and 5 wait for the AOS deploy** (18 Dec: the user said to build the rest without asking, with the recommended answers below).
 Mocks (sample data): `docs/mocks/portal-counting-first.html` is the current one: Overview, menu, count rules, recounts and
 saved counts. `docs/mocks/portal-insights.html` is the earlier one. Where a mock and this plan differ, this plan counts; see
 *Changes to the mocks*.
@@ -156,6 +156,11 @@ shipped, received and remaining quantities. One call per review, nothing in para
 
 D365FO not reached, or older than this service: the phase 2 causes still show, and the line says orders were not checked.
 
+**Built 18 December 2026, AOS not deployed yet** (dev D365FO did not answer): X++ getOpenOrderLines on
+HSMobileOpsCountJournalSvc (privilege HSMobileOpsCountJournalApi), middleware D365Counting.OpenOrderLinesAsync, rules in
+Causes.FromOrders, one read per review cached 5 minutes and one at a time. Until the AOS has it, lines that are higher than
+D365FO say open orders were not checked. To do on the dev VM: deploy, sync, measure the read on a large store.
+
 ## Phase 5: suggested counts
 
 Worked out in the middleware at night, per store, from the results history and one stock read.
@@ -180,6 +185,12 @@ Worked out in the middleware at night, per store, from the results history and o
 Item, location, on-hand and last movement for one store, from InventSum by warehouse. One store at a time, at night, nothing in
 parallel. Measured on the dev VM before it ships. D365FO not reached, or older than this service: yesterday's list stays, with
 its date shown; without any list the tab says why.
+
+**Built 18 December 2026, AOS not deployed yet**: X++ getStoreStock (InventSum by store, grouped by item and location, paged by
+item), Counting/Suggestions.cs, nightly timer suggestCounts at 22:20 UTC, table HsmoSuggestions, portal page Plan > Suggested
+(Remove / Put back, Start count makes an unreleased cycle count by location) and the Suggested counts card in Settings > Counting
+(items per day, stores; off for every store until switched on). Each item's reason is kept with the count and its results;
+random checks count as fair sample. To do on the dev VM: deploy, sync, measure getStoreStock on the largest store.
 
 ## Part A: the new menu
 

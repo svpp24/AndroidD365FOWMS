@@ -61,6 +61,8 @@ public sealed class CountHeader
     public List<RequestedItem> Requested { get; set; } = [];
     /// <summary>What the count rules decided per item and location (parts B and C, 18 Dec 2026), taken back ones included.</summary>
     public List<RuleDecision> RuleDecisions { get; set; } = [];
+    /// <summary>A count started from suggestions (phase 5): each item's reason (item upper case), kept with its results.</summary>
+    public Dictionary<string, string> SuggestedReasons { get; set; } = [];
     /// <summary>A cycle count: how many items it counts (the list itself: ICountStore.GetItemsAsync) and the categories chosen for it.</summary>
     public int ItemCount { get; set; }
     public List<string> Categories { get; set; } = [];

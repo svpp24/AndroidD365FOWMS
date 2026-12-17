@@ -61,7 +61,8 @@ export const ICONS = {
   x: 'M18 6L6 18M6 6l12 12', download: 'M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3',
   trash: 'M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15M10 11v6M14 11v6',
   lock: 'M5 11h14v10H5zM8 11V7a4 4 0 018 0v4', copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
-  // One icon per menu entry (user, 1 Dec 2026: no two the same).
+  // One icon per menu entry (user, 1 Dec 2026: no two the same). Suggested counts (18 Dec 2026).
+  spark: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 17l.8 2.2L22 20l-2.2.8L19 23l-.8-2.2L16 20l2.2-.8z',
   sliders: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
   badge: 'M3 5h18v14H3zM7 16a3 3 0 016 0M10 12a2 2 0 100-4 2 2 0 000 4M15 9h3M15 13h3',
   server: 'M3 4h18v6H3zM3 14h18v6H3zM7 7h.01M7 17h.01',

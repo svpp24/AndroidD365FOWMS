@@ -22,7 +22,7 @@ public sealed record PortalAnswer(int Status, IReadOnlyDictionary<string, string
 public sealed class PortalApi(UserDirectory users, CountService counts, ICountStore store, SessionTokens sessions, Func<string> defaultResource,
     Func<DateTimeOffset>? clock = null, HubAdmin? hub = null, Sku.SkuBuilder? sku = null, Cleanup.CleanupService? cleanup = null,
     Push.PushService? push = null, IItemCatalog? catalog = null, Sku.SkuInquiry? inquiry = null, HazardApi? hazard = null, Hub.IBlobs? rowFiles = null,
-    Documents? documents = null, SavedCounts? saved = null, CauseFinder? causes = null, CountTotals? totals = null)
+    Documents? documents = null, SavedCounts? saved = null, CauseFinder? causes = null, CountTotals? totals = null, Suggestions? suggestions = null)
 {
     public const string CookieName = "hsmo_portal";
     /// <summary>A portal session ends after this long without use, and this long after signing in (user, 6 Dec 2026).</summary>
@@ -157,7 +157,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
         JsonObject Body() => string.IsNullOrWhiteSpace(req.Body) ? [] : JsonNode.Parse(req.Body) as JsonObject ?? throw new JsonException();
 
         // The counting pages are for portal admins and count supervisors (user, 2 Dec 2026); others see Feedback only.
-        if (At(0) is "stores" or "locations" or "counters" or "log" or "counts" or "saved-counts" or "item-categories" or "items" or "overview" && !c.Access.Counting)
+        if (At(0) is "stores" or "locations" or "counters" or "log" or "counts" or "saved-counts" or "item-categories" or "items" or "overview" or "suggestions" && !c.Access.Counting)
             return Fail(403, "NO_ACCESS", "Counting is for count supervisors. Ask your administrator to make you one in Users.");
         switch (At(0))
         {
@@ -218,6 +218,26 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 return await ItemsAsync(c, m, p, req, ct);
             case "counts":
                 break;
+            // Suggested counts (counting plan phase 5): the lists of the stores the user may see; Remove; Start count (never released).
+            case "suggestions" when suggestions is not null:
+            {
+                var mayAll = c.Access.Admin || c.Access.Stores.Contains("*");
+                if (m == "GET" && At(1) == "")
+                {
+                    var setup = await suggestions.SetupAsync(c.Company, ct);
+                    var list = await suggestions.ListAsync(c.Company, mayAll ? null : c.Access.Stores.ToList(), ct);
+                    var runs = (await suggestions.RunsAsync(c.Company, ct)).Where(r => MayUse(c, r.Store)).ToList();
+                    return Ok(new { itemsPerDay = setup.ItemsPerDay, stores = setup.Stores.Where(s => MayUse(c, s)).ToList(), runs, items = list });
+                }
+                var b = Body();
+                var shop = (b["store"]?.ToString() ?? "").Trim().ToUpperInvariant();
+                if (!MayUse(c, shop)) return Fail(403, "NO_ACCESS", $"You can't see {shop}.");
+                if (m == "POST" && At(1) == "remove")
+                    return await suggestions.RemoveAsync(c.Company, shop, b["itemId"]?.ToString() ?? "", b["removed"]?.GetValue<bool>() != false, ct)
+                        ? Ok(new { ok = true }) : Fail(404, "NOT_FOUND", "That item is not on the list any more.");
+                if (m == "POST" && At(1) == "start") return Result(await suggestions.StartAsync(c.Company, shop, c.Actor, ct));
+                return Fail(404, "NOT_FOUND", "No such call.");
+            }
             // The Overview's graphs (counting plan phase 3): from the daily totals; ?store, ?weeks 4, 8 or 12.
             case "overview" when m == "GET" && totals is not null:
             {
@@ -797,6 +817,15 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 if (rules.Problem() is { } problem) return Fail(400, "BAD_SETTING", problem);
                 var id = (b["countId"]?.ToString() ?? "").ToUpperInvariant();
                 return await counts.PreviewRulesAsync(c.Company, id, rules, ct) is { } preview ? Ok(preview) : Fail(404, "NO_COUNT", $"Count {id} was not found.");
+            }
+            // Suggested counts settings (phase 5): items per day and the stores it is on for; portal admins only.
+            case "suggestion-setup" when suggestions is not null && m == "GET":
+                return Ok(await suggestions.SetupAsync(c.Company, ct));
+            case "suggestion-setup" when suggestions is not null && m == "POST":
+            {
+                var setup = JsonSerializer.Deserialize<SuggestionSetup>(req.Body.Length == 0 ? "{}" : req.Body, new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? new();
+                if (await suggestions.SaveSetupAsync(c.Company, setup, ct) is { } problem) return Fail(400, "BAD_SETTING", problem);
+                return Ok(await suggestions.SetupAsync(c.Company, ct));
             }
             case "count-settings" when m == "GET":
             {

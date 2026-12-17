@@ -23,11 +23,12 @@ const COLS = 9
  */
 function CauseNote({ cause, go }) {
   if (!cause) return null
-  if (cause.name === 'No cause found') return <div className="note">No cause found. Check by hand.</div>
+  if (cause.name === 'No cause found') return <div className="note">No cause found. Check by hand.{cause.ordersNote && ` ${cause.ordersNote}`}</div>
   const strength = cause.strength === 'Strong' ? 'strong match' : cause.strength === 'Possible' ? 'possible' : ''
   return (<div className="cause">
     <b>Likely: {cause.name}</b>{strength && <span className="note"> · {strength}</span>}
     <div className="note">{cause.evidence}</div>
+    {cause.ordersNote && <div className="note">{cause.ordersNote}</div>}
     {cause.posting && (() => {
       const [page, label] = / is failed /.test(cause.evidence) ? ['failed', 'Open failed postings']
         : cause.name === 'Receipt not posted' ? ['purchase', 'Open purchase orders'] : ['transfer', 'Open transfer orders']

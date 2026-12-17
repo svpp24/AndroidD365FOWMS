@@ -112,7 +112,7 @@ public sealed partial class CountService(ICountStore store, ID365Counting d365, 
     public async Task<CountResult> CreateAsync(string resource, string company, string storeId, string type, string location, string description,
         DateTimeOffset? due, IReadOnlyList<BinInput> bins, bool release, Actor who, CancellationToken ct, string externalRef = "",
         IReadOnlyList<RequestedItem>? requested = null, IReadOnlyList<string>? cycleItems = null, IReadOnlyList<string>? categories = null, bool noBins = false,
-        SavedFrom? saved = null)
+        SavedFrom? saved = null, IReadOnlyDictionary<string, string>? suggested = null)
     {
         if (type == CountTypes.Blind) return CountResult.No("BAD_TYPE", "Blind counts are now hazard counts: choose Hazard.");
         if (!CountTypes.New.Contains(type)) return CountResult.No("BAD_TYPE", "Count type must be Hazard, Wall to wall or Cycle count.");
@@ -128,7 +128,7 @@ public sealed partial class CountService(ICountStore store, ID365Counting d365, 
         {
             Resource = resource, Company = company, Store = storeId, CountId = $"{storeId}-C-{n:0000}", Type = type, Location = location,
             Description = description, Due = due, CreatedBy = who.User, Created = Now, Released = release, ExternalRef = externalRef, NoBins = noBins, SavedCountId = saved?.Id ?? "", SavedTurn = saved?.Turn ?? "",
-            Requested = requested?.ToList() ?? [], ItemCount = items.Count, Categories = type == CountTypes.Cycle ? categories?.ToList() ?? [] : [],
+            Requested = requested?.ToList() ?? [], ItemCount = items.Count, SuggestedReasons = suggested?.ToDictionary() ?? [], Categories = type == CountTypes.Cycle ? categories?.ToList() ?? [] : [],
         };
         await store.SaveCountAsync(h, ct);
         if (items.Count > 0) await store.SaveItemsAsync(company, h.CountId, items, ct);

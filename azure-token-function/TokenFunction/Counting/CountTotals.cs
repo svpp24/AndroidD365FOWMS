@@ -17,7 +17,7 @@ public static class TotalGroups
     public const string Old = "Old";
 
     public static string Of(ItemResult r) => r.Method == ResultMethods.OldMethod ? Old
-        : r.CountType.Equals("WallToWall", StringComparison.OrdinalIgnoreCase) ? Fair
+        : r.CountType.Equals("WallToWall", StringComparison.OrdinalIgnoreCase) || r.Reason == SuggestReasons.Random ? Fair
         : r.CountType.Equals("Hazard", StringComparison.OrdinalIgnoreCase) ? Hazard : Chosen;
 }
 

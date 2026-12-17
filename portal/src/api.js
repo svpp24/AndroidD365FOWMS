@@ -106,6 +106,12 @@ export const api = {
   workers: (company) => call('GET', '/admin/workers', { company }),
   warehouses: (company) => call('GET', '/admin/warehouses', { company }),
   counts: (company, store) => call('GET', '/counts', { company, query: { store } }),
+  // Suggested counts (counting plan phase 5).
+  suggestions: (company) => call('GET', '/suggestions', { company }),
+  removeSuggestion: (company, store, itemId, removed) => call('POST', '/suggestions/remove', { company, body: { store, itemId, removed } }),
+  startSuggested: (company, store) => call('POST', '/suggestions/start', { company, body: { store } }),
+  suggestionSetup: (company) => call('GET', '/admin/suggestion-setup', { company }),
+  saveSuggestionSetup: (company, body) => call('POST', '/admin/suggestion-setup', { company, body }),
   // Overview (counting plan phase 3): the graphs, and one cause's differences.
   overview: (company, query) => call('GET', '/overview', { company, query }),
   overviewDifferences: (company, query) => call('GET', '/overview/differences', { company, query }),

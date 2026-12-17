@@ -29,5 +29,13 @@
 			<Name>getLocationItems</Name>
 			<Method>getLocationItems</Method>
 		</AxServiceOperation>
+		<AxServiceOperation>
+			<Name>getOpenOrderLines</Name>
+			<Method>getOpenOrderLines</Method>
+		</AxServiceOperation>
+		<AxServiceOperation>
+			<Name>getStoreStock</Name>
+			<Method>getStoreStock</Method>
+		</AxServiceOperation>
 	</ServiceOperations>
 </AxService>

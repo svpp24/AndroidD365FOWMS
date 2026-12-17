@@ -816,3 +816,6 @@ html[data-scheme="W2"]{--hdr:#0F548C;--hdrLine:#479EF5;--accent:#0F6CBD;--accent
 .diverge .fill{width:100%;display:block}
 .tiles:has(.kpi){grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
 .row2{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;margin:8px 0 16px}
+.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:8px;margin:12px 0}
+.checks label{display:flex;gap:8px;align-items:baseline;white-space:normal;overflow-wrap:anywhere}
+.tags{display:flex;flex-wrap:wrap;gap:4px}
