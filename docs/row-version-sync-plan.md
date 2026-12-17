@@ -230,7 +230,17 @@ The switch is per company, on the portal's Data sync page. With it on:
 | Put back to 1 | At the next check: 80 of 80, the same work. D365FO's 80 rows are as they were |
 | Nothing changed | Data not written again |
 
-Not tested on dev: a handheld taking its changes from the log, D365FO away during a check, a large import (20,000 items and the
+Handheld (emulator, debug app 2.5.4, store CHFT, 71 items):
+
+| Step | Result |
+|---|---|
+| Sync changes, nothing changed | 0 rows, 1 s. The answer carried the time of the last 5-minute check, so it came from the log, not D365FO |
+| Search name of CHP-1001 changed in D365FO | After the next check: 1 item, the new name on the device, all 71 items kept, 6 s |
+| Search name put back | The old name on the device, 5 s. The item came twice (both changes are inside the 10 minutes' overlap), the last one won |
+
+The handheld's item name is InventTable's search name (NameAlias, 20 characters), not the product name.
+
+Not tested on dev: the release app, a physical handheld, D365FO away during a check, a large import (20,000 items and the
 full read above that are covered by tests with a fake D365FO only), and a Microsoft-hosted sandbox.
 
 ## Cases to test
