@@ -1,6 +1,6 @@
 # Counting first: suggested counts, causes, accuracy and count rules: plan
 
-Status: **draft, 17 December 2026. Nothing built.** Pause for review after each phase.
+Status: **draft, 17 December 2026. Only part A (the menu) is built.** Pause for review after each phase.
 Mocks (sample data): `docs/mocks/portal-counting-first.html` is the current one: Overview, menu, count rules, recounts and
 saved counts. `docs/mocks/portal-insights.html` is the earlier one. Where a mock and this plan differ, this plan counts; see
 *Changes to the mocks*.
@@ -175,9 +175,10 @@ its date shown; without any list the tab says why.
 
 - Every page of today keeps a place. Addresses stay the same, so saved links work.
 - Who sees what does not change. A group with no page for the user is not shown.
-- A folded group opens when one of its pages is open. **Failed postings must stay noticeable:** its number shows on the folded
-  group too, which the mock does not do yet.
-- Still to design: the menu folded to icons, and the strip on tablets and phones, where groups have no captions today.
+- A folded group opens when one of its pages is opened. Shut, it still shows failed postings in red, or else new feedback.
+- With the menu folded to icons, and in the strip on tablets and phones, a group is one button that opens in place.
+
+**Built 17 December 2026,** without Saved counts, which joins Plan with part D. Approved by the user and put on dev the same day.
 
 Done when: every page is reached from the new menu as an admin, a supervisor and a feedback-only user, at all screen sizes.
 

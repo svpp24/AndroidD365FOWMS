@@ -79,12 +79,18 @@ input[type=checkbox],input[type=radio]{accent-color:var(--sec)}
 .side button em.hot{background:var(--red);color:var(--onColor);border-radius:8px;padding:0 6px}
 .side button:hover{background:var(--hover);color:var(--ink)}
 .side button.on{background:var(--sel);color:var(--ink);box-shadow:inset 3px 0 0 var(--accent)}
+/* Menu groups that fold (17 Dec 2026): other stock work, setup */
+.side .grpbtn{margin-top:16px;border-top:1px solid var(--line);color:var(--ink)}
+.side .grpbtn .turn{display:flex;flex:none;color:var(--soft)}
+.side .grpbtn .turn .icon{transition:transform .11s}
+.side .grpbtn.open .turn .icon{transform:rotate(90deg)}
 /* Folded to icons (Carbon rail): 48 px, labels and group captions hidden, a count shows as a dot */
 .side .fold{margin-bottom:8px;color:var(--soft);font-weight:400}
 .shell.small{grid-template-columns:48px minmax(0,1fr)}
 .side.small{overflow-x:hidden}
-.side.small h6{height:1px;margin:8px 12px;background:var(--line);overflow:hidden;color:transparent}
-.side.small h6:first-of-type{display:none}
+.side.small h6,.side.small .grpbtn .turn{display:none}
+.side.small .grpbtn{margin-top:8px}
+.side.small .grpbtn.open{background:var(--canvas)}
 .side.small button{justify-content:center;padding:6px 0;min-height:40px;position:relative}
 .side.small button .lbl{display:none}
 .side.small button em{position:absolute;top:6px;right:8px;width:8px;height:8px;padding:0;border-radius:50%;background:var(--accent);color:transparent;font-size:0;overflow:hidden}
@@ -440,10 +446,13 @@ th.sortable{cursor:pointer;user-select:none}th.sortable:hover{background:var(--h
   .side.small button{justify-content:flex-start;padding:12px 16px;min-height:48px}
   .side.small button .lbl{display:inline}
   .side.small button em{position:static;width:auto;height:auto;padding:0 4px;border-radius:8px;color:inherit;font-size:12px;background:none}
+  .side.small button em.hot{color:var(--onColor);padding:0 6px}
   .side button{width:auto;flex:none;white-space:nowrap;padding:12px 16px;min-height:48px}
   .side button .lbl{flex:none}
   .side button em{margin-left:4px}
   .side button.on{box-shadow:inset 0 -3px 0 var(--accent)}
+  .side .grpbtn,.side.small .grpbtn{margin-top:0;border-top:0;border-left:1px solid var(--line)}
+  .side.small .grpbtn .turn{display:flex}
   .hdr .who{display:none}
   .page{padding:24px 24px 96px}
 }
@@ -657,7 +666,7 @@ tr.ingredient td:first-child{padding-left:40px}
   .side{top:40px;height:calc(100vh - 40px);padding:8px 0 16px}
   .side button{min-height:28px;padding:4px 16px;gap:10px}
   .side h6{margin:10px 16px 2px}
-  .side.small h6{margin:5px 12px}
+  .side .grpbtn{margin-top:8px}
   .side.small button{min-height:30px;padding:4px 0}
   .side.small button em{top:3px}
 

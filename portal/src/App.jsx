@@ -31,17 +31,24 @@ const PAGES = {
   purchase: PurchaseOrdersPage, transfer: TransferOrdersPage, adjustments: AdjustmentsPage, bomjournals: BomJournalsPage, breakdowns: BreakdownsPage, health: DeviceHealthPage, itemsync: ItemSyncPage, data: DataInquiryPage, hazardlog: HazardRequestsPage, hazardsetup: HazardSetupPage,
 }
 const ADMIN_PAGES = ['settings', 'menus', 'stores', 'users', 'status', 'devices', 'device', 'codes', 'licence', 'failed', 'health', 'itemsync', 'data', 'hazardlog', 'hazardsetup']
-// Home-row menu, grouped as in the portal mock: [caption, [[page, label, icon, badge key, admin only]]].
+// The menu, counting first (user, 17 Dec 2026; docs/suggested-counts-plan.md, part A): [caption, [[page, label, icon, badge
+// key, admin only]], icon]. A group with an icon folds: shut until it is opened or one of its pages is open. Saved counts
+// join Plan when they exist (part D). Page addresses are unchanged, so old links work.
 const NAV = [
-  ['Counting', [['overview', 'Overview', 'home'], ['counts', 'Counts', 'count', 'open'], ['queue', 'To review', 'review', 'toReview'], ['counters', 'Counters', 'badge'], ['log', 'Count log', 'log']]],
-  ['Hazard counts', [['hazardlog', 'Requests', 'download', null, true], ['hazardsetup', 'API setup', 'link', null, true]]],
+  ['', [['overview', 'Overview', 'home']]],
+  ['Plan', [['hazardlog', 'Hazard requests', 'download', null, true], ['counters', 'Counters', 'badge']]],
+  ['Count', [['counts', 'Counts', 'count', 'open']]],
+  ['Review', [['queue', 'To review', 'review', 'toReview']]],
+  ['Results', [['log', 'Count log', 'log']]],
   // Documents (user, 14 Dec 2026): what handhelds and the portal created, and New... for each.
-  ['Documents', [['purchase', 'Purchase orders', 'cart'], ['transfer', 'Transfer orders', 'truck'], ['adjustments', 'Adjustments', 'plusminus'], ['bomjournals', 'BOM journals', 'layers'], ['breakdowns', 'Breakdowns', 'split']]],
-  ['Operations', [['failed', 'Failed postings', 'alert', 'failed', true], ['feedback', 'Feedback', 'msg', 'feedback']]],
-  ['Devices', [['devices', 'Devices', 'phone', 'devices', true], ['codes', 'Setup codes', 'qr', 'codes', true], ['health', 'Device health', 'pulse', null, true], ['itemsync', 'Data sync', 'sync', null, true], ['data', 'Data inquiry', 'data', null, true]]],
-  ['People', [['users', 'Users', 'users', 'users', true], ['menus', 'Menus and switches', 'sliders', null, true]]],
-  ['Admin', [['settings', 'Settings', 'gear', null, true], ['stores', 'Stores', 'store', null, true], ['licence', 'Licence', 'key', null, true], ['status', 'System status', 'server', null, true]]],
+  ['Other stock work', [['purchase', 'Purchase orders', 'cart'], ['transfer', 'Transfer orders', 'truck'], ['adjustments', 'Adjustments', 'plusminus'], ['bomjournals', 'BOM journals', 'layers'], ['breakdowns', 'Breakdowns', 'split'],
+    ['failed', 'Failed postings', 'alert', 'failed', true], ['feedback', 'Feedback', 'msg', 'feedback']], 'box'],
+  ['Setup', [['settings', 'Settings', 'gear', null, true], ['devices', 'Devices', 'phone', 'devices', true], ['codes', 'Setup codes', 'qr', 'codes', true], ['health', 'Device health', 'pulse', null, true], ['itemsync', 'Data sync', 'sync', null, true],
+    ['data', 'Data inquiry', 'data', null, true], ['users', 'Users', 'users', 'users', true], ['menus', 'Menus and switches', 'sliders', null, true], ['stores', 'Stores', 'store', null, true], ['hazardsetup', 'Hazard API setup', 'link', null, true],
+    ['licence', 'Licence', 'key', null, true], ['status', 'System status', 'server', null, true]], 'wrench'],
 ]
+// A page without its own menu entry belongs to the one it opens from.
+const MENU_OF = { count: 'counts', new: 'counts', journal: 'counts', review: 'queue', bin: 'queue', locitems: 'queue', device: 'devices' }
 const COMPANY_KEY = 'countControl.company'
 
 // Route lives in the hash (#count?id=S0104-C-0008) so reload and the back button work.
@@ -159,6 +166,8 @@ export default function App() {
     if (on && getComputedStyle(nav).display === 'flex') { const o = on.getBoundingClientRect(), n = nav.getBoundingClientRect(); nav.scrollBy({ left: o.left - n.left - (nav.clientWidth - o.width) / 2, behavior: 'smooth' }) }
   }, [route.page])
   const toggleNav = () => setNavSmall((v) => !v)
+  // Menu groups opened or shut by hand: { group: { open, at } }, at = the menu page it was done on.
+  const [navOpen, setNavOpen] = useState({})
   useEffect(() => { setStoreSel(company ? store.get(`hsmo-store-${company}`) || '' : '') }, [company])
   const pickStore = (s) => { setStoreSel(s); if (company) store.set(`hsmo-store-${company}`, s) }
 
@@ -191,7 +200,8 @@ export default function App() {
   }
 
   const ctx = { user, company, isAdmin, access, counts: shownCounts, store: storeOn, go, say, run, route }
-  const on = (p) => page === p || (p === 'counts' && ['count', 'new', 'journal'].includes(page)) || (p === 'queue' && ['review', 'bin', 'locitems'].includes(page)) || (p === 'devices' && page === 'device')
+  const here = MENU_OF[page] || page
+  const on = (p) => here === p
   // Left nav links (Carbon): icon, label, the count on the right in Plex Mono; an urgent count is a red pill.
   const HOT = ['toReview', 'failed']
   const navItem = (p, label, icon, n, hot) => (
@@ -203,7 +213,28 @@ export default function App() {
   )
   const open = list.filter((c) => !['Posted', 'Cancelled'].includes(c.state)).length
   const nums = { open, toReview, ...(badges.data || {}) }
-  const groups = NAV.map(([cap, items]) => [cap, items.filter((it) => !it[4] || isAdmin)]).filter(([, items]) => items.length)
+  const groups = NAV.map(([cap, items, icon]) => [cap, items.filter((it) => !it[4] || isAdmin), icon]).filter(([, items]) => items.length)
+  // Feedback is the one page of a user who does not count: their group starts open.
+  const groupOpen = (cap, items) => {
+    const hand = navOpen[cap], inside = items.some(([p]) => on(p))
+    // Shut by hand, it stays shut until another of its pages is opened.
+    if (hand && (hand.open || !inside || hand.at === here)) return hand.open
+    return inside || (cap === 'Other stock work' && !isAdmin && !access.countSupervisor)
+  }
+  // A shut group still shows what needs attention inside it: failed postings in red, else new feedback.
+  const groupNews = (items) => ['failed', 'feedback'].map((k) => items.find((it) => it[3] === k && nums[k])).find(Boolean)
+  const groupButton = (cap, items, icon) => {
+    const open = groupOpen(cap, items), news = open ? null : groupNews(items)
+    const says = news ? `${news[1]} (${nums[news[3]]})` : ''
+    return (
+      <button className={`grpbtn${open ? ' open' : items.some(([p]) => on(p)) ? ' on' : ''}`} onClick={() => setNavOpen((v) => ({ ...v, [cap]: { open: !open, at: here } }))} aria-expanded={open}
+        title={navSmall ? [cap, says].filter(Boolean).join(': ') : says || undefined} aria-label={[cap, says].filter(Boolean).join(': ')}>
+        <Icon name={icon} size={16} /><span className="lbl">{cap}</span>
+        {news ? <em className={HOT.includes(news[3]) ? 'hot' : ''}>{nums[news[3]]}</em> : null}
+        <span className="turn"><Icon name="chev" size={12} /></span>
+      </button>
+    )
+  }
 
   return (
     <div className="app">
@@ -228,7 +259,7 @@ export default function App() {
           <button className="fold" onClick={toggleNav} aria-expanded={!navSmall} title={navSmall ? 'Show the menu' : 'Hide the menu'}>
             <Icon name="menu" size={16} /><span className="lbl">Hide menu</span>
           </button>
-          {groups.map(([cap, items]) => <Fragment key={cap}><h6>{cap}</h6>{items.map(([p, label, icon, b]) => <Fragment key={p}>{navItem(p, label, icon, b ? nums[b] : 0, HOT.includes(b))}</Fragment>)}</Fragment>)}
+          {groups.map(([cap, items, icon]) => <Fragment key={cap}>{icon ? groupButton(cap, items, icon) : cap && <h6>{cap}</h6>}{(!icon || groupOpen(cap, items)) && items.map(([p, label, icon, b]) => <Fragment key={p}>{navItem(p, label, icon, b ? nums[b] : 0, HOT.includes(b))}</Fragment>)}</Fragment>)}
         </nav>
         <SignOutWarning />
         <main className="page">
