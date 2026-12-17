@@ -1,0 +1,6 @@
+.app:has(.teststrip){grid-template-rows:auto auto 1fr}
+.teststrip{min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:8px 16px;background:var(--warnbg);border-bottom:1px solid var(--line3);font-size:13px}
+.teststrip>span{flex:1 1 280px;min-width:0;overflow-wrap:break-word}
+.teststrip label{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;max-width:100%}
+.teststrip select{max-width:100%;min-width:0}
+.teststrip .btn{white-space:normal;text-align:left}

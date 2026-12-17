@@ -1,0 +1,7 @@
+/* What this app needs on top of today's portal styles (styles.css is an unchanged copy of portal/src/styles.css). */
+.hdr .user{padding-right:16px} /* there the Sign out button ends the header */
+@media (max-width:1100px){
+  .hdr .user{display:none} /* the name is hidden here too, so nothing is left in it */
+  .side.small button em.hot{color:var(--onColor)} /* grey on red in today's portal: hard to read */
+}
+@media (max-width:699px){.hdr .storepick{min-width:0;flex:1 1 auto}} /* store IDs only there: no wider than the phone */

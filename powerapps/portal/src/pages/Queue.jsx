@@ -1,0 +1,39 @@
+import { useState } from 'react'
+import { Chip, LoadError, Loaded, Pill, Seg } from '../components/index.js'
+import { REVIEWABLE, binProgress, typeLabel, when } from '../labels.js'
+
+const TABS = [['ToReview', 'Ready'], ['WaitingForRecounts', 'Recounts out'], ['Counting', 'Counting'], ['Accepted', 'Ready for journal'], ['all', 'All open']]
+const OPEN = (c) => !['Posted', 'Cancelled'].includes(c.state)
+
+// The company's counts come from App, which refreshes them every 20 seconds while the page is visible.
+export default function Queue({ counts, go, route }) {
+  const [tab, setTab] = useState(TABS.some(([k]) => k === route.tab) ? route.tab : 'ToReview')
+  const inTab = (c, k) => (k === 'all' ? OPEN(c) : c.state === k)
+  return (<>
+    <h1>To review</h1>
+    {counts.error && counts.data !== undefined && <LoadError error={counts.error} />}
+    <Loaded q={counts}>{(all) => {
+      const list = all.filter((c) => inTab(c, tab))
+      return (<>
+        <div className="acts mb">
+          <Seg items={TABS.map(([k, l]) => [k, `${l} (${all.filter((c) => inTab(c, k)).length})`])} value={tab} onChange={setTab} />
+        </div>
+        <div className="card scroll"><table><thead><tr><th>Count</th><th>Store</th><th>Type</th><th>Progress</th><th className="num">Lines with variance</th><th>Recounts</th><th>Due</th><th>State</th><th /></tr></thead><tbody>
+          {list.map((c) => {
+            const p = binProgress(c)
+            return (
+              <tr key={c.countId}>
+                <td><b>{c.countId}</b><div className="note">{c.description}</div></td><td><Chip>{c.store}</Chip></td><td>{typeLabel(c.type)}</td>
+                <td>{p.done} of {p.live}{p.deleted ? ` · ${p.deleted} deleted` : ''}</td>
+                <td className="num">{c.varianceLines ? <span className="diff">{c.varianceLines}</span> : '0'}</td>
+                <td>{c.recountBins?.length ? c.recountBins.join(', ') : '—'}</td><td>{when(c.due) || '—'}</td><td><Pill s={c.state} /></td>
+                <td>{REVIEWABLE.includes(c.state) ? <button className="btn p" onClick={() => go('review', { id: c.countId })}>Review</button> : <button className="btn" onClick={() => go('count', { id: c.countId })}>Open</button>}</td>
+              </tr>
+            )
+          })}
+          {!list.length && <tr><td colSpan="9" className="empty">Nothing here.</td></tr>}
+        </tbody></table></div>
+      </>)
+    }}</Loaded>
+  </>)
+}
