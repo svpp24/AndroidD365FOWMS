@@ -60,6 +60,7 @@ class SettingsViewModel @Inject constructor(
     private val workerContextRepository: WorkerContextRepositoryImpl,
     private val networkPreferences: NetworkPreferences,
     private val displayPreferences: DisplayPreferences,
+    private val themePreferences: com.d365fo.mobileops.data.security.ThemePreferences,
     private val idlePreferences: IdlePreferences,
     private val database: D365Database,
     private val unsentWork: com.d365fo.mobileops.data.sync.UnsentWork,
@@ -96,6 +97,8 @@ class SettingsViewModel @Inject constructor(
     val displayScale: StateFlow<DisplayScale> = displayPreferences.scale
 
     fun setDisplayScale(value: DisplayScale) = displayPreferences.setScale(value)
+    val colours = themePreferences.colours
+    fun setColours(value: com.d365fo.mobileops.presentation.common.theme.ColourScheme) = themePreferences.setColours(value)
 
     val idleTimeout: StateFlow<IdleTimeout> = idlePreferences.timeout
 

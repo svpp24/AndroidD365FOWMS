@@ -1,5 +1,7 @@
 # Colour schemes: app and portal (18 Dec 2026)
 
+**Status: built 18 Dec 2026, all nine.** Portal: header > Colours (scheme.js, styles.css). App: Settings > Colours, signed in or out (Theme.kt ColourScheme, ThemePreferences "colour_scheme"); the Home header, line and warehouse chip follow it. Harbour stays the default; an app without this version keeps Harbour.
+
 The user's request: "a,l,m1,m5,w1,w2 make all these available colour schemes for the app and portal."
 Mock with every value: `docs/mocks/colour-palette.html` (options A, L, M1, M5, W1, W2).
 

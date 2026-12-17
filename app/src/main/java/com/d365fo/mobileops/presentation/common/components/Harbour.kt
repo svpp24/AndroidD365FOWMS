@@ -513,8 +513,8 @@ fun GradientButton(
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         CompositionLocalProvider(
-            LocalContentColor provides com.d365fo.mobileops.presentation.common.theme.FocusColors.surface,
-            LocalTextStyle provides com.d365fo.mobileops.presentation.common.theme.FocusType.button.copy(color = com.d365fo.mobileops.presentation.common.theme.FocusColors.surface, textAlign = TextAlign.Center),
+            LocalContentColor provides com.d365fo.mobileops.presentation.common.theme.FocusColors.onAction,
+            LocalTextStyle provides com.d365fo.mobileops.presentation.common.theme.FocusType.button.copy(color = com.d365fo.mobileops.presentation.common.theme.FocusColors.onAction, textAlign = TextAlign.Center),
         ) { content() }
     }
 }

@@ -116,10 +116,12 @@ fun AlertDialog(
 }
 
 /** The three kinds of footer button: grey Keep / Cancel, orange action, red destructive action. */
-enum class DialogAction(val container: Color, val content: Color) {
-    Secondary(FocusColors.page, FocusColors.ink),
-    Primary(FocusColors.action, Color.White),
-    Danger(FocusColors.badIcon, Color.White),
+enum class DialogAction {
+    Secondary, Primary, Danger;
+
+    // Read each time, so they follow the colour scheme (an enum's constructor values are fixed at start).
+    val container: Color get() = when (this) { Secondary -> FocusColors.page; Primary -> FocusColors.action; Danger -> FocusColors.badIcon }
+    val content: Color get() = when (this) { Secondary -> FocusColors.ink; Primary -> FocusColors.onAction; Danger -> Color.White }
 }
 
 /** One footer cell of a Carbon dialog: flat, at least 56dp, the label on the left (mock `.acts .btn`). */

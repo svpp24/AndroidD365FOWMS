@@ -193,7 +193,7 @@ fun ScanPillField(
                     if (text.text.isEmpty()) Text(label, style = FocusType.pill, color = FocusColors.muted)
                     field()
                 }
-                Icon(Icons.Filled.Keyboard, contentDescription = null, tint = FocusColors.action, modifier = Modifier.size(24.dp))
+                Icon(Icons.Filled.Keyboard, contentDescription = null, tint = FocusColors.actionTint, modifier = Modifier.size(24.dp))
             }
         },
     )

@@ -98,7 +98,7 @@ fun AppTopBar(
                 }
             }
         }
-        HorizontalDivider(color = com.d365fo.mobileops.presentation.common.theme.FocusColors.teal, thickness = 3.dp)
+        HorizontalDivider(color = com.d365fo.mobileops.presentation.common.theme.FocusColors.headerLine, thickness = 3.dp)
     }
 }
 

@@ -3,6 +3,7 @@ package com.d365fo.mobileops.presentation.common
 import com.d365fo.mobileops.presentation.common.focus.FocusDimens
 import com.d365fo.mobileops.presentation.common.focus.topEdge
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.outlined.ColorLens
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.RestartAlt
@@ -238,6 +239,7 @@ fun SettingsScreen(
                         showConnectionProfile = onSignOut == null,
                         showSignedInSections = onSignOut != null,
                         onOpen = { if (it == SettingsMenuItem.Feedback) onFeedback?.invoke() else openSection = it },
+                        colours = viewModel.colours.collectAsStateWithLifecycle().value,
                     )
                     if (onSignOut != null) {
                         RedOutlineButton(
@@ -299,6 +301,14 @@ fun SettingsScreen(
                     Caption("Text size")
                     DisplayScaleRow(selected = displayScale, onSelect = viewModel::setDisplayScale)
                     Note("Applies straight away, for this worker.")
+                }
+
+                // Its own row, signed in or not: each worker picks their colours (user, 18 Dec 2026).
+                SettingsMenuItem.Colours -> {
+                    Caption("Colours")
+                    val colours by viewModel.colours.collectAsStateWithLifecycle()
+                    ColourSchemeList(selected = colours, onSelect = viewModel::setColours)
+                    Note("Applies straight away, on this device. Status colours, the logo and the Home picture stay the same.")
                 }
 
                 SettingsMenuItem.Lockout -> if (onSignOut == null) {
@@ -451,6 +461,7 @@ internal fun profileLine(profile: TenantConfig, deviceCompany: String = ""): Str
 internal enum class SettingsMenuItem(val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
     ConnectionProfile("Connection & profile", LineIcons.Link),
     Appearance("Appearance", LineIcons.Palette),
+    Colours("Colours", androidx.compose.material.icons.Icons.Outlined.ColorLens),
     Session("My warehouse & sign-in", LineIcons.User),
     Lockout("Lockout settings", LineIcons.Lock),
     Camera("Camera scanning", androidx.compose.material.icons.Icons.Filled.PhotoCamera),
@@ -477,6 +488,7 @@ private fun SettingsMenu(
     showConnectionProfile: Boolean,
     showSignedInSections: Boolean,
     onOpen: (SettingsMenuItem) -> Unit,
+    colours: com.d365fo.mobileops.presentation.common.theme.ColourScheme,
 ) {
     // Rows with a navy icon, what each is set to under it, and a chevron (user, 15 Nov 2026).
     val switcher: WarehouseSwitcherViewModel = hiltViewModel()
@@ -489,6 +501,7 @@ private fun SettingsMenu(
         SettingsMenuItem.ConnectionProfile to if (tenant.resourceUrl.isBlank()) "No profile yet"
             else listOfNotNull(tenant.label.ifBlank { null }, tenant.company.ifBlank { null }).joinToString(" · "),
         SettingsMenuItem.Appearance to "Text size ${displayScale.label}",
+        SettingsMenuItem.Colours to colours.label,
         SettingsMenuItem.Lockout to "After ${idleTimeout.label}",
         SettingsMenuItem.Camera to cameraSummary(rememberCameraScan().current.collectAsStateWithLifecycle().value),
         SettingsMenuItem.Session to listOfNotNull(session?.selected?.warehouseId, "offline use").joinToString(" · "),
@@ -498,9 +511,9 @@ private fun SettingsMenu(
     val items = buildList {
         if (showConnectionProfile) addAll(listOf(SettingsMenuItem.ConnectionProfile, SettingsMenuItem.Appearance, SettingsMenuItem.Lockout))
         if (showSignedInSections) {
-            addAll(listOf(SettingsMenuItem.Session, SettingsMenuItem.Camera, SettingsMenuItem.Sync, SettingsMenuItem.UnsentWork, SettingsMenuItem.Feedback, SettingsMenuItem.Logs))
+            addAll(listOf(SettingsMenuItem.Session, SettingsMenuItem.Camera, SettingsMenuItem.Colours, SettingsMenuItem.Sync, SettingsMenuItem.UnsentWork, SettingsMenuItem.Feedback, SettingsMenuItem.Logs))
         } else {
-            addAll(listOf(SettingsMenuItem.Camera, SettingsMenuItem.UnsentWork, SettingsMenuItem.Logs))
+            addAll(listOf(SettingsMenuItem.Camera, SettingsMenuItem.Colours, SettingsMenuItem.UnsentWork, SettingsMenuItem.Logs))
         }
     }
     // Who and where - only when someone is signed in.
@@ -985,6 +998,69 @@ private fun DisplayScaleRow(
                     .selectable(selected = on, role = Role.RadioButton) { onSelect(option) }
                     .wrapContentHeight(Alignment.CenterVertically),
             )
+        }
+    }
+}
+
+/**
+ * The colour schemes (user, 18 Dec 2026; mock docs/mocks/colour-scheme-picker.html): four swatches (header, header line,
+ * main button, links), the name and what it is like; then a preview of a header, a button and a link in the chosen one.
+ */
+@Composable
+private fun ColourSchemeList(
+    selected: com.d365fo.mobileops.presentation.common.theme.ColourScheme,
+    onSelect: (com.d365fo.mobileops.presentation.common.theme.ColourScheme) -> Unit,
+) {
+    val colors = com.d365fo.mobileops.presentation.common.theme.FocusColors
+    val type = com.d365fo.mobileops.presentation.common.theme.FocusType
+    androidx.compose.foundation.layout.Column(
+        Modifier.padding(horizontal = SIDE).fillMaxWidth(),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+    ) {
+        com.d365fo.mobileops.presentation.common.theme.ColourScheme.entries.forEach { scheme ->
+            val on = scheme == selected
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = WarehouseDimens.MinTouchTarget)
+                    .background(colors.surface)
+                    .border(if (on) 2.dp else 1.dp, if (on) colors.link else colors.divider)
+                    .selectable(selected = on, role = Role.RadioButton) { onSelect(scheme) }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Row(Modifier.border(1.dp, colors.divider)) {
+                    listOf(scheme.header, scheme.headerLine, scheme.action, scheme.link).forEach {
+                        androidx.compose.foundation.layout.Box(Modifier.width(16.dp).height(32.dp).background(it))
+                    }
+                }
+                androidx.compose.foundation.layout.Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(
+                        scheme.label + if (scheme == com.d365fo.mobileops.presentation.common.theme.ColourScheme.A) " (default)" else "",
+                        style = type.rowTitle,
+                        color = colors.ink,
+                    )
+                    Text(scheme.description, style = type.rowDetail, color = colors.muted)
+                }
+                androidx.compose.material3.RadioButton(selected = on, onClick = null)
+            }
+        }
+        Caption("Preview")
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().background(colors.surface).border(1.dp, colors.divider)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().background(colors.navy).padding(12.dp),
+            ) {
+                Text("S04", style = type.rowCode.copy(fontSize = 15.sp), color = colors.onChip,
+                    modifier = Modifier.background(colors.chip).padding(horizontal = 9.dp, vertical = 5.dp))
+                Text("Market Street", style = type.rowTitle, color = Color.White, modifier = Modifier.padding(start = 12.dp))
+            }
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(4.dp).background(colors.headerLine))
+            androidx.compose.foundation.layout.Column(Modifier.padding(12.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+                Text("Close bin", style = type.button, color = colors.onAction,
+                    modifier = Modifier.fillMaxWidth().background(colors.action).padding(14.dp))
+                Text("S04-C-0031", style = type.rowDetail, color = colors.link)
+            }
         }
     }
 }

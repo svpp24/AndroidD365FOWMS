@@ -259,10 +259,10 @@ internal fun FocusHomeLayout(
             .background(FocusColors.page),
     ) {
         // Header (user, 27 Nov 2026, mock option 5): a square bar in the logo's deep navy with a
-        // thin logo-teal line under it - the warehouse code in an orange chip, the name in white
+        // thin logo-teal line under it (the colour scheme's header, line and chip, 18 Dec 2026) - the warehouse code in an orange chip, the name in white
         // beside it, and a white menu button. The name wraps; past two lines it gets smaller,
         // down to 14 sp. Never cut off.
-        Column(Modifier.fillMaxWidth().background(LogoNavy)) {
+        Column(Modifier.fillMaxWidth().background(FocusColors.navy)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -296,10 +296,10 @@ internal fun FocusHomeLayout(
                             warehouseCode.uppercase(),
                             style = FocusType.rowCode.copy(fontSize = 15.sp, lineHeight = 18.sp,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
-                            color = FocusColors.surface,
+                            color = FocusColors.onChip,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(0.dp))
-                                .background(LogoOrange)
+                                .background(FocusColors.chip)
                                 .padding(horizontal = 9.dp, vertical = 5.dp),
                         )
                     }
@@ -317,7 +317,7 @@ internal fun FocusHomeLayout(
                     HamburgerButton(open = menuOpen, onClick = { menuOpen = !menuOpen }, onDark = true)
                 }
             }
-            Box(Modifier.fillMaxWidth().height(4.dp).background(LogoTeal))
+            Box(Modifier.fillMaxWidth().height(4.dp).background(FocusColors.headerLine))
         }
         Spacer(Modifier.height(8.dp))
         FocusMenu(
@@ -469,7 +469,7 @@ internal fun StatusAvatar(initials: String, tag: String, online: Boolean, modifi
             Text(
                 tag,
                 style = FocusType.rowCode.copy(fontSize = 12.sp, lineHeight = 14.sp),
-                color = FocusColors.surface,
+                color = FocusColors.onAction,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .offset(x = 10.dp, y = 6.dp)
@@ -509,10 +509,6 @@ internal fun FocusHomeSample(band: Boolean = false) {
 @Composable
 private fun FocusHomePreview() = com.d365fo.mobileops.presentation.common.focus.FocusPreviewSurface { FocusHomeSample() }
 
-/** The logo's colours (ic_splash_logo): forklift navy, box orange, barcode teal. */
-private val LogoNavy = androidx.compose.ui.graphics.Color(0xFF00203E)
-private val LogoOrange = androidx.compose.ui.graphics.Color(0xFFFF6800)
-private val LogoTeal = androidx.compose.ui.graphics.Color(0xFF00A5A4)
 
 /** Home's rows in order: Receive, Ship, Count, Create, Activity, Enquiry - see MenuIconsTest. */
 internal val HOME_ICONS = listOf(

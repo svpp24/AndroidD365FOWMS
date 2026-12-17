@@ -195,13 +195,13 @@ private fun UnitCards(
             val on = i == chosen
             val factor = unitFactor(u)?.stripTrailingZeros()
             val inv = isInv(u)
-            val colour = if (on) FocusColors.action else FocusColors.navy
+            val colour = if (on) FocusColors.actionTint else FocusColors.navy
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .width(88.dp)
-                    .border(2.dp, if (on) FocusColors.action else FocusColors.divider)
-                    .background(if (on) FocusColors.action.copy(alpha = 0.07f) else FocusColors.surface)
+                    .border(2.dp, if (on) FocusColors.actionTint else FocusColors.divider)
+                    .background(if (on) FocusColors.actionTint.copy(alpha = 0.07f) else FocusColors.surface)
                     .clickable(role = Role.Button) { onUnit(u) }
                     .padding(vertical = 8.dp, horizontal = 4.dp),
             ) {
@@ -240,8 +240,8 @@ private fun PadKey(label: String, enabled: Boolean, modifier: Modifier, onClick:
                 label,
                 style = FocusType.padKey,
                 color = when {
-                    set && !enabled -> FocusColors.surface.copy(alpha = 0.6f)
-                    set -> FocusColors.surface
+                    set && !enabled -> FocusColors.onAction.copy(alpha = 0.6f)
+                    set -> FocusColors.onAction
                     else -> FocusColors.ink
                 },
             )

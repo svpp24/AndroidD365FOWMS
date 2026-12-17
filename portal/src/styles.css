@@ -749,26 +749,33 @@ tr.ingredient td:first-child{padding-left:40px}
 
 /* ---------- Colour schemes (user, 18 Dec 2026; docs/colour-schemes-plan.md) ----------
    Each person picks one (header > Colours, kept in the browser; scheme.js). A is :root above, today's look. Only the brand
-   colours and, for M1 to W2, the page greys change; status colours stay. Black text on the L, M1 and M5 buttons and chips. */
+   colours and, for Ember, Citrus, Ocean and Sky, the page greys change; status colours stay. Black text on the amber, orange and lime buttons and chips. */
 html[data-scheme="L"]{--hdr:#1F2A37;--hdrLine:#F1B434;--accent:#C98A00;--accentH:#A87300;--action:#F1B434;--actionH:#D99A16;--onAction:#161616;
   --sec:#1F4E79;--secH:#163A5C;--le:#F1B434;--onLe:#161616;--hdrHover:#2C3A4A}
+html[data-scheme="LN"]{--hdrLine:#FFC233;--accent:#C98A00;--accentH:#A87300;--action:#FFC233;--actionH:#E6AC1F;--onAction:#161616;
+  --le:#FFC233;--onLe:#161616}
 html[data-scheme="M1"]{--hdr:#0B1B33;--hdrLine:#FF7A1A;--accent:#FF7A1A;--accentH:#E8640A;--action:#FF7A1A;--actionH:#E8640A;--onAction:#161616;
   --sec:#1D4ED8;--secH:#1E40AF;--le:#FF7A1A;--onLe:#161616;--hdrHover:#16294A;
+  --canvas:#F8FAFC;--page:#FFFFFF;--line:#E2E8F0;--ink:#0F172A;--muted:#475569}
+html[data-scheme="M1T"]{--hdr:#0B1B33;--hdrLine:#14B8A6;--accent:#14B8A6;--accentH:#0F9A8B;--action:#FF7A1A;--actionH:#E8640A;--onAction:#161616;
+  --sec:#0F5E73;--secH:#0B4A5B;--le:#FF7A1A;--onLe:#161616;--hdrHover:#16294A;
   --canvas:#F8FAFC;--page:#FFFFFF;--line:#E2E8F0;--ink:#0F172A;--muted:#475569}
 html[data-scheme="M5"]{--hdr:#14181B;--hdrLine:#B7F34D;--accent:#7CB518;--accentH:#679A12;--action:#B7F34D;--actionH:#9FDD33;--onAction:#161616;
   --sec:#14181B;--secH:#2A3136;--le:#B7F34D;--onLe:#161616;--hdrHover:#22282C;
   --canvas:#F9FAF7;--page:#FFFFFF;--line:#E4E7DF;--ink:#14181B;--muted:#4B5458}
+html[data-scheme="M5N"]{--hdrLine:#B7F34D;--accent:#7CB518;--accentH:#679A12;--action:#B7F34D;--actionH:#9FDD33;--onAction:#161616;
+  --le:#B7F34D;--onLe:#161616}
 html[data-scheme="W1"]{--hdr:#00203E;--hdrLine:#0B5CAD;--accent:#0B5CAD;--accentH:#08488A;--action:#0B5CAD;--actionH:#08488A;--onAction:#FFFFFF;
   --sec:#0B5CAD;--secH:#08488A;--le:#0B5CAD;--onLe:#FFFFFF;--hdrHover:#0B3358;
   --canvas:#F4F5F7;--page:#FFFFFF;--line:#D9DEE4;--ink:#16202B;--muted:#4F5B67}
 html[data-scheme="W2"]{--hdr:#0F548C;--hdrLine:#479EF5;--accent:#0F6CBD;--accentH:#115EA3;--action:#0F6CBD;--actionH:#115EA3;--onAction:#FFFFFF;
   --sec:#115EA3;--secH:#0F548C;--le:#0F548C;--onLe:#FFFFFF;--hdrHover:#115EA3;
   --canvas:#FAFAFA;--page:#FFFFFF;--line:#E0E0E0;--ink:#242424;--muted:#616161}
-.schemes{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(180px,100%),1fr));gap:12px;margin-top:16px}
-.scheme{display:flex;flex-direction:column;gap:8px;padding:8px;border:1px solid var(--line3);background:var(--page);text-align:left;color:var(--ink)}
+.schemes{display:flex;flex-direction:column;gap:6px;margin-top:16px}
+.scheme{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line3);background:var(--page);text-align:left;color:var(--ink)}
 .scheme:hover{border-color:var(--sec)}
 .scheme.on{border-color:var(--sec);box-shadow:inset 0 0 0 2px var(--sec)}
-.scheme .swatch{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);padding:0 0 8px;background:#F4F4F4}
-.scheme .sw-hdr{display:block;height:20px;border-bottom:3px solid}
-.scheme .sw-btn{align-self:flex-start;margin-left:8px;padding:4px 10px;font-size:12px;font-weight:600}
-.scheme .sname{display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
+.scheme .swatch{display:flex;flex:none;border:1px solid var(--line)}
+.scheme .swatch i{display:block;width:16px;height:32px}
+.scheme .sname{display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere;min-width:0}
+.scheme .sname small{color:var(--muted);font-size:13px}

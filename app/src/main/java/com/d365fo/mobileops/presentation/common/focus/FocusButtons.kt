@@ -88,7 +88,7 @@ fun FocusButton(
     primary: Boolean = false,
     icon: ImageVector? = null,
     enabled: Boolean = true,
-    contentColor: Color = if (primary) FocusColors.surface else FocusColors.link,
+    contentColor: Color = if (primary) FocusColors.onAction else FocusColors.link,
     /** Three buttons in a row on a phone: no icon, less padding, so labels never break mid-word. */
     compact: Boolean = false,
 ) {
@@ -192,8 +192,8 @@ fun HoldToConfirmButton(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(horizontal = if (compact) 8.dp else 16.dp, vertical = 8.dp),
             ) {
-                if (!compact) Icon(Icons.Filled.TouchApp, contentDescription = null, tint = FocusColors.surface, modifier = Modifier.size(22.dp))
-                Text(label, style = FocusType.button, color = FocusColors.surface, textAlign = TextAlign.Center)
+                if (!compact) Icon(Icons.Filled.TouchApp, contentDescription = null, tint = FocusColors.onAction, modifier = Modifier.size(22.dp))
+                Text(label, style = FocusType.button, color = FocusColors.onAction, textAlign = TextAlign.Center)
             }
         }
         // No "Hold for 1 second" line under it (user, 10 Nov): the label already says Hold.
@@ -244,4 +244,4 @@ internal fun Modifier.typingPill(): Modifier = this
     .heightIn(min = FocusDimens.scanPill)
     .clip(FocusShapes.pill)
     .background(FocusColors.surface)
-    .border(2.dp, FocusColors.action, FocusShapes.pill)
+    .border(2.dp, FocusColors.actionTint, FocusShapes.pill)

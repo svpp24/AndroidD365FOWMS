@@ -10,13 +10,10 @@ export function ColoursDialog({ onClose }) {
     <Modal title="Colours" onClose={onClose} actions={<button className="btn p" onClick={onClose}>Done</button>}>
       <p className="mtext">Pick the colours you like. Only this browser changes; the handheld app has its own choice in Settings.</p>
       <div className="schemes" role="radiogroup" aria-label="Colour scheme">
-        {SCHEMES.map(([id, name, hdr, line, btn, btnText]) => (
+        {SCHEMES.map(([id, name, about, hdr, line, btn, , link]) => (
           <button key={id} role="radio" aria-checked={on === id} className={`scheme ${on === id ? 'on' : ''}`} onClick={() => pick(id)}>
-            <span className="swatch" aria-hidden="true">
-              <span className="sw-hdr" style={{ background: hdr, borderBottomColor: line }} />
-              <span className="sw-btn" style={{ background: btn, color: btnText }}>Button</span>
-            </span>
-            <span className="sname"><b>{name}</b>{id === 'A' && <span className="note">The default</span>}</span>
+            <span className="swatch" aria-hidden="true">{[hdr, line, btn, link].map((c, i) => <i key={i} style={{ background: c }} />)}</span>
+            <span className="sname"><b>{name}{id === 'A' && ' (default)'}</b><small>{about}</small></span>
           </button>
         ))}
       </div>

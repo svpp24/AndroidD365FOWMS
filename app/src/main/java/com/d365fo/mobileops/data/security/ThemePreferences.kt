@@ -1,6 +1,7 @@
 package com.d365fo.mobileops.data.security
 
 import com.d365fo.mobileops.presentation.common.theme.ColorPalette
+import com.d365fo.mobileops.presentation.common.theme.ColourScheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,4 +25,20 @@ class ThemePreferences @Inject constructor(
      * palette picker, so a colour saved by an older build is ignored rather than kept.
      */
     private fun loadPalette(): ColorPalette = ColorPalette.INDUSTRIAL
+
+    /** The colour scheme picked on this device (user, 18 Dec 2026); A, today's look, until one is picked. */
+    private val _colours = MutableStateFlow(loadColours())
+    val colours: StateFlow<ColourScheme> = _colours.asStateFlow()
+
+    fun setColours(value: ColourScheme) {
+        secureStore.putString(KEY_COLOURS, value.name)
+        _colours.value = value
+    }
+
+    private fun loadColours(): ColourScheme =
+        secureStore.getString(KEY_COLOURS)?.let { runCatching { ColourScheme.valueOf(it) }.getOrNull() } ?: ColourScheme.A
+
+    private companion object {
+        const val KEY_COLOURS = "colour_scheme"
+    }
 }

@@ -81,7 +81,7 @@ fun FocusSearchField(
     // value - the list filters from their ViewModel.
     val state = com.d365fo.mobileops.presentation.common.components.rememberSyncedTextFieldState(value, onValueChange)
     val shell = if (focused) {
-        Modifier.clip(FocusShapes.pill).background(FocusColors.surface).border(3.dp, FocusColors.action, FocusShapes.pill)
+        Modifier.clip(FocusShapes.pill).background(FocusColors.surface).border(3.dp, FocusColors.actionTint, FocusShapes.pill)
     } else {
         Modifier.clip(FocusShapes.pill).background(FocusColors.surface).bottomEdge(FocusColors.iconMuted, 1.dp)
     }
@@ -101,7 +101,7 @@ fun FocusSearchField(
                 state = state,
                 lineLimits = TextFieldLineLimits.SingleLine,
                 textStyle = FocusType.pill.copy(color = FocusColors.ink),
-                cursorBrush = SolidColor(FocusColors.action),
+                cursorBrush = SolidColor(FocusColors.actionTint),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 onKeyboardAction = { focusManager.clearFocus() },
                 modifier = Modifier.fillMaxWidth().focusRequester(typeFocus).onFocusChanged { focused = it.isFocused },

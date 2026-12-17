@@ -480,7 +480,7 @@ fun TapToTypeField(
             unfocusedContainerColor = com.d365fo.mobileops.presentation.common.theme.FocusColors.surface,
             focusedContainerColor = com.d365fo.mobileops.presentation.common.theme.FocusColors.surface,
             unfocusedBorderColor = Color.Transparent,
-            focusedBorderColor = com.d365fo.mobileops.presentation.common.theme.FocusColors.action,
+            focusedBorderColor = com.d365fo.mobileops.presentation.common.theme.FocusColors.actionTint,
         ),
         modifier = modifier.fillMaxWidth().heightIn(min = 60.dp)
             .then(if (typing) Modifier else Modifier.bottomEdge(com.d365fo.mobileops.presentation.common.theme.FocusColors.iconMuted, 1.dp)),

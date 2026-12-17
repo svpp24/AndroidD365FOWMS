@@ -210,8 +210,8 @@ object WarehouseStatusColors {
     val overlay = FocusColors.divider
 }
 
-private fun industrialColors(palette: ColorPalette) = lightColorScheme(
-    primary = palette.accent,
+private fun industrialColors(palette: ColorPalette, colours: ColourScheme) = lightColorScheme(
+    primary = if (colours == ColourScheme.A) palette.accent else colours.link,
     onPrimary = Color.White,
     secondary = Green,
     onSecondary = Color.White,
@@ -219,10 +219,10 @@ private fun industrialColors(palette: ColorPalette) = lightColorScheme(
     onTertiary = Color.White,
     error = Red,
     onError = Color.White,
-    background = Bg,
-    onBackground = Text1,
-    surface = Surface,
-    onSurface = Text1,
+    background = colours.page,
+    onBackground = colours.ink,
+    surface = colours.surface,
+    onSurface = colours.ink,
     surfaceVariant = Surface2,
     onSurfaceVariant = Text2,
     // Material draws cards, dialogs, menus and switch tracks from the surfaceContainer roles,
@@ -234,10 +234,10 @@ private fun industrialColors(palette: ColorPalette) = lightColorScheme(
     surfaceContainer = Surface,
     surfaceContainerHigh = Surface,
     surfaceContainerHighest = Surface,
-    primaryContainer = palette.accentDim,
-    onPrimaryContainer = palette.accent,
-    secondaryContainer = palette.accentDim,
-    onSecondaryContainer = palette.accent,
+    primaryContainer = if (colours == ColourScheme.A) palette.accentDim else colours.linkDim,
+    onPrimaryContainer = if (colours == ColourScheme.A) palette.accent else colours.link,
+    secondaryContainer = if (colours == ColourScheme.A) palette.accentDim else colours.linkDim,
+    onSecondaryContainer = if (colours == ColourScheme.A) palette.accent else colours.link,
     tertiaryContainer = AmberDim,
     onTertiaryContainer = FocusColors.warnText,
     errorContainer = RedDim,
@@ -405,6 +405,7 @@ object WarehouseDimens {
 fun D365MobileTheme(
     palette: ColorPalette = ColorPalette.INDUSTRIAL,
     scale: DisplayScale = DisplayScale.STANDARD,
+    colours: ColourScheme = ColourScheme.A,
     content: @Composable () -> Unit,
 ) {
     // The space the app has (any standard screen size, 15 Dec 2026): text and sizes follow it.
@@ -424,19 +425,79 @@ fun D365MobileTheme(
     // to non-Compose code. WarehouseStatusColors/WarehouseDimens are read all over this app as
     // plain objects, not through this composable's own scope, so this is what keeps them in sync
     // with [palette].
+    // The scheme's colours, before anything below reads them (as the sizes above): links and Material's primary are the
+    // scheme's link colour - in A the same navy as [ColorPalette.INDUSTRIAL].
+    FocusColors.apply {
+        page = colours.page; surface = colours.surface; ink = colours.ink; muted = colours.muted; divider = colours.divider
+        navy = colours.header; headerLine = colours.headerLine; link = colours.link; teal = colours.scan; tealBg = colours.scanBg
+        action = colours.action; onAction = colours.onAction; actionTint = colours.actionTint
+        chip = colours.chip; onChip = colours.onChip
+    }
     SideEffect {
-        WarehouseStatusColors.accent = palette.accent
-        WarehouseStatusColors.accentDim = palette.accentDim
+        WarehouseStatusColors.accent = if (colours == ColourScheme.A) palette.accent else colours.link
+        WarehouseStatusColors.accentDim = if (colours == ColourScheme.A) palette.accentDim else colours.linkDim
         WarehouseStatusColors.accentDark = palette.accent.darken()
         WarehouseStatusColors.accentGradientStart = palette.gradientStart
     }
 
     MaterialTheme(
-        colorScheme = industrialColors(palette),
+        colorScheme = industrialColors(palette, colours),
         typography = warehouseTypography(textScale).withFont(AppFont),
         shapes = AppShapes,
         content = content,
     )
+}
+
+/**
+ * Colour schemes (user, 18 Dec 2026; docs/colour-schemes-plan.md): each worker picks one in Settings > Colours, kept
+ * on the device. A is today's look and the default. Only the brand colours change - and, for M1 to W2, the page greys;
+ * status colours, the logo and the Home wallpaper stay. [actionTint]: the main button's colour where it is a line, an
+ * icon or text on white (amber and lime are unreadable there), so the scan line's colour in L and M5.
+ */
+enum class ColourScheme(
+    val label: String,
+    val description: String,
+    val header: Color, val headerLine: Color,
+    val action: Color, val onAction: Color, val actionTint: Color,
+    val link: Color, val linkDim: Color,
+    val scan: Color, val scanBg: Color,
+    /** The warehouse code on the Home header. */
+    val chip: Color, val onChip: Color,
+    val page: Color = Color(0xFFF4F4F4), val surface: Color = Color(0xFFFFFFFF), val divider: Color = Color(0xFFE0E0E0),
+    val ink: Color = Color(0xFF161616), val muted: Color = Color(0xFF525252),
+) {
+    A("Harbour", "Navy, teal and orange: the colours both apps use now",
+        Color(0xFF00203E), Color(0xFF00A5A4), Color(0xFFEA6A12), Color(0xFFFFFFFF), Color(0xFFEA6A12),
+        Color(0xFF1E3A8A), Color(0xFFDBEAFE), Color(0xFF00A5A4), Color(0xFFE8F7F7), Color(0xFFFF6800), Color(0xFFFFFFFF)),
+    L("Amber", "Black text on amber, like warehouse signs",
+        Color(0xFF1F2A37), Color(0xFFF1B434), Color(0xFFF1B434), Color(0xFF161616), Color(0xFFC98A00),
+        Color(0xFF1F4E79), Color(0xFFDCE6F0), Color(0xFFC98A00), Color(0xFFFEF7E6), Color(0xFFF1B434), Color(0xFF161616)),
+    LN("Amber navy", "Your navy with amber",
+        Color(0xFF00203E), Color(0xFFFFC233), Color(0xFFFFC233), Color(0xFF161616), Color(0xFFC98A00),
+        Color(0xFF1E3A8A), Color(0xFFDBEAFE), Color(0xFFC98A00), Color(0xFFFFF8E6), Color(0xFFFFC233), Color(0xFF161616)),
+    M1("Ember", "Deep navy and bright orange, easier to read",
+        Color(0xFF0B1B33), Color(0xFFFF7A1A), Color(0xFFFF7A1A), Color(0xFF161616), Color(0xFFE8640A),
+        Color(0xFF1D4ED8), Color(0xFFDBE4FB), Color(0xFFFF7A1A), Color(0xFFFFF4EB), Color(0xFFFF7A1A), Color(0xFF161616),
+        Color(0xFFF8FAFC), Color(0xFFFFFFFF), Color(0xFFE2E8F0), Color(0xFF0F172A), Color(0xFF475569)),
+    M1T("Ember teal", "Deep navy, your teal line and bright orange",
+        Color(0xFF0B1B33), Color(0xFF14B8A6), Color(0xFFFF7A1A), Color(0xFF161616), Color(0xFFE8640A),
+        Color(0xFF0F5E73), Color(0xFFDDEFF2), Color(0xFF14B8A6), Color(0xFFE6F7F5), Color(0xFFFF7A1A), Color(0xFF161616),
+        Color(0xFFF8FAFC), Color(0xFFFFFFFF), Color(0xFFE2E8F0), Color(0xFF0F172A), Color(0xFF475569)),
+    M5("Citrus", "Near-black and lime, bold and modern",
+        Color(0xFF14181B), Color(0xFFB7F34D), Color(0xFFB7F34D), Color(0xFF161616), Color(0xFF7CB518),
+        Color(0xFF14181B), Color(0xFFE4E7DF), Color(0xFF7CB518), Color(0xFFF4FCE3), Color(0xFFB7F34D), Color(0xFF161616),
+        Color(0xFFF9FAF7), Color(0xFFFFFFFF), Color(0xFFE4E7DF), Color(0xFF14181B), Color(0xFF4B5458)),
+    M5N("Citrus navy", "Your navy with lime",
+        Color(0xFF00203E), Color(0xFFB7F34D), Color(0xFFB7F34D), Color(0xFF161616), Color(0xFF7CB518),
+        Color(0xFF1E3A8A), Color(0xFFDBEAFE), Color(0xFF7CB518), Color(0xFFF4FCE3), Color(0xFFB7F34D), Color(0xFF161616)),
+    W1("Ocean", "Navy and blue, warning colours kept for problems",
+        Color(0xFF00203E), Color(0xFF0B5CAD), Color(0xFF0B5CAD), Color(0xFFFFFFFF), Color(0xFF0B5CAD),
+        Color(0xFF0B5CAD), Color(0xFFE6F0FA), Color(0xFF0B5CAD), Color(0xFFE6F0FA), Color(0xFF0B5CAD), Color(0xFFFFFFFF),
+        Color(0xFFF4F5F7), Color(0xFFFFFFFF), Color(0xFFD9DEE4), Color(0xFF16202B), Color(0xFF4F5B67)),
+    W2("Sky", "Light blues, calm and familiar",
+        Color(0xFF0F548C), Color(0xFF479EF5), Color(0xFF0F6CBD), Color(0xFFFFFFFF), Color(0xFF0F6CBD),
+        Color(0xFF115EA3), Color(0xFFEBF3FC), Color(0xFF0F6CBD), Color(0xFFEBF3FC), Color(0xFF0F548C), Color(0xFFFFFFFF),
+        Color(0xFFFAFAFA), Color(0xFFFFFFFF), Color(0xFFE0E0E0), Color(0xFF242424), Color(0xFF616161)),
 }
 
 /**
@@ -448,27 +509,52 @@ fun D365MobileTheme(
  * the chevron / open-line circle and the menu backdrop of the Focus mock-ups.
  */
 object FocusColors {
-    // Carbon tokens (user, 1 Dec 2026): app-carbon-look.html / app-carbon-all-screens.html.
-    val page = Color(0xFFF4F4F4)
-    val surface = Color(0xFFFFFFFF)
-    val ink = Color(0xFF161616)
+    // Carbon tokens (user, 1 Dec 2026): app-carbon-look.html / app-carbon-all-screens.html. The ones a [ColourScheme]
+    // changes are State, set by [D365MobileTheme], so every screen reading them follows the worker's choice.
+    var page by mutableStateOf(ColourScheme.A.page)
+        internal set
+    var surface by mutableStateOf(ColourScheme.A.surface)
+        internal set
+    var ink by mutableStateOf(ColourScheme.A.ink)
+        internal set
     val inkSoft = Color(0xFF393939)
-    val muted = Color(0xFF525252)
+    var muted by mutableStateOf(ColourScheme.A.muted)
+        internal set
     val caption = Color(0xFF6F6F6F)
-    val divider = Color(0xFFE0E0E0)
-    /** The header and On-hand panel: Carbon's deep navy. */
-    val navy = Color(0xFF00203E)
+    var divider by mutableStateOf(ColourScheme.A.divider)
+        internal set
+    /** The header and On-hand panel: Carbon's deep navy in A, the scheme's header colour otherwise. */
+    var navy by mutableStateOf(ColourScheme.A.header)
+        internal set
+    /** The header's bottom edge. */
+    var headerLine by mutableStateOf(ColourScheme.A.headerLine)
+        internal set
     val navyDim = Color(0xFFEDF5FF)
     val navyText = Color(0xFFA8C4DD)
     /** Links and secondary buttons. */
-    val link = Color(0xFF1E3A8A)
-    /** The header's teal edge, the scan field's underline, the task box's edge, the selected tab. */
-    val teal = Color(0xFF00A5A4)
-    val tealBg = Color(0xFFE8F7F7)
+    var link by mutableStateOf(ColourScheme.A.link)
+        internal set
+    /** The scan field's underline, the task box's edge, the selected tab (the header's edge is [headerLine]). */
+    var teal by mutableStateOf(ColourScheme.A.scan)
+        internal set
+    var tealBg by mutableStateOf(ColourScheme.A.scanBg)
+        internal set
     /** Text and icons on the navy header. */
     val onBar = Color(0xFFFFFFFF)
     val barSub = Color(0xFFA8B8C8)
-    val action = Color(0xFFEA6A12)
+    var action by mutableStateOf(ColourScheme.A.action)
+        internal set
+    /** Text and icons on [action]: black on the L, M1 and M5 schemes. */
+    var onAction by mutableStateOf(ColourScheme.A.onAction)
+        internal set
+    /** [action] as a line, icon or text on white. */
+    var actionTint by mutableStateOf(ColourScheme.A.actionTint)
+        internal set
+    /** The warehouse code chip on the Home header, and its text. */
+    var chip by mutableStateOf(ColourScheme.A.chip)
+        internal set
+    var onChip by mutableStateOf(ColourScheme.A.onChip)
+        internal set
     /** The task box (FocusTask): white, with the teal edge, and its detail line. */
     val taskBg = Color(0xFFFFFFFF)
     val taskText = Color(0xFF525252)

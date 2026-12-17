@@ -157,9 +157,9 @@ fun FlowTopBar(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            // Carbon header: navy, a 3dp teal edge under it, white text and icons.
+            // Carbon header: navy, a 3dp teal edge under it (the scheme's header line), white text and icons.
             .background(FocusColors.navy)
-            .bottomEdge(FocusColors.teal, if (LocalInPane.current) 4.dp else 3.dp)
+            .bottomEdge(FocusColors.headerLine, if (LocalInPane.current) 4.dp else 3.dp)
             .heightIn(min = FocusDimens.topBar + if (LocalInPane.current) 12.dp else 0.dp)
             .padding(start = 8.dp, end = 8.dp, bottom = 3.dp),
     ) {

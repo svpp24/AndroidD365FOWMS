@@ -362,7 +362,7 @@ fun ScanPillUnderStep(modifier: Modifier = Modifier) {
 fun FocusTaskBox(task: FocusTask, modifier: Modifier = Modifier) {
   Column(modifier.fillMaxWidth()) {
     val boxBg = when { task.warn -> FocusColors.warnBg; task.done -> FocusColors.okBg; else -> FocusColors.taskBg }
-    val iconTint = when { task.warn -> FocusColors.warnIcon; task.done -> FocusColors.okIcon; else -> FocusColors.action }
+    val iconTint = when { task.warn -> FocusColors.warnIcon; task.done -> FocusColors.okIcon; else -> FocusColors.actionTint }
     val edge = when { task.warn -> FocusColors.warnEdge; task.done -> FocusColors.okIcon; else -> FocusColors.teal }
     // Carbon task: white, a 4dp teal edge on the left, the orange icon beside the title.
     Row(
@@ -402,7 +402,7 @@ fun ListTaskBox(title: String, icon: ImageVector, done: Boolean = false, warn: B
             .semantics { liveRegion = LiveRegionMode.Polite }
             .padding(start = FocusDimens.side, end = FocusDimens.side, top = 14.dp, bottom = 8.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = when { warn -> FocusColors.warnIcon; done -> FocusColors.okIcon; else -> FocusColors.action }, modifier = Modifier.size(24.dp))
+        Icon(icon, contentDescription = null, tint = when { warn -> FocusColors.warnIcon; done -> FocusColors.okIcon; else -> FocusColors.actionTint }, modifier = Modifier.size(24.dp))
         Text(title, style = FocusType.rowTitle, color = FocusColors.navy, modifier = Modifier.weight(1f))
     }
     // A step label ("Scan a location", "Choose a bin"): its scan bar right under it.
