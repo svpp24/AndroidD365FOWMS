@@ -497,7 +497,7 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
         canPostJournals = u.CanPostJournals, allowDeviceLogin = u.AllowDeviceLogin, supervisor = u.IsSupervisor, menuId = u.MenuId,
         mustChangePin = u.MustChangePassword, maxOverPercent = u.MaxOverPercent, maxOverQty = u.MaxOverQty, counterTeam = u.CounterTeam,
         warehouses = u.Warehouses.Order(StringComparer.Ordinal).Select(w => new { id = w, @default = w == u.DefaultWarehouse }).ToList(),
-        lastSignIn = s.LastSignIn,
+        lastSignIn = s.LastSignIn, microsoftAccount = u.MicrosoftAccount,
     };
 
     /// <summary>Creates or updates a user from the list's object (fields left out keep their value). A new user needs a PIN and must change it.</summary>
@@ -521,6 +521,16 @@ public sealed class HubAdmin(HubStores stores, UserDirectory users, DeviceRegist
                     && o.PersonnelNumber.Equals(pn, StringComparison.OrdinalIgnoreCase)) is { } other)
                 return Fail(409, "WORKER_TAKEN", $"Worker {pn} is already user {other.UserId}. A worker can have only one user ID.");
             user.PersonnelNumber = pn;
+        }
+        if (b.ContainsKey("microsoftAccount"))
+        {
+            // One account is one user ID, in every company (Dataverse/LinkedAccounts).
+            var account = Str(b["microsoftAccount"]).ToLowerInvariant();
+            if (account.Length > 200 || account.Length > 0 && !account.Contains('@')) return Fail(400, "INVALID_REQUEST", "Enter the Microsoft account as name@company.com, up to 200 characters.");
+            if (account.Length > 0 && (await users.ListAsync("*", ct)).Any(o => !o.UserId.Equals(id, StringComparison.OrdinalIgnoreCase)
+                    && o.MicrosoftAccount.Trim().Equals(account, StringComparison.OrdinalIgnoreCase)))
+                return Fail(409, "ACCOUNT_TAKEN", $"{account} is already linked to another user. A Microsoft account can have only one user ID.");
+            user.MicrosoftAccount = account;
         }
         if (b.ContainsKey("active")) user.Active = Bool(b["active"]);
         if (b.ContainsKey("portalAdmin")) user.PortalAdmin = Bool(b["portalAdmin"]);

@@ -76,6 +76,7 @@ client secrets made by an older version of this script.
 | `APP_REGISTRATIONS` | `["client-id", ...]` - not secret. (`[{"id","secret"}]` from an older setup still works.) |
 | `AzureWebJobsStorage` | Set by Azure. Holds the `UsedNonces` table that the replay check uses. A connection string, or the storage reached with the identity (`AzureWebJobsStorage__accountName`) - then the identity needs *Storage Table Data Contributor* and *Storage Blob Data Contributor* on the account. The hub's tables (`Hsmo*`) and its blob container `hsmo-hub` (feedback pictures and logs, large device work) live there too. |
 | `PUBLIC_BASE_URL` | Optional. The address devices reach this middleware at, when it is not the Function App's own (a custom domain). Goes into the setup QR codes the portal makes. |
+| `DATAVERSE_URL` | Optional. The Power Apps environment (`https://contoso.crm4.dynamics.com`) whose Inventory hub tables this middleware keeps in step for counting (`TokenFunction/Dataverse`). Not set: the sync is off. Signs in with the Function App's system-assigned identity, which must be an application user there with rights to those tables. No secret. |
 
 ## Staying inside the free grant
 

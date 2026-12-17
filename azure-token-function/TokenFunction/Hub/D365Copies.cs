@@ -313,6 +313,10 @@ public sealed class D365Copies(D365Hub live, IBlobs blobs, Func<DateTimeOffset>?
 
     public async Task<IReadOnlyList<StoreChoice>> StoreChoicesAsync(string company, CancellationToken ct) => await RowsAsync<StoreChoice>(Stores, company, ct);
 
+    /// <summary>Every location of the company as last copied; null when it never was. Never asks D365FO, unlike LocationsAsync.</summary>
+    public async Task<IReadOnlyList<WarehouseLocation>?> KeptLocationsAsync(string company, CancellationToken ct) =>
+        await LoadAsync<WarehouseLocation>(Locations, Key(Locations, company), ct) is { } file && (file.LastFullUtc.Length > 0 || file.LastSyncUtc.Length > 0) ? file.Rows : null;
+
     public async Task<IReadOnlyList<string>> LocationsAsync(string company, string warehouse, CancellationToken ct) =>
         (await RowsAsync<WarehouseLocation>(Locations, company, ct)).Where(l => string.Equals(l.Warehouse, warehouse, StringComparison.OrdinalIgnoreCase))
             .Select(l => l.Location).ToList();

@@ -46,6 +46,8 @@ public sealed class HubUser
     public DateTimeOffset Received { get; set; }
     // Since 30 Nov 2026 the hub is the master of users (docs/middleware-v2.md): the rest of HSMobileOpsUser.
     public string PersonnelNumber { get; set; } = "";
+    /// <summary>The Microsoft sign-in name (UPN) this user counts with in Power Apps; blank: not linked (Dataverse/LinkedAccounts).</summary>
+    public string MicrosoftAccount { get; set; } = "";
     public bool IsSupervisor { get; set; }
     public string CounterTeam { get; set; } = "";
     /// <summary>The handheld menu (HubMenu); blank = the company's default menu.</summary>

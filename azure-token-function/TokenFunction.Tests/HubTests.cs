@@ -611,7 +611,12 @@ public class HubTests
         Assert.Equal(("WORKER_TAKEN", 409), (taken.Body!["errorCode"]!.ToString(), taken.Status));
         Assert.Null(await w.Users.GetAsync("BSP", "011", default));
         Assert.Equal(200, (await w.Portal_("POST", "admin/users", new { userId = "010", personnelNumber = "W-7", name = "New" })).Status);
+        // The linked Microsoft account (17 Dec 2026): one user ID per account, kept when a save leaves it out.
+        Assert.Equal(200, (await w.Portal_("POST", "admin/users", new { userId = "010", microsoftAccount = " New@Contoso.com " })).Status);
+        Assert.Equal("ACCOUNT_TAKEN", (await w.Portal_("POST", "admin/users", new { userId = "012", name = "Other", pin = "pass4321", microsoftAccount = "new@contoso.com" })).Body!["errorCode"]!.ToString());
+        Assert.Equal("INVALID_REQUEST", (await w.Portal_("POST", "admin/users", new { userId = "010", microsoftAccount = "new" })).Body!["errorCode"]!.ToString());
         await w.Portal_("POST", "admin/users", new { userId = "010", name = "Renamed" });
+        Assert.Equal("new@contoso.com", (await w.Users.GetAsync("BSP", "010", default))!.MicrosoftAccount);
         Assert.Equal(("Renamed", true), ((await w.Users.GetAsync("BSP", "010", default))!.Name, (await w.Users.GetAsync("BSP", "010", default))!.IsSupervisor));
         Assert.Equal("POLICY", (await w.Portal_("POST", "admin/users/010/pin", new { pin = "ab" })).Body!["errorCode"]!.ToString());
         Assert.Equal(200, (await w.Portal_("POST", "admin/users/010/pin", new { pin = "pass9999", mustChange = false })).Status);

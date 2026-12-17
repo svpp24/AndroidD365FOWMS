@@ -61,10 +61,7 @@ public sealed class CountBinApi(CountService counts, Push.PushService? push = nu
                 : await push.RegisterAsync(company, S("WarehouseId").ToUpperInvariant(), session.DeviceId, who.User, S("FcmToken"), S("Package"), ct),
             _ => null,
         };
-        // A count without bins: what the handheld is told names the location, not the bin behind it.
-        if (result is { Success: false, Message.Length: > 0 } && S("CountId").Length > 0
-            && await counts.ViewAsync(company, S("CountId"), ct) is { Header.NoBins: true } noBins)
-            result = result with { Message = CountRules.Words(noBins.Header, noBins.Bins, result.Message) };
+        if (result is not null) result = await counts.InItsWordsAsync(company, S("CountId"), result, ct);
         return result is null
             ? Answer(404, CountResult.No("NO_OPERATION", $"The middleware has no operation {operation}."))
             : Answer(200, result);

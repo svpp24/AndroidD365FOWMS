@@ -49,6 +49,11 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         return new CountView(h, bins, CountRules.State(h, bins));
     }
 
+    /// <summary>A count without bins: what the handheld is told names the location, not the bin behind it.</summary>
+    public async Task<CountResult> InItsWordsAsync(string company, string countId, CountResult result, CancellationToken ct) =>
+        result is { Success: false, Message.Length: > 0 } && countId.Length > 0 && await ViewAsync(company, countId, ct) is { Header.NoBins: true } v
+            ? result with { Message = CountRules.Words(v.Header, v.Bins, result.Message) } : result;
+
     public async Task<IReadOnlyList<CountView>> ListAsync(string company, string? storeId, CancellationToken ct)
     {
         // Each count's bins in parallel, 8 at a time (user, 2 Dec 2026: performance): one by one,

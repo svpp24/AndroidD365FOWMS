@@ -192,6 +192,23 @@ builder.Services.AddSingleton(sp => new Lazy<Gateway>(() => new Gateway(
     orders: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Orders.OrderCopy>>().Value,
     outbox: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Postings.Outbox>>().Value)));
 
+// Power Apps counting (Dataverse/DataverseSync.cs): off until DATAVERSE_URL is set.
+builder.Services.AddHttpClient("dataverse", c => c.Timeout = TimeSpan.FromMinutes(3));
+builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Dataverse.DataverseSync?>(() =>
+{
+    if (HsMobileOps.TokenFunction.Dataverse.DataverseClient.EnvironmentFrom(Environment.GetEnvironmentVariable("DATAVERSE_URL")) is not { } url) return null;
+    var log = sp.GetRequiredService<ILoggerFactory>().CreateLogger("Dataverse");
+    var dataverse = new HsMobileOps.TokenFunction.Dataverse.DataverseClient(url, HsMobileOps.TokenFunction.Dataverse.DataverseClient.Identity(),
+        sp.GetRequiredService<IHttpClientFactory>().CreateClient("dataverse"));
+    var copies = sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Hub.ID365Hub>>().Value as HsMobileOps.TokenFunction.Hub.D365Copies;
+    return new HsMobileOps.TokenFunction.Dataverse.DataverseSync(
+        new HsMobileOps.TokenFunction.Dataverse.DataverseUp(dataverse, sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountService>>().Value, log),
+        new HsMobileOps.TokenFunction.Dataverse.DataverseDown(dataverse, url.Host, sp.GetRequiredService<HsMobileOps.TokenFunction.Sku.SkuStore>(),
+            new HsMobileOps.TokenFunction.Counting.TableCountStore(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)),
+            async (company, ct) => copies is null ? null : await copies.KeptLocationsAsync(company, ct), log),
+        sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Users.UserDirectory>>().Value, log);
+}));
+
 builder.Build().Run();
 
 static HsMobileOps.TokenFunction.Portal.HubAdmin Hub(IServiceProvider sp)
