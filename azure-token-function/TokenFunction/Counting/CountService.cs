@@ -24,7 +24,7 @@ public interface ICountEvents
 /// <summary>Who did it, and from where - for the count log.</summary>
 public sealed record Actor(string User, string Where);
 
-public sealed class CountService(ICountStore store, ID365Counting d365, ILogger logger, Func<DateTimeOffset>? clock = null, ICountEvents? events = null)
+public sealed partial class CountService(ICountStore store, ID365Counting d365, ILogger logger, Func<DateTimeOffset>? clock = null, ICountEvents? events = null)
 {
     /// <summary>Push to the handhelds, once the action itself is saved.</summary>
     private async Task Tell(Func<ICountEvents, Task> what)
@@ -540,10 +540,12 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
             {
                 // On-hand at the time of the count (counting plan phase 1, 18 Dec 2026): read now, so sales after
                 // counting are not differences. The handheld waits OnHandWait at most; the read carries on after.
-                var read = OnHandAtCountAsync(v.Header, b.BinId, number, CancellationToken.None);
+                // Then the count rules (parts B and C), once the on-hand is there.
+                var read = ReadThenRulesAsync(v.Header, b.BinId, number);
                 if (await Task.WhenAny(read, Task.Delay(OnHandWait, ct)) == read) await read;
                 else _ = read.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
             }
+            else if (!late) await RulesQuietlyAsync(company, countId); // an empty bin can finish a location
             return CountResult.Ok(new { b.BinId, Version = number, Existing = false, Late = late });
         }
     }
@@ -753,6 +755,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         {
             b.State = BinStates.RecountRequested;
             b.AcceptedVersion = 0;
+            b.AcceptedByRules = false;
             b.RecountAskedBy = who.User;
             await store.SaveBinAsync(company, countId, b, c);
         }, ct);
@@ -774,6 +777,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         if (b.Versions.All(x => x.Number != version)) return CountResult.No("NO_VERSION", $"Bin {binId} has no version {version}.");
         b.AcceptedVersion = version;
         b.State = BinStates.Accepted;
+        b.AcceptedByRules = false;
         await store.SaveBinAsync(company, countId, b, ct);
         await Log(company, countId, who, $"Bin {b.BinId}: v{version} accepted", ct);
         return CountResult.Ok();
@@ -793,6 +797,7 @@ public sealed class CountService(ICountStore store, ID365Counting d365, ILogger 
         {
             b.AcceptedVersion = b.Latest!.Number;
             b.State = BinStates.Accepted;
+            b.AcceptedByRules = false;
             await store.SaveBinAsync(company, countId, b, c);
         }, ct);
         if (picked.Count > 0) await Log(company, countId, who, $"Accepted {picked.Count} bins", ct);

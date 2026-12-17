@@ -59,6 +59,8 @@ public sealed class CountHeader
     public bool NoBins { get; set; }
     /// <summary>A hazard count's items, as the outside system asked for them (HazardApi); empty: anything in the bins.</summary>
     public List<RequestedItem> Requested { get; set; } = [];
+    /// <summary>What the count rules decided per item and location (parts B and C, 18 Dec 2026), taken back ones included.</summary>
+    public List<RuleDecision> RuleDecisions { get; set; } = [];
     /// <summary>A cycle count: how many items it counts (the list itself: ICountStore.GetItemsAsync) and the categories chosen for it.</summary>
     public int ItemCount { get; set; }
     public List<string> Categories { get; set; } = [];
@@ -143,6 +145,8 @@ public sealed class CountBin
     public string ProgressDevice { get; set; } = "";
     public int AcceptedVersion { get; set; }
     public string RecountAskedBy { get; set; } = "";
+    /// <summary>Accepted by the count rules, not a person (parts B and C): taking an item back sends the bin back to be decided.</summary>
+    public bool AcceptedByRules { get; set; }
     public List<BinVersion> Versions { get; set; } = [];
     public string ETag { get; set; } = "";
 

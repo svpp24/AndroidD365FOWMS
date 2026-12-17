@@ -815,3 +815,4 @@ html[data-scheme="W2"]{--hdr:#0F548C;--hdrLine:#479EF5;--accent:#0F6CBD;--accent
 .diverge .down{justify-content:flex-start;border-top:1px solid var(--line2)}
 .diverge .fill{width:100%;display:block}
 .tiles:has(.kpi){grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
+.row2{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;margin:8px 0 16px}

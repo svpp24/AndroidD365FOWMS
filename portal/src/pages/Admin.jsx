@@ -8,7 +8,7 @@ const pad = (n) => String(n).padStart(2, '0')
 const localHour = (utcHour) => { const d = new Date(); d.setUTCHours(utcHour, 0, 0, 0); return `${pad(d.getHours())}:${pad(d.getMinutes())}` }
 
 /** Settings › Counting: D365FO's count journals (read-only), recounts and large counts. */
-export function CountingSettings({ company, run }) {
+export function CountingSettings({ company, run, isAdmin }) {
   // Count journals (user, 2 Dec 2026): D365FO's Inventory hub parameters, shown here read-only - they are set in D365FO.
   const [fresh, setFresh] = useState(0)
   const q = useLoad(() => api.setup(company, fresh > 0), [company, fresh], { keep: true, cache: fresh ? '' : `setup|${company}` })
@@ -25,6 +25,7 @@ export function CountingSettings({ company, run }) {
       <div className="pad"><div className="info">Set in D365FO: <b>Inventory hub › Setup › General › Inventory hub parameters</b>. Who may post from the portal: <b>Can post journals</b> on the Users page.</div></div>
     </div>)}</Loaded>
     <RecountLimit company={company} run={run} />
+    {isAdmin && <CountRulesCard company={company} run={run} />}
     <JournalSize company={company} run={run} /></>)
 }
 
@@ -50,6 +51,48 @@ function JournalSize({ company, run }) {
           note="Stock counted exactly as D365FO holds it gets no journal line, so large journals are written faster. A count keeps the setting it started with." />
         <div className="acts mt"><button className="btn p" disabled={busy || !ok || (lines === s.journalLines && par === s.journalParallel && diff === !!s.journalDifferencesOnly)} onClick={save}>Save</button></div></div>
     </div>)
+  }}</Loaded>)
+}
+
+/**
+ * Count rules (counting plan parts B and C, 18 Dec 2026): both off until switched on, the same for the whole company, portal
+ * admins only. Before saving, what the limits would do to a count under review can be seen.
+ */
+function CountRulesCard({ company, run }) {
+  const q = useLoad(() => api.countRules(company), [company])
+  const [edit, setEdit] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [countId, setCountId] = useState('')
+  const [preview, setPreview] = useState(null)
+  return (<Loaded q={q}>{(saved) => {
+    const r = edit ?? saved
+    const set = (k, v) => { setEdit({ ...r, [k]: v }); setPreview(null) }
+    const num = (k) => (e) => set(k, e.target.value === '' ? null : Number(e.target.value))
+    const problem = r.acceptOn && !(r.acceptValue > 0 && r.acceptPct > 0) ? 'Give both the value and the % of on-hand.'
+      : r.acceptPct > 100 ? 'The % of on-hand can be at most 100.'
+      : r.recountOn && !(r.recountValue > 0) ? 'Give the value large differences start at.'
+      : r.acceptOn && r.recountOn && r.recountValue <= r.acceptValue ? 'The recount value has to be above the value accepted.' : ''
+    const save = async () => { setBusy(true); const ok = await run(() => api.saveCountRules(company, r), 'Count rules saved. Counts created from now on use them.'); setBusy(false); if (ok) { setEdit(null); q.reload() } }
+    const look = async () => { setBusy(true); const p = await run(() => api.previewCountRules(company, countId.trim(), r)); setBusy(false); if (p) setPreview(p) }
+    return (<div className="card"><header><h2>Count rules</h2><span className="note">{saved.acceptOn || saved.recountOn ? `On since ${when(saved.since)}${saved.changedBy ? ` by ${saved.changedBy}` : ''}` : 'Off'}</span></header>
+      <div className="pad">
+        <Switch on={!!r.acceptOn} onChange={(v) => set('acceptOn', v)} label="Accept small differences"
+          note="An item is accepted when its difference is inside both limits. Never when on-hand is none, below zero or not read, or the item has no cost price. Judged once every bin of the location is counted." />
+        {r.acceptOn && <div className="row2">
+          <label className="field"><span>Up to this value</span><input type="number" min="0" step="0.01" value={r.acceptValue ?? ''} onChange={num('acceptValue')} style={{ width: 120, textAlign: 'right' }} /></label>
+          <label className="field"><span>and this % of on-hand</span><input type="number" min="0" max="100" step="0.1" value={r.acceptPct ?? ''} onChange={num('acceptPct')} style={{ width: 96, textAlign: 'right' }} /></label></div>}
+        <Switch on={!!r.recountOn} onChange={(v) => set('recountOn', v)} label="Send large differences back for a recount"
+          note="Once per item and location, to another counter when the store has one. All the bins the item was counted in go back. It counts towards Max recounts per bin; after that a person decides." />
+        {r.recountOn && <label className="field"><span>From this value</span><input type="number" min="0" step="0.01" value={r.recountValue ?? ''} onChange={num('recountValue')} style={{ width: 120, textAlign: 'right' }} /></label>}
+        <p className="note">Values are in the company's currency. Every decision is in the count log and can be taken back until the journal is created. Changed limits apply to counts created from then on.</p>
+        {problem && <p className="warn">{problem}</p>}
+        {(r.acceptOn || r.recountOn) && <div className="row2 mt"><label className="field"><span>Try on a count under review</span>
+          <input value={countId} onChange={(e) => { setCountId(e.target.value); setPreview(null) }} placeholder="S0104-C-0002" style={{ width: 160 }} /></label>
+          <button className="btn" disabled={busy || !countId.trim() || !!problem} onClick={look}>Show what it would do</button></div>}
+        {preview && <p className="info">{preview.items} items judged: {preview.accepted} accepted, {preview.recount} sent back for a recount, {preview.person} left for a person. Nothing was changed.</p>}
+        <div className="acts mt"><button className="btn p" disabled={busy || !edit || !!problem} onClick={save}>Save</button>
+          {edit && <button className="btn" disabled={busy} onClick={() => { setEdit(null); setPreview(null) }}>Undo changes</button>}</div>
+      </div></div>)
   }}</Loaded>)
 }
 

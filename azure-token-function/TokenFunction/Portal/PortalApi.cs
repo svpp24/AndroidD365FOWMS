@@ -308,6 +308,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 && (op == "" && p.Length == 2 || op is "journal-lines" or "latest-lines" or "location-items" or "review-items" or "causes" || op == "bins" && At(4) == "versions")
                 && await OnHandForReviewAsync(c.Company, countId, ct, view) > 0)
             {
+                await counts.RulesQuietlyAsync(c.Company, countId); // the count rules, now the on-hand is there
                 view = (await counts.ViewAsync(c.Company, countId, ct))!;
                 onHandRead = true;
             }
@@ -322,6 +323,8 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                     return Ok(new
                     {
                         count = Summary(view), bins = view.Bins.Select(BinJson).ToList(),
+                        // What the count rules decided (parts B and C).
+                        ruleDecisions = view.Header.RuleDecisions,
                         maxRecounts = await counts.MaxRecountsAsync(c.Company, ct),
                         // Lines per page (Settings › General): the bin page and Items by location start with it.
                         pageSize = await counts.PageSizeAsync(c.Company, ct),
@@ -521,6 +524,9 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             }
             case "accept-all":
                 return Result(await counts.AcceptAllAsync(c.Company, countId, c.Actor, ct));
+            // A person takes back what the count rules decided about an item (until the journal is created).
+            case "take-back" when m == "POST":
+                return Result(await counts.TakeBackAsync(c.Company, countId, Body()["key"]?.ToString() ?? "", c.Actor, ct));
             case "overlaps":
             {
                 var b = Body();
@@ -774,6 +780,24 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
             // Count setup (user, 2 Dec 2026): D365FO's Inventory hub parameters, read-only here - journal name and
             // Allow posting per count type. ?fresh=1 asks D365FO again. No auto-post settings any more.
             // Count settings (user, 3 Dec 2026): the most recounts a bin may have, 5 unless changed.
+            // Count rules (counting plan parts B and C, 18 Dec 2026): off until switched on; only portal admins change them.
+            case "count-rules" when m == "GET" && At(2) == "":
+                return Ok(await counts.RulesAsync(c.Company, ct));
+            case "count-rules" when m == "POST" && At(2) == "":
+            {
+                var rules = JsonSerializer.Deserialize<RuleSetup>(req.Body.Length == 0 ? "{}" : req.Body, new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? new();
+                if (await counts.SaveRulesAsync(c.Company, rules, c.User.UserId, ct) is { } problem) return Fail(400, "BAD_SETTING", problem);
+                return Ok(await counts.RulesAsync(c.Company, ct));
+            }
+            case "count-rules" when m == "POST" && At(2) == "preview":
+            {
+                // What these limits would do to a count under review, before they are saved.
+                var b = JsonNode.Parse(req.Body.Length == 0 ? "{}" : req.Body) as JsonObject ?? [];
+                var rules = b["rules"]?.Deserialize<RuleSetup>(new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? new();
+                if (rules.Problem() is { } problem) return Fail(400, "BAD_SETTING", problem);
+                var id = (b["countId"]?.ToString() ?? "").ToUpperInvariant();
+                return await counts.PreviewRulesAsync(c.Company, id, rules, ct) is { } preview ? Ok(preview) : Fail(404, "NO_COUNT", $"Count {id} was not found.");
+            }
             case "count-settings" when m == "GET":
             {
                 // The three reads together (Settings, 6 Dec 2026).
@@ -1133,7 +1157,7 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
 
     private static object BinJson(CountBin b) => new
     {
-        binId = b.BinId, location = b.Location, description = b.Description, state = b.State, claimedBy = b.ClaimedBy, acceptedVersion = b.AcceptedVersion,
+        binId = b.BinId, location = b.Location, description = b.Description, state = b.State, claimedBy = b.ClaimedBy, acceptedVersion = b.AcceptedVersion, acceptedByRules = b.AcceptedByRules,
         assignedTo = b.AssignedTo, recountAskedBy = b.RecountAskedBy, deletedBy = b.DeletedBy,
         claimedAt = b.ClaimedAt, progressLines = b.ProgressLines, progressQuantity = b.ProgressQuantity, progressAt = b.ProgressAt,
         versions = b.Versions.Select(v => new

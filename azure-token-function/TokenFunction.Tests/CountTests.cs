@@ -15,10 +15,12 @@ internal sealed class FakeD365Counting : ID365Counting
     private int _next = 610300;
 
     public int OnHandCalls;
+    /// <summary>On-hand and cost per item; others have 10 at 2.50.</summary>
+    public Dictionary<string, (decimal OnHand, decimal? UnitCost)> OnHandOf { get; } = [];
     public Task<IReadOnlyList<(decimal OnHand, decimal? UnitCost)>?> OnHandAsync(string resource, string company, string store, IReadOnlyList<CountLine> lines, CancellationToken ct)
     {
         OnHandCalls++;
-        return Task.FromResult<IReadOnlyList<(decimal, decimal?)>?>(Down ? null : lines.Select(l => (10m, (decimal?)2.5m)).ToList());
+        return Task.FromResult<IReadOnlyList<(decimal, decimal?)>?>(Down ? null : lines.Select(l => OnHandOf.TryGetValue(l.ItemId, out var x) ? x : (10m, (decimal?)2.5m)).ToList());
     }
 
     /// <summary>D365FO's Inventory hub parameters: every type has a journal name and allows posting unless a test changes it.</summary>

@@ -1,6 +1,6 @@
 # Counting first: suggested counts, causes, accuracy and count rules: plan
 
-Status: **17 December 2026. Parts A (the menu), D (saved counts) and phases 1 to 3 are built** (18 Dec: the user said to build the rest without asking, with the recommended answers below).
+Status: **17 December 2026. Parts A to D and phases 1 to 3 are built** (18 Dec: the user said to build the rest without asking, with the recommended answers below).
 Mocks (sample data): `docs/mocks/portal-counting-first.html` is the current one: Overview, menu, count rules, recounts and
 saved counts. `docs/mocks/portal-insights.html` is the earlier one. Where a mock and this plan differ, this plan counts; see
 *Changes to the mocks*.
@@ -240,6 +240,13 @@ Part of the same card, with its own switch, also off until switched on.
 - The two rules must not overlap: the recount value has to be above the accept value, and Save refuses otherwise.
 
 Done when: one item in two bins gives one recount of both bins to a second counter, and the next difference waits for a person.
+
+**Parts B and C built 18 December 2026** (Counting/CountService.Rules.cs). Decisions are kept per item and location on the count
+(RuleDecisions) beside the bins; a bin is accepted by the rules when every item in it is accepted (never an empty bin), and is
+marked so. Rules run after a bin's on-hand is read at the count, after a bin is marked empty, and when a review reads on-hand.
+Counts created before the rules were last saved carry on as they were. Settings > Counting has the Count rules card (portal
+admins), with "Show what it would do" on a count; the review lists the decisions with Take back. Recounts go to the first other
+counter of the store, else to anyone. Not yet: the 1% tolerance for weighed items.
 
 ## Part D: saved counts
 

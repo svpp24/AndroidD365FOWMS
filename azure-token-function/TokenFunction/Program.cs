@@ -92,6 +92,9 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.
         if (await sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountResults>>().Value.RecordAsync(h, ct) > 0 && h.Posted is { } posted)
             await sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountTotals>>().Value.RebuildDayAsync(h.Company, posted.UtcDateTime.ToString("yyyy-MM-dd"), ct);
     },
+    // The store's counters, for recounts the count rules send to another counter (part C).
+    CountersOf = async (company, store, ct) => (await HsMobileOps.TokenFunction.Counting.Counters.InStoreAsync(
+        sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Users.UserDirectory>>().Value, company, store, ct)).Select(u => u.UserId).ToList(),
 }));
 // Likely causes of count differences (counting plan phase 2, 18 Dec 2026): the outbox and the item copy's unit factors.
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.CauseFinder>(() => new HsMobileOps.TokenFunction.Counting.CauseFinder(

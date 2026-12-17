@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api } from '../api.js'
 import { Chip, Confirm, LoadError, Loaded, LocTag, Pill, Round, roundName } from '../components.jsx'
 import { useLoad } from '../hooks.js'
-import { REVIEW_BIN_STATE, typeLabel, money, downloadXlsx, sortRows, unitName, unitWords } from '../labels.js'
+import { REVIEW_BIN_STATE, typeLabel, money, downloadXlsx, sortRows, unitName, unitWords, when } from '../labels.js'
 import ReviewItems from './ReviewItems.jsx'
 
 /** POST /journal: this count's own accepted totals, one click (3 Dec 2026). Refusals show the server's message. */
@@ -37,7 +37,7 @@ export default function Review({ company, route, go, say, run }) {
   return (<>
     <div className="crumb"><a onClick={() => go('queue')}>To review</a> › {route.id}</div>
     <Confirm ask={ask} onClose={() => setAsk(null)} />
-    <Loaded q={q}>{({ count: c, bins, maxRecounts: max }) => {
+    <Loaded q={q}>{({ count: c, bins, maxRecounts: max, ruleDecisions }) => {
       const st = c.state
       const w = unitWords(c)
       const name = (b) => unitName(c, b)
@@ -97,7 +97,7 @@ export default function Review({ company, route, go, say, run }) {
                 <tr key={b.binId}>
                   <td><input type="checkbox" aria-label={`Select ${name(b)}`} disabled={!can} checked={can && sel.has(b.binId)} onChange={(e) => { const s = new Set(sel); if (e.target.checked) s.add(b.binId); else s.delete(b.binId); setSel(s) }} /></td>
                   <td><b>{name(b)}</b>{!c.noBins && <div className="mt4"><LocTag loc={(v?.location || b.location || '').trim()} /></div>}</td>
-                  <td>{v ? <Round i={b.versions.length - 1} /> : '—'}{b.acceptedVersion ? <div className="note">{roundName(b.versions.findIndex((x) => x.number === b.acceptedVersion))} accepted</div> : null}</td>
+                  <td>{v ? <Round i={b.versions.length - 1} /> : '—'}{b.acceptedVersion ? <div className="note">{roundName(b.versions.findIndex((x) => x.number === b.acceptedVersion))} accepted{b.acceptedByRules ? ' by the count rules' : ''}</div> : null}</td>
                   <td>{v?.countedBy || (b.state === 'Counting' && b.claimedBy) || '—'}</td>
                   <td className="num">{v ? (v.empty ? 'Empty' : v.quantity) : '—'}</td>
                   <td className="num">{v && v.varianceLines ? <span className="diff">{v.varianceLines}</span> : v ? '0' : ''}</td>
@@ -112,9 +112,31 @@ export default function Review({ company, route, go, say, run }) {
             {!bins.length && <tr><td colSpan="10" className="empty">No {w.many}.</td></tr>}
           </tbody></table></div>}</div>
         {tab === 'bins' && !c.location && !c.noBins && <LocationsCard company={company} c={c} live={live} />}
+        {ruleDecisions?.length > 0 && <RulesCard c={c} decisions={ruleDecisions} busy={busy}
+          takeBack={(d) => act(() => api.takeBack(company, c.countId, d.key), `Taken back: ${d.itemId} at ${d.location || 'no location'} is for a person to decide.`)} />}
       </>)
     }}</Loaded>
   </>)
+}
+
+/**
+ * What the count rules decided (counting plan parts B and C): each can be taken back until the journal is created; a taken-back
+ * item is left to a person from then on. Every decision is also in the count log.
+ */
+function RulesCard({ c, decisions, busy, takeBack }) {
+  const open = !c.journalId && !['JournalWaiting', 'JournalCreated', 'Posted', 'Cancelled'].includes(c.state)
+  return (<div className="card"><header><h2>Decided by the count rules</h2><span className="note">{decisions.length} item(s)</span></header>
+    <div className="scroll"><table><thead><tr><th>Item</th><th>Location</th><th>Decision</th><th className="num">Difference</th><th className="num">Value</th><th>Limits used</th><th /></tr></thead>
+      <tbody>{decisions.map((d) => (<tr key={d.key} className={d.takenBackBy ? 'muted' : ''}>
+        <td><b>{d.itemId}</b></td><td><LocTag loc={d.location} /></td>
+        <td>{d.kind === 'Accepted' ? 'Accepted' : 'Sent back for a recount'}<div className="note">{when(d.at)}</div>
+          {d.takenBackBy && <div className="note">Taken back by {d.takenBackBy} {when(d.takenBackAt)}</div>}</td>
+        <td className="num">{d.difference > 0 ? '+' : ''}{d.difference}</td><td className="num">{money(d.value)}</td>
+        <td><span className="note">{d.limits}</span></td>
+        <td>{!d.takenBackBy && open && <button className="btn" disabled={busy} onClick={() => takeBack(d)}>Take back</button>}</td>
+      </tr>))}</tbody></table></div>
+    {!open && <p className="note pad">The journal is created: these can no longer be taken back.</p>}
+  </div>)
 }
 
 /**
