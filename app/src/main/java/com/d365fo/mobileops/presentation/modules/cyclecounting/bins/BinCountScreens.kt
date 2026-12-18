@@ -1259,7 +1259,7 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
                 description = listOfNotNull(state.countId, bin.description.takeIf { it.isNotBlank() }).joinToString(" · "),
             )
             else -> FocusCenter(
-                task = FocusTask("Scan an item", null, Icons.Outlined.QrCodeScanner, done = true),
+                task = FocusTask(if (only.isNotEmpty()) "Count only $onlyText in this ${state.unit}" else "Scan an item", null, Icons.Outlined.QrCodeScanner, done = true),
                 caption = "Last counted",
                 code = last.itemId,
                 description = listOfNotNull(
