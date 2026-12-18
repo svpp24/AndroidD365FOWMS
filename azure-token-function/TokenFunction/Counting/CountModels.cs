@@ -63,6 +63,8 @@ public sealed class CountHeader
     public List<RuleDecision> RuleDecisions { get; set; } = [];
     /// <summary>Item recounts asked so far (item upper case): the max recounts limit is per item (user, 19 Dec 2026).</summary>
     public Dictionary<string, int> ItemRecounts { get; set; } = [];
+    /// <summary>The count rules send back only the items over the limit (part C2, 18 Dec 2026); counts opened before: whole bins.</summary>
+    public bool RuleRecountsByItem { get; set; }
     /// <summary>A count started from suggestions (phase 5): each item's reason (item upper case), kept with its results.</summary>
     public Dictionary<string, string> SuggestedReasons { get; set; } = [];
     /// <summary>A cycle count: how many items it counts (the list itself: ICountStore.GetItemsAsync) and the categories chosen for it.</summary>

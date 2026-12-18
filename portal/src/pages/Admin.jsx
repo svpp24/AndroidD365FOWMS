@@ -73,7 +73,9 @@ function CountRulesCard({ company, run }) {
     const problem = r.acceptOn && !(r.acceptValue > 0 && r.acceptPct > 0) ? 'Give both the value and the % of on-hand.'
       : r.acceptPct > 100 ? 'The % of on-hand can be at most 100.'
       : r.recountOn && !(r.recountValue > 0) ? 'Give the value large differences start at.'
-      : r.acceptOn && r.recountOn && r.recountValue <= r.acceptValue ? 'The recount value has to be above the value accepted.' : ''
+      : r.acceptOn && r.recountOn && r.recountValue <= r.acceptValue ? 'The recount value has to be above the value accepted.'
+      : r.recountOn && r.recountPct < 0 ? "The recount % of on-hand can't be below zero."
+      : r.acceptOn && r.recountOn && r.recountPct > 0 && r.recountPct <= r.acceptPct ? 'The recount % has to be above the % accepted.' : ''
     const save = async () => { setBusy(true); const ok = await run(() => api.saveCountRules(company, r), 'Count rules saved. Counts created from now on use them.'); setBusy(false); if (ok) { setEdit(null); q.reload() } }
     const look = async () => { setBusy(true); const p = await run(() => api.previewCountRules(company, countId.trim(), r)); setBusy(false); if (p) setPreview(p) }
     return (<div className="card"><header><h2>Count rules</h2><span className="note">{saved.acceptOn || saved.recountOn ? `On since ${when(saved.since)}${saved.changedBy ? ` by ${saved.changedBy}` : ''}` : 'Off'}</span></header>
@@ -84,8 +86,10 @@ function CountRulesCard({ company, run }) {
           <label className="field"><span>Up to this value</span><input type="number" min="0" step="0.01" value={r.acceptValue ?? ''} onChange={num('acceptValue')} style={{ width: 120, textAlign: 'right' }} /></label>
           <label className="field"><span>and this % of on-hand</span><input type="number" min="0" max="100" step="0.1" value={r.acceptPct ?? ''} onChange={num('acceptPct')} style={{ width: 96, textAlign: 'right' }} /></label></div>}
         <Switch on={!!r.recountOn} onChange={(v) => set('recountOn', v)} label="Send large differences back for a recount"
-          note="Once per item and location, to another counter when the store has one. All the bins the item was counted in go back. It counts towards Max recounts per bin; after that a person decides." />
-        {r.recountOn && <label className="field"><span>From this value</span><input type="number" min="0" step="0.01" value={r.recountValue ?? ''} onChange={num('recountValue')} style={{ width: 120, textAlign: 'right' }} /></label>}
+          note="Once per item and location, to another counter when the store has one. Only that item goes back, in every bin it was counted in; the bins' other items keep their counts. It counts towards the item's recount limit; after that a person decides." />
+        {r.recountOn && <div className="row2">
+          <label className="field"><span>From this value</span><input type="number" min="0" step="0.01" value={r.recountValue ?? ''} onChange={num('recountValue')} style={{ width: 120, textAlign: 'right' }} /></label>
+          <label className="field"><span>or this % of on-hand (optional)</span><input type="number" min="0" step="1" value={r.recountPct ?? ''} onChange={num('recountPct')} style={{ width: 96, textAlign: 'right' }} /></label></div>}
         <p className="note">Values are in the company's currency. Every decision is in the count log and can be taken back until the journal is created. Changed limits apply to counts created from then on.</p>
         {problem && <p className="warn">{problem}</p>}
         {(r.acceptOn || r.recountOn) && <div className="row2 mt"><label className="field"><span>Try on a count under review</span>

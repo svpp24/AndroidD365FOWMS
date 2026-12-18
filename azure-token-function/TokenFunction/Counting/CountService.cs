@@ -129,6 +129,7 @@ public sealed partial class CountService(ICountStore store, ID365Counting d365, 
             Resource = resource, Company = company, Store = storeId, CountId = $"{storeId}-C-{n:0000}", Type = type, Location = location,
             Description = description, Due = due, CreatedBy = who.User, Created = Now, Released = release, ExternalRef = externalRef, NoBins = noBins, SavedCountId = saved?.Id ?? "", SavedTurn = saved?.Turn ?? "",
             Requested = requested?.ToList() ?? [], ItemCount = items.Count, SuggestedReasons = suggested?.ToDictionary() ?? [], Categories = type == CountTypes.Cycle ? categories?.ToList() ?? [] : [],
+            RuleRecountsByItem = true,
         };
         await store.SaveCountAsync(h, ct);
         if (items.Count > 0) await store.SaveItemsAsync(company, h.CountId, items, ct);

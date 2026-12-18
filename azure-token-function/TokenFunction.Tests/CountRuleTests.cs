@@ -123,12 +123,71 @@ public class CountRuleTests
         {
             var b = await Bin(svc, id, bin);
             Assert.Equal((BinStates.RecountRequested, "BEN", CountService.RuleActor), (b.State, b.AssignedTo, b.RecountAskedBy));
+            Assert.Equal(["A"], b.RecountItems);                                // part C2: only the item goes back
         }
+        var mid = (await svc.ViewAsync(Co, id, default))!.Header;
+        Assert.Equal(1, mid.ItemRecounts["A"]);                                 // counts towards the per-item limit
+        Assert.Contains(mid.RuleDecisions, d => d.ItemId == "B" && d.Kind == CountService.Accepted); // B keeps its decision
         await Send(svc, id, "B1", "BEN", [L("A", 14), L("B", 10)]);
         await Send(svc, id, "B2", "BEN", [L("A", 6)]);                         // still 20: no second recount
         Assert.Equal(BinStates.Counted, (await Bin(svc, id, "B1")).State);
         Assert.Equal(BinStates.Counted, (await Bin(svc, id, "B2")).State);
         Assert.Single((await svc.ViewAsync(Co, id, default))!.Header.RuleDecisions, d => d.Kind == CountService.Recount);
+    }
+
+    [Fact]
+    public async Task Several_items_over_the_limit_in_one_bin_make_one_recount_listing_them_and_others_stay()
+    {
+        var (svc, _, store) = New();
+        await svc.SaveRulesAsync(Co, new RuleSetup { RecountOn = true, RecountValue = 20 }, "ADMIN", default);
+        var id = await Released(svc, ("B1", "SHELF"));
+        await Send(svc, id, "B1", lines: [L("A", 20), L("B", 0.5m), L("C", 11)]); // A +10 (25), B -9.5 (23.75), C +1 (2.50)
+        var b = await Bin(svc, id, "B1");
+        Assert.Equal((BinStates.RecountRequested, 1), (b.State, b.RecountBase));
+        Assert.Equal(["A", "B"], b.RecountItems);
+        await Send(svc, id, "B1", "BEN", [L("A", 10), L("B", 10)]);
+        var after = await Bin(svc, id, "B1");
+        Assert.Equal(BinStates.Counted, after.State);                         // a person decides now
+        var lines = await store.GetLinesAsync(Co, id, "B1", after.Latest!.Number, default);
+        Assert.Equal(11, lines.Single(l => l.ItemId == "C").Quantity);         // C kept from the first count
+    }
+
+    [Fact]
+    public async Task A_percent_of_on_hand_also_sends_an_item_back()
+    {
+        var (svc, _, _) = New();
+        await svc.SaveRulesAsync(Co, new RuleSetup { RecountOn = true, RecountValue = 1000, RecountPct = 50 }, "ADMIN", default);
+        var id = await Released(svc, ("B1", "SHELF"));
+        await Send(svc, id, "B1", lines: L("A", 15));                          // +5 of 10 = 50%, worth only 12.50
+        Assert.Equal(BinStates.RecountRequested, (await Bin(svc, id, "B1")).State);
+        Assert.NotNull(await svc.SaveRulesAsync(Co, new RuleSetup { AcceptOn = true, AcceptValue = 5, AcceptPct = 10, RecountOn = true, RecountValue = 20, RecountPct = 10 }, "ADMIN", default));
+    }
+
+    [Fact]
+    public async Task An_item_at_its_recount_limit_is_left_for_a_person()
+    {
+        var (svc, _, store) = New();
+        await svc.SaveRulesAsync(Co, new RuleSetup { RecountOn = true, RecountValue = 20 }, "ADMIN", default);
+        var id = await Released(svc, ("B1", "SHELF"));
+        var h = (await svc.ViewAsync(Co, id, default))!.Header;
+        h.ItemRecounts["A"] = await svc.MaxRecountsAsync(Co, default);
+        await store.SaveCountAsync(h, default);
+        await Send(svc, id, "B1", lines: L("A", 20));
+        Assert.Equal(BinStates.Counted, (await Bin(svc, id, "B1")).State);
+    }
+
+    [Fact]
+    public async Task Counts_opened_before_part_C2_keep_whole_bin_recounts()
+    {
+        var (svc, _, store) = New();
+        await svc.SaveRulesAsync(Co, new RuleSetup { RecountOn = true, RecountValue = 20 }, "ADMIN", default);
+        var id = await Released(svc, ("B1", "SHELF"));
+        var h = (await svc.ViewAsync(Co, id, default))!.Header;
+        h.RuleRecountsByItem = false;
+        await store.SaveCountAsync(h, default);
+        await Send(svc, id, "B1", lines: [L("A", 20), L("C", 10)]);
+        var b = await Bin(svc, id, "B1");
+        Assert.Equal((BinStates.RecountRequested, 0), (b.State, b.RecountItems.Count));
     }
 
     [Fact]

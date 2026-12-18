@@ -18,6 +18,8 @@ public sealed class RuleSetup
     public bool RecountOn { get; set; }
     /// <summary>A difference worth this or more goes back for a recount, once per item and location.</summary>
     public decimal? RecountValue { get; set; }
+    /// <summary>Optional second trigger (part C2, 18 Dec 2026): a difference of this % of on-hand or more is recounted too.</summary>
+    public decimal? RecountPct { get; set; }
     /// <summary>When the rules were last switched on or changed: counts created before carry on as they were.</summary>
     public DateTimeOffset? Since { get; set; }
     public string ChangedBy { get; set; } = "";
@@ -28,7 +30,7 @@ public sealed class RuleSetup
     {
         var parts = new List<string>();
         if (AcceptOn) parts.Add($"accept up to {N(AcceptValue)} and {N(AcceptPct)}% of on-hand");
-        if (RecountOn) parts.Add($"recount from {N(RecountValue)}");
+        if (RecountOn) parts.Add($"recount from {N(RecountValue)}{(RecountPct is > 0 ? $" or {N(RecountPct)}% of on-hand" : "")}");
         return string.Join(", ", parts);
     }
 
@@ -41,6 +43,8 @@ public sealed class RuleSetup
         if (AcceptPct is > 100) return "The % of on-hand can be at most 100.";
         if (RecountOn && RecountValue is not > 0) return "To send large differences back, give the value they start at.";
         if (AcceptOn && RecountOn && RecountValue <= AcceptValue) return "The recount value has to be above the value accepted, or the two rules would overlap.";
+        if (RecountOn && RecountPct is < 0) return "The recount % of on-hand can't be below zero.";
+        if (AcceptOn && RecountOn && RecountPct is > 0 && RecountPct <= AcceptPct) return "The recount % has to be above the % accepted, or the two rules would overlap.";
         return null;
     }
 }
@@ -133,7 +137,7 @@ public sealed partial class CountService
     public static string? Judge(RuleSetup r, RuleItem i)
     {
         if (i.OnHand is not > 0 || i.UnitCost is not > 0) return null;
-        if (r.RecountOn && i.Value >= r.RecountValue) return Recount;
+        if (r.RecountOn && (i.Value >= r.RecountValue || r.RecountPct is > 0 && Math.Abs(i.Difference) * 100 >= r.RecountPct * i.OnHand)) return Recount;
         if (r.AcceptOn && i.Value <= r.AcceptValue && Math.Abs(i.Difference) * 100 <= r.AcceptPct * i.OnHand) return Accepted;
         return null;
     }
@@ -175,11 +179,50 @@ public sealed partial class CountService
             if (Judge(rules, i) is { } kind)
                 fresh.Add(new RuleDecision { Key = i.Key, ItemId = i.ItemId, Location = i.Location, Kind = kind, Difference = i.Difference, Value = i.Value, Limits = limits, At = Now });
         }
-        // Recounts: every bin the item was counted in at that location, once per item; bins at Max recounts need a person.
+        // Recounts, once per item and location: only the item (part C2) on counts opened since; on older counts every bin the
+        // item was counted in, with everything in them (bins at Max recounts need a person).
         var recounts = fresh.Where(d => d.Kind == Recount).ToList();
         var said = new List<string>();
         var drop = new HashSet<string>();
-        if (recounts.Count > 0)
+        var itemsSent = new Dictionary<string, int>();
+        if (recounts.Count > 0 && h.RuleRecountsByItem)
+        {
+            // Part C2 (18 Dec 2026): only the item goes back, in every bin it was counted in at that location, as a supervisor's
+            // "Recount… everywhere"; the bins' other items keep their counts and decisions. The per-item recount limit applies.
+            var max = await MaxRecountsAsync(company, ct);
+            var byKey = items.ToDictionary(i => i.Key);
+            var bins = v.Bins.ToDictionary(b => b.BinId);
+            var perBin = new Dictionary<string, HashSet<string>>();
+            foreach (var d in recounts.ToList())
+            {
+                var item = d.ItemId.Trim().ToUpperInvariant();
+                if (h.ItemRecounts.GetValueOrDefault(item) + itemsSent.GetValueOrDefault(item) >= max) { recounts.Remove(d); fresh.Remove(d); continue; } // needs a person
+                itemsSent[item] = itemsSent.GetValueOrDefault(item) + 1;
+                foreach (var id in byKey[d.Key].Bins) (perBin.TryGetValue(id, out var set) ? set : perBin[id] = []).Add(item);
+            }
+            if (perBin.Count > 0)
+            {
+                var to = await OtherCounterAsync(h, perBin.Keys.Select(id => bins[id]).ToList(), ct);
+                h.ItemRecounts = new(h.ItemRecounts);
+                foreach (var (item, n) in itemsSent) h.ItemRecounts[item] = h.ItemRecounts.GetValueOrDefault(item) + n;
+                await store.SaveCountAsync(h, ct); // before the bins, as RecountItemAsync does
+                foreach (var (id, its) in perBin)
+                {
+                    var b = bins[id];
+                    if (b.State != BinStates.RecountRequested) b.RecountBase = b.Shown?.Number ?? 0;
+                    foreach (var item in its.Order()) if (!b.RecountItems.Contains(item)) b.RecountItems.Add(item);
+                    b.State = BinStates.RecountRequested;
+                    b.AcceptedVersion = 0;
+                    b.AcceptedByRules = false;
+                    b.RecountAskedBy = RuleActor;
+                    if (to.Length > 0) b.AssignedTo = to;
+                }
+                await Each(perBin.Keys.Select(id => bins[id]), async (b, c) => await store.SaveBinAsync(company, countId, b, c), ct);
+                await Tell(e => e.RecountAsync(h, perBin.Keys.ToList(), ct));
+                said.Add($"recount of {string.Join(", ", recounts.Select(d => $"{d.ItemId} at {Where(d.Location)} ({Money(d.Value)})"))} only, in {string.Join(", ", perBin.Keys.Order())}{(to.Length > 0 ? $" to {to}" : "")}");
+            }
+        }
+        else if (recounts.Count > 0)
         {
             var max = await MaxRecountsAsync(company, ct);
             var byKey = items.ToDictionary(i => i.Key);
@@ -227,6 +270,7 @@ public sealed partial class CountService
         {
             hh.RuleDecisions.RemoveAll(x => x.Kind == Accepted && x.TakenBackBy.Length == 0 && drop.Contains(x.Key));
             foreach (var d in fresh) { hh.RuleDecisions.RemoveAll(x => x.Key == d.Key && x.TakenBackBy.Length == 0); hh.RuleDecisions.Add(d); }
+            foreach (var (item, n) in itemsSent) hh.ItemRecounts[item] = Math.Max(hh.ItemRecounts.GetValueOrDefault(item), h.ItemRecounts.GetValueOrDefault(item));
             return null;
         }, string.Join("; ", new[]
         {
