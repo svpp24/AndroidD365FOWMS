@@ -40,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -325,6 +326,8 @@ data class BinCountState(
         .firstOrNull { (if (noBins) it.location.trim() else it.binId).equals(value, ignoreCase = true) }?.assignedTo
     val othersOpen: Boolean get() = detail?.others.orEmpty().any { it.open }
     fun localDone(b: CountBin): Boolean = b.binId.uppercase() in waiting
+    /** This worker started it (a claim of their own): an orange bar. */
+    fun mine(b: CountBin): Boolean = b.open && b.claimedBy.isNotBlank() && b.claimedBy.equals(user, ignoreCase = true)
     /** Another worker is counting it: locked until they finish or a supervisor releases it. */
     fun lockedBy(b: CountBin): String? = b.claimedBy.takeIf { it.isNotBlank() && !it.equals(user, ignoreCase = true) && b.open }
     val toCount: List<CountBin> get() = bins.filter { it.open && !localDone(it) }
@@ -522,12 +525,15 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
     androidx.activity.compose.BackHandler(enabled = inLocation) { viewModel.leaveLocation() }
     // Side by side (a tablet on its side): the locations stay on the left, the chosen one's bins on the right.
     val beside = isWideLayout() && !state.noBins && state.locations.size > 1 && state.toCount.isNotEmpty()
+    // Boxes per row from the list's own width (a tablet's column is narrower than the screen).
+    var listWidth by remember { mutableStateOf(0) }
+    val cols = boxColumns(with(androidx.compose.ui.platform.LocalDensity.current) { listWidth.toDp() })
     FocusScreen(
         sideFirst = true,
         sidePane = if (beside) { {
             FocusCaption("Available locations", Modifier.padding(start = FocusDimens.side, top = 16.dp, bottom = 4.dp))
             LazyColumn(Modifier.fillMaxWidth()) {
-                items(state.locations, key = { "side-" + it.uppercase() }) { loc -> LocationRow(state, loc, viewModel::chooseLocation) }
+                boxGrid("side-", state.locations.map { locationBox(state, it, viewModel::chooseLocation) }, 2)
             }
         } } else {
             null
@@ -565,12 +571,12 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
             state.needsLocation && state.toCount.isNotEmpty() -> ListTaskBox("Scan a location", TaskIcons.Place, step = true)
             choosingBin -> ListTaskBox(if (state.noBins) "Choose where to count" else "Choose a bin", TaskIcons.Pick, step = true)
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().onSizeChanged { listWidth = it.width }) {
             // No type/description line above the bins (user, 1 Dec 2026): the list says enough.
             if (state.needsLocation && !beside) {
                 // Location step: scan the location label; its bins show next.
                 item(key = "loc-caption") { FocusCaption("Available locations", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)) }
-                items(state.locations, key = { "loc-" + it.uppercase() }) { loc -> LocationRow(state, loc, viewModel::chooseLocation) }
+                boxGrid("loc-", state.locations.map { locationBox(state, it, viewModel::chooseLocation) }, cols)
             }
             if (inLocation && !beside) {
                 item(key = "loc-here-caption") { FocusCaption("Selected location", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)) }
@@ -588,30 +594,28 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
             }
             if (!state.needsLocation && state.toCountHere.isNotEmpty()) {
                 item(key = "bins-caption") { FocusCaption(if (state.noBins) "Whole store" else "Available bins", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)) }
-                items(state.toCountHere, key = { "open-" + it.binId }) { b ->
+                // Boxes with a status bar on top (user, 19 Dec 2026), like the portal's bin tiles.
+                boxGrid("open-", state.toCountHere.map { b ->
                     val lines = state.drafts[b.binId.uppercase()] ?: 0
                     val lockedBy = state.lockedBy(b)
-                    // Carbon bin list (mock, user 1 Dec 2026): the bin code, a line under it, and the
-                    // state as a tag on the right - no icon.
-                    FocusListRow(
-                        title = state.nameOf(b),
-                        titleIsCode = true,
-                        icon = null,
-                        state = RowState.Plain,
-                        tag = when {
-                            lockedBy != null -> "Locked" to com.d365fo.mobileops.presentation.common.focus.TagKind.Warn
-                            else -> null
-                        },
-                        subtitle = listOfNotNull(
+                    BoxSpec(
+                        key = b.binId,
+                        code = state.nameOf(b),
+                        detail = listOfNotNull(
                             b.location.takeIf { it.isNotBlank() && !inLocation && !state.noBins },
                             b.description.takeIf { it.isNotBlank() },
                             lockedBy?.let { "Counting: $it" },
                             lines.takeIf { it > 0 }?.let { if (it == 1) "1 line here" else "$it lines here" },
                         ).joinToString(" · ").ifEmpty { null },
-                        chevron = lockedBy == null,
+                        tag = if (lockedBy != null) "Locked" to com.d365fo.mobileops.presentation.common.focus.TagKind.Warn else null,
+                        look = when {
+                            lockedBy != null -> BoxLook.Locked
+                            state.mine(b) -> BoxLook.Mine
+                            else -> BoxLook.ToCount
+                        },
                         onClick = { if (lockedBy != null) viewModel.showLocked(b) else onBin(state.countId, b.binId, state.location) },
                     )
-                }
+                }, cols)
             }
             val summary = state.locationSummary
             if (summary.isNotEmpty()) {
@@ -630,37 +634,43 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
             val counted = if (state.needsLocation || summary.isNotEmpty()) emptyList() else if (inLocation) state.doneHere else state.done
             if (counted.isNotEmpty()) {
                 item(key = "done-caption") { FocusCaption("Counted", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)) }
-                items(counted, key = { "done-" + it.binId }) { b ->
-                    FocusListRow(
-                        title = state.nameOf(b),
-                        titleIsCode = true,
-                        state = RowState.Plain,
-                        subtitle = b.location.takeIf { it.isNotBlank() && !inLocation && !state.noBins },
+                boxGrid("done-", counted.map { b ->
+                    BoxSpec(
+                        key = b.binId,
+                        code = state.nameOf(b),
+                        detail = b.location.takeIf { it.isNotBlank() && !inLocation && !state.noBins },
                         tag = when {
                             state.localDone(b) -> "Waiting to send" to com.d365fo.mobileops.presentation.common.focus.TagKind.Info
                             b.state == CountBin.EMPTY -> "Empty" to com.d365fo.mobileops.presentation.common.focus.TagKind.Teal
                             b.state == CountBin.ACCEPTED -> "Accepted" to com.d365fo.mobileops.presentation.common.focus.TagKind.Ok
                             else -> "Counted" to com.d365fo.mobileops.presentation.common.focus.TagKind.Ok
                         },
+                        look = when {
+                            state.localDone(b) -> BoxLook.Waiting
+                            b.state == CountBin.EMPTY -> BoxLook.Empty
+                            else -> BoxLook.Counted
+                        },
+                        onClick = null,
                     )
-                }
+                }, cols)
             }
         }
     }
 }
 
 /** A location of a count without bins: it is counted itself, so its own state shows. */
-@Composable
-private fun PlaceRow(state: BinCountState, loc: String, onChoose: (String) -> Unit) {
-    val b = state.unitIn(loc) ?: return
+private fun placeBox(state: BinCountState, loc: String, onChoose: (String) -> Unit): BoxSpec? {
+    val b = state.unitIn(loc) ?: return null
     val lockedBy = state.lockedBy(b)
     val open = b.open && !state.localDone(b)
     val lines = state.drafts[b.binId.uppercase()] ?: 0
-    FocusListRow(
-        title = loc,
-        titleIsCode = true,
-        icon = TaskIcons.Place,
-        state = if (open) RowState.Open else RowState.Done,
+    return BoxSpec(
+        key = loc.uppercase(),
+        code = loc,
+        detail = listOfNotNull(
+            lockedBy?.let { "Counting: $it" },
+            lines.takeIf { open && it > 0 }?.let { if (it == 1) "1 line here" else "$it lines here" },
+        ).joinToString(" · ").ifEmpty { null },
         tag = when {
             lockedBy != null -> "Locked" to com.d365fo.mobileops.presentation.common.focus.TagKind.Warn
             state.localDone(b) -> "Waiting to send" to com.d365fo.mobileops.presentation.common.focus.TagKind.Info
@@ -668,29 +678,40 @@ private fun PlaceRow(state: BinCountState, loc: String, onChoose: (String) -> Un
             !open -> "Counted" to com.d365fo.mobileops.presentation.common.focus.TagKind.Ok
             else -> null
         },
-        subtitle = listOfNotNull(
-            lockedBy?.let { "Counting: $it" },
-            lines.takeIf { open && it > 0 }?.let { if (it == 1) "1 line here" else "$it lines here" },
-        ).joinToString(" · ").ifEmpty { null },
-        chevron = open && lockedBy == null,
-        onClick = { if (open) onChoose(loc) },
+        look = when {
+            lockedBy != null -> BoxLook.Locked
+            state.localDone(b) -> BoxLook.Waiting
+            b.state == CountBin.EMPTY -> BoxLook.Empty
+            !open -> BoxLook.Counted
+            state.mine(b) -> BoxLook.Mine
+            else -> BoxLook.ToCount
+        },
+        onClick = if (open) { { onChoose(loc) } } else null,
     )
 }
 
-/** A location of the count: its bins still to count; the open one is tinted. */
-@Composable
-private fun LocationRow(state: BinCountState, loc: String, onChoose: (String) -> Unit) {
-    if (state.noBins) return PlaceRow(state, loc, onChoose)
+/** A location of the count: its bins still to count; the open one is orange. */
+private fun locationBox(state: BinCountState, loc: String, onChoose: (String) -> Unit): BoxSpec {
+    if (state.noBins) placeBox(state, loc, onChoose)?.let { return it }
     val left = state.toCountIn(loc)
-    FocusListRow(
-        title = loc,
-        titleIsCode = true,
-        icon = TaskIcons.Place,
-        state = if (left == 0) RowState.Done else RowState.Open,
-        subtitle = "Open".takeIf { !state.needsLocation && loc.equals(state.location, ignoreCase = true) },
-        count = if (left == 0) "Counted" else binsText(left) + " to count",
-        chevron = left > 0,
-        onClick = { if (left > 0) onChoose(loc) },
+    val current = !state.needsLocation && loc.equals(state.location, ignoreCase = true)
+    val waiting = left == 0 && state.done.any { state.inLocation(it, loc) && state.localDone(it) }
+    return BoxSpec(
+        key = loc.uppercase(),
+        code = loc,
+        detail = listOfNotNull("Open".takeIf { current }, if (left == 0) null else binsText(left) + " to count").joinToString(" · ").ifEmpty { null },
+        tag = when {
+            left > 0 -> null
+            waiting -> "Waiting to send" to com.d365fo.mobileops.presentation.common.focus.TagKind.Info
+            else -> "Counted" to com.d365fo.mobileops.presentation.common.focus.TagKind.Ok
+        },
+        look = when {
+            left > 0 && current -> BoxLook.Mine
+            left > 0 -> BoxLook.ToCount
+            waiting -> BoxLook.Waiting
+            else -> BoxLook.Counted
+        },
+        onClick = if (left > 0) { { onChoose(loc) } } else null,
     )
 }
 

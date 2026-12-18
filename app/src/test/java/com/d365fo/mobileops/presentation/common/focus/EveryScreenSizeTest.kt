@@ -110,7 +110,8 @@ class EveryScreenSizeTest {
         )
         val state = BinCountState("CHFT-BL-0010", BinCountDetail(BinCount("CHFT-BL-0010", "CHFT", "Blind", noBins = true), units), loading = false, user = "T01")
         org.junit.Assert.assertTrue(state.needsLocation)
-        org.junit.Assert.assertEquals(listOf("SALES", "BACKROOM", "COLDROOM", "RETURNS"), state.locations)
+        // COLDROOM is out for a recount: it shows under Count > Recount only (user, 19 Dec 2026).
+        org.junit.Assert.assertEquals(listOf("SALES", "BACKROOM", "RETURNS"), state.locations)
         val list = mockk<BinCountViewModel>(relaxed = true)
         every { list.state } returns MutableStateFlow(state)
         check("no-bins-locations") { BinCountScreen(onBack = {}, onBin = { _, _, _ -> }, viewModel = list) }
