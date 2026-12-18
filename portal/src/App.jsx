@@ -5,6 +5,7 @@ import { store, useLoad } from './hooks.js'
 import SignIn from './pages/SignIn.jsx'
 import { MyMfaDialog } from './pages/MyMfa.jsx'
 import { ColoursDialog } from './pages/Colours.jsx'
+import { UserMenu } from './UserMenu.jsx'
 import { Overview, CountsPage } from './pages/Overview.jsx'
 import NewCount from './pages/NewCount.jsx'
 import CountPage from './pages/CountPage.jsx'
@@ -253,12 +254,8 @@ export default function App() {
             {(storeList.data || []).map((s) => <option key={s.id} value={s.id}>{s.name && window.innerWidth >= 700 ? `${s.id} · ${s.name}` : s.id}</option>)}
           </select>
         )}
-        <div className="user">
-          <div className="who"><b>{user.name} · {user.userId}</b><small>{isAdmin ? 'Admin · ' : ''}{allStores ? 'all stores' : (access.stores || []).join(', ') || 'no stores'}</small></div>
-          {mfa.on && <button className="mfa" onClick={() => setMfa((m) => ({ ...m, open: true }))} title="Sign-in security"><Icon name="lock" size={16} /><span className="lbl">Sign-in security</span></button>}
-          <button className="mfa" onClick={() => setColours(true)} title="Colours"><Icon name="palette" size={16} /><span className="lbl">Colours</span></button>
-          <button className="signout" onClick={signOut} title="Sign out"><span className="lbl">Sign out</span><Icon name="out" size={16} /></button>
-        </div>
+        <UserMenu user={user} access={isAdmin ? 'Admin · ' + (allStores ? 'all stores' : (access.stores || []).join(', ') || 'no stores') : (allStores ? 'All stores' : (access.stores || []).join(', ') || 'No stores')}
+          onSecurity={mfa.on ? () => setMfa((m) => ({ ...m, open: true })) : null} onColours={() => setColours(true)} onSignOut={signOut} />
       </header>
       <div className={`shell${navSmall ? ' small' : ''}`}>
         <nav ref={navRef} className={`side${navSmall ? ' small' : ''}`} aria-label="Pages">
