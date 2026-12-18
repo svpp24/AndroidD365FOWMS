@@ -342,6 +342,12 @@ class BinCountRepository @Inject constructor(
 
     // Before _outbox, which reads it as it starts (see getWork).
     private val work by lazy { context.getSharedPreferences(WORK_FILE, Context.MODE_PRIVATE) }
+    /** How this device counts (part E1, 18 Dec 2026): kept per device, through sign-outs. */
+    private val device by lazy { context.getSharedPreferences("bin_count_device", Context.MODE_PRIVATE) }
+    /** Scan each: every scan adds one, no pad. Off (the pad) until a counter switches it on here. */
+    var scanEach: Boolean
+        get() = device.getBoolean("scan_each", false)
+        set(value) { device.edit().putBoolean("scan_each", value).apply() }
     private val _outbox = MutableStateFlow(loadOutbox())
     /** Bins finished on this device and not yet with the middleware, and those it refused. */
     val outbox: StateFlow<List<BinSubmission>> = _outbox.asStateFlow()

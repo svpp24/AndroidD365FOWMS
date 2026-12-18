@@ -4,6 +4,8 @@ import com.d365fo.mobileops.presentation.common.focus.isWideLayout
 import com.d365fo.mobileops.presentation.common.focus.tabletMode
 import com.d365fo.mobileops.presentation.common.focus.TabletMode
 import com.d365fo.mobileops.presentation.common.focus.FocusDimens
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -308,6 +310,8 @@ data class BinCountState(
     val location: String = "",
     /** Bins waiting to be sent -> the location they were counted in. */
     val waitingIn: Map<String, String> = emptyMap(),
+    /** The bin opened last from this list: once it is closed, the next one is offered (part E4, 18 Dec 2026). */
+    val lastOpened: String = "",
 ) {
     /** Counts shows first counts only (user, 19 Dec 2026: "recount should go to recount menu"): recount bins are left out. */
     private val bins: List<CountBin> get() = detail?.bins.orEmpty().filterNot { it.isRecount }
@@ -354,6 +358,30 @@ data class BinCountState(
     val locationSummary: List<Pair<String, List<CountBin>>> get() =
         if (!storeMode || toCount.isNotEmpty()) emptyList()
         else locations.map { l -> l to done.filter { countedIn(it).trim().equals(l, ignoreCase = true) } }
+    /**
+     * After Close (part E4): the next bin to count - the next one in bin order in the same location, else the first of the next
+     * location that has one - not counted, not locked by someone else (bins given to other counters are never in [bins]).
+     * Recount bins stay under Recount. Null while the last bin is still open (Back without closing) or nothing is left.
+     */
+    val next: CountBin? get() {
+        val last = detail?.bins.orEmpty().firstOrNull { it.binId.equals(lastOpened, ignoreCase = true) } ?: return null
+        if (last.isRecount || (last.open && !localDone(last))) return null
+        return nextAfter(last)
+    }
+
+    fun nextAfter(last: CountBin): CountBin? {
+        val free = toCount.filter { lockedBy(it) == null && !it.binId.equals(last.binId, ignoreCase = true) }
+        if (free.isEmpty()) return null
+        fun loc(b: CountBin) = b.location.trim().uppercase()
+        val here = free.filter { loc(it) == loc(last) }.sortedWith(compareBy(NaturalOrder) { it.binId })
+        here.firstOrNull { NaturalOrder.compare(it.binId, last.binId) > 0 }?.let { return it }
+        val order = locations.map { it.uppercase() }
+        val at = order.indexOf(loc(last))
+        val after = (order.drop(at + 1) + order.take(at + 1)).filter { it != loc(last) }
+        for (l in after) free.filter { loc(it) == l }.minWithOrNull(compareBy(NaturalOrder) { it.binId })?.let { return it }
+        return here.firstOrNull() ?: free.minWithOrNull(compareBy(NaturalOrder) { it.binId })
+    }
+
     /** Scan a location first: none scanned yet, or the scanned one is counted and others are not. */
     val needsLocation: Boolean get() = locations.isNotEmpty() && toCount.isNotEmpty() && (noBins || location.isBlank() || toCountHere.isEmpty())
 }
@@ -477,6 +505,19 @@ class BinCountViewModel @Inject constructor(
 
     fun opened() = _state.update { it.copy(open = null) }
 
+    /** A bin was opened from this list: remembered, so the next one can be offered once it is closed. */
+    fun started(binId: String) = _state.update { it.copy(lastOpened = binId) }
+
+    /** "Count next": its location first when the bins have locations, then the bin. */
+    fun countNext() {
+        val n = _state.value.next ?: return
+        if (!_state.value.noBins && n.location.isNotBlank()) setLocation(n.location.trim())
+        _state.update { it.copy(error = null, lastOpened = "", open = n.binId) }
+    }
+
+    /** "Back to bins": the offer goes away until another bin is closed. */
+    fun skipNext() = _state.update { it.copy(lastOpened = "") }
+
     private fun setLocation(location: String) {
         savedStateHandle[KEY_LOCATION] = location
         _state.update { it.copy(location = location, error = null) }
@@ -517,9 +558,10 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
         viewModel.setInFront(true)
         onPauseOrDispose { viewModel.setInFront(false) }
     }
-    LaunchedEffect(state.open) { state.open?.let { viewModel.opened(); val b = state.detail?.bins?.firstOrNull { b -> b.binId == it }; onBin(state.countId, it, if (state.noBins || b?.isRecount == true) b?.location.orEmpty() else state.location) } }
+    LaunchedEffect(state.open) { state.open?.let { viewModel.opened(); viewModel.started(it); val b = state.detail?.bins?.firstOrNull { b -> b.binId == it }; onBin(state.countId, it, if (state.noBins || b?.isRecount == true) b?.location.orEmpty() else state.location) } }
     val detail = state.detail
     val total = state.total
+    val next = state.next
     // One location: chosen for the worker, so Back leaves the count rather than showing a list of one.
     val inLocation = state.location.isNotBlank() && !state.needsLocation && state.locations.count { state.toCountIn(it) > 0 || it.equals(state.location, true) } > 1
     androidx.activity.compose.BackHandler(enabled = inLocation) { viewModel.leaveLocation() }
@@ -540,10 +582,17 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
         },
         title = state.countId,
         onBack = { if (inLocation) viewModel.leaveLocation() else onBack() },
+        // After Close (part E4): the next one is offered; the list stays under it.
+        actions = next?.let { n -> {
+            FocusButton("Back to ${if (state.noBins) "locations" else "bins"}", onClick = viewModel::skipNext, modifier = Modifier.weight(1f))
+            FocusButton("Count ${state.nameOf(n)}", onClick = viewModel::countNext, primary = true, modifier = Modifier.weight(1f))
+        } },
         counter = if (detail == null) null else "${state.done.size}/$total",
         progress = if (total > 0) state.done.size.toFloat() / total else null,
         band = when {
             state.error != null -> BandState(BandKind.Bad, if (detail == null) "Not loaded" else "Check", state.error)
+            next != null -> BandState(BandKind.Info, if (state.noBins) "Next location" else "Next bin",
+                if (state.noBins || next.location.isBlank()) state.nameOf(next) else "${state.nameOf(next)} in ${next.location.trim()}")
             state.loading && detail == null -> BandState(BandKind.Info, "Loading", "Reading ${state.countId}")
             // The rest is assigned to other counters (15 Dec 2026).
             detail != null && total == 0 && state.othersOpen -> BandState(BandKind.Info, "Nothing for you here", "${state.countId} is assigned to other counters")
@@ -613,7 +662,7 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
                             state.mine(b) -> BoxLook.Mine
                             else -> BoxLook.ToCount
                         },
-                        onClick = { if (lockedBy != null) viewModel.showLocked(b) else onBin(state.countId, b.binId, state.location) },
+                        onClick = { if (lockedBy != null) viewModel.showLocked(b) else { viewModel.started(b.binId); onBin(state.countId, b.binId, state.location) } },
                     )
                 }, cols)
             }
@@ -746,6 +795,8 @@ data class BinCountBinState(
     val cycle: Boolean = false,
     /** A count without bins: the location's (or store's) name, shown instead of the bin. Blank in every other count. */
     val placeName: String = "",
+    /** Scan each (part E1): every scan adds one and shows the running total; the pad is for corrections. */
+    val scanEach: Boolean = false,
 ) {
     val name: String get() = placeName.ifBlank { binId }
     val unit: String get() = if (placeName.isBlank()) "bin" else "location"
@@ -775,7 +826,7 @@ class BinCountBinViewModel @Inject constructor(
     private var online = true
 
     private val saved = repository.draft(countId, binId)
-    private val _state = MutableStateFlow(BinCountBinState(countId = countId, binId = binId, lines = saved?.lines.orEmpty(), scanned = !saved?.lines.isNullOrEmpty(),
+    private val _state = MutableStateFlow(BinCountBinState(countId = countId, binId = binId, lines = saved?.lines.orEmpty(), scanned = !saved?.lines.isNullOrEmpty(), scanEach = repository.scanEach,
         placeName = repository.cachedCount(countId)?.let { d -> d.bins.firstOrNull { it.binId.equals(binId, true) }?.takeIf { d.count.noBins }?.let(d.count::nameOf) }.orEmpty()))
     val state = _state.asStateFlow()
 
@@ -928,7 +979,7 @@ class BinCountBinViewModel @Inject constructor(
         val pending = s.pending
         when {
             pending != null && pending.needsSerial && !pending.needsVariant && !pending.needsBatch -> {
-                scanFeedback.success(); _state.update { it.copy(pending = pending.copy(serialId = value)) }
+                scanFeedback.success(); _state.update { it.copy(pending = pending.copy(serialId = value)) }; addIfScanEach()
             }
             pending != null && pending.needsBatch && !pending.needsVariant -> setBatch(value)
             else -> scanItem(value)
@@ -958,6 +1009,7 @@ class BinCountBinViewModel @Inject constructor(
                     val variant = item.scannedVariant ?: if (!item.hasProductDimensions) OrderVariant() else item.variants.singleOrNull()
                     scanFeedback.success()
                     _state.update { it.copy(busy = false, pending = PendingCount(item = item, variant = variant)) }
+                    addIfScanEach()
                 }
                 is NetworkResult.Error -> { scanFeedback.error(); _state.update { it.copy(busy = false, error = found.failure.message) } }
                 NetworkResult.Loading -> _state.update { it.copy(busy = false) }
@@ -968,7 +1020,7 @@ class BinCountBinViewModel @Inject constructor(
     /** A batch is checked against D365FO when online; offline it is taken as scanned. */
     private fun setBatch(value: String) {
         val pending = _state.value.pending ?: return
-        fun accept() { scanFeedback.success(); _state.update { s -> s.copy(busy = false, error = null, pending = s.pending?.copy(batchId = value)) } }
+        fun accept() { scanFeedback.success(); _state.update { s -> s.copy(busy = false, error = null, pending = s.pending?.copy(batchId = value)) }; addIfScanEach() }
         if (!online) return accept()
         _state.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
@@ -984,7 +1036,31 @@ class BinCountBinViewModel @Inject constructor(
         }
     }
 
-    fun pickVariant(variant: OrderVariant) = _state.update { s -> s.copy(pending = s.pending?.copy(variant = variant)) }
+    fun pickVariant(variant: OrderVariant) { _state.update { s -> s.copy(pending = s.pending?.copy(variant = variant)) }; addIfScanEach() }
+
+    /** Pad or Scan each, remembered on this device. */
+    fun setScanEach(on: Boolean) { repository.scanEach = on; _state.update { it.copy(scanEach = on) } }
+
+    /** Scan each: once the item is known (variant, batch, serial), one is added to its line and the total shown. */
+    private fun addIfScanEach() {
+        val s = _state.value
+        val p = s.pending ?: return
+        if (!s.scanEach || p.needsVariant || p.needsBatch || p.needsSerial) return
+        val v = p.variant ?: OrderVariant()
+        val one = BinDraftLine(
+            lineId = UUID.randomUUID().toString(), itemId = p.item.itemId, itemName = p.item.itemName,
+            configId = v.configId, sizeId = v.sizeId, colorId = v.colorId, styleId = v.styleId,
+            batchId = p.batchId, serialId = p.serialId, quantity = 1.0, unitId = p.item.inventUnit, countedAt = System.currentTimeMillis(),
+        )
+        val added = addScan(s.lines, one)
+        if (added == null) {
+            scanFeedback.error()
+            _state.update { it.copy(pending = null, error = "Serial ${p.serialId} of ${p.item.itemId} is already counted here.") }
+            return
+        }
+        save(added)
+        _state.update { it.copy(pending = null, error = null, message = "${p.item.itemId} · ${qtyText(added.first().quantity)} scanned") }
+    }
     fun cancelPending() = _state.update { it.copy(pending = null) }
 
     /**
@@ -1150,6 +1226,7 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
                     label = when {
                         pending?.needsBatch == true -> "Scan the batch number"
                         pending?.needsSerial == true -> "Scan the serial number"
+                        state.scanEach -> "Scan each item: one per scan"
                         else -> "Scan an item to count"
                     },
                     enabled = !state.busy,
@@ -1233,6 +1310,11 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
         },
     ) {
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 4.dp))
+        // Pad or Scan each (part E1), remembered on this device.
+        if (bin != null && pending == null) Row(Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.d365fo.mobileops.presentation.common.focus.FocusChip("Pad", selected = !state.scanEach, onClick = { viewModel.setScanEach(false) }, modifier = Modifier.weight(1f))
+            com.d365fo.mobileops.presentation.common.focus.FocusChip("Scan each", selected = state.scanEach, onClick = { viewModel.setScanEach(true) }, modifier = Modifier.weight(1f))
+        }
         val last = state.lines.firstOrNull()
         when {
             bin == null -> FocusCenter(caption = state.unitTitle, code = state.name, description = state.countId)
@@ -1386,4 +1468,16 @@ data class PendingCount(
     val needsVariant: Boolean get() = item.hasProductDimensions && variant == null
     val needsBatch: Boolean get() = item.batchActive && batchId.isBlank()
     val needsSerial: Boolean get() = item.serialActive && serialId.isBlank()
+}
+
+/**
+ * Scan each (part E1): one more of an item on its line (same item, product dimensions and batch), which moves to the top;
+ * a new line when there is none. A serial counted twice: null (refused). The lines' quantities stay in the inventory unit.
+ */
+internal fun addScan(lines: List<BinDraftLine>, one: BinDraftLine): List<BinDraftLine>? {
+    fun same(a: BinDraftLine) = a.itemId.equals(one.itemId, true) && a.configId == one.configId && a.sizeId == one.sizeId &&
+        a.colorId == one.colorId && a.styleId == one.styleId && a.batchId.equals(one.batchId, true)
+    if (one.serialId.isNotBlank()) return if (lines.any { same(it) && it.serialId.equals(one.serialId, true) }) null else listOf(one) + lines
+    val had = lines.firstOrNull { same(it) && it.serialId.isBlank() } ?: return listOf(one) + lines
+    return listOf(had.copy(quantity = had.quantity + one.quantity, countedAt = one.countedAt)) + lines.filterNot { it.lineId == had.lineId }
 }
