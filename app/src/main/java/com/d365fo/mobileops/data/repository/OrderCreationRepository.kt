@@ -65,6 +65,10 @@ data class OrderItem(
     val negativePhysical: Boolean = false,
     /** Each variant's own name in D365FO, from the device's SKU cache - the picker showed only "Config C1". */
     val variantNames: Map<OrderVariant, String> = emptyMap(),
+    /** The scanned barcode's quantity (D365FO's product barcode quantity; 1 when it has none), e.g. 12 for a case. */
+    val scannedQty: java.math.BigDecimal = java.math.BigDecimal.ONE,
+    /** The scanned barcode's unit; blank when it has none (the inventory unit). */
+    val scannedUnit: String = "",
 ) {
     val hasProductDimensions: Boolean get() = configActive || sizeActive || colorActive || styleActive
 }
@@ -484,6 +488,14 @@ class OrderCreationRepository @Inject constructor(
     }
 
     suspend fun findItem(code: String, fromWarehouseId: String = "", offline: Boolean = false): NetworkResult<OrderItem> {
+        var packQty = java.math.BigDecimal.ONE
+        var packUnit = ""
+        val found = findItemOnly(code, fromWarehouseId, offline) { q, u -> packQty = q; packUnit = u }
+        // What the barcode itself says (a case of 12): kept with the item, for counting by case (part E2, 18 Dec 2026).
+        return if (found is NetworkResult.Success) NetworkResult.Success(found.data.copy(scannedQty = packQty, scannedUnit = packUnit)) else found
+    }
+
+    private suspend fun findItemOnly(code: String, fromWarehouseId: String, offline: Boolean, pack: (java.math.BigDecimal, String) -> Unit): NetworkResult<OrderItem> {
         val value = code.trim()
         if (value.isBlank()) return NetworkResult.Error(AppFailure.Validation("Scan or type an item"))
 
@@ -493,6 +505,7 @@ class OrderCreationRepository @Inject constructor(
         if (local != null) {
             itemId = local.itemId
             scanned = OrderVariant(local.configId.orEmpty(), local.sizeId.orEmpty(), local.colorId.orEmpty(), local.styleId.orEmpty())
+            pack(local.quantityPerScan.toBigDecimalOrNull()?.takeIf { it.signum() > 0 } ?: java.math.BigDecimal.ONE, local.scanUnit.orEmpty().trim())
         } else if (!offline) {
             val live = errorMapper.safeCall {
                 api.getBarcode(BarcodeServiceRequest(BarcodeRequestBody(dataAreaId = company(), barcode = value)))
@@ -500,6 +513,7 @@ class OrderCreationRepository @Inject constructor(
             if (live is NetworkResult.Success && live.data.success && live.data.itemId.isNotBlank()) {
                 itemId = live.data.itemId
                 scanned = OrderVariant(live.data.configId, live.data.sizeId, live.data.colorId, live.data.styleId)
+                pack(java.math.BigDecimal.valueOf(live.data.quantity).takeIf { it.signum() > 0 } ?: java.math.BigDecimal.ONE, live.data.unitId.trim())
             }
         }
 

@@ -1007,8 +1007,25 @@ class BinCountBinViewModel @Inject constructor(
                         return@launch
                     }
                     val variant = item.scannedVariant ?: if (!item.hasProductDimensions) OrderVariant() else item.variants.singleOrNull()
+                    // A case barcode (part E2): its quantity in the item's inventory unit, never guessed.
+                    var pack: java.math.BigDecimal? = null
+                    if (item.scannedQty.compareTo(java.math.BigDecimal.ONE) != 0 || (item.scannedUnit.isNotBlank() && !item.scannedUnit.equals(item.inventUnit, true))) {
+                        val units = if (item.scannedUnit.isBlank() || item.scannedUnit.equals(item.inventUnit, true)) emptyList() else runCatching {
+                            val v = variant ?: OrderVariant()
+                            itemUnits.unitsFor(item.itemId, com.d365fo.mobileops.domain.model.ProductVariant(
+                                v.configId.ifBlank { null }, v.sizeId.ifBlank { null }, v.colorId.ifBlank { null }, v.styleId.ifBlank { null }), emptyList())
+                        }.getOrDefault(emptyList())
+                        pack = packInInventory(item.scannedQty, item.scannedUnit, item.inventUnit, units)
+                        if (pack == null) {
+                            scanFeedback.error()
+                            _state.update { it.copy(busy = false, error = "This barcode is ${qtyText(item.scannedQty.toDouble())} ${item.scannedUnit} of ${item.itemId}, and D365FO has no conversion from ${item.scannedUnit} to ${item.inventUnit} for it. Scan the item's own barcode, or ask for the conversion in D365FO.") }
+                            return@launch
+                        }
+                        if (pack.compareTo(java.math.BigDecimal.ONE) == 0) pack = null
+                    }
                     scanFeedback.success()
-                    _state.update { it.copy(busy = false, pending = PendingCount(item = item, variant = variant)) }
+                    val label = if (pack == null) "" else "${item.scannedUnit.ifBlank { "Case" }} of ${pack.stripTrailingZeros().toPlainString()} ${item.inventUnit}".trim()
+                    _state.update { it.copy(busy = false, pending = PendingCount(item = item, variant = variant, pack = pack, packLabel = label)) }
                     addIfScanEach()
                 }
                 is NetworkResult.Error -> { scanFeedback.error(); _state.update { it.copy(busy = false, error = found.failure.message) } }
@@ -1050,7 +1067,7 @@ class BinCountBinViewModel @Inject constructor(
         val one = BinDraftLine(
             lineId = UUID.randomUUID().toString(), itemId = p.item.itemId, itemName = p.item.itemName,
             configId = v.configId, sizeId = v.sizeId, colorId = v.colorId, styleId = v.styleId,
-            batchId = p.batchId, serialId = p.serialId, quantity = 1.0, unitId = p.item.inventUnit, countedAt = System.currentTimeMillis(),
+            batchId = p.batchId, serialId = p.serialId, quantity = p.pack?.toDouble() ?: 1.0, unitId = p.item.inventUnit, countedAt = System.currentTimeMillis(),
         )
         val added = addScan(s.lines, one)
         if (added == null) {
@@ -1059,7 +1076,9 @@ class BinCountBinViewModel @Inject constructor(
             return
         }
         save(added)
-        _state.update { it.copy(pending = null, error = null, message = "${p.item.itemId} · ${qtyText(added.first().quantity)} scanned") }
+        _state.update {
+            it.copy(pending = null, error = null, message = "${p.item.itemId} · ${if (p.pack != null) "+${qtyText(one.quantity)} (${p.packLabel}) · " else ""}${qtyText(added.first().quantity)} scanned")
+        }
     }
     fun cancelPending() = _state.update { it.copy(pending = null) }
 
@@ -1278,7 +1297,9 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
             val inv = pending.item.inventUnit
             fun factor(u: String) = pending.units.firstOrNull { it.unitId.equals(u, ignoreCase = true) }?.factor?.stripTrailingZeros()
             QuantityPadSheet(
-                units = (listOf(inv) + pending.units.map { it.unitId }).filter { it.isNotBlank() }.distinctBy { it.uppercase() },
+                pack = pending.pack,
+                packLabel = pending.packLabel,
+                units = if (pending.pack != null) emptyList() else (listOf(inv) + pending.units.map { it.unitId }).filter { it.isNotBlank() }.distinctBy { it.uppercase() },
                 unit = pending.unit.ifBlank { inv },
                 onUnit = viewModel::setUnit,
                 inventoryUnit = inv,
@@ -1289,7 +1310,7 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
                     if (typed.isEmpty() || u.equals(inv, ignoreCase = true) || f == null) null
                     else viewModel.inInventoryUnit(pending, typed)?.let { "$typed $u × ${f.toPlainString()} $inv = ${it.stripTrailingZeros().toPlainString()} $inv" }
                 },
-                initial = if (pending!!.item.serialActive) "1" else "",
+                initial = if (pending!!.item.serialActive || pending.pack != null) "1" else "",
                 onSet = viewModel::confirmQuantity,
                 onDismiss = viewModel::cancelPending,
                 allowDecimal = true,
@@ -1464,6 +1485,9 @@ data class PendingCount(
     /** The unit being counted in; blank is the inventory unit. */
     val unit: String = "",
     val unitsLoaded: Boolean = false,
+    /** A case barcode (part E2): how many inventory units one scan of it is, and what it said ("BOX of 12"). Null: one item. */
+    val pack: java.math.BigDecimal? = null,
+    val packLabel: String = "",
 ) {
     val needsVariant: Boolean get() = item.hasProductDimensions && variant == null
     val needsBatch: Boolean get() = item.batchActive && batchId.isBlank()
@@ -1481,3 +1505,17 @@ internal fun addScan(lines: List<BinDraftLine>, one: BinDraftLine): List<BinDraf
     val had = lines.firstOrNull { same(it) && it.serialId.isBlank() } ?: return listOf(one) + lines
     return listOf(had.copy(quantity = had.quantity + one.quantity, countedAt = one.countedAt)) + lines.filterNot { it.lineId == had.lineId }
 }
+
+/**
+ * A case barcode's quantity in the item's inventory unit (part E2): [qty] of [unit], converted with the item's own
+ * unit conversion ([units]: factor to the inventory unit). Null when the unit has no conversion - refused, never guessed.
+ */
+internal fun packInInventory(qty: java.math.BigDecimal, unit: String, inventUnit: String, units: List<com.d365fo.mobileops.domain.model.ItemUnit>): java.math.BigDecimal? {
+    if (unit.isBlank() || inventUnit.isBlank() || unit.equals(inventUnit, ignoreCase = true)) return qty
+    val f = units.firstOrNull { it.unitId.equals(unit, ignoreCase = true) }?.factor?.takeIf { it.signum() > 0 } ?: return null
+    return qty.multiply(f).stripTrailingZeros()
+}
+
+/** "2 BOX × 12 + 5 loose = 29 PCS" (part E2): boxes and loose items in the inventory unit. */
+internal fun packTotal(boxes: java.math.BigDecimal, pack: java.math.BigDecimal, loose: java.math.BigDecimal): java.math.BigDecimal =
+    boxes.multiply(pack).add(loose).stripTrailingZeros()

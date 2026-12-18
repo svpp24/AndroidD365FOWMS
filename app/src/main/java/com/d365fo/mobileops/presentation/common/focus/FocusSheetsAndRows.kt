@@ -77,13 +77,30 @@ fun BoxScope.QuantityPadSheet(
     unitFactor: (String) -> java.math.BigDecimal? = { null },
     /** The sum for what is typed, e.g. "2 Case × 6 Pcs = 12 Pcs"; null shows nothing. */
     math: (String) -> String? = { null },
+    /**
+     * A case barcode was scanned (part E2, 18 Dec 2026): how many inventory units one case holds. The pad then has two
+     * fields, boxes and loose items, and Set gives the total in the inventory unit ("2 × 12 + 5 loose = 29").
+     */
+    pack: java.math.BigDecimal? = null,
+    /** "BOX of 12 PCS". */
+    packLabel: String = "",
 ) {
-    var entry by remember(initial) { mutableStateOf(initial) }
+    var boxes by remember(initial) { mutableStateOf(initial) }
+    var loose by remember(initial) { mutableStateOf("") }
+    var onLoose by remember(initial) { mutableStateOf(false) }
+    val entry = if (pack != null && onLoose) loose else boxes
+    fun setEntry(v: String) { if (pack != null && onLoose) loose = v else boxes = v }
     var replaceNext by remember(initial) { mutableStateOf(initial.isNotEmpty()) }
     fun key(edit: (String) -> String) {
         val base = if (replaceNext) "" else entry
         replaceNext = false
-        entry = edit(base).take(12)
+        setEntry(edit(base).take(12))
+    }
+    fun total(): String {
+        if (pack == null) return entry.trimEnd('.')
+        val b = boxes.trimEnd('.').toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO
+        val l = loose.trimEnd('.').toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO
+        return b.multiply(pack).add(l).stripTrailingZeros().toPlainString()
     }
     BackHandler(onBack = onDismiss)
     // The dimmed screen behind: tap closes.
@@ -115,17 +132,42 @@ fun BoxScope.QuantityPadSheet(
             }
         }
         if (units.size > 1) UnitCards(units, unit, onUnit, inventoryUnit, unitFactor)
-        Text(
-            entry.ifEmpty { "0" },
-            style = FocusType.padNumber,
-            color = if (entry.isEmpty()) FocusColors.caption else FocusColors.navy,
-            textAlign = TextAlign.End,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        math(entry.trimEnd('.'))?.let { sum ->
-            Text(sum, style = FocusType.rowDetail, color = FocusColors.navy, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth())
+        if (pack != null) {
+            // Boxes and loose items, side by side; a tap picks which one the keys type into.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                listOf(false to packLabel.ifBlank { "Boxes" }, true to "Loose $inventoryUnit".trim()).forEach { (isLoose, label) ->
+                    val v = if (isLoose) loose else boxes
+                    val on = onLoose == isLoose
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        modifier = Modifier.weight(1f).clip(FocusShapes.pill)
+                            .background(if (on) FocusColors.page else FocusColors.surface)
+                            .topEdge(if (on) FocusColors.teal else FocusColors.divider, if (on) 3.dp else 1.dp)
+                            .clickable(role = Role.Button) { onLoose = isLoose; replaceNext = v.isNotEmpty() }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Text(label, style = FocusType.rowDetail, color = FocusColors.muted, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth())
+                        Text(v.ifEmpty { "0" }, style = FocusType.padNumber, color = if (v.isEmpty()) FocusColors.caption else FocusColors.navy, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+            Text(
+                "${boxes.ifEmpty { "0" }} × ${pack.stripTrailingZeros().toPlainString()} + ${loose.ifEmpty { "0" }} loose = ${total()} $inventoryUnit".trim(),
+                style = FocusType.rowDetail, color = FocusColors.navy, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            )
+        } else {
+            Text(
+                entry.ifEmpty { "0" },
+                style = FocusType.padNumber,
+                color = if (entry.isEmpty()) FocusColors.caption else FocusColors.navy,
+                textAlign = TextAlign.End,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            math(entry.trimEnd('.'))?.let { sum ->
+                Text(sum, style = FocusType.rowDetail, color = FocusColors.navy, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth())
+            }
         }
-        val canSet = entry.isNotEmpty() && entry.trimEnd('.').isNotEmpty()
+        val canSet = if (pack != null) total() != "0" || boxes.isNotEmpty() || loose.isNotEmpty() else entry.isNotEmpty() && entry.trimEnd('.').isNotEmpty()
         val rows = buildList {
             add(listOf("1", "2", "3"))
             add(listOf("4", "5", "6"))
@@ -142,8 +184,8 @@ fun BoxScope.QuantityPadSheet(
                             modifier = Modifier.weight(1f),
                             onClick = {
                                 when (k) {
-                                    "Set" -> onSet(entry.trimEnd('.'))
-                                    "⌫" -> { replaceNext = false; entry = entry.dropLast(1) }
+                                    "Set" -> onSet(total())
+                                    "⌫" -> { replaceNext = false; setEntry(entry.dropLast(1)) }
                                     "." -> key { if (it.contains('.')) it else it.ifEmpty { "0" } + "." }
                                     else -> key { it + k }
                                 }
@@ -155,7 +197,7 @@ fun BoxScope.QuantityPadSheet(
             if (allowDecimal) {
                 FocusButton(
                     text = "Set",
-                    onClick = { onSet(entry.trimEnd('.')) },
+                    onClick = { onSet(total()) },
                     primary = true,
                     enabled = canSet,
                     modifier = Modifier.fillMaxWidth(),
