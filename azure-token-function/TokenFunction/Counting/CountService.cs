@@ -501,6 +501,18 @@ public sealed partial class CountService(ICountStore store, ID365Counting d365, 
             var (listed, leftOut) = await OnlyListedAsync(v.Header, lines, ct);
             if (leftOut.Count > 0 && attempt == 0)
                 await Log(company, countId, who, $"Bin {b.BinId}: {leftOut.Count} item(s) not in this cycle count left out ({string.Join(", ", leftOut.Take(10))}{(leftOut.Count > 10 ? ", ..." : "")})", ct);
+            // One item sent back (19 Dec 2026): only it is taken from the handheld, the rest of the bin is the round before.
+            var only = b.State == BinStates.RecountRequested && b.RecountItems.Count > 0 ? b.RecountItems.ToList() : null;
+            if (only is not null)
+            {
+                bool Of(CountLine l) => only.Contains(l.ItemId.Trim().ToUpperInvariant());
+                var others = listed.Where(l => !Of(l)).Select(l => l.ItemId.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (others.Count > 0 && attempt == 0)
+                    await Log(company, countId, who, $"Bin {b.BinId}: {others.Count} item(s) not in this recount left out ({string.Join(", ", others.Take(10))}{(others.Count > 10 ? ", ..." : "")})", ct);
+                var before = b.RecountBase > 0 ? (await store.GetLinesAsync(company, countId, b.BinId, b.RecountBase, ct)).Where(l => !Of(l)) : [];
+                listed = [.. before.Select(l => { l.LineId = ""; return l; }), .. listed.Where(Of)];
+                empty = listed.Count == 0;
+            }
             if (!empty && listed.Count == 0) empty = true;
             // Every bin is in a location (user, 3 Dec 2026): lines sent without one (a recount opened from the
             // handheld's Recount list, app 2.4.1 and older) take the bin's location - the one the worker chose,
@@ -519,8 +531,9 @@ public sealed partial class CountService(ICountStore store, ID365Counting d365, 
             {
                 Number = number, CountedBy = who.User, DeviceId = deviceId, SubmissionId = submissionId, Submitted = Now, Empty = empty,
                 LineCount = keep.Count, Quantity = keep.Sum(l => l.Quantity), IsRecount = recount,
-                Location = place,
+                Location = place, ItemsRecounted = only ?? [],
             });
+            if (only is not null) { b.RecountItems = []; b.RecountBase = 0; }
             var late = b.State == BinStates.Accepted || v.Header.JournalRequested;
             if (!late) b.State = empty ? BinStates.Empty : BinStates.Counted;
             // The claim ends with the count: its own, or the counter's own claim from another handheld.
@@ -642,11 +655,13 @@ public sealed partial class CountService(ICountStore store, ID365Counting d365, 
         try
         {
             var lines = (await store.GetLinesAsync(h.Company, h.CountId, binId, number, ct)).ToList();
-            if (lines.Count == 0) return;
-            var read = await OnHandOfAsync(h, lines, ct);
+            // An item recount's round keeps the other items' on-hand as read at their own count.
+            var unread = lines.Where(l => l.OnHandAt is null).ToList();
+            if (unread.Count == 0) return;
+            var read = await OnHandOfAsync(h, unread, ct);
             if (read is null) return; // D365FO not reached: the review reads it
             var at = Now;
-            foreach (var l in lines)
+            foreach (var l in unread)
                 if (read.TryGetValue(l.StockKey, out var r)) { l.OnHand = r.OnHand; l.UnitCost = r.UnitCost; l.OnHandAt = at; }
             await store.SaveLinesAsync(h.Company, h.CountId, binId, number, lines, ct);
             for (var attempt = 0; attempt < 5; attempt++)
@@ -741,7 +756,7 @@ public sealed partial class CountService(ICountStore store, ID365Counting d365, 
         if (!Editable(v.State)) return Closed(v);
         var ids = binIds?.Select(CountRules.NormalizeBin).ToHashSet();
         var picked = v.Bins.Where(b => !b.IsDeleted && (ids is null || ids.Contains(b.BinId))
-            && b.State is BinStates.Counted or BinStates.Empty or BinStates.Accepted).ToList();
+            && (b.State is BinStates.Counted or BinStates.Empty or BinStates.Accepted || b.State == BinStates.RecountRequested && b.RecountItems.Count > 0)).ToList();
         if (picked.Count == 0) return CountResult.No("NOTHING_TO_RECOUNT", "Pick bins that have been counted.");
         // The recount limit: bins that reached it are left out; none left - refused.
         var max = await MaxRecountsAsync(company, ct);
@@ -757,11 +772,52 @@ public sealed partial class CountService(ICountStore store, ID365Counting d365, 
             b.AcceptedVersion = 0;
             b.AcceptedByRules = false;
             b.RecountAskedBy = who.User;
+            b.RecountItems = [];
+            b.RecountBase = 0;
             await store.SaveBinAsync(company, countId, b, c);
         }, ct);
         await Log(company, countId, who, $"Recount asked: {string.Join(", ", picked.Take(20).Select(b => b.BinId))}{(picked.Count > 20 ? $" and {picked.Count - 20} more" : "")}", ct);
         await Tell(e => e.RecountAsync(v.Header, picked.Select(b => b.BinId).ToList(), ct));
         return CountResult.Ok(new { Bins = picked.Select(b => b.BinId).ToList(), AtLimit = atLimit });
+    }
+
+    /// <summary>
+    /// One item counted again in <paramref name="binIds"/> (user, 19 Dec 2026): only it goes back, the rest of each bin stays as
+    /// counted. Each bin waits ("Recount out", not accepted) until the item comes back. The max recounts limit is per item.
+    /// Bins already out for a whole recount are left as they are.
+    /// </summary>
+    public Task<CountResult> RecountItemAsync(string company, string countId, string itemId, IReadOnlyList<string> binIds, Actor who, CancellationToken ct) =>
+        Again(() => RecountItemOnceAsync(company, countId, itemId, binIds, who, ct));
+
+    private async Task<CountResult> RecountItemOnceAsync(string company, string countId, string itemId, IReadOnlyList<string> binIds, Actor who, CancellationToken ct)
+    {
+        var item = itemId.Trim().ToUpperInvariant();
+        if (item.Length == 0) return CountResult.No("INVALID_REQUEST", "Say which item to recount.");
+        var v = await ViewAsync(company, countId, ct);
+        if (v is null) return NotFound(countId);
+        if (!Editable(v.State)) return Closed(v);
+        var ids = binIds.Select(CountRules.NormalizeBin).ToHashSet();
+        var picked = v.Bins.Where(b => !b.IsDeleted && ids.Contains(b.BinId)
+            && (b.State is BinStates.Counted or BinStates.Empty or BinStates.Accepted || b.State == BinStates.RecountRequested && b.RecountItems.Count > 0)).ToList();
+        if (picked.Count == 0) return CountResult.No("NOTHING_TO_RECOUNT", "Pick bins that have been counted.");
+        var max = await MaxRecountsAsync(company, ct);
+        var had = v.Header.ItemRecounts.GetValueOrDefault(item);
+        if (had >= max) return CountResult.No("MAX_RECOUNTS", $"Item {itemId.Trim()} has had {max} recount(s), the most allowed. Accept one of its counts.");
+        v.Header.ItemRecounts[item] = had + 1;
+        await store.SaveCountAsync(v.Header, ct); // before the bins: two supervisors at once can't both pass the limit
+        await Each(picked, async (b, c) =>
+        {
+            if (b.State != BinStates.RecountRequested) b.RecountBase = b.Shown?.Number ?? 0;
+            if (!b.RecountItems.Contains(item)) b.RecountItems.Add(item);
+            b.State = BinStates.RecountRequested;
+            b.AcceptedVersion = 0;
+            b.AcceptedByRules = false;
+            b.RecountAskedBy = who.User;
+            await store.SaveBinAsync(company, countId, b, c);
+        }, ct);
+        await Log(company, countId, who, $"Recount of item {itemId.Trim()} asked: {string.Join(", ", picked.Take(20).Select(b => b.BinId))}{(picked.Count > 20 ? $" and {picked.Count - 20} more" : "")}", ct);
+        await Tell(e => e.RecountAsync(v.Header, picked.Select(b => b.BinId).ToList(), ct));
+        return CountResult.Ok(new { Bins = picked.Select(b => b.BinId).ToList(), ItemId = itemId.Trim() });
     }
 
     public Task<CountResult> AcceptAsync(string company, string countId, string binId, int version, Actor who, CancellationToken ct) =>

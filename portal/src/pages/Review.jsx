@@ -87,7 +87,7 @@ export default function Review({ company, route, go, say, run }) {
           <button className="btn o" disabled={busy || st !== 'Accepted'} onClick={journal}>Create journal</button>
           <button className="btn" disabled={!live.some((b) => latestOf(b))} onClick={() => go('locitems', { id: c.countId })}>Items by location</button>
           {tab === 'bins' && <button className="btn" disabled={!live.length} onClick={exportBins}>Export to Excel</button>}</header>
-          {tab === 'items' && <ReviewItems company={company} c={c} bins={live} sel={sel} setSel={setSel} go={go}
+          {tab === 'items' && <ReviewItems company={company} c={c} bins={live} sel={sel} setSel={setSel} go={go} act={act} busy={busy}
             stamp={live.map((b) => `${b.binId}${b.versions?.length || 0}`).join()} />}
           {tab === 'bins' && <div className="scroll"><table className="nowrap-h"><thead><tr><th /><Th col="bin">{w.One}</Th><Th col="version">Round</Th><Th col="by">Counted by</Th><Th col="qty" className="num">Qty</Th><Th col="varLines" className="num">Lines with variance</Th><Th col="value" className="num">Value</Th><Th col="varValue" className="num">Variance value</Th><Th col="status">Status</Th><th /></tr></thead><tbody>
             {sorted.map((b) => {

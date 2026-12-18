@@ -250,6 +250,7 @@ fun BinCountListScreen(
                             r.countId,
                             r.location.takeIf { it.isNotBlank() && !r.noBins },
                             r.description.takeIf { it.isNotBlank() },
+                            r.recountItems.takeIf { it.isNotEmpty() }?.let { "Only ${it.joinToString(", ")}" },
                             r.recountAskedBy.takeIf { it.isNotBlank() }?.let { "Asked by $it" },
                         ).joinToString(" · "),
                         chevron = true,
@@ -926,6 +927,13 @@ class BinCountBinViewModel @Inject constructor(
                         _state.update { it.copy(busy = false, error = "Not in this count: ${item.itemId} ${item.itemName} is not one of the items of this cycle count. Don't count it.") }
                         return@launch
                     }
+                    // One item sent back (19 Dec 2026): only it is counted again.
+                    val again = _state.value.bin?.takeIf { it.isRecount }?.recountItems.orEmpty()
+                    if (again.isNotEmpty() && again.none { it.equals(item.itemId.trim(), ignoreCase = true) }) {
+                        scanFeedback.error()
+                        _state.update { it.copy(busy = false, error = "${item.itemId} is not part of this recount. Count only ${again.joinToString(", ")}.") }
+                        return@launch
+                    }
                     val variant = item.scannedVariant ?: if (!item.hasProductDimensions) OrderVariant() else item.variants.singleOrNull()
                     scanFeedback.success()
                     _state.update { it.copy(busy = false, pending = PendingCount(item = item, variant = variant)) }
@@ -1078,6 +1086,9 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
     }
     val bin = state.bin
     val recount = bin?.isRecount == true
+    /** Sent back for these items only: the rest of the bin stays as counted. */
+    val only = bin?.takeIf { recount }?.recountItems.orEmpty()
+    val onlyText = only.joinToString(", ")
     val padOpen = pending != null && !pending.needsVariant && !pending.needsBatch && !pending.needsSerial
     val place = state.place
     val onePane = tabletMode() == TabletMode.Phone
@@ -1105,7 +1116,10 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
             recount && state.lines.isEmpty() && pending == null -> BandState(
                 BandKind.Warn,
                 "Recount",
-                listOfNotNull(bin?.recountAskedBy?.takeIf { it.isNotBlank() }?.let { "Asked by $it" }, "count the ${state.unit} again from the start").joinToString(" - "),
+                listOfNotNull(
+                    bin?.recountAskedBy?.takeIf { it.isNotBlank() }?.let { "Asked by $it" },
+                    if (only.isNotEmpty()) "count only $onlyText in this ${state.unit}" else "count the ${state.unit} again from the start",
+                ).joinToString(" - "),
             )
             else -> null
         },
@@ -1144,7 +1158,7 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
                 pending != null && (pending.needsBatch || pending.needsSerial) ->
                     FocusButton("Undo", onClick = viewModel::cancelPending, icon = Icons.AutoMirrored.Filled.Undo, modifier = Modifier.weight(1f))
                 state.lines.isEmpty() -> HoldToConfirmButton(
-                    "${state.unitTitle} is empty",
+                    if (only.isNotEmpty()) (if (only.size == 1) "Item not here" else "Items not here") else "${state.unitTitle} is empty",
                     onConfirm = { viewModel.finish(empty = true) },
                     // Not once anything was scanned here (user, 1 Dec 2026).
                     enabled = !state.busy && !state.scanned,
@@ -1217,7 +1231,8 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
                 unitLine = place,
             )
             last == null -> FocusCenter(
-                task = FocusTask(if (recount) "Recount the ${state.unit}" else "Scan an item", "or hold the button if the ${state.unit} is empty", Icons.Outlined.QrCodeScanner),
+                task = if (only.isNotEmpty()) FocusTask("Count only $onlyText in this ${state.unit}", "or hold the button if it is not here", Icons.Outlined.QrCodeScanner)
+                else FocusTask(if (recount) "Recount the ${state.unit}" else "Scan an item", "or hold the button if the ${state.unit} is empty", Icons.Outlined.QrCodeScanner),
                 caption = state.unitTitle,
                 code = place,
                 description = listOfNotNull(state.countId, bin.description.takeIf { it.isNotBlank() }).joinToString(" · "),

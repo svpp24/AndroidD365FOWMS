@@ -140,6 +140,7 @@ export const api = {
   release: (company, id) => call('POST', `${cp(id)}/release`, { company }),
   cancel: (company, id) => call('POST', `${cp(id)}/cancel`, { company }),
   recount: (company, id, bins) => call('POST', `${cp(id)}/recount`, { company, body: { bins } }),
+  recountItem: (company, id, itemId, bins) => call('POST', `${cp(id)}/recount-item`, { company, body: { itemId, bins } }),
   acceptBin: (company, id, bin, version) => call('POST', `${cp(id)}/bins/${enc(bin)}/accept`, { company, body: { version } }),
   acceptAll: (company, id) => call('POST', `${cp(id)}/accept-all`, { company }),
   journal: (company, id) => call('POST', `${cp(id)}/journal`, { company }),

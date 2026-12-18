@@ -48,6 +48,8 @@ public sealed class CountBinApi(CountService counts, Push.PushService? push = nu
                 {
                     // The location to recount in: the bin's own, else where it was counted last (an "All locations" count).
                     v.Header.CountId, b.BinId, Location = b.Location.Length > 0 ? b.Location : b.Latest?.Location ?? "", b.Description, b.RecountAskedBy, Recount = b.Versions.Count, v.Header.NoBins,
+                    // Blind: only which items, never a quantity (19 Dec 2026). Older apps ignore it; the middleware keeps only these.
+                    b.RecountItems,
                 })).ToList()),
             "claimBin" => await counts.ClaimBinAsync(company, S("CountId"), S("BinId"), who, ct, session.DeviceId),
             "submitBin" => await Submit(company, S("CountId"), S("BinId"), S("SubmissionId"), S("Empty").Equals("true", StringComparison.OrdinalIgnoreCase),
@@ -103,7 +105,7 @@ public sealed class CountBinApi(CountService counts, Push.PushService? push = nu
             BinList = live.Where(b => CountRules.MayCount(b, user)).Select(b => new
             {
                 b.BinId, b.Location, b.Description, b.State, b.ClaimedBy, b.RecountAskedBy, Versions = b.Versions.Count,
-                CountedIn = b.Latest?.Location ?? "",
+                CountedIn = b.Latest?.Location ?? "", b.RecountItems,
             }).ToList(),
         });
     }

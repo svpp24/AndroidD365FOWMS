@@ -542,6 +542,13 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 var bins = Body()["bins"] is JsonArray a ? a.Select(x => x!.ToString()).ToList() : null;
                 return Result(await counts.RecountAsync(c.Company, countId, bins, c.Actor, ct));
             }
+            // One item counted again in the bins picked (19 Dec 2026).
+            case "recount-item" when m == "POST":
+            {
+                var b = Body();
+                var bins = b["bins"] is JsonArray a ? a.Select(x => x!.ToString()).ToList() : [];
+                return Result(await counts.RecountItemAsync(c.Company, countId, b["itemId"]?.ToString() ?? "", bins, c.Actor, ct));
+            }
             case "accept-all":
                 return Result(await counts.AcceptAllAsync(c.Company, countId, c.Actor, ct));
             // A person takes back what the count rules decided about an item (until the journal is created).
@@ -1186,13 +1193,13 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
 
     private static object BinJson(CountBin b) => new
     {
-        binId = b.BinId, location = b.Location, description = b.Description, state = b.State, claimedBy = b.ClaimedBy, acceptedVersion = b.AcceptedVersion, acceptedByRules = b.AcceptedByRules,
+        binId = b.BinId, location = b.Location, description = b.Description, state = b.State, claimedBy = b.ClaimedBy, acceptedVersion = b.AcceptedVersion, acceptedByRules = b.AcceptedByRules, recountItems = b.RecountItems,
         assignedTo = b.AssignedTo, recountAskedBy = b.RecountAskedBy, deletedBy = b.DeletedBy,
         claimedAt = b.ClaimedAt, progressLines = b.ProgressLines, progressQuantity = b.ProgressQuantity, progressAt = b.ProgressAt,
         versions = b.Versions.Select(v => new
         {
             number = v.Number, countedBy = v.CountedBy, deviceId = v.DeviceId, submitted = v.Submitted, empty = v.Empty, lineCount = v.LineCount,
-            quantity = v.Quantity, isRecount = v.IsRecount, location = v.Location, varianceLines = v.VarianceLines, value = v.Value, varianceValue = v.VarianceValue,
+            quantity = v.Quantity, isRecount = v.IsRecount, itemsRecounted = v.ItemsRecounted, location = v.Location, varianceLines = v.VarianceLines, value = v.Value, varianceValue = v.VarianceValue,
         }).ToList(),
     };
 

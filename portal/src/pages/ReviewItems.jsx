@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from 'react'
 import { api } from '../api.js'
-import { LoadError, Loading, LocTag, Pager, Pill, Round, VarianceTag } from '../components.jsx'
+import { LoadError, Loading, LocTag, Modal, Pager, Pill, Round, VarianceTag } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { REVIEW_BIN_STATE, downloadXlsx, money, unitWords } from '../labels.js'
 
@@ -37,7 +37,7 @@ function CauseNote({ cause, go }) {
   </div>)
 }
 
-export default function ReviewItems({ company, c, bins, sel, setSel, go, stamp }) {
+export default function ReviewItems({ company, c, bins, sel, setSel, go, stamp, act, busy }) {
   const w = unitWords(c)
   const [find, setFind] = useState('')
   const [q, setQ] = useState('')
@@ -47,6 +47,7 @@ export default function ReviewItems({ company, c, bins, sel, setSel, go, stamp }
   const [size, setSize] = useState(null)
   const [open, setOpen] = useState(new Set())
   const [exporting, setExporting] = useState(false)
+  const [asked, setAsked] = useState(null)
   useEffect(() => { const t = setTimeout(() => { setQ(find.trim()); setPage(1) }, 400); return () => clearTimeout(t) }, [find])
   const list = useLoad(() => api.reviewItems(company, c.countId, { page, size, filter, q, sort: sort.col, dir: sort.dir }),
     [company, c.countId, page, size, filter, q, sort.col, sort.dir, stamp], { keep: true })
@@ -89,7 +90,12 @@ export default function ReviewItems({ company, c, bins, sel, setSel, go, stamp }
           <tr className={`item ${on ? 'open' : ''}`} onClick={() => toggle(r.key)}>
             <td><div className="lead"><button className="twist" aria-expanded={on} aria-label={`${on ? 'Close' : 'Open'} ${r.itemId}`}>{on ? '▾' : '▸'}</button><div><span className="iid">{r.itemId}</span>{r.name && <div className="note">{r.name}</div>}{r.variant && <div className="note">{r.variant}</div>}</div></div></td>
             <td>{n(r.places, 'location', 'locations')}{!c.noBins && <>, {n(r.bins, 'bin', 'bins')}</>}</td>
-            <OnHand n={r.onHand} /><td className="num"><b>{r.qty}</b></td><Var n={r.vq} /><td className="num">{blank(r.cost) ? '—' : money(r.cost, true)}</td><Var n={r.vv} f={money} /><td><VarianceTag v={r.vq} />{r.atReview && r.vq < 0 && <div className="note">Sales may be pending: on-hand was read at review, not at the count</div>}<CauseNote cause={causes?.items?.[r.key]} go={go} /></td><td />
+            <OnHand n={r.onHand} /><td className="num"><b>{r.qty}</b></td><Var n={r.vq} /><td className="num">{blank(r.cost) ? '—' : money(r.cost, true)}</td><Var n={r.vv} f={money} /><td><VarianceTag v={r.vq} />{r.atReview && r.vq < 0 && <div className="note">Sales may be pending: on-hand was read at review, not at the count</div>}<CauseNote cause={causes?.items?.[r.key]} go={go} /></td>
+            <td onClick={(e) => e.stopPropagation()}>{(() => {
+              const out = bins.filter((b) => b.state === 'RecountRequested' && (b.recountItems || []).includes(r.itemId.toUpperCase()))
+              return out.length ? <span className="st violet">↻ Recount sent · {out.length === 1 ? (c.noBins ? out[0].location || out[0].binId : out[0].binId) : `${out.length} ${out.length === 1 ? w.one : w.many}`}</span>
+                : act && <button className="btn sm v" disabled={busy} onClick={() => setAsked(r)}>↻ Recount…</button>
+            })()}</td>
           </tr>
           {on && <Places company={company} c={c} item={r.key} bins={bins} sel={sel} setSel={setSel} go={go} stamp={stamp} causes={causes} />}
         </Fragment>)
@@ -98,7 +104,55 @@ export default function ReviewItems({ company, c, bins, sel, setSel, go, stamp }
     </tbody></table></div>
     {pg.total > 0 && <Pager page={pg.page} pages={pg.pages} total={pg.total} size={size || pg.size} label="items" onPage={setPage} onSize={(s) => { setSize(s); setPage(1) }} />}
     <p className="note pad">The accepted round of every {w.one}, or its latest until one is accepted. {w.Many} marked empty are on the {w.Many} tab.</p>
+    {asked && <RecountItem company={company} c={c} row={asked} bins={bins} busy={busy} onClose={() => setAsked(null)}
+      send={async (ids, where) => {
+        const r = await act(() => api.recountItem(company, c.countId, asked.itemId, ids), (x) => `Recount sent: ${asked.itemId} in ${where} · ${x?.bins?.length ?? ids.length} ${(x?.bins?.length ?? ids.length) === 1 ? w.one : w.many}. Handhelds in ${c.store} are told.`)
+        if (r) setAsked(null)
+      }} />}
   </>)
+}
+
+/**
+ * Recount one item (user, 19 Dec 2026, mock item-recount-simple.html): everywhere it was counted, in one location, or in one
+ * bin. Only that item goes back to the handheld's Recount screen; the rest of each bin stays as counted. Blind: the counter
+ * sees no earlier count or on-hand.
+ */
+function RecountItem({ company, c, row, bins, busy, onClose, send }) {
+  const w = unitWords(c)
+  const q = useLoad(() => api.reviewItems(company, c.countId, { item: row.key }), [company, c.countId, row.key])
+  const [pick, setPick] = useState(1)
+  const [one, setOne] = useState('')
+  const can = new Set(bins.filter((b) => CAN_PICK.includes(b.state) || (b.state === 'RecountRequested' && b.recountItems?.length)).map((b) => b.binId))
+  const places = (q.data || []).reduce((m, p) => {
+    const ids = Object.keys(p.bins).filter((id) => can.has(id))
+    const loc = p.loc || c.store
+    if (ids.length) m.set(loc, [...new Set([...(m.get(loc) || []), ...ids])])
+    return m
+  }, new Map())
+  const name = (id) => (c.noBins ? bins.find((b) => b.binId === id)?.location || id : id)
+  const all = [...new Set([...places.values()].flat())]
+  const choices = [{ t: 'Everywhere', s: all.length === 1 ? `The 1 ${w.one} with this item` : `All ${all.length} ${w.many} with this item`, ids: all, where: 'every ' + w.one },
+    ...(c.noBins ? [] : [...places].map(([loc, ids]) => ({ t: `In location ${loc}`, s: ids.length === 1 ? `1 ${w.one}` : `${ids.length} ${w.many}`, ids, where: loc })))]
+  if (all.length > 1) choices.push({ t: `In one ${w.one}`, s: `Choose the ${w.one}`, ids: null, where: null })
+  const cur = choices[Math.min(pick, choices.length - 1)] || choices[0]
+  const ids = cur?.ids ?? (one ? [one] : [])
+  const where = cur?.where ?? name(one)
+  return (<Modal title="Recount one item" onClose={onClose} busy={busy}
+    actions={<><button className="btn" disabled={busy} onClick={onClose}>Cancel</button><button className="btn v" disabled={busy || !ids.length} onClick={() => send(ids, where)}>Send recount</button></>}>
+    <p><span className="iid">{row.itemId}</span>{row.name && <span className="note"> · {row.name}</span>}</p>
+    {q.error ? <LoadError error={q.error} retry={q.reload} /> : !q.data ? <Loading /> : !all.length ? <p className="warn">This item is not in a {w.one} that can be recounted now.</p> : (<>
+      <h3>Where should it be counted again?</h3>
+      <div className="choices">{choices.map((ch, i) => (
+        <label key={ch.t} className={`choice ${ch === cur ? 'on' : ''}`}>
+          <input type="radio" name="where" checked={ch === cur} onChange={() => setPick(i)} />
+          <div><b>{ch.t}</b><div className="note">{ch.s}</div>
+            {ch.ids ? <div className="tags">{ch.ids.map((id) => <span key={id} className="iid sm">{name(id)}</span>)}</div>
+              : ch === cur && <select value={one} onChange={(e) => setOne(e.target.value)} aria-label={`Choose the ${w.one}`}><option value="">Choose…</option>{all.map((id) => <option key={id} value={id}>{name(id)}</option>)}</select>}
+          </div>
+        </label>))}</div>
+      <p className="note">Everything else in these {w.many} stays as counted. The {w.many} appear on the handheld's Recount screen in {c.store}.</p>
+    </>)}
+  </Modal>)
 }
 
 /** An open item: each location it was counted in, with the bins there under it. */
@@ -122,7 +176,7 @@ function Places({ company, c, item, bins, sel, setSel, go, stamp, causes }) {
       </tr>
       {!c.noBins && Object.entries(p.bins).map(([id, qty]) => {
         const b = byId.get(id)
-        return (<tr key={id} className="inbin"><td><div className="lead">{b && tick(b, id)}<span className="iid">{id}</span></div></td><td>{b && counted(b)}</td><td /><td className="num">{qty}</td><td /><td /><td />
+        return (<tr key={id} className={`inbin ${b?.state === 'RecountRequested' ? 'out' : ''}`}><td><div className="lead">{b && tick(b, id)}<span className="iid">{id}</span></div></td><td>{b && counted(b)}</td><td /><td className="num">{qty}</td><td /><td /><td />
           <td>{b && <Pill s={b.state} map={REVIEW_BIN_STATE} />}</td><td>{b && openIt(b)}</td></tr>)
       })}
     </Fragment>)

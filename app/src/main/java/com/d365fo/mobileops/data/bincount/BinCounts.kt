@@ -186,6 +186,8 @@ data class CountBin(
     @SerialName("Versions") val versions: Int = 0,
     /** The location its latest count was made in (blank before it is counted). */
     @SerialName("CountedIn") val countedIn: String = "",
+    /** Sent back for these items only (19 Dec 2026); empty: the whole bin. Blind: never a quantity. */
+    @SerialName("RecountItems") val recountItems: List<String> = emptyList(),
 ) {
     /** A bin the handheld may count now. */
     val open: Boolean get() = state == NOT_STARTED || state == COUNTING || state == RECOUNT
@@ -251,6 +253,8 @@ data class RecountBin(
     @SerialName("RecountAskedBy") val recountAskedBy: String = "",
     /** Versions so far: the recount will be the next one. */
     @SerialName("Recount") val versions: Int = 0,
+    /** Sent back for these items only (19 Dec 2026); empty: the whole bin. */
+    @SerialName("RecountItems") val recountItems: List<String> = emptyList(),
     /** Of a count without bins: shown as its location. */
     @SerialName("NoBins") val noBins: Boolean = false,
 ) {

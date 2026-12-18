@@ -61,6 +61,8 @@ public sealed class CountHeader
     public List<RequestedItem> Requested { get; set; } = [];
     /// <summary>What the count rules decided per item and location (parts B and C, 18 Dec 2026), taken back ones included.</summary>
     public List<RuleDecision> RuleDecisions { get; set; } = [];
+    /// <summary>Item recounts asked so far (item upper case): the max recounts limit is per item (user, 19 Dec 2026).</summary>
+    public Dictionary<string, int> ItemRecounts { get; set; } = [];
     /// <summary>A count started from suggestions (phase 5): each item's reason (item upper case), kept with its results.</summary>
     public Dictionary<string, string> SuggestedReasons { get; set; } = [];
     /// <summary>A cycle count: how many items it counts (the list itself: ICountStore.GetItemsAsync) and the categories chosen for it.</summary>
@@ -147,6 +149,12 @@ public sealed class CountBin
     public string ProgressDevice { get; set; } = "";
     public int AcceptedVersion { get; set; }
     public string RecountAskedBy { get; set; } = "";
+    /// <summary>
+    /// Sent back for these items only (user, 19 Dec 2026: recount one item from the review). Empty: the whole bin.
+    /// The rest of the bin keeps round <see cref="RecountBase"/>; the recount's round is that plus the items counted again.
+    /// </summary>
+    public List<string> RecountItems { get; set; } = [];
+    public int RecountBase { get; set; }
     /// <summary>Accepted by the count rules, not a person (parts B and C): taking an item back sends the bin back to be decided.</summary>
     public bool AcceptedByRules { get; set; }
     public List<BinVersion> Versions { get; set; } = [];
@@ -171,6 +179,8 @@ public sealed class BinVersion
     public int LineCount { get; set; }
     public decimal Quantity { get; set; }
     public bool IsRecount { get; set; }
+    /// <summary>A recount of these items only: the other lines are copied from the round before.</summary>
+    public List<string> ItemsRecounted { get; set; } = [];
     /// <summary>Where the bin was counted: its lines' location (an "All locations" count: the one the worker chose).</summary>
     public string Location { get; set; } = "";
     /// <summary>Lines whose quantity differs from D365FO on-hand (lines without on-hand not counted).</summary>

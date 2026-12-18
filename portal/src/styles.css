@@ -819,3 +819,9 @@ html[data-scheme="W2"]{--hdr:#0F548C;--hdrLine:#479EF5;--accent:#0F6CBD;--accent
 .checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:8px;margin:12px 0}
 .checks label{display:flex;gap:8px;align-items:baseline;white-space:normal;overflow-wrap:anywhere}
 .tags{display:flex;flex-wrap:wrap;gap:4px}
+.choices{display:grid;gap:8px;margin:8px 0 12px}
+.choice{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line2);cursor:pointer}
+.choice.on{border-color:var(--violet);box-shadow:inset 3px 0 var(--violet)}
+.choice select{margin-top:6px;max-width:100%}
+.iid.sm{font-size:12px}
+tr.out > td:first-child{box-shadow:inset 3px 0 var(--violet)}
