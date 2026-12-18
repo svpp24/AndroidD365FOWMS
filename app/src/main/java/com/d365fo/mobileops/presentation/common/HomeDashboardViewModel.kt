@@ -77,7 +77,7 @@ class HomeDashboardViewModel @Inject constructor(
     }
 
     /**
-     * The counts with bins still to count or recount - what Count > Counts lists. Asked fresh each time (the
+     * The counts with bins still to count or recount - Count > Counts and Count > Recount together (the Count group). Asked fresh each time (the
      * middleware answers, not D365FO); bins finished here and still waiting to be sent are left out.
      */
     private fun refreshCounts(wh: String) {

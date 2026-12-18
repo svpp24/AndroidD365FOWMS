@@ -275,7 +275,6 @@ fun BinCountListScreen(
                         tag = when {
                             !ready && (state.downloading || state.loading) -> "Downloading…" to com.d365fo.mobileops.presentation.common.focus.TagKind.Info
                             !ready -> "Not downloaded" to com.d365fo.mobileops.presentation.common.focus.TagKind.Violet
-                            c.toRecount > 0 -> "${c.toRecount} to recount" to com.d365fo.mobileops.presentation.common.focus.TagKind.Violet
                             c.toCount > 0 -> "${c.toCount} of ${c.bins} to count" to com.d365fo.mobileops.presentation.common.focus.TagKind.Info
                             else -> "Counted" to com.d365fo.mobileops.presentation.common.focus.TagKind.Ok
                         },
@@ -308,7 +307,13 @@ data class BinCountState(
     /** Bins waiting to be sent -> the location they were counted in. */
     val waitingIn: Map<String, String> = emptyMap(),
 ) {
-    private val bins: List<CountBin> get() = detail?.bins.orEmpty()
+    /** Counts shows first counts only (user, 19 Dec 2026: "recount should go to recount menu"): recount bins are left out. */
+    private val bins: List<CountBin> get() = detail?.bins.orEmpty().filterNot { it.isRecount }
+    val total: Int get() = bins.size
+    /** A bin (a location without bins) sent back for a recount: scanned here, it opens as a recount. */
+    fun recountOf(value: String): CountBin? = detail?.bins.orEmpty().firstOrNull {
+        it.isRecount && (if (noBins) it.location.trim() else it.binId).equals(value, ignoreCase = true)
+    }
     /** A count without bins (15 Dec 2026): a location is what is counted, so choosing one starts counting it. */
     val noBins: Boolean get() = detail?.count?.noBins == true
     fun nameOf(b: CountBin): String = detail?.count?.nameOf(b) ?: b.binId
@@ -434,6 +439,13 @@ class BinCountViewModel @Inject constructor(
             _state.update { it.copy(error = "$value is assigned to $who. Your supervisor can change that in the portal.") }
             return
         }
+        // Sent back for a recount (user, 19 Dec 2026): it opens as a recount, as from Count > Recount.
+        s.recountOf(value)?.let { r ->
+            val lockedBy = r.claimedBy.takeIf { it.isNotBlank() && !it.equals(s.user, ignoreCase = true) }
+            if (lockedBy != null) { scanFeedback.error(); _state.update { it.copy(error = lockedText(value, lockedBy)) } }
+            else { scanFeedback.success(); _state.update { it.copy(error = null, open = r.binId) } }
+            return
+        }
         if (s.noBins) {
             val place = s.locations.firstOrNull { it.equals(value, ignoreCase = true) }
             if (place == null) { scanFeedback.error(); _state.update { it.copy(error = "$value is not a location of $countId.") } }
@@ -501,9 +513,9 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
         viewModel.setInFront(true)
         onPauseOrDispose { viewModel.setInFront(false) }
     }
-    LaunchedEffect(state.open) { state.open?.let { viewModel.opened(); onBin(state.countId, it, if (state.noBins) state.detail?.bins?.firstOrNull { b -> b.binId == it }?.location.orEmpty() else state.location) } }
+    LaunchedEffect(state.open) { state.open?.let { viewModel.opened(); val b = state.detail?.bins?.firstOrNull { b -> b.binId == it }; onBin(state.countId, it, if (state.noBins || b?.isRecount == true) b?.location.orEmpty() else state.location) } }
     val detail = state.detail
-    val total = detail?.bins?.size ?: 0
+    val total = state.total
     // One location: chosen for the worker, so Back leaves the count rather than showing a list of one.
     val inLocation = state.location.isNotBlank() && !state.needsLocation && state.locations.count { state.toCountIn(it) > 0 || it.equals(state.location, true) } > 1
     androidx.activity.compose.BackHandler(enabled = inLocation) { viewModel.leaveLocation() }
@@ -587,13 +599,11 @@ fun BinCountScreen(onBack: () -> Unit, onBin: (countId: String, binId: String, l
                         state = RowState.Plain,
                         tag = when {
                             lockedBy != null -> "Locked" to com.d365fo.mobileops.presentation.common.focus.TagKind.Warn
-                            b.isRecount -> "Recount" to com.d365fo.mobileops.presentation.common.focus.TagKind.Violet
                             else -> null
                         },
                         subtitle = listOfNotNull(
                             b.location.takeIf { it.isNotBlank() && !inLocation && !state.noBins },
                             b.description.takeIf { it.isNotBlank() },
-                            b.recountAskedBy.takeIf { b.isRecount && it.isNotBlank() }?.let { "Recount asked by $it" },
                             lockedBy?.let { "Counting: $it" },
                             lines.takeIf { it > 0 }?.let { if (it == 1) "1 line here" else "$it lines here" },
                         ).joinToString(" · ").ifEmpty { null },
@@ -653,13 +663,11 @@ private fun PlaceRow(state: BinCountState, loc: String, onChoose: (String) -> Un
         tag = when {
             lockedBy != null -> "Locked" to com.d365fo.mobileops.presentation.common.focus.TagKind.Warn
             state.localDone(b) -> "Waiting to send" to com.d365fo.mobileops.presentation.common.focus.TagKind.Info
-            b.isRecount -> "Recount" to com.d365fo.mobileops.presentation.common.focus.TagKind.Violet
             b.state == CountBin.EMPTY -> "Empty" to com.d365fo.mobileops.presentation.common.focus.TagKind.Teal
             !open -> "Counted" to com.d365fo.mobileops.presentation.common.focus.TagKind.Ok
             else -> null
         },
         subtitle = listOfNotNull(
-            b.recountAskedBy.takeIf { b.isRecount && it.isNotBlank() }?.let { "Recount asked by $it" },
             lockedBy?.let { "Counting: $it" },
             lines.takeIf { open && it > 0 }?.let { if (it == 1) "1 line here" else "$it lines here" },
         ).joinToString(" · ").ifEmpty { null },
