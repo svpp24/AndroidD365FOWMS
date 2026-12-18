@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Counting ideas from other products</title>
+<style>
+:root{--action:#EA6A12;--onAction:#fff;--ink:#161616;--muted:#525252;--line:#e0e0e0;--page:#f4f4f4;--green:#24A148;--red:#DA1E28;--violet:#8A3FFC;--blue:#0F62FE;--yellow:#F1C21B}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 "IBM Plex Sans",Segoe UI,Arial,sans-serif;color:var(--ink);background:var(--page)}
+header{background:#161616;color:#fff;padding:12px 24px;font-weight:600}
+main{max-width:1180px;margin:0 auto;padding:24px}
+h1{font-size:24px;font-weight:400;margin:0 0 4px}h2{font-size:18px;font-weight:600;margin:32px 0 8px}h3{font-size:15px;margin:0 0 8px}
+.sub{color:var(--muted);margin:0 0 16px}
+.card{background:#fff;border:1px solid var(--line);padding:16px;margin-bottom:16px}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:#f4f4f4;font-weight:600;font-size:13px}
+.tag{display:inline-block;padding:2px 8px;border-radius:12px;font-size:12px;white-space:normal}
+.have{background:#defbe6;color:#0e6027}.adapt{background:#fff1e6;color:#8a3800}.new{background:#e8daff;color:#491d8b}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px}
+.btn{background:var(--action);color:var(--onAction);border:0;padding:10px 16px;font:inherit;cursor:pointer}
+.btn.ghost{background:#fff;color:var(--ink);border:1px solid #8d8d8d}
+label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+input,select{font:inherit;padding:8px;border:1px solid #8d8d8d;width:100%}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}.row>*{flex:1;min-width:120px}
+.num{text-align:right}.neg{color:var(--red)}.pos{color:var(--green)}
+.heat{display:grid;grid-template-columns:110px repeat(6,1fr);gap:3px;font-size:12px}
+.heat div{padding:8px 4px;text-align:center}.h0{background:#24A148;color:#fff}.h1{background:#a7f0ba}.h2{background:#F1C21B}.h3{background:#ff8389}.h4{background:#DA1E28;color:#fff}
+.phone{width:320px;border:10px solid #262626;border-radius:24px;background:#fff;overflow:hidden;margin:auto}
+.phone .bar{background:var(--action);color:#fff;padding:12px;font-weight:600}
+.phone .body{padding:14px}.big{font-size:32px;font-weight:300}
+.note{background:#edf5ff;border-left:3px solid var(--blue);padding:10px 12px;margin:8px 0;font-size:13px}
+.src{font-size:12px;color:var(--muted)}
+.bar2{height:10px;background:#e0e0e0}.bar2 i{display:block;height:100%;background:var(--green)}
+</style></head><body>
+<header>Inventory hub · counting ideas (mock, 18 Dec 2026)</header>
+<main>
+<h1>Counting features in other products, and what we could adapt</h1>
+<p class="sub">Products looked at: SAP store counting, Oracle Xstore and Oracle Store Inventory Operations, IBM Sterling Store Inventory, Square for Retail, Shopify POS/Stocky and counting apps, Toast, and practitioner cycle-count guides. Nothing here is built; every screen below is a mock.</p>
+
+<div class="card"><table>
+<tr><th>Feature seen elsewhere</th><th>Where</th><th>Us today</th><th>Proposal</th></tr>
+<tr><td>Blind count (counter does not see book quantity)</td><td>Toast, CCFlow, SAP, guides</td><td><span class="tag have">Have</span></td><td>Keep.</td></tr>
+<tr><td>Supervisor asks for a recount of doubtful lines, then approves</td><td>SAP Manage Stock Counting, IBM</td><td><span class="tag have">Have</span> bin + single-item recount</td><td>Keep.</td></tr>
+<tr><td><b>Automatic second count</b> of only the items over tolerance</td><td>Oracle Xstore (automatic variance mode)</td><td><span class="tag adapt">Manual</span></td><td>A: tolerance rule raises item recounts by itself when a bin is sent.</td></tr>
+<tr><td><b>Recount by a different person</b></td><td>Cycle-count guides</td><td><span class="tag adapt">Anyone</span></td><td>B: optional rule "recount must be a different counter".</td></tr>
+<tr><td><b>Auto-accept small differences</b> (e.g. under 2% and under 50 value)</td><td>Guides, Oracle</td><td><span class="tag adapt">All reviewed</span></td><td>A: lines inside tolerance are pre-accepted; supervisor sees only the rest.</td></tr>
+<tr><td><b>Reason code</b> on each accepted difference</td><td>Guides, IBM approve/reject</td><td><span class="tag adapt">Causes shown, not chosen</span></td><td>C: pick a reason (damaged, theft, receiving error…) when accepting; goes to the journal line.</td></tr>
+<tr><td>Sort review by <b>value of difference</b></td><td>Square variance report</td><td><span class="tag adapt">Partly</span></td><td>C: sort by quantity or value; totals at top.</td></tr>
+<tr><td><b>Count summary export</b>: counters, reviewers, start/submit times</td><td>Square</td><td><span class="tag new">No</span></td><td>D: second sheet in the review export.</td></tr>
+<tr><td><b>Coverage rule</b>: every item counted at least once in N days</td><td>Square (90 days), Oracle scheduled counts</td><td><span class="tag adapt">Suggestions: not counted for long</span></td><td>E: coverage page per store and a target (e.g. 90 days).</td></tr>
+<tr><td><b>Accuracy heatmap</b> by location and week</td><td>Guides (KPI dashboards)</td><td><span class="tag new">No</span></td><td>F: Overview tile; click a red cell to start a count there.</td></tr>
+<tr><td><b>"Already counted?"</b> scan on the handheld</td><td>Shopify POS</td><td><span class="tag new">No</span></td><td>G: scan an item anywhere to see if it was counted today and where.</td></tr>
+<tr><td><b>Opportunistic count</b> while doing other work</td><td>Guides (count when a bin is touched)</td><td><span class="tag new">No</span></td><td>H: after receiving/picking, offer "quick count this item here" for suggested items.</td></tr>
+<tr><td>Voice entry of quantities</td><td>Count Comfort</td><td><span class="tag new">No</span></td><td>Later; scanners in stores are noisy, low value.</td></tr>
+<tr><td>RFID counting</td><td>Guides, IBM</td><td><span class="tag new">No</span></td><td>Later; needs hardware at customers.</td></tr>
+</table></div>
+
+<h2>A + B · Tolerance and recount rules (portal › Settings › Counting)</h2>
+<div class="card">
+<div class="row"><div><label>Accept by itself when the difference is within</label><input value="2 %"></div><div><label>and the value is under</label><input value="50.00"></div><div><label>Over that</label><select><option>Ask for an item recount by itself</option><option>Leave for the supervisor</option></select></div></div>
+<div class="row"><div><label>Recounts</label><select><option>Must be a different counter</option><option>Anyone</option></select></div><div><label>After the recount, show the counter the book quantity</label><select><option>No (stay blind)</option><option>Yes, as a tie-breaker</option></select></div><div><label>Automatic recounts per item</label><input value="1"></div></div>
+<div class="note">Example: STOCK-01 sent with CHP-1001 counted 3, book 10 (−70%, value 84.00) → item recount raised for another counter; CHP-1002 counted 49, book 50 (−2%, 1.10) → accepted by itself.</div>
+<p><button class="btn">Save</button></p>
+</div>
+
+<h2>C + D · Review with reasons and value sort</h2>
+<div class="card">
+<div class="row" style="margin-bottom:10px"><div><b>CHFT-C-0011</b> · 3 lines need you · 42 accepted by tolerance · difference value <span class="neg">−212.40</span></div><div style="flex:0"><select style="width:200px"><option>Sort: value of difference</option><option>Quantity difference</option><option>Item</option></select></div><div style="flex:0"><button class="btn ghost" style="white-space:nowrap">Export (items + summary)</button></div></div>
+<table>
+<tr><th>Item</th><th>Bin</th><th class="num">Book</th><th class="num">Counted</th><th class="num">Value</th><th>Reason</th><th></th></tr>
+<tr><td>CHP-1001 Chicken portions 1 kg</td><td>STOCK-01</td><td class="num">10</td><td class="num">3 → 5 <span class="tag new">recounted by T02</span></td><td class="num neg">−60.00</td><td><select><option>Choose…</option><option>Damaged</option><option>Theft / unknown loss</option><option>Receiving error</option><option>Sold not scanned</option><option>Wrong item counted</option></select></td><td><button class="btn">Accept</button></td></tr>
+<tr><td>CHP-2040 Frozen mixed veg</td><td>DAM-CLM</td><td class="num">0</td><td class="num">12</td><td class="num pos">+96.00</td><td><select><option>Receiving error</option></select></td><td><button class="btn">Accept</button></td></tr>
+<tr><td>CHP-3302 Cooking oil 2 L</td><td>STOCK-CAGE</td><td class="num">24</td><td class="num">18</td><td class="num neg">−248.40</td><td><select><option>Choose…</option></select></td><td><button class="btn ghost">↻ Recount…</button></td></tr>
+</table>
+<p class="src">Summary sheet of the export: count, store, created by, released, counters (T01 37 lines, T02 8 lines), reviewer, accepted/recounted lines, first and last bin sent, journal.</p>
+</div>
+
+<div class="grid">
+<div>
+<h2>E · Coverage (portal › Plan › Coverage)</h2>
+<div class="card">
+<div class="row"><div><label>Target</label><select><option>Every item counted at least every 90 days</option></select></div></div>
+<table style="margin-top:10px">
+<tr><th>Store</th><th>Items</th><th>Counted in 90 days</th><th></th></tr>
+<tr><td>CHFT</td><td class="num">1,240</td><td><div class="bar2"><i style="width:82%"></i></div>82% · 223 due</td><td><button class="btn ghost">Count due</button></td></tr>
+<tr><td>CHGM</td><td class="num">980</td><td><div class="bar2"><i style="width:47%;background:var(--yellow)"></i></div>47% · 519 due</td><td><button class="btn ghost">Count due</button></td></tr>
+<tr><td>S0104</td><td class="num">2,110</td><td><div class="bar2"><i style="width:96%"></i></div>96% · 84 due</td><td><button class="btn ghost">Count due</button></td></tr>
+</table>
+<p class="src">"Count due" makes a draft cycle count of the items due, split to the daily size of Suggested.</p>
+</div></div>
+<div>
+<h2>F · Accuracy heatmap (Overview tile)</h2>
+<div class="card">
+<div class="heat">
+<div></div><div>W46</div><div>W47</div><div>W48</div><div>W49</div><div>W50</div><div>W51</div>
+<div style="text-align:left">STOCK</div><div class="h0">99%</div><div class="h0">98%</div><div class="h1">96%</div><div class="h0">99%</div><div class="h1">95%</div><div class="h0">98%</div>
+<div style="text-align:left">STOCK-CAGE</div><div class="h2">91%</div><div class="h3">86%</div><div class="h2">90%</div><div class="h4">78%</div><div class="h3">84%</div><div class="h2">89%</div>
+<div style="text-align:left">DAM-CLM</div><div class="h1">95%</div><div class="h2">92%</div><div class="h1">94%</div><div class="h1">96%</div><div class="h2">91%</div><div class="h1">95%</div>
+<div style="text-align:left">COLDROOM</div><div class="h0">99%</div><div class="h0">99%</div><div class="h0">98%</div><div class="h1">97%</div><div class="h0">99%</div><div class="h0">98%</div>
+</div>
+<p class="src">Accuracy = lines counted with no difference ÷ lines counted. Click a cell: its counts and top items; "Count this location" makes a draft count.</p>
+</div></div>
+</div>
+
+<h2>G + H · Handheld</h2>
+<div class="grid">
+<div class="phone"><div class="bar">Already counted?</div><div class="body">
+<p style="color:var(--muted);margin-top:0">Scan any item</p>
+<div class="big">CHP-1001</div><div>Chicken portions 1 kg</div>
+<div class="note" style="background:#defbe6;border-color:var(--green)">Counted today in CHFT-C-0011<br>STOCK-01 by T01 · 09:42<br>COLDROOM by T02 · 10:05</div>
+<p style="font-size:13px;color:var(--muted)">Not counted yet: STOCK-CAGE</p>
+<button class="btn" style="width:100%">Count it in STOCK-CAGE</button></div></div>
+<div class="phone"><div class="bar">Receiving · PO 161763</div><div class="body">
+<p style="margin-top:0">Received <b>CHP-3302</b> into <b>STOCK-CAGE</b>.</p>
+<div class="note" style="background:#fff1e6;border-color:var(--action)">This item is on today's suggested counts (high value, not counted lately). Count what is on the shelf now? Takes 10 seconds.</div>
+<label>On the shelf, after this receipt</label><input value="" placeholder="Quantity (blind)">
+<div class="row" style="margin-top:12px"><button class="btn ghost">Not now</button><button class="btn">Send count</button></div>
+<p class="src">Sent as a one-line count in the store's open suggested count; reviewed like any other.</p></div></div>
+</div>
+
+<h2>The counting itself (handheld)</h2>
+<p class="sub">From counting apps (Shopify count apps, Erply Stocktake, Stock Count by Socket Mobile, Countwise, ShelfTally, iCountPro) and the guides. Today we have: blind pad per item, bin boxes with lock, hold Close for an empty bin, item recount.</p>
+<div class="card"><table>
+<tr><th>Feature</th><th>Seen in</th><th>Proposal</th></tr>
+<tr><td><b>Scan-each mode</b>: every scan adds 1, no pad</td><td>Most scan-count apps</td><td>I1: toggle "Scan each" on the count screen; pad stays the default. Good for small loose items.</td></tr>
+<tr><td><b>Case / pack barcodes</b>: a case barcode counts the pack quantity</td><td>Stocktake apps; D365FO barcodes carry a unit</td><td>I2: a scanned barcode with unit "box 12" adds 12; pad shows "2 boxes × 12 + 5 loose = 29".</td></tr>
+<tr><td><b>Replace vs add</b> when an item is scanned again in the same bin</td><td>Erply-style "count replaces / add to stock" modes</td><td>I3: scanning an item already counted asks "Add to 12 or replace?" instead of silently adding.</td></tr>
+<tr><td><b>Scan history with undo</b></td><td>Countwise ("every scan logged and undoable")</td><td>I4: bin's line list shows each entry with time; swipe to undo the last.</td></tr>
+<tr><td><b>Unknown barcode</b> capture</td><td>Stocktake apps</td><td>I5: barcode not in the item copy → take a photo + quantity; supervisor links it to an item in Review.</td></tr>
+<tr><td><b>Weighed items</b> from scale labels</td><td>Retail scale labels (variable-measure barcodes)</td><td>I6: read weight from the label barcode and add it; needs the weighed-item flag you still have to name.</td></tr>
+<tr><td><b>Photo on a difference</b></td><td>Audit apps</td><td>I7: optional photo on a line (damaged, wrong label), shown in Review.</td></tr>
+<tr><td><b>Walk order</b> and next bin</td><td>Warehouse count apps</td><td>I8: after Close, "Next: STOCK-02" in location/bin order, skipping locked bins.</td></tr>
+<tr><td><b>Several counters in one big location</b> at once</td><td>Team counting in Shopify count apps</td><td>I9: for no-bins locations, counts from each counter are added (we lock bins today; keep that for bins).</td></tr>
+<tr><td>Offline counting, sync later</td><td>Most apps</td><td>Check first what our app does with no network during a count before proposing anything.</td></tr>
+<tr><td>Counting from a shelf photo (AI)</td><td>Not found working in any product</td><td>Not proposed.</td></tr>
+</table></div>
+<div class="grid">
+<div class="phone"><div class="bar">STOCK-01 · count</div><div class="body">
+<div class="row" style="margin-bottom:8px"><span class="tag have" style="flex:0;white-space:nowrap">Pad</span><span class="tag" style="flex:0;white-space:nowrap;border:1px solid #8d8d8d">Scan each</span></div>
+<div class="big">CHP-3302</div><div>Cooking oil 2 L</div>
+<div class="note">Box barcode scanned: <b>2 boxes × 12</b><br>+ loose <b>5</b><br>= <b>29</b></div>
+<label>Loose units</label><input value="5">
+<button class="btn" style="width:100%;margin-top:12px">Done</button></div></div>
+<div class="phone"><div class="bar">STOCK-01 · scanned again</div><div class="body">
+<p style="margin-top:0"><b>CHP-1001</b> is already counted here: <b>12</b> at 09:42.</p>
+<button class="btn" style="width:100%;margin-bottom:8px">Add to 12</button>
+<button class="btn ghost" style="width:100%">Replace 12</button>
+<h3 style="margin-top:16px">This bin</h3>
+<table style="font-size:13px"><tr><td>09:42</td><td>CHP-1001</td><td class="num">12</td></tr><tr><td>09:44</td><td>CHP-1002</td><td class="num">49</td></tr><tr><td>09:45</td><td>Unknown 6001234500017 📷</td><td class="num">3</td></tr></table>
+<p class="src">Swipe a line to undo it.</p></div></div>
+<div class="phone"><div class="bar">STOCK-01 · closed</div><div class="body">
+<p style="margin-top:0">3 items sent.</p>
+<div class="note" style="background:#defbe6;border-color:var(--green)">Next: <b>STOCK-02</b> (same aisle)<br>STOCK-03 is locked by T02, skipped.</div>
+<button class="btn" style="width:100%">Open STOCK-02</button>
+<button class="btn ghost" style="width:100%;margin-top:8px">Back to bins</button></div></div>
+</div>
+
+<h2>Suggested order</h2>
+<div class="card"><ol style="margin:0;padding-left:20px">
+<li>A + B tolerance rules: biggest saving for supervisors (most lines never need a look).</li>
+<li>C reasons and value sort: small change to Review; reasons also help D365FO reporting.</li>
+<li>E coverage and F heatmap: built on data we already keep (count results).</li>
+<li>D summary export, G "already counted?", H opportunistic count.</li>
+</ol></div>
+
+<p class="src">Sources: SAP Manage Stock Counting (help.sap.com) · Oracle Xstore mobile inventory count and Oracle Store Inventory Operations stock counts (docs.oracle.com) · IBM Sterling Store Inventory cycle count (ibm.com/docs) · Square for Retail counting and variance report (squareup.com) · Shopify POS inventory counts (shopify.com/blog) · Toast stock counts (support.toasttab.com) · Count Comfort, CCFlow (apps.shopify.com) · Cleverence cycle-count guides (cleverence.com).</p>
+</main></body></html>

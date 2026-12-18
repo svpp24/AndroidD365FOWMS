@@ -259,6 +259,51 @@ Counts created before the rules were last saved carry on as they were. Settings 
 admins), with "Show what it would do" on a count; the review lists the decisions with Take back. Recounts go to the first other
 counter of the store, else to anyone. Not yet: the 1% tolerance for weighed items.
 
+### Part C2: automatic recounts of the item only (user, 18 Dec 2026; mock A in docs/mocks/counting-ideas.html)
+
+Part C was built before the single-item recount (1e70986). Change the automatic recount to use it:
+
+- The rule sends back **only the item** over the limit, in every bin it was counted in, as the supervisor's
+  "Recount… everywhere" does. The counter is told "count only X in this bin"; the bins' other items keep their counts and
+  their decisions, and are not judged again.
+- Several items over the limit in one bin: one recount of that bin listing those items.
+- Still once per item and location, still to a different counter when the store has one, and it counts towards the per-item
+  recount limit (MAX_RECOUNTS), not the per-bin one.
+- Optional second trigger: a **% of on-hand** beside the value, like part B (recount when either is reached). Off when empty.
+- Counts already open keep whole-bin recounts.
+
+Done when: one item over the limit in two bins gives one item recount of both bins to a second counter, the other items in
+those bins stay accepted, and the item's next difference waits for a person.
+
+### Part C3: who recounts, and the tie-breaker (user, 18 Dec 2026; mock B)
+
+- **Setting "Recounts must be a different counter"** in the Count rules card, off until switched on. Part C already sends
+  automatic recounts to another counter when the store has one; this makes it a rule for every recount, the supervisor's too:
+  the counter who counted the bin is not offered its recount on the handheld, and the portal's Recount dialog says who may
+  take it. A store with one counter: the setting is ignored and the dialog says so.
+- **Setting "After a recount, show the counter the on-hand"**, off by default. When on, and the recount's number still
+  differs, the handheld shows the on-hand once after Close recount and asks "Count again or keep N?". The answer is a third
+  version of the bin. Workers stay blind today (16 Nov decision): this setting would change that, so it needs the user's yes.
+
+Done when: with the first setting on, T01's bin is never offered to T01 for recount while T02 exists; with the second on,
+the on-hand shows only after a recount that still differs.
+
+### Part C4: reason codes on differences (user, 18 Dec 2026; mock C)
+
+The review already sorts by variance and variance value; what is new is a reason per accepted difference.
+
+- A list of reasons in Settings > Counting (e.g. Damaged, Theft or unknown loss, Receiving error, Sold not scanned, Wrong item
+  counted), kept in the middleware. Read from D365FO's counting reason codes if the customer has them set up (to confirm which
+  table), else typed in.
+- In Review each item with a difference gets a Reason select; the suggested cause (Causes) preselects a reason where one fits.
+  Optional at first; a switch can make it required before Accept.
+- The rules (part B) accept with the reason "Within tolerance".
+- The reason goes to the journal line (D365FO counting reason code, if the field is available on the journal line we write),
+  to the review export, and to the results history, so Overview can show differences by reason later.
+
+Done when: a reason chosen in Review shows in the export and on the journal line; Accept is refused without one only when the
+switch is on.
+
 ## Part D: saved counts
 
 A page "Saved counts": a count set up once, with its store, what to count, bins and counters, then used again.
@@ -276,6 +321,65 @@ Done when: a weekly count is made once at its time, and not again while the firs
 **Built 18 December 2026,** not deployed: page Plan > Saved counts (New saved count uses the New count steps, with a Schedule step
 instead of Release), table HsmoSavedCounts, timer savedCounts every minute (Counting/SavedCounts.cs). Who: anyone who can make
 counts in the store. A draft nobody released also counts as open. "Due after" (no due date, 4 hours to 7 days) replaces the due date.
+
+## Part F: coverage (user, 18 Dec 2026; mock E in docs/mocks/counting-ideas.html)
+
+Has every item in the store been counted lately? A page Plan > Coverage, for supervisors and admins, by store.
+
+- **Target** in Settings > Counting: every item counted at least every N days (empty = page shows the figures, no target;
+  suggested 90). One target for the company at first.
+- **Items in a store** = the store's items in the middleware's item copy (assortment) with on-hand above zero or a count in
+  the period; items with no stock and never counted are left out, so the figure is not padded by dead items.
+- **Last counted** = the newest result row for the item in that store (CountResults; any count type, recounts included).
+- Per store: items, counted within the target (bar and %), items due, oldest last count. Opening a store lists the due items
+  by value, with their last count date.
+- **"Count due"** makes a draft cycle count of the due items (never released by itself), highest value first, split into
+  lists of the Suggested daily size. Suggestions' "Not counted for a long time" reason uses the same target instead of its
+  fixed 90 days.
+- Read once a night with the suggestions run and kept as one row per store, so the page reads no items or results live.
+
+Done when: an item counted 91 days ago is due with a 90-day target and not due after a count today; "Count due" makes drafts
+of the due items only; a store with no counts shows 0%, not an error.
+
+## Part G: accuracy heatmap by location (user, 18 Dec 2026; mock F)
+
+A sixth graph on Overview: where in the store do counts go wrong, and is it getting better?
+
+- **Rows:** the store's locations (result rows already keep the location); **columns:** the weeks of the Overview filter
+  (4, 8 or 12). One store at a time; with "All stores" it asks for a store.
+- **Cell:** accuracy as in phase 3 (no difference the first time counted / items counted), fair sample only. Under 10 items
+  counted in a cell: grey "too few", no %.
+- Colour bands fixed in every scheme: 98% and over green, 95 to 98 light green, 90 to 95 yellow, 85 to 90 light red, under 85
+  red. Each cell also shows the number, so it is readable without colour. Shown as a table too, like the other graphs.
+- **Clicking a cell** lists that location's differences that week (item, counted, on-hand, value, cause) and offers
+  "Count this location": a draft count of that location's bins (or the location, for no-bins stores).
+- Locations sorted by worst accuracy over the period; at most 30 rows, the rest behind "Show all".
+
+Done when: a location with 2 of 20 items different shows 90% yellow; a cell with 6 items shows "too few"; the click lists the
+same lines the review had; "Count this location" makes a draft and nothing else.
+
+## Part E: the counting itself on the handheld (user, 18 Dec 2026)
+
+Chosen from other products (mock `docs/mocks/counting-ideas.html`, "The counting itself"): I1, I2, I6 and I8. Handheld only;
+the middleware takes the same lines as today, so Review, recounts and journals do not change.
+
+- **E1 Scan each (I1).** A switch on the count screen: Pad (today, the default) or Scan each. In Scan each every scan of the
+  item adds its quantity and shows the running total; no pad. The pad stays one tap away to correct the total. The choice is
+  remembered per device. Still blind: only what this counter has scanned is shown.
+- **E2 Case barcodes (I2).** The handheld's barcode copy already has `quantityPerScan` and `unitId` (D365FO's product
+  barcodes, ProductQuantity and its unit). A barcode with a quantity above 1 adds that many: "2 boxes × 12 + 5 loose = 29".
+  The pad gets a "loose" field next to the boxes. When the barcode's unit is not the item's inventory unit, the quantity is
+  converted with D365FO's unit conversion for the item; with no conversion the scan is refused with a message, never guessed.
+- **E3 Weighed items (I6).** Scale-label barcodes (variable-measure, weight in the barcode) add the weight read from the
+  label. Needs two things from the user: which D365FO setting marks a weighed item, and the label layout used by the
+  customers' scales (prefix, item digits, weight digits and decimals). Until then not built.
+- **E4 Next bin (I8).** After Close, the handheld offers the next bin to count: the next one in location and bin order that
+  is not counted, not locked by someone else and, for workers, assigned to them or to nobody. "Back to bins" stays.
+  Recount bins are not offered here; they stay under Recount.
+
+Order: E4 and E1 first (handheld only), then E2 (unit conversion read), E3 when the answers are in.
+Tests: unit tests for the total in Scan each, box × pack + loose, a unit with no conversion, and the next-bin choice
+(locked, assigned to another worker, last bin); one device pass on the emulator at CHFT.
 
 ## Order of work
 
@@ -340,3 +444,13 @@ automatic posting, AI. Suggested counts are still released by a person; only a s
 6. Count rules: the same limits for the whole company at first, or per store? Recommended: the whole company.
 7. Who may change the count rules? Recommended: portal admins only.
 8. The limits themselves: accept up to which value and which %, and recount from which value?
+9. Weighed items (part E3): which D365FO setting marks them, and the scale-label layout (prefix, item digits, weight digits,
+   decimals)?
+10. Case barcodes (part E2): if a barcode's unit has no conversion to the item's unit, refuse the scan (recommended) or ask
+    the counter for the pack size?
+11. Part C3: may a counter see the on-hand after a recount that still differs (the tie-breaker)? Today workers count blind.
+    Recommended: no, keep it off.
+12. Part C4: reasons from D365FO's counting reason codes, or a list kept in the middleware? And required before Accept?
+    Recommended: D365FO's codes where set up; optional at first.
+13. Part F: coverage target of 90 days for every store? Recommended: yes, one company target at first.
+14. Part G: the colour bands (98 / 95 / 90 / 85 %) and the 10-item minimum per cell. Recommended: as written.
