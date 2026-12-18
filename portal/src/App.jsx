@@ -142,8 +142,13 @@ export default function App() {
     const b = await api.badges(company).catch(() => ({}))
     return { feedback: b.feedback ?? undefined, failed: b.failed ?? undefined, devices: b.devices ?? undefined, codes: b.codes ?? undefined, users: b.users ?? undefined }
   }, [user?.userId, company, adminHere], { refreshMs: 120000 })
-  // The company's counts: the nav badge, overview and queue. Refreshed every 20 s while visible.
-  const counts = useLoad(() => (user && company ? api.counts(company) : Promise.resolve([])), [user?.userId, company], { refreshMs: 20000 })
+  // The company's counts: the nav badge, overview and queue. Refreshed every 60 s (load test 18 Dec 2026: this call was half of all portal traffic).
+  const counts = useLoad(() => (user && company ? api.counts(company) : Promise.resolve([])), [user?.userId, company], { refreshMs: 60000 })
+  // A page change reads the list again, so a count just made, released or cancelled shows at once, not up to 60 s later.
+  const countsReload = useRef(counts.reload)
+  countsReload.current = counts.reload
+  const firstPage = useRef(true)
+  useEffect(() => { if (firstPage.current) { firstPage.current = false; return } countsReload.current() }, [route.page, route.id])
   // The store filter (user, 1 Dec 2026): one choice in the header, every page with store data follows it.
   const storeList = useLoad(async () => {
     if (!user || !company) return []
