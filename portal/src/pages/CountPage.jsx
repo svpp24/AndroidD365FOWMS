@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, templateUrl } from '../api.js'
-import { Chip, Confirm, CountLogCard, LoadError, Loaded, Modal, Pill, Tiles } from '../components.jsx'
+import { Chip, Confirm, CountLogCard, LoadError, Loaded, Modal, Pill, Tiles, Info } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { BIN_RE, BIN_STATE, CLOSED, HAS_JOURNAL, REVIEWABLE, fileToCsv, typeLabel, unitName, unitWords, when } from '../labels.js'
 import { AssignTable } from './Assign.jsx'
@@ -77,8 +77,7 @@ export default function CountPage({ company, route, go, say, run }) {
       }
 
       return (<>
-        {assigning && <Modal wide title={`Assign ${w.many} to counters`} onClose={() => setAssigning(false)} busy={busy} actions={<button className="btn" onClick={() => setAssigning(false)}>Close</button>}>
-          <p className="note">An assigned {w.one} shows only on that counter's handheld, for a recount too. One being counted now stays with its counter until it is finished or released.</p>
+        {assigning && <Modal wide title={`Assign ${w.many} to counters`} info={`An assigned ${w.one} shows only on that counter's handheld, for a recount too. One being counted now stays with its counter until it is finished or released.`} onClose={() => setAssigning(false)} busy={busy} actions={<button className="btn" onClick={() => setAssigning(false)}>Close</button>}>
           <AssignTable company={company} store={c.store} words={w} showLocation={!c.noBins && live.some((b) => b.location)} busy={busy}
             units={live.map((b) => ({ id: b.binId, name: name(b), location: b.location, assignedTo: b.assignedTo || '' }))}
             onAssign={async (ids, user) => !!(await act(() => api.assignBins(company, c.countId, ids, user), (r) => `${r.assigned} ${r.assigned === 1 ? w.one : w.many} ${user ? `assigned to ${user}` : 'open to anyone'}.`))} />
@@ -173,10 +172,9 @@ function CycleItems({ c, items }) {
   const [open, setOpen] = useState(false)
   const [filter, setFilter] = useState('')
   const list = (items.data || []).filter((i) => !filter || `${i.itemId} ${i.name} ${i.category}`.toLowerCase().includes(filter.toLowerCase()))
-  return (<div className="card mb"><header><h2>Items to count · {(c.itemCount || 0).toLocaleString()}</h2><span className="grow" />
+  return (<div className="card mb"><header><h2>Items to count · {(c.itemCount || 0).toLocaleString()}<Info label="Items to count">Only these items are counted; handhelds refuse any other. An item nobody finds goes to the journal as 0.</Info></h2><span className="grow" />
     <button className="btn" onClick={() => setOpen(!open)}>{open ? 'Hide items' : 'Show items'}</button></header>
-    <p className="note pad">Only these items are counted; handhelds refuse any other. An item nobody finds goes to the journal as 0.
-      {c.categories?.length > 0 && <> Categories: <b>{c.categories.join('; ')}</b>.</>}</p>
+    {c.categories?.length > 0 && <p className="note pad">Categories: <b>{c.categories.join('; ')}</b>.</p>}
     {open && <Loaded q={items}>{() => (<>
       <div className="pad"><label className="field"><span>Filter</span><input value={filter} placeholder="Item number, name or category" onChange={(e) => setFilter(e.target.value)} /></label></div>
       <div className="scroll"><table><thead><tr><th>Item</th><th>Name</th><th>Category</th></tr></thead><tbody>

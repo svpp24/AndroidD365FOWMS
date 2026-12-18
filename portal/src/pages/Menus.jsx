@@ -107,7 +107,7 @@ function MenusCard({ company, run, menus, reload }) {
             <label>Menu ID<input value={m.menuId} onChange={(e) => setM({ ...m, menuId: e.target.value })} disabled={!isNew} maxLength={20} /></label>
             <label>Name<input value={m.name || ''} onChange={(e) => setM({ ...m, name: e.target.value })} maxLength={60} /></label>
           </div>
-          <div className="mt"><Switch on={m.isDefault} onChange={(v) => setM({ ...m, isDefault: v })} label="Default menu" note="For users with no menu of their own. Only one menu is the default." /></div>
+          <div className="mt"><Switch on={m.isDefault} onChange={(v) => setM({ ...m, isDefault: v })} label="Default menu" info="For users with no menu of their own. Only one menu is the default." /></div>
           <div className="caption mt">Lines</div>
           <div className="mlines">
             {m.lines.map((l, i) => (

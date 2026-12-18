@@ -284,12 +284,18 @@ internal const val SAVED_BAND_MS = 4_000L
 
 /** An uppercase caption over a list on a start step ("YOUR ORDERS", "VENDORS"). */
 @Composable
-internal fun ListCaption(text: String, trailing: String? = null, onTrailing: (() -> Unit)? = null) {
+internal fun ListCaption(text: String, trailing: String? = null, onTrailing: (() -> Unit)? = null, info: String? = null) {
     androidx.compose.foundation.layout.Row(
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(start = FocusDimens.side, end = 8.dp, top = 16.dp),
     ) {
-        Text(text.uppercase(), style = FocusType.caption, color = FocusColors.caption, modifier = Modifier.weight(1f))
+        if (info == null) {
+            Text(text.uppercase(), style = FocusType.caption, color = FocusColors.caption, modifier = Modifier.weight(1f))
+        } else {
+            Text(text.uppercase(), style = FocusType.caption, color = FocusColors.caption, modifier = Modifier.weight(1f, fill = false))
+            com.d365fo.mobileops.presentation.common.focus.InfoIcon(info, title = text)
+            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+        }
         if (trailing != null) {
             if (onTrailing != null) {
                 com.d365fo.mobileops.presentation.common.components.SquareTextButton(

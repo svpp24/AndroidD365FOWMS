@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api.js'
-import { Chip, Confirm, Loaded, Modal, Switch } from '../components.jsx'
+import { Chip, Confirm, Info, Loaded, Modal, Switch } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { when } from '../labels.js'
 
@@ -21,7 +21,6 @@ export function WebhooksPage({ company, run, go, embedded }) {
 
   return (<>
     {!embedded && <h1>Webhooks</h1>}
-    <p className="sub">Hazard counts from other systems: where each system is told that its count was made</p>
     <Confirm ask={ask} onClose={() => setAsk(null)} />
     {edit && <EditHook company={company} hook={edit} free={edit.free} busy={busy} onClose={() => setEdit(null)}
       onSave={async (body) => {
@@ -38,7 +37,11 @@ export function WebhooksPage({ company, run, go, embedded }) {
       const saved = d.apps.filter((a) => a.hook)
       const free = d.apps.filter((a) => !a.hook).map((a) => a.clientId)
       return (<>
-        <div className="card"><header><h2>Systems</h2><span className="grow" />
+        <div className="card"><header><h2>Systems<Info label="Systems"><p>Hazard counts from other systems: where each system is told that its count was made.</p>
+            <p>A request is answered <b>queued</b> when the system has a webhook switched on, or when it has more than {d.largeRequest.toLocaleString()} bins and items.
+            The count is made within a minute. The webhook then gets <span className="code">count.created</span> or <span className="code">count.failed</span>,
+            signed: <span className="code">X-InventoryHub-Signature: sha256=</span>HMAC-SHA256 of <span className="code">{'{X-InventoryHub-Timestamp}.{body}'}</span> with the secret.
+            If it does not answer 2xx it is tried again after 1, 5 and 15 minutes, 1 and 6 hours.</p></Info></h2><span className="grow" />
           <button className="btn p" onClick={() => setEdit({ clientId: free[0] || '', name: '', url: '', enabled: true, isNew: true, free })}>Add webhook</button></header>
           <div className="scroll"><table><thead><tr><th>System</th><th>Webhook address</th><th>State</th><th>Secret made</th><th /></tr></thead><tbody>
             {saved.map(({ hook: h, allowed }) => <tr key={h.clientId}>
@@ -65,12 +68,6 @@ export function WebhooksPage({ company, run, go, embedded }) {
             </tr>)}
             {!saved.length && <tr><td colSpan="5" className="empty">No webhooks yet.</td></tr>}
           </tbody></table></div>
-          <div className="pad note">
-            A request is answered <b>queued</b> when the system has a webhook switched on, or when it has more than {d.largeRequest.toLocaleString()} bins and items.
-            The count is made within a minute. The webhook then gets <span className="code">count.created</span> or <span className="code">count.failed</span>,
-            signed: <span className="code">X-InventoryHub-Signature: sha256=</span>HMAC-SHA256 of <span className="code">{'{X-InventoryHub-Timestamp}.{body}'}</span> with the secret.
-            If it does not answer 2xx it is tried again after 1, 5 and 15 minutes, 1 and 6 hours.
-          </div>
         </div>
         <div className="card"><header><h2>Queued requests</h2></header>
           <div className="scroll"><table><thead><tr><th>Received</th><th>Reference</th><th>Store</th><th className="num">Lines</th><th>Count</th><th>Webhook</th><th /></tr></thead><tbody>
@@ -102,7 +99,7 @@ function EditHook({ hook, free, busy, onClose, onSave }) {
   const set = (k, v) => setH({ ...h, [k]: v })
   const ok = h.clientId.trim() && /^https:\/\//i.test(h.url.trim())
   return (
-    <Modal title={h.isNew ? 'Add webhook' : `Webhook of ${h.name || h.clientId}`} onClose={onClose} busy={busy} actions={<>
+    <Modal title={h.isNew ? 'Add webhook' : `Webhook of ${h.name || h.clientId}`} info={h.isNew ? 'A signing secret is made when you save, and shown once.' : undefined} onClose={onClose} busy={busy} actions={<>
       <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
       <button className="btn p" disabled={busy || !ok} onClick={() => onSave({ clientId: h.clientId.trim(), name: h.name.trim(), url: h.url.trim(), enabled: h.enabled })}>{busy ? 'Saving…' : 'Save'}</button>
     </>}>
@@ -114,9 +111,8 @@ function EditHook({ hook, free, busy, onClose, onSave }) {
         </label>
         <label>Name<input value={h.name} onChange={(e) => set('name', e.target.value)} maxLength={60} placeholder="Hazard system" /></label>
         <label>Webhook address<input value={h.url} onChange={(e) => set('url', e.target.value)} placeholder="https://" /></label>
-        <Switch on={h.enabled} onChange={(v) => set('enabled', v)} label="Send results to this address" note="Off: requests are answered at once again, unless they are big." />
+        <Switch on={h.enabled} onChange={(v) => set('enabled', v)} label="Send results to this address" info="Off: requests are answered at once again, unless they are big." />
       </div>
-      {h.isNew && <p className="note mt">A signing secret is made when you save, and shown once.</p>}
     </Modal>
   )
 }

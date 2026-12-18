@@ -314,22 +314,21 @@ fun UnsentWorkPanel(viewModel: WorkSaveViewModel = hiltViewModel()) {
             )
         }
     }
-    com.d365fo.mobileops.presentation.common.focus.FocusCaption(
+    com.d365fo.mobileops.presentation.common.focus.InfoCaption(
         "Keep a copy",
-        modifier = Modifier.padding(start = FocusDimens.side, end = FocusDimens.side, top = 18.dp, bottom = 6.dp),
+        info = "Save online: sign in on any device to get it back. Save to a file: for when the server can't be reached.",
+        modifier = Modifier.padding(start = FocusDimens.side, end = 4.dp, top = 4.dp),
     )
     androidx.compose.material3.HorizontalDivider(color = colors.divider)
     com.d365fo.mobileops.presentation.common.focus.FocusListRow(
         title = "Save online",
         icon = androidx.compose.material.icons.Icons.Filled.CloudUpload,
-        subtitle = "Sign in on any device to get it back.",
         chevron = true,
         onClick = if (state.busy) null else viewModel::backUp,
     )
     com.d365fo.mobileops.presentation.common.focus.FocusListRow(
         title = "Save to a file",
         icon = androidx.compose.material.icons.Icons.Filled.FileDownload,
-        subtitle = "For when the server can't be reached.",
         chevron = true,
         modifier = if (failed && message.contains("server")) Modifier.background(colors.infoBg.copy(alpha = 0.5f)) else Modifier,
         onClick = if (state.busy) null else ({ pinFor = PinPurpose.EXPORT }),
@@ -337,7 +336,6 @@ fun UnsentWorkPanel(viewModel: WorkSaveViewModel = hiltViewModel()) {
     com.d365fo.mobileops.presentation.common.focus.FocusListRow(
         title = "Restore from a file",
         icon = androidx.compose.material.icons.Icons.Filled.FileUpload,
-        subtitle = "Brings saved work back onto this device.",
         chevron = true,
         onClick = if (state.busy) null else ({ pinFor = PinPurpose.IMPORT }),
     )

@@ -78,8 +78,10 @@ fun TypeOrCameraSheet(title: String, onType: () -> Unit, onCamera: () -> Unit, o
         modifier = Modifier.topEdge(FocusColors.teal, 3.dp),
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(title, style = FocusType.rowTitle, color = FocusColors.ink)
-            Text("Scan with the handheld's scanner, or choose how to enter it.", style = FocusType.rowDetail, color = FocusColors.muted)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = FocusType.rowTitle, color = FocusColors.ink, modifier = Modifier.weight(1f, fill = false))
+                com.d365fo.mobileops.presentation.common.focus.InfoIcon("The handheld's scanner works here too.", title = title)
+            }
             Choice(Icons.Filled.Keyboard, "Type it", "Keyboard", onType)
             Choice(Icons.Filled.CameraAlt, "Use camera", "Point the camera at the barcode", onCamera)
             FocusButton("Cancel", onClick = onDismiss, modifier = Modifier.fillMaxWidth())

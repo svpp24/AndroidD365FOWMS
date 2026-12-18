@@ -4,7 +4,7 @@
 // Journals are made unposted; Post now needs "Can post journals" and Allow posting in D365FO's Inventory hub parameters.
 import { Fragment, useMemo, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { Chip, Confirm, Filters, Icon, Loaded, Modal, PageHead, Pill, usePages } from '../components.jsx'
+import { Chip, Confirm, Filters, Icon, Loaded, Modal, PageHead, Pill, usePages, Info } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { when } from '../labels.js'
 
@@ -93,7 +93,7 @@ function DocumentDialog({ company, docKey, kind, canPost, run, onClose }) {
           {d.state === 'Saving' && <div className="warn mb">D365FO has not answered yet. The middleware keeps trying; this page shows the number once D365FO has made it.</div>}
           {x.journalError && <div className="warn mb">{x.journalError}</div>}
           {kind === 'breakdown' && j?.lines?.length ? (<>
-            <h3>Batch order lines in D365FO</h3>
+            <h3>Batch order lines in D365FO<Info label="Batch order lines">Posting posts the picking list and the report as finished journals. Ending the batch order and its costing are done in D365FO.</Info></h3>
             <div className="scroll"><table><thead><tr><th>Item</th><th className="num">In</th><th className="num">Out</th></tr></thead><tbody>
               {j.lines.map((l, i) => (
                 <tr key={i}>
@@ -103,9 +103,8 @@ function DocumentDialog({ company, docKey, kind, canPost, run, onClose }) {
                 </tr>
               ))}
             </tbody></table></div>
-            <p className="note">Posting posts the picking list and the report as finished journals. Ending the batch order and its costing are done in D365FO.</p>
           </>) : j?.lines?.length ? (<>
-            <h3>Lines in D365FO</h3>
+            <h3>Lines in D365FO<Info label="Lines in D365FO">Cost is D365FO's: stock taken out at the running average, stock added at the item's cost price, settled by inventory close.</Info></h3>
             <div className="scroll"><table><thead><tr><th>Item</th><th>Location</th><th className="num">Quantity</th><th className="num">Cost price</th><th className="num">Cost amount</th></tr></thead><tbody>
               {j.lines.map((l, i) => (
                 <tr key={i}>
@@ -118,7 +117,6 @@ function DocumentDialog({ company, docKey, kind, canPost, run, onClose }) {
               ))}
               <tr className="total"><td colSpan="4">{kind === 'bom' ? 'Value of what was made' : 'Total'}</td><td className="num"><b>{money(j.total)}</b></td></tr>
             </tbody></table></div>
-            <p className="note">Cost is D365FO's: stock taken out at the running average, stock added at the item's cost price, settled by inventory close.</p>
           </>) : (<>
             <h3>Lines asked for</h3>
             <div className="scroll"><table><thead><tr><th>Item</th><th>Location</th><th className="num">Quantity</th></tr></thead><tbody>
@@ -280,14 +278,14 @@ function CreateDialog({ company, kind, store, onClose }) {
             {vendor && <span className="note">{vendorName[vendor] || 'Not a vendor in the middleware\'s copy'}</span>}
           </label>
         )}
-        {k.dateLabel && <label>{k.dateLabel}<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /><span className="note">Blank: D365FO's default</span></label>}
+        {k.dateLabel && <label><span>{k.dateLabel}<Info label={k.dateLabel}>Blank: D365FO's default.</Info></span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>}
         {k.journal && <label>Note<input value={note} maxLength={60} placeholder="Why (shown on the journal)" onChange={(e) => setNote(e.target.value)} /></label>}
       </div>
       {(whs.error || vendors.error || boms.error || formulas.error) && <div className="err mb">{(whs.error || vendors.error || boms.error || formulas.error).message}</div>}
 
       {kind === 'breakdown' ? (<>
         <div className="form mb">
-          <label className="full">What is broken down
+          <label className="full"><span>What is broken down<Info label="What is broken down">D365FO makes a batch order on the formula, starts it and leaves its picking list and report as finished journals unposted. Weights are in each item's inventory unit.</Info></span>
             <select value={formulaId} disabled={!warehouse} onChange={(e) => { setFormulaId(e.target.value); setOuts({}) }}>
               <option value="">{!warehouse ? 'Choose the warehouse first' : formulas.data === undefined ? 'Loading formulas…' : formulas.data.length ? 'Choose a breakdown formula…' : 'No approved, active breakdown formula'}</option>
               {(formulas.data || []).map((f) => <option key={f.itemId} value={f.itemId}>{f.bomId} · {f.name}</option>)}
@@ -314,7 +312,6 @@ function CreateDialog({ company, kind, store, onClose }) {
           {Number(inputQty) > 0 && Math.abs(totalOut - Number(inputQty)) > 0.0005 && <div className="warn mt">{totalOut < Number(inputQty) ? `${qty(Number(inputQty) - totalOut)} less comes out than goes in.` : `${qty(totalOut - Number(inputQty))} more comes out than goes in.`} Check the weights; you can still create it.</div>}
         </>)}
         {missing && <div className="warn mt">{missing}</div>}
-        <p className="note">D365FO makes a batch order on the formula, starts it and leaves its picking list and report as finished journals unposted. Weights are in each item's inventory unit.</p>
       </>) : kind === 'bom' ? (
         <div className="form mb">
           <label className="full">Add a kit to assemble
@@ -329,7 +326,7 @@ function CreateDialog({ company, kind, store, onClose }) {
 
       {kind !== 'breakdown' && (<>
       <div className="scroll"><table><thead><tr>
-        <th>Item</th>{kind === 'adjustment' && <th>Add or remove</th>}<th className="num">Quantity</th>{k.journal && <th>Location</th>}<th />
+        <th>Item</th>{kind === 'adjustment' && <th>Add or remove</th>}<th className="num">Quantity<Info label="Quantity">{k.journal ? 'Quantities are in the item\'s inventory unit; D365FO sets the cost.' : 'Quantities are in the item\'s default unit for the order; D365FO sets the prices.'}</Info></th>{k.journal && <th>Location</th>}<th />
       </tr></thead><tbody>
         {lines.map((l, i) => (
           <Fragment key={i}>
@@ -375,7 +372,6 @@ function CreateDialog({ company, kind, store, onClose }) {
         {!lines.length && <tr><td colSpan="5" className="empty">No lines yet.</td></tr>}
       </tbody></table></div>
       {missing && <div className="warn mt">{missing}</div>}
-      <p className="note">{k.journal ? 'Quantities are in the item\'s inventory unit; D365FO sets the cost.' : 'Quantities are in the item\'s default unit for the order; D365FO sets the prices.'}</p>
       </>)}
     </Modal>
   )

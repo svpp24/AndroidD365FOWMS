@@ -186,32 +186,20 @@ fun FeedbackScreen(onBack: () -> Unit, viewModel: FeedbackViewModel = hiltViewMo
                             }
                         }
                     }
-                    if (state.pictures.isNotEmpty()) {
-                        item {
-                            Text(
-                                "Tap a picture to see it full size.",
-                                style = FocusType.rowDetail,
-                                color = FocusColors.muted,
-                                modifier = Modifier.padding(horizontal = FocusDimens.side, vertical = 4.dp),
+                    item {
+                        androidx.compose.foundation.layout.Row(
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(start = FocusDimens.side, end = 4.dp, top = 12.dp, bottom = 12.dp),
+                        ) {
+                            FocusButton(
+                                "Send feedback",
+                                onClick = viewModel::send,
+                                primary = true,
+                                enabled = state.message.isNotBlank() && !state.sending && !state.addingPictures,
+                                modifier = Modifier.weight(1f),
                             )
+                            com.d365fo.mobileops.presentation.common.focus.InfoIcon("Sent with the app version and log.", title = "Send feedback")
                         }
-                    }
-                    item {
-                        FocusButton(
-                            "Send feedback",
-                            onClick = viewModel::send,
-                            primary = true,
-                            enabled = state.message.isNotBlank() && !state.sending && !state.addingPictures,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 12.dp),
-                        )
-                    }
-                    item {
-                        Text(
-                            "Sent with the app version and log.",
-                            style = FocusType.rowDetail,
-                            color = FocusColors.muted,
-                            modifier = Modifier.padding(horizontal = FocusDimens.side),
-                        )
                     }
                 }
 

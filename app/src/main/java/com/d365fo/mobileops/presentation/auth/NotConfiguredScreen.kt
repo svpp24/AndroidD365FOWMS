@@ -150,21 +150,18 @@ fun NotConfiguredScreen(
             modifier = Modifier.padding(horizontal = FocusDimens.side).padding(bottom = 20.dp),
         )
         // Demo mode (user, 11 Nov): every screen on sample data, no connection or password.
-        Text(
-            text = "No connection yet? Look around with sample data.",
-            style = FocusType.bandDetail,
-            color = FocusColors.muted,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.padding(horizontal = FocusDimens.side),
-        )
-        com.d365fo.mobileops.presentation.common.focus.FocusButton(
-            if (demoBusy) "Starting the demo…" else "Try the demo",
-            onClick = onTryDemo,
-            enabled = !demoBusy,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = FocusDimens.side, vertical = 12.dp),
-        )
+        androidx.compose.foundation.layout.Row(
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(start = FocusDimens.side, end = 4.dp, top = 12.dp, bottom = 12.dp),
+        ) {
+            com.d365fo.mobileops.presentation.common.focus.FocusButton(
+                if (demoBusy) "Starting the demo…" else "Try the demo",
+                onClick = onTryDemo,
+                enabled = !demoBusy,
+                modifier = Modifier.weight(1f),
+            )
+            com.d365fo.mobileops.presentation.common.focus.InfoIcon("No connection yet? Look around with sample data.", title = "Try the demo")
+        }
         demoError?.let {
             Text(
                 text = it,

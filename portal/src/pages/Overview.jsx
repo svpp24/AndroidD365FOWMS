@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api.js'
-import { CountTable, Filters, Icon, Loaded, Modal, Tiles } from '../components.jsx'
+import { CountTable, Filters, Icon, Info, Loaded, Modal, Tiles } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { money } from '../labels.js'
 
@@ -35,7 +35,7 @@ export function Overview({ counts, go, company, access, store, isAdmin }) {
         <div className="tile kpi"><span className="tbody"><span>Value of differences this week</span>
           <b>{money(o.tiles.differenceValue)}</b>
           <span className="note">{o.tiles.differencePct !== null ? `${o.tiles.differencePct}% of the value counted` : 'Nothing counted yet'}{o.tiles.differenceBefore !== null && ` · 4-week average ${money(o.tiles.differenceBefore)}`}</span></span></div>
-        <button className="tile kpi teal" onClick={() => go('counts')}><span className="tbody"><span>Counting now</span><b>{counting}</b><span className="note">Open Counts</span></span></button>
+        <button className="tile kpi teal" onClick={() => go('counts')}><span className="tbody"><span>Counting now</span><b>{counting}</b></span></button>
         <button className="tile kpi amber" onClick={() => go('queue', { tab: 'ToReview' })}><span className="tbody"><span>Items that need you</span><b>{need}</b><span className="note">Differences nobody has decided yet</span></span></button>
       </Tiles>
       <div className="graphs">
@@ -74,14 +74,14 @@ export function Overview({ counts, go, company, access, store, isAdmin }) {
               <div key={s.store} className="row"><span className="lbl">{s.store}<span className="note"> · {s.lines} lines</span></span>
                 {s.per100 === null ? <NotEnough /> : <HBar v={s.per100} max={Math.max(...o.perStore.map((x) => x.per100 || 0)) || 1} label={money(s.per100)} cls="a" />}</div>))}</div>}
         </Graph>}
-        <Graph title="Share of lines with a difference, by store and category" used={FAIR} about="Where counts go wrong."
+        <Graph title="Share of lines with a difference, by store and category" used={FAIR}
           table={[['Store', 'Category', 'Lines', 'With a difference'], ...o.byCategory.map((c) => [c.store, c.category, c.lines, pct(c.share) ?? 'not enough counted'])]}>
           {o.byCategory.length === 0 ? <p className="note pad">No wall-to-wall counts in these weeks.</p>
             : <div className="bars rows">{o.byCategory.map((c) => (
               <div key={`${c.store}|${c.category}`} className="row"><span className="lbl">{c.store} · {c.category}<span className="note"> · {c.lines} lines</span></span>
                 {c.share === null ? <NotEnough /> : <HBar v={c.share} max={100} label={pct(c.share)} cls="s" />}</div>))}</div>}
         </Graph>
-        <div className="card graph"><header><h2>Items with repeated differences</h2><span className="note">Different in 2 or more counts in the last 12 weeks</span></header>
+        <div className="card graph"><header><h2>Items with repeated differences<Info label="Items with repeated differences">Different in 2 or more counts in the last 12 weeks.</Info></h2></header>
           {o.repeated.length === 0 ? <p className="note pad">None yet.</p>
             : <div className="scroll"><table><thead><tr><th>Store</th><th>Item</th><th>Category</th><th className="num">Counts</th><th className="num">Different</th><th className="num">Value</th></tr></thead>
               <tbody>{o.repeated.map((r) => <tr key={`${r.store}|${r.itemId}`}><td>{r.store}</td><td>{r.itemId}</td><td>{r.category}</td><td className="num">{r.counts}</td><td className="num">{r.different}</td><td className="num">{money(r.value)}</td></tr>)}</tbody></table></div>}
@@ -89,7 +89,7 @@ export function Overview({ counts, go, company, access, store, isAdmin }) {
       </div>
       <p className="note pad">Chosen counts: {o.apart[0].lines} items, accuracy {pct(o.apart[0].accuracy) ?? 'not enough counted'}, differences {money(o.apart[0].value)}.
         {' '}Hazard counts: {o.apart[1].lines} items, accuracy {pct(o.apart[1].accuracy) ?? 'not enough counted'}, differences {money(o.apart[1].value)}.
-        {' '}They pick items on purpose, so they are kept out of the accuracy figures. Values are in the company's currency; graphs are updated when a count is posted.</p>
+<Info label="Chosen and hazard counts">They pick items on purpose, so they are kept out of the accuracy figures. Values are in the company's currency; graphs are updated when a count is posted.</Info></p>
       {open && <Differences company={company} store={store} weeks={weeks} cause={open} onClose={() => setOpen(null)} go={go} />}
     </>)}</Loaded>
   </>)
@@ -98,9 +98,8 @@ export function Overview({ counts, go, company, access, store, isAdmin }) {
 function Graph({ title, used, about, table, children }) {
   const [asTable, setAsTable] = useState(false)
   return (<div className="card graph">
-    <header><h2>{title}</h2><span className="chip">{used}</span><span className="grow" />
+    <header><h2>{title}{about && <Info label={title}>{about}</Info>}</h2><span className="chip">{used}</span><span className="grow" />
       <button className="btn sm" onClick={() => setAsTable(!asTable)}>{asTable ? 'Show graph' : 'Show table'}</button></header>
-    {about && <p className="note pad">{about}</p>}
     {asTable
       ? <div className="scroll"><table><thead><tr>{table[0].map((h, i) => <th key={i} className={i ? 'num' : ''}>{h}</th>)}</tr></thead>
         <tbody>{table.slice(1).map((r, j) => <tr key={j}>{r.map((x, i) => <td key={i} className={i ? 'num' : ''}>{x}</td>)}</tr>)}</tbody></table></div>

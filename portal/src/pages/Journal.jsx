@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api.js'
-import { Confirm, CountLogCard, LoadError, Loaded, Pager, Pill } from '../components.jsx'
+import { Confirm, CountLogCard, LoadError, Loaded, Pager, Pill, Info } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { when, money } from '../labels.js'
 
@@ -182,8 +182,7 @@ function NotFoundCard({ company, countId, kind, count, title, note, stamp }) {
   const q = useLoad(() => api.journalLines(company, countId, { page, size, nf: kind, q: query }), [company, countId, kind, page, size, query, stamp], { keep: true })
   const known = (v) => v !== null && v !== undefined
   const go = () => { setQuery(search.trim()); setPage(1) }
-  return (<div className="card"><header><h2>{title}</h2><span className="st grey">{count.toLocaleString()}</span></header>
-    <p className="note pad">{note}</p>
+  return (<div className="card"><header><h2>{title}<Info label={title}>{note}</Info></h2><span className="st grey">{count.toLocaleString()}</span></header>
     <div className="pad pager-top"><input className="search" type="search" placeholder="Search item, name or location" value={search}
       onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') go() }} aria-label={`Search ${title}`} />
       <button className="btn" onClick={go}>Search</button>

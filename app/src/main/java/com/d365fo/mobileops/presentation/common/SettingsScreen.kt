@@ -298,17 +298,15 @@ fun SettingsScreen(
                 }
 
                 SettingsMenuItem.Appearance -> if (onSignOut == null) {
-                    Caption("Text size")
+                    Caption("Text size", info = "Applies to this worker only.")
                     DisplayScaleRow(selected = displayScale, onSelect = viewModel::setDisplayScale)
-                    Note("Applies straight away, for this worker.")
                 }
 
                 // Its own row, signed in or not: each worker picks their colours (user, 18 Dec 2026).
                 SettingsMenuItem.Colours -> {
-                    Caption("Colours")
+                    Caption("Colours", info = "Applies on this device. Status colours, the logo and the Home picture don't change.")
                     val colours by viewModel.colours.collectAsStateWithLifecycle()
                     ColourSchemeList(selected = colours, onSelect = viewModel::setColours)
-                    Note("Applies straight away, on this device. Status colours, the logo and the Home picture stay the same.")
                 }
 
                 SettingsMenuItem.Lockout -> if (onSignOut == null) {
@@ -408,7 +406,12 @@ private val SIDE get() = FocusDimens.side
 
 /** An upper-case caption over a group of rows. */
 @Composable
-private fun Caption(text: String) {
+private fun Caption(text: String, info: String? = null) {
+    if (info != null) {
+        // The info icon's 48dp target takes the caption's own top and bottom space.
+        com.d365fo.mobileops.presentation.common.focus.InfoCaption(text, info, modifier = Modifier.padding(start = SIDE, end = 4.dp, top = 4.dp))
+        return
+    }
     com.d365fo.mobileops.presentation.common.focus.FocusCaption(
         text,
         modifier = Modifier.padding(start = SIDE, end = SIDE, top = 18.dp, bottom = 6.dp),
@@ -899,12 +902,6 @@ private fun ProfileSheet(
                     modifier = Modifier.bleed(SIDE),
                 )
             }
-        } else {
-            Text(
-                "Switching saves unsent work, then clears this device's $activeLabel data.",
-                style = type.rowDetail,
-                color = colors.muted,
-            )
         }
         Spacer(Modifier.height(4.dp))
         when {
@@ -915,7 +912,10 @@ private fun ProfileSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
             signInMissing -> ConnectionQrSetup(modifier = Modifier.fillMaxWidth())
-            else -> com.d365fo.mobileops.presentation.common.focus.FocusButton("Use this profile", onClick = onUse, primary = true, modifier = Modifier.fillMaxWidth())
+            else -> Row(verticalAlignment = Alignment.CenterVertically) {
+                com.d365fo.mobileops.presentation.common.focus.FocusButton("Use this profile", onClick = onUse, primary = true, modifier = Modifier.weight(1f))
+                com.d365fo.mobileops.presentation.common.focus.InfoIcon("Switching saves unsent work, then clears this device's $activeLabel data.", title = "Use this profile")
+            }
         }
         RedOutlineButton("Delete", onClick = onDelete)
     }
@@ -1247,7 +1247,7 @@ private fun OfflineSection(warehouseId: String?, viewModel: OfflineReadyViewMode
         )
         else -> null
     }
-    Caption("Offline use")
+    Caption("Offline use", info = "Sign-ins from the last ${viewModel.offlineSignInDays} days work offline. Work is sent when back online.")
     band?.let {
         if (it.autoHideMs != null) com.d365fo.mobileops.presentation.common.focus.TimedResultBand(it, modifier = Modifier.padding(bottom = 10.dp))
         else com.d365fo.mobileops.presentation.common.focus.ResultBand(it, modifier = Modifier.padding(bottom = 10.dp))
@@ -1278,7 +1278,6 @@ private fun OfflineSection(warehouseId: String?, viewModel: OfflineReadyViewMode
             null
         },
     )
-    Note("Sign-ins from the last ${viewModel.offlineSignInDays} days work offline. Work is sent when back online.")
 }
 
 @Composable
@@ -1332,24 +1331,24 @@ private fun cameraSummary(s: com.d365fo.mobileops.data.sync.CameraScanDto): Stri
 private fun CameraScanSection() {
     val settings = rememberCameraScan()
     val s by settings.current.collectAsStateWithLifecycle()
-    Caption("Camera")
+    Caption("Camera", info = "For this handheld. Laser scans are never asked.")
     ToggleRow(
         title = "Use the camera",
-        detail = "On: tapping a scan field asks Type it or Use camera. Off: tapping a field opens the keyboard. Setup QR codes use the camera either way.",
+        info = "On: tapping a scan field asks Type it or Use camera. Off: it opens the keyboard. Setup QR codes use the camera either way.",
         checked = s.use,
         onToggle = { settings.setUse(!s.use) },
     )
     if (s.use) ToggleRow(
         title = "Confirm camera scans",
-        detail = "Show what the camera read and wait for Use. Helps when a label carries more than one barcode. Off: the first barcode read is taken at once.",
+        info = "Shows what the camera read and waits for Use - helps when a label has more than one barcode. Off: the first barcode read is taken at once.",
         checked = s.confirm,
         onToggle = { settings.set(!s.confirm) },
     )
     if (s.use && s.confirm) {
-        Caption("Ask on")
+        Caption("Ask on", info = "Documents and plates: orders, work IDs, license plates, locations and batches; item barcodes are taken at once. Every field: every camera scan asks, item barcodes too.")
         listOf(
-            com.d365fo.mobileops.data.sync.CameraScanDto.ASK_DOCUMENTS to ("Documents and plates" to "Orders, work IDs, license plates, locations and batches. Item barcodes are still taken at once."),
-            com.d365fo.mobileops.data.sync.CameraScanDto.ASK_EVERY to ("Every field" to "Every camera scan asks, item barcodes too."),
+            com.d365fo.mobileops.data.sync.CameraScanDto.ASK_DOCUMENTS to "Documents and plates",
+            com.d365fo.mobileops.data.sync.CameraScanDto.ASK_EVERY to "Every field",
         ).forEach { (key, text) ->
             val on = s.askOn == key
             Row(
@@ -1362,21 +1361,17 @@ private fun CameraScanSection() {
                 horizontalArrangement = Arrangement.spacedBy(WarehouseDimens.ItemSpacing),
             ) {
                 androidx.compose.material3.RadioButton(selected = on, onClick = null)
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(text.first, style = com.d365fo.mobileops.presentation.common.theme.FocusType.rowTitle, color = com.d365fo.mobileops.presentation.common.theme.FocusColors.ink)
-                    Text(text.second, style = com.d365fo.mobileops.presentation.common.theme.FocusType.rowDetail, color = com.d365fo.mobileops.presentation.common.theme.FocusColors.muted)
-                }
+                Text(text, style = com.d365fo.mobileops.presentation.common.theme.FocusType.rowTitle, color = com.d365fo.mobileops.presentation.common.theme.FocusColors.ink, modifier = Modifier.weight(1f))
             }
             androidx.compose.material3.HorizontalDivider(color = com.d365fo.mobileops.presentation.common.theme.FocusColors.divider)
         }
     }
-    Note("For this handheld. Laser scans are never asked.")
 }
 
 @Composable
 private fun ToggleRow(
     title: String,
-    detail: String,
+    info: String,
     checked: Boolean,
     onToggle: () -> Unit,
 ) {
@@ -1389,13 +1384,9 @@ private fun ToggleRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(WarehouseDimens.ItemSpacing),
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = com.d365fo.mobileops.presentation.common.theme.FocusType.rowTitle, color = com.d365fo.mobileops.presentation.common.theme.FocusColors.ink)
-            Text(
-                detail,
-                style = com.d365fo.mobileops.presentation.common.theme.FocusType.rowDetail,
-                color = com.d365fo.mobileops.presentation.common.theme.FocusColors.muted,
-            )
+        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = com.d365fo.mobileops.presentation.common.theme.FocusType.rowTitle, color = com.d365fo.mobileops.presentation.common.theme.FocusColors.ink, modifier = Modifier.weight(1f, fill = false))
+            com.d365fo.mobileops.presentation.common.focus.InfoIcon(info, title = title)
         }
         Switch(
             checked = checked,

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { api } from './api.js'
 import { useLoad } from './hooks.js'
 import { COUNT_STATE, typeLabel, when } from './labels.js'
@@ -204,7 +205,7 @@ export function CompanyPicker({ user, company, onPick }) {
 }
 
 /** A dialog over the page. Escape or the backdrop closes it, unless `busy`. */
-export function Modal({ title, onClose, children, actions, wide, busy, className = '' }) {
+export function Modal({ title, info, onClose, children, actions, wide, busy, className = '' }) {
   useEffect(() => {
     const k = (e) => { if (e.key === 'Escape' && !busy) onClose() }
     document.addEventListener('keydown', k)
@@ -213,7 +214,7 @@ export function Modal({ title, onClose, children, actions, wide, busy, className
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose() }}>
       <div className={`modal ${wide ? 'wide' : ''} ${className}`} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined}>
-        <div className="mhead"><h2>{title}</h2><button className="btn sm icononly noprint" onClick={onClose} disabled={busy} aria-label="Close"><Icon name="x" size={18} /></button></div>
+        <div className="mhead"><h2>{title}{info && <Info label={typeof title === 'string' ? title : undefined}>{info}</Info>}</h2><button className="btn sm icononly noprint" onClick={onClose} disabled={busy} aria-label="Close"><Icon name="x" size={18} /></button></div>
         <div className="mbody">{children}</div>
         {actions && <div className="mfoot noprint">{actions}</div>}
       </div>
@@ -240,13 +241,70 @@ export function Confirm({ ask, onClose }) {
   )
 }
 
-/** An on/off switch like the app's. */
-export function Switch({ on, onChange, label, note, disabled }) {
+/**
+ * A small circled "i" after a heading or label (user, 18 Dec 2026: "necessary explanations has to come as a message on
+ * an info icon"). Click, tap, Enter or Space opens the text; hover shows it on a desktop; Escape, a click outside or
+ * another info closes it. The text is drawn over the page (fixed), so a card or table never clips it.
+ */
+let closeOtherInfo = null
+const canHover = () => typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(hover: hover)').matches
+export function Info({ children, label }) {
+  const [open, setOpen] = useState(false) // false | 'hover' | 'pin'
+  const btn = useRef(null)
+  const pop = useRef(null)
+  const id = useId()
+  const close = useRef(() => setOpen(false)).current
+
+  const place = () => {
+    const b = btn.current, p = pop.current
+    if (!b || !p) return
+    const r = b.getBoundingClientRect(), vw = document.documentElement.clientWidth, vh = window.innerHeight
+    const w = p.offsetWidth, h = p.offsetHeight
+    const left = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, vw - w - 8))
+    const below = r.bottom + 6
+    const top = below + h > vh - 8 && r.top - 6 - h >= 8 ? r.top - 6 - h : below
+    p.style.left = `${left}px`
+    p.style.top = `${top}px`
+  }
+  useLayoutEffect(() => { if (open) place() }, [open])
+  useEffect(() => {
+    if (!open) return undefined
+    if (closeOtherInfo && closeOtherInfo !== close) closeOtherInfo()
+    closeOtherInfo = close
+    const outside = (e) => { if (!btn.current?.contains(e.target) && !pop.current?.contains(e.target)) setOpen(false) }
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); btn.current?.focus() } }
+    window.addEventListener('mousedown', outside, true)
+    window.addEventListener('touchstart', outside, true)
+    window.addEventListener('keydown', key, true) // before a dialog's own Escape
+    window.addEventListener('scroll', place, true)
+    window.addEventListener('resize', place)
+    return () => {
+      if (closeOtherInfo === close) closeOtherInfo = null
+      window.removeEventListener('mousedown', outside, true)
+      window.removeEventListener('touchstart', outside, true)
+      window.removeEventListener('keydown', key, true)
+      window.removeEventListener('scroll', place, true)
+      window.removeEventListener('resize', place)
+    }
+  }, [open])
+
+  const toggle = (e) => { e.preventDefault(); e.stopPropagation(); setOpen((o) => (o === 'pin' ? false : 'pin')) }
+  return (<>
+    <button type="button" ref={btn} className="info-i" aria-label={label ? `More about ${label}` : 'More information'}
+      aria-expanded={!!open} aria-controls={open ? id : undefined} onClick={toggle}
+      onMouseEnter={() => { if (canHover()) setOpen((o) => o || 'hover') }}
+      onMouseLeave={() => setOpen((o) => (o === 'hover' ? false : o))}>i</button>
+    {open && createPortal(<div ref={pop} id={id} role="tooltip" className="info-pop" onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>{children}</div>, document.body)}
+  </>)
+}
+
+/** An on/off switch like the app's. `note` is shown under the label (a state); `info` goes behind an Info icon. */
+export function Switch({ on, onChange, label, note, info, disabled }) {
   return (
     <label className={`tog ${disabled ? 'dis' : ''}`}>
       <input type="checkbox" checked={!!on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       <span className={`sw ${on ? 'on' : ''}`} aria-hidden="true" />
-      <span className="toglbl">{label}{note && <span className="note">{note}</span>}</span>
+      <span className="toglbl"><span>{label}{info && <Info label={typeof label === 'string' ? label : undefined}>{info}</Info>}</span>{note && <span className="note">{note}</span>}</span>
     </label>
   )
 }
@@ -261,8 +319,8 @@ export function Filters({ items, value, onChange }) {
 }
 
 /** Page title with a small caption above it and actions on the right. */
-export function PageHead({ caption, title, children }) {
-  return <div className="pagehead"><div className="ph"><div className="caption">{caption}</div><h1>{title}</h1></div>{children && <div className="acts phacts">{children}</div>}</div>
+export function PageHead({ caption, title, info, children }) {
+  return <div className="pagehead"><div className="ph"><div className="caption">{caption}</div><h1>{title}{info && <Info label={typeof title === 'string' ? title : undefined}>{info}</Info>}</h1></div>{children && <div className="acts phacts">{children}</div>}</div>
 }
 
 /**

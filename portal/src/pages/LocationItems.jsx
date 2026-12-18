@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { Chip, LoadError, Loaded, Loading, LocTag, Pager, Pill, Round, Tiles, VarianceTag } from '../components.jsx'
+import { Chip, LoadError, Loaded, Loading, LocTag, Pager, Pill, Round, Tiles, VarianceTag, Info } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { typeLabel, money, downloadXlsx } from '../labels.js'
 
@@ -86,7 +86,7 @@ export default function LocationItems({ company, route, go }) {
         ]} />}
         {pg?.noLocationBins?.length > 0 && <div className="warn mb">Some items have no location. Ask a recount of {pg.noLocationBins.join(', ')} to place them.</div>}
         <div className="seg">{[['grouped', 'By location'], ['flat', 'One list']].map(([k, tx]) => <button key={k} className={view === k ? 'on' : ''} onClick={() => { setView(k); setPage(1) }}>{tx}</button>)}</div>
-        <div className="card"><header><h2>Items</h2><span className="note">{c.noBins ? "Each location's accepted round, or its latest." : 'Accepted round of every bin (or its latest), added together per item and location.'}</span><span className="grow" />
+        <div className="card"><header><h2>Items<Info label="Items">{c.noBins ? "Each location's accepted round, or its latest." : 'Accepted round of every bin (or its latest), added together per item and location.'}</Info></h2><span className="grow" />
           <input type="search" placeholder="Find an item" value={find} onChange={(e) => setFind(e.target.value)} aria-label="Find an item" />
           {!flat && <button className="btn" onClick={() => setOpen(opened.size === allLocs.length ? new Set() : new Set(allLocs))}>{opened.size === allLocs.length ? 'Collapse all' : 'Expand all'}</button>}
           <button className="btn" disabled={!pg?.filterCounts?.all || exporting} onClick={exportAll}>{exporting ? 'Exporting…' : 'Export to Excel'}</button>

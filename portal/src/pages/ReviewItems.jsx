@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from 'react'
 import { api } from '../api.js'
-import { LoadError, Loading, LocTag, Modal, Pager, Pill, Round, VarianceTag } from '../components.jsx'
+import { LoadError, Loading, LocTag, Modal, Pager, Pill, Round, VarianceTag, Info } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { REVIEW_BIN_STATE, downloadXlsx, money, unitWords } from '../labels.js'
 
@@ -83,7 +83,7 @@ export default function ReviewItems({ company, c, bins, sel, setSel, go, stamp, 
       <button disabled={!pg.rows.length} onClick={() => setOpen(allOpen ? new Set() : new Set(pg.rows.map((r) => r.key)))}>{allOpen ? 'Collapse all' : 'Expand all'}</button>
       <button disabled={!pg.total || exporting} onClick={exportAll}>{exporting ? 'Exporting…' : 'Export to Excel'}</button>
     </div>
-    <div className="scroll"><table className="reviewitems"><thead><tr><Th col="item">Item</Th><th>{c.noBins ? 'Locations' : 'Locations, bins'}</th><Th col="onhand" className="num">On-hand</Th><Th col="qty" className="num">Counted</Th><Th col="vq" className="num">Variance</Th><Th col="cost" className="num">Unit cost</Th><Th col="vv" className="num">Variance value</Th><th>Status</th><th /></tr></thead><tbody>
+    <div className="scroll"><table className="reviewitems"><thead><tr><Th col="item">Item</Th><th>{c.noBins ? 'Locations' : 'Locations, bins'}</th><Th col="onhand" className="num">On-hand</Th><Th col="qty" className="num">Counted<Info label="Counted">The accepted round of every {w.one}, or its latest until one is accepted. {w.Many} marked empty are on the {w.Many} tab.</Info></Th><Th col="vq" className="num">Variance</Th><Th col="cost" className="num">Unit cost</Th><Th col="vv" className="num">Variance value</Th><th>Status</th><th /></tr></thead><tbody>
       {pg.rows.map((r) => {
         const on = open.has(r.key)
         return (<Fragment key={r.key}>
@@ -103,7 +103,6 @@ export default function ReviewItems({ company, c, bins, sel, setSel, go, stamp, 
       {!pg.rows.length && <tr><td colSpan={COLS} className="empty">{q || filter !== 'all' ? 'No item matches.' : 'No items counted yet.'}</td></tr>}
     </tbody></table></div>
     {pg.total > 0 && <Pager page={pg.page} pages={pg.pages} total={pg.total} size={size || pg.size} label="items" onPage={setPage} onSize={(s) => { setSize(s); setPage(1) }} />}
-    <p className="note pad">The accepted round of every {w.one}, or its latest until one is accepted. {w.Many} marked empty are on the {w.Many} tab.</p>
     {asked && <RecountItem company={company} c={c} row={asked} bins={bins} busy={busy} onClose={() => setAsked(null)}
       send={async (ids, where) => {
         const r = await act(() => api.recountItem(company, c.countId, asked.itemId, ids), (x) => `Recount sent: ${asked.itemId} in ${where} · ${x?.bins?.length ?? ids.length} ${(x?.bins?.length ?? ids.length) === 1 ? w.one : w.many}. Handhelds in ${c.store} are told.`)
@@ -141,7 +140,7 @@ function RecountItem({ company, c, row, bins, busy, onClose, send }) {
     actions={<><button className="btn" disabled={busy} onClick={onClose}>Cancel</button><button className="btn v" disabled={busy || !ids.length} onClick={() => send(ids, where)}>Send recount</button></>}>
     <p><span className="iid">{row.itemId}</span>{row.name && <span className="note"> · {row.name}</span>}</p>
     {q.error ? <LoadError error={q.error} retry={q.reload} /> : !q.data ? <Loading /> : !all.length ? <p className="warn">This item is not in a {w.one} that can be recounted now.</p> : (<>
-      <h3>Where should it be counted again?</h3>
+      <h3>Where should it be counted again?<Info label="Recount one item">Everything else in these {w.many} stays as counted. The {w.many} appear on the handheld's Recount screen in {c.store}.</Info></h3>
       <div className="choices">{choices.map((ch, i) => (
         <label key={ch.t} className={`choice ${ch === cur ? 'on' : ''}`}>
           <input type="radio" name="where" checked={ch === cur} onChange={() => setPick(i)} />
@@ -150,7 +149,6 @@ function RecountItem({ company, c, row, bins, busy, onClose, send }) {
               : ch === cur && <select value={one} onChange={(e) => setOne(e.target.value)} aria-label={`Choose the ${w.one}`}><option value="">Choose…</option>{all.map((id) => <option key={id} value={id}>{name(id)}</option>)}</select>}
           </div>
         </label>))}</div>
-      <p className="note">Everything else in these {w.many} stays as counted. The {w.many} appear on the handheld's Recount screen in {c.store}.</p>
     </>)}
   </Modal>)
 }

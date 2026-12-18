@@ -841,3 +841,15 @@ tr.out > td:first-child{box-shadow:inset 3px 0 var(--violet)}
 .usermenu button.danger{color:var(--red)}
 .usermenu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
 @media (max-width:700px){.usermenu{position:fixed;left:0;right:0;top:48px;width:auto;max-width:none}}
+
+/* Info icon (18 Dec 2026): a circled "i" after a heading or label; its text opens over the page, wraps, never clipped. */
+.info-i{display:inline-flex;align-items:center;justify-content:center;flex:none;width:16px;height:16px;margin:0 0 0 6px;padding:0;
+  border:1.5px solid currentColor;border-radius:50%;background:none;color:var(--muted);font:600 11px/1 var(--sans);font-style:normal;
+  letter-spacing:0;text-transform:none;vertical-align:middle;cursor:pointer;position:relative;top:-1px}
+.info-i:hover,.info-i[aria-expanded="true"]{color:var(--sec)}
+.info-i:focus-visible{outline:2px solid var(--sec);outline-offset:2px}
+.info-i::after{content:"";position:absolute;inset:-8px}
+.info-pop{position:fixed;left:8px;top:0;z-index:50;width:max-content;max-width:min(320px,calc(100vw - 16px));padding:10px 12px;
+  background:var(--page);color:var(--ink);border:1px solid var(--line3);border-left:3px solid var(--sec);box-shadow:0 4px 16px var(--shadow);
+  font:400 13px/1.4 var(--sans);letter-spacing:.16px;text-align:left;text-transform:none;white-space:normal;overflow-wrap:break-word}
+.info-pop p{margin:0}.info-pop p+p{margin-top:6px}

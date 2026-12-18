@@ -240,10 +240,7 @@ internal fun SyncStatusSection(viewModel: SyncStatusViewModel = hiltViewModel())
                         Text("Syncing", style = FocusType.rowTitle, color = FocusColors.navy)
                         Detail(rows.filter { it.kind in syncing }.joinToString(", ") { it.kind.title } + "…")
                     }
-                    !online -> {
-                        Text("Waiting for connection", style = FocusType.rowTitle, color = FocusColors.ink)
-                        Detail("Sync needs a connection.")
-                    }
+                    !online -> Text("Waiting for connection", style = FocusType.rowTitle, color = FocusColors.ink)
                     else -> {
                         val allGood = refused == 0 && waiting == 0 && rows.all { it.ok }
                         Text(if (allGood) "All synced" else "Synced", style = FocusType.rowTitle, color = FocusColors.ink)

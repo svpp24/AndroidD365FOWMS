@@ -11,12 +11,12 @@ import { WebhooksPage } from './Webhooks.jsx'
  * every setting the portal holds, in one place, a tab each. Each tab saves on its own, as before.
  */
 const TABS = [
-  ['general', 'General', 'Lines per page'],
-  ['counting', 'Counting', 'Count journals, recounts and large counts'],
-  ['middleware', 'Middleware sync', 'How often the middleware reads each list from D365FO'],
-  ['handheld', 'Handheld data', 'What the handhelds keep, and how often they sync'],
-  ['cleanup', 'Clean-up', 'How long each kind of record is kept'],
-  ['webhooks', 'Webhooks', ''],
+  ['general', 'General'],
+  ['counting', 'Counting'],
+  ['middleware', 'Middleware sync'],
+  ['handheld', 'Handheld data'],
+  ['cleanup', 'Clean-up'],
+  ['webhooks', 'Webhooks'],
 ]
 
 /** The pages that were in the menu before Settings: their old links open the tab. */
@@ -40,7 +40,6 @@ export function SettingsPage(ctx) {
   const { company, route, go } = ctx
   useMemo(() => READS(company).forEach(([k, read]) => prefetch(k, read)), [company])
   const tab = TABS.some(([k]) => k === route.tab) ? route.tab : 'general'
-  const about = TABS.find(([k]) => k === tab)[2]
   return (<>
     <PageHead caption={`${company} · admin`} title="Settings" />
     <div className="tabs" role="tablist" aria-label="Settings">
@@ -48,7 +47,6 @@ export function SettingsPage(ctx) {
         <button key={k} role="tab" aria-selected={k === tab} className={k === tab ? 'on' : ''} onClick={() => go('settings', { tab: k })}>{label}</button>
       ))}
     </div>
-    {about && <p className="sub">{about}</p>}
     <div role="tabpanel" key={tab}>
       {tab === 'general' && <PageSize {...ctx} />}
       {tab === 'counting' && <CountingSettings {...ctx} />}

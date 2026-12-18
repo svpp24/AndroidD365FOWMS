@@ -56,12 +56,10 @@ fun SetPasswordScreen(onSignOut: () -> Unit, viewModel: SetPasswordViewModel = h
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
     ) {
-        Text("Set your password", style = FocusType.panelTitle, color = colors.ink, modifier = Modifier.semantics { heading() })
-        Text(
-            "Passwords replace PINs. Choose a password to sign in with from now on, on the handhelds and in the portal.",
-            style = FocusType.rowDetail,
-            color = colors.muted,
-        )
+        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text("Set your password", style = FocusType.panelTitle, color = colors.ink, modifier = Modifier.weight(1f, fill = false).semantics { heading() })
+            com.d365fo.mobileops.presentation.common.focus.InfoIcon("Passwords replace PINs. From now on you sign in with this password, on the handhelds and in the portal.", title = "Set your password")
+        }
         Field(state.current, viewModel::onCurrent, "Current password or PIN", state.busy, ImeAction.Next)
         Field(state.new, viewModel::onNew, "New password", state.busy, ImeAction.Next)
         Field(state.again, viewModel::onAgain, "New password again", state.busy, ImeAction.Done, viewModel::save)

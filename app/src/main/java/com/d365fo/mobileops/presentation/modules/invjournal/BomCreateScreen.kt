@@ -262,8 +262,8 @@ private fun IngredientsPage(made: DraftLine, state: BomState, viewModel: BomCrea
             item(key = "task") { ListTaskBox(if (made.ingredients.isEmpty()) "Scan an ingredient" else "Scan the next ingredient", TaskIcons.Pick, step = true) }
             item(key = "made-caption") { ListCaption("Item to make", null) }
             item(key = "made") { OrderLineCard(made, showPrice = false, currency = "") { viewModel.editLine(made) } }
-            item(key = "parts-caption") { ListCaption("Ingredients for all ${qtyText(made.qty)} ${made.unitId}".trim(), made.ingredients.size.toString()) }
-            if (made.ingredients.isEmpty()) item(key = "none") { Note("The ingredients you scan show here. Enter what is used in all, not for one.") }
+            item(key = "parts-caption") { ListCaption("Ingredients for all ${qtyText(made.qty)} ${made.unitId}".trim(), made.ingredients.size.toString(), info = "Enter what is used in all, not for one.") }
+            if (made.ingredients.isEmpty()) item(key = "none") { Note("The ingredients you scan show here.") }
             items(made.ingredients, key = { it.id }) { part -> PartRow(part, onRemove = { removing = part }) { viewModel.editPart(part) } }
         }
     }

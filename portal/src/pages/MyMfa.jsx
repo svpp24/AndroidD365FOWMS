@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
 import { api } from '../api.js'
-import { Modal } from '../components.jsx'
+import { Info, Modal } from '../components.jsx'
 
 // Recovery codes (user, 13 Dec 2026: "yes add recovery codes"): the way in when the phone with the authenticator
 // is lost. Shown once at set-up and whenever new ones are made; the middleware keeps only a keyed hash of each.
@@ -118,7 +118,7 @@ export function MyMfaDialog({ user, fresh, note, onClose }) {
     )
   }
   return (
-    <Modal title="Sign-in security" onClose={onClose} busy={busy} actions={<button className="btn" onClick={onClose} disabled={busy}>Close</button>}>
+    <Modal title="Sign-in security" info="New recovery codes replace the old ones. Setting up again moves your sign-in codes to another phone." onClose={onClose} busy={busy} actions={<button className="btn" onClick={onClose} disabled={busy}>Close</button>}>
       {view === 'phoneDone' && <div className="ok" role="status">Your new phone is set up. Codes from the old phone no longer work.</div>}
       {note?.recoveryUsed && view === 'home' && (
         <div className="warn" role="status">
@@ -133,9 +133,8 @@ export function MyMfaDialog({ user, fresh, note, onClose }) {
         {info ? <>Recovery codes left: <b>{info.recoveryCodesLeft}</b>{info.recoveryCodesLeft === 0 ? ' - create some so you can still sign in if you lose your phone.' : ''}</> : 'Loading…'}
       </p>
       {!freshOk && (
-        <label className="fld">6-digit code from your authenticator app
+        <label className="fld"><span>6-digit code from your authenticator app<Info label="6-digit code">Each code works once: if you just signed in with one, wait for the next.</Info></span>
           <input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" maxLength={7} />
-          <span className="note">Each code works once: if you just signed in with one, wait for the next.</span>
         </label>
       )}
       {err && <div className="err" role="alert">{err}</div>}
@@ -143,7 +142,6 @@ export function MyMfaDialog({ user, fresh, note, onClose }) {
         <button className="btn p" onClick={newCodes} disabled={busy}>{info?.recoveryCodesLeft ? 'New recovery codes' : 'Create recovery codes'}</button>
         <button className="btn" onClick={newPhone} disabled={busy}>Set up authenticator again</button>
       </div>
-      <p className="note">New recovery codes replace the old ones. Setting up again moves your sign-in codes to another phone.</p>
     </Modal>
   )
 }

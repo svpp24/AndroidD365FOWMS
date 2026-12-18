@@ -28,11 +28,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.d365fo.mobileops.presentation.common.focus.ActionRow
 import com.d365fo.mobileops.presentation.common.focus.FocusButton
-import com.d365fo.mobileops.presentation.common.focus.FocusCaption
 import com.d365fo.mobileops.presentation.common.focus.FocusTask
 import com.d365fo.mobileops.presentation.common.focus.FocusTaskBox
 import com.d365fo.mobileops.presentation.common.theme.FocusColors
@@ -96,15 +94,8 @@ fun BoxScope.AppUpdatePrompt() {
                 .padding(top = 16.dp),
         ) {
             FocusTaskBox(FocusTask("Update the app", icon = Icons.Outlined.SystemUpdate), Modifier.padding(horizontal = 16.dp))
-            FocusCaption("New version", Modifier.padding(top = 12.dp))
+            com.d365fo.mobileops.presentation.common.focus.InfoCaption("New version", info = "From Google Play. Work not sent yet stays on this device.", modifier = Modifier.padding(top = 4.dp))
             Text(versionName(info.availableVersionCode()), style = FocusType.code, color = FocusColors.ink)
-            Text(
-                "From Google Play. Work not sent yet stays on this device.",
-                style = FocusType.description,
-                color = FocusColors.muted,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 24.dp),
-            )
             ActionRow {
                 FocusButton("Later", onClick = later, modifier = Modifier.weight(1f))
                 FocusButton("Update", onClick = { offer = null; start(info) }, primary = true, modifier = Modifier.weight(1f))

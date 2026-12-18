@@ -41,10 +41,9 @@ export function SavedCountsPage({ company, store, go, say, run }) {
     if (r?.countId) { say(`${r.countId} made ${r.released ? 'and released' : 'as a draft'}.${r.message ? ` ${r.message}` : ''}`, !!r.message); go('count', { id: r.countId }) }
   }
   return (<>
-    <PageHead caption={`${company} · counts set up once`} title="Saved counts">
+    <PageHead caption={`${company} · counts set up once`} title="Saved counts" info="Use a saved count again with one click, or let it repeat every week or every month. A saved count makes no new count while the last one it made is still open.">
       <button className="btn o" onClick={() => go('savededit')}>New saved count<Icon name="plus" size={16} /></button>
     </PageHead>
-    <p className="sub">Set up a count once, then use it again with one click, or let it repeat every week or every month. A saved count makes no new count while the last one it made is still open.</p>
     <Loaded q={q}>{(all) => {
       const list = all.filter((s) => !store || s.store === store)
       if (!list.length) return <div className="card pad"><div className="empty">{all.length ? `No saved counts for ${store}.` : 'No saved counts yet.'}</div></div>

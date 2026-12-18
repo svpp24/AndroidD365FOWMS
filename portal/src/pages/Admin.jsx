@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api.js'
-import { Chip, Loaded, Switch, Tiles } from '../components.jsx'
+import { Chip, Info, Loaded, Switch, Tiles } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { SuggestionSetupCard } from './Suggested.jsx'
 import { NEW_COUNT_TYPE, when } from '../labels.js'
@@ -16,14 +16,13 @@ export function CountingSettings({ company, run, isAdmin }) {
   const typeName = { Hazard: 'Hazard (and blind counts made before)', WallToWall: 'Wall to wall', Cycle: 'Cycle count' }
   return (<>
     <Loaded q={q}>{(s) => (<div className="card">
-      <header><h2>Count journals</h2><span className="grow" /><span className="note">from D365FO · read {when(s.readAt)}</span>
+      <header><h2>Count journals<Info label="Count journals">Set in D365FO: <b>Inventory hub › Setup › General › Inventory hub parameters</b>. Who may post from the portal: <b>Can post journals</b> on the Users page.</Info></h2><span className="grow" /><span className="note">from D365FO · read {when(s.readAt)}</span>
         <button className="btn" onClick={() => setFresh(fresh + 1)}>Read again</button></header>
       <div className="scroll"><table><thead><tr><th>Count type</th><th>Journal name</th><th>Posting from the portal</th></tr></thead><tbody>
         {s.countJournals.map((r) => <tr key={r.countType}><td><b>{typeName[r.countType] || r.countType}</b></td>
           <td>{r.journalNameId ? <>{r.journalNameId}{r.journalName && <div className="note">{r.journalName}</div>}</> : <span className="warn">Not set - journals can't be made for this type</span>}</td>
           <td>{r.allowPosting ? <span className="st green">Allowed</span> : <><span className="st grey">Not allowed</span> <span className="note">posted in D365FO</span></>}</td></tr>)}
       </tbody></table></div>
-      <div className="pad"><div className="info">Set in D365FO: <b>Inventory hub › Setup › General › Inventory hub parameters</b>. Who may post from the portal: <b>Can post journals</b> on the Users page.</div></div>
     </div>)}</Loaded>
     <RecountLimit company={company} run={run} />
     {isAdmin && <CountRulesCard company={company} run={run} />}
@@ -44,13 +43,12 @@ function JournalSize({ company, run }) {
     const ok = Number.isInteger(lines) && lines >= s.journalLinesMin && lines <= s.journalLinesMax && Number.isInteger(par) && par >= 1 && par <= s.parallelMax
     const save = async () => { setBusy(true); const r = await run(() => api.saveCountSettings(company, { journalLines: lines, journalParallel: par, journalDifferencesOnly: diff }), `Journals of up to ${lines.toLocaleString()} lines, ${par} at once, ${diff ? 'only lines with a difference' : 'every counted line'}, for ${company}.`); setBusy(false); if (r) { setVal({}); q.reload() } }
     return (<div className="card"><header><h2>Large counts</h2></header>
-      <div className="pad"><label className="field"><span>Lines per journal</span>
+      <div className="pad"><label className="field"><span>Lines per journal<Info label="Lines per journal">A count with more lines than this is split into several counting journals. {s.journalLinesMin.toLocaleString()} to {s.journalLinesMax.toLocaleString()} lines, default {s.defaultJournalLines.toLocaleString()}. A count keeps the size it started with.</Info></span>
         <input type="number" min={s.journalLinesMin} max={s.journalLinesMax} value={Number.isNaN(lines) ? '' : lines} onChange={(e) => setVal({ ...val, lines: parseInt(e.target.value, 10) })} style={{ width: 120, textAlign: 'right' }} aria-label="Lines per journal" /></label>
-        <label className="field"><span>Journals written at once</span>
+        <label className="field"><span>Journals written at once<Info label="Journals written at once">1 to {s.parallelMax}, default {s.defaultParallel}.</Info></span>
         <input type="number" min="1" max={s.parallelMax} value={Number.isNaN(par) ? '' : par} onChange={(e) => setVal({ ...val, par: parseInt(e.target.value, 10) })} style={{ width: 96, textAlign: 'right' }} aria-label="Journals written at once" /></label>
-        <p className="note">A count with more lines than this is split into several counting journals. {s.journalLinesMin.toLocaleString()} to {s.journalLinesMax.toLocaleString()} lines, default {s.defaultJournalLines.toLocaleString()}; 1 to {s.parallelMax} at once, default {s.defaultParallel}. A count keeps the size it started with.</p>
         <Switch on={diff} onChange={(v) => setVal({ ...val, diff: v })} label="Only send lines with a difference"
-          note="Stock counted exactly as D365FO holds it gets no journal line, so large journals are written faster. A count keeps the setting it started with." />
+          info="Stock counted exactly as D365FO holds it gets no journal line, so large journals are written faster. A count keeps the setting it started with." />
         <div className="acts mt"><button className="btn p" disabled={busy || !ok || (lines === s.journalLines && par === s.journalParallel && diff === !!s.journalDifferencesOnly)} onClick={save}>Save</button></div></div>
     </div>)
   }}</Loaded>)
@@ -78,19 +76,18 @@ function CountRulesCard({ company, run }) {
       : r.acceptOn && r.recountOn && r.recountPct > 0 && r.recountPct <= r.acceptPct ? 'The recount % has to be above the % accepted.' : ''
     const save = async () => { setBusy(true); const ok = await run(() => api.saveCountRules(company, r), 'Count rules saved. Counts created from now on use them.'); setBusy(false); if (ok) { setEdit(null); q.reload() } }
     const look = async () => { setBusy(true); const p = await run(() => api.previewCountRules(company, countId.trim(), r)); setBusy(false); if (p) setPreview(p) }
-    return (<div className="card"><header><h2>Count rules</h2><span className="note">{saved.acceptOn || saved.recountOn ? `On since ${when(saved.since)}${saved.changedBy ? ` by ${saved.changedBy}` : ''}` : 'Off'}</span></header>
+    return (<div className="card"><header><h2>Count rules<Info label="Count rules">Values are in the company's currency. Every decision is in the count log and can be taken back until the journal is created. Changed limits apply to counts created from then on.</Info></h2><span className="note">{saved.acceptOn || saved.recountOn ? `On since ${when(saved.since)}${saved.changedBy ? ` by ${saved.changedBy}` : ''}` : 'Off'}</span></header>
       <div className="pad">
         <Switch on={!!r.acceptOn} onChange={(v) => set('acceptOn', v)} label="Accept small differences"
-          note="An item is accepted when its difference is inside both limits. Never when on-hand is none, below zero or not read, or the item has no cost price. Judged once every bin of the location is counted." />
+          info="An item is accepted when its difference is inside both limits. Never when on-hand is none, below zero or not read, or the item has no cost price. Judged once every bin of the location is counted." />
         {r.acceptOn && <div className="row2">
           <label className="field"><span>Up to this value</span><input type="number" min="0" step="0.01" value={r.acceptValue ?? ''} onChange={num('acceptValue')} style={{ width: 120, textAlign: 'right' }} /></label>
           <label className="field"><span>and this % of on-hand</span><input type="number" min="0" max="100" step="0.1" value={r.acceptPct ?? ''} onChange={num('acceptPct')} style={{ width: 96, textAlign: 'right' }} /></label></div>}
         <Switch on={!!r.recountOn} onChange={(v) => set('recountOn', v)} label="Send large differences back for a recount"
-          note="Once per item and location, to another counter when the store has one. Only that item goes back, in every bin it was counted in; the bins' other items keep their counts. It counts towards the item's recount limit; after that a person decides." />
+          info="Once per item and location, to another counter when the store has one. Only that item goes back, in every bin it was counted in; the bins' other items keep their counts. It counts towards the item's recount limit; after that a person decides." />
         {r.recountOn && <div className="row2">
           <label className="field"><span>From this value</span><input type="number" min="0" step="0.01" value={r.recountValue ?? ''} onChange={num('recountValue')} style={{ width: 120, textAlign: 'right' }} /></label>
           <label className="field"><span>or this % of on-hand (optional)</span><input type="number" min="0" step="1" value={r.recountPct ?? ''} onChange={num('recountPct')} style={{ width: 96, textAlign: 'right' }} /></label></div>}
-        <p className="note">Values are in the company's currency. Every decision is in the count log and can be taken back until the journal is created. Changed limits apply to counts created from then on.</p>
         {problem && <p className="warn">{problem}</p>}
         {(r.acceptOn || r.recountOn) && <div className="row2 mt"><label className="field"><span>Try on a count under review</span>
           <input value={countId} onChange={(e) => { setCountId(e.target.value); setPreview(null) }} placeholder="S0104-C-0002" style={{ width: 160 }} /></label>
@@ -111,9 +108,8 @@ function RecountLimit({ company, run }) {
     const ok = Number.isInteger(v) && v >= 1 && v <= s.limit
     const save = async () => { setBusy(true); const r = await run(() => api.saveCountSettings(company, { maxRecounts: v }), `Max recounts per bin is ${v} for ${company}.`); setBusy(false); if (r) { setVal(null); q.reload() } }
     return (<div className="card"><header><h2>Recounts</h2></header>
-      <div className="pad"><label className="field"><span>Max recounts per bin</span>
+      <div className="pad"><label className="field"><span>Max recounts per bin<Info label="Max recounts per bin">1 to {s.limit}, default {s.defaultMaxRecounts}. A bin that has had this many recounts is accepted or left as it is.</Info></span>
         <input type="number" min="1" max={s.limit} value={Number.isNaN(v) ? '' : v} onChange={(e) => setVal(parseInt(e.target.value, 10))} style={{ width: 96, textAlign: 'right' }} aria-label="Max recounts per bin" /></label>
-        <p className="note">1 to {s.limit}. Default {s.defaultMaxRecounts}. A bin that has had this many recounts is accepted or left as it is.</p>
         <div className="acts mt"><button className="btn p" disabled={busy || !ok || v === s.maxRecounts} onClick={save}>Save</button></div></div>
     </div>)
   }}</Loaded>)
@@ -129,9 +125,8 @@ export function PageSize({ company, run }) {
     const ok = Number.isInteger(v) && v >= s.pageSizeMin && v <= s.pageSizeMax
     const save = async () => { setBusy(true); const r = await run(() => api.saveCountSettings(company, { pageSize: v }), `${v} lines per page for ${company}.`); setBusy(false); if (r) { setVal(null); q.reload() } }
     return (<div className="card"><header><h2>Pages</h2></header>
-      <div className="pad"><label className="field"><span>Lines per page</span>
+      <div className="pad"><label className="field"><span>Lines per page<Info label="Lines per page">How many lines the journal, bin, Items by location and Count log pages show at once. {s.pageSizeMin} to {s.pageSizeMax.toLocaleString()}, default {s.defaultPageSize}. Fewer lines load faster; anyone can show more on the page itself.</Info></span>
         <input type="number" min={s.pageSizeMin} max={s.pageSizeMax} value={Number.isNaN(v) ? '' : v} onChange={(e) => setVal(parseInt(e.target.value, 10))} style={{ width: 96, textAlign: 'right' }} aria-label="Lines per page" /></label>
-        <p className="note">How many lines the journal, bin, Items by location and Count log pages show at once. {s.pageSizeMin} to {s.pageSizeMax.toLocaleString()}, default {s.defaultPageSize}. Fewer lines load faster; anyone can show more on the page itself.</p>
         <div className="acts mt"><button className="btn p" disabled={busy || !ok || v === s.pageSize} onClick={save}>Save</button></div></div>
     </div>)
   }}</Loaded>)
@@ -209,7 +204,7 @@ function CleanupForm({ company, initial, run, reload }) {
   }
   return (<>
     <div className="card pad">
-      <Switch on={!!s.enabled} label="Clean up every night" note="Records older than their days are removed. 0 days keeps them." onChange={(v) => setS({ ...s, enabled: v })} />
+      <Switch on={!!s.enabled} label="Clean up every night" info="Records older than their days are removed. 0 days keeps them." onChange={(v) => setS({ ...s, enabled: v })} />
       <p className="note mt">{s.lastRunUtc ? `Last run ${when(s.lastRunUtc)}: ${s.lastRunResult}` : 'Not run yet.'}</p>
     </div>
     {CLEANUP_ROWS.map(([title, rows]) => (

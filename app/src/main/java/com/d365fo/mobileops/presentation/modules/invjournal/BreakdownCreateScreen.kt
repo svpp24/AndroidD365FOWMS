@@ -173,7 +173,7 @@ fun BreakdownCreateScreen(onBack: () -> Unit, viewModel: BreakdownCreateViewMode
             } else {
                 // -- Step 3: the weights in and out --------------------------------------------------
                 if (!beside) goingIn(formula, draft.warehouseId, state.inputQty) { viewModel.weigh(WeighTarget.Input) }
-                item(key = "out-caption") { ListCaption("Coming out", "${qtyText(state.totalOut)} of ${qtyText(state.inputQty ?: 0.0)} ${formula.inputUnit}") }
+                item(key = "out-caption") { ListCaption("Coming out", "${qtyText(state.totalOut)} of ${qtyText(state.inputQty ?: 0.0)} ${formula.inputUnit}", info = "Products not weighed are sent at their planned share. D365FO makes a batch order and leaves its journals for a supervisor to post.") }
                 items(formula.outputs, key = { "o-" + it.itemId }) { o ->
                     val share = "${qtyText(o.perInput * 100)}% planned"
                     FocusListRow(
@@ -186,7 +186,6 @@ fun BreakdownCreateScreen(onBack: () -> Unit, viewModel: BreakdownCreateViewMode
                         onClick = { viewModel.weigh(WeighTarget.Output(o)) },
                     )
                 }
-                item(key = "note") { Note("Products not weighed are sent at their planned share. D365FO makes a batch order and leaves its journals for a supervisor to post.") }
             }
         }
     }

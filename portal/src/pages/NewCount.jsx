@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, templateUrl } from '../api.js'
-import { Chip, Loaded, Pager } from '../components.jsx'
+import { Chip, Loaded, Pager, Info } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { AssignTable } from './Assign.jsx'
 import { BIN_RE, NEW_COUNT_TYPE, binId, csvToBins, dueToIso, fileToCsv, typeLabel, unitWords } from '../labels.js'
@@ -154,7 +154,7 @@ export function Wizard({ company, stores, go, say, run, saved }) {
 
     {step === 1 && (<><h1>{sv ? (sv.id ? `Edit ${sv.name}` : 'New saved count') : 'New count'}</h1><p className="sub">Step 1 of {steps.length} · {company}</p>
       <div className="card pad"><div className="form">
-        <label>Count type<select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{Object.entries(NEW_COUNT_TYPE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+        <label><span>Count type{cycle && <Info label="Cycle count">A cycle count counts only the items you choose next. Handhelds refuse any other item, and a chosen item nobody finds goes to the journal as 0.{sv && ' The categories are worked out each time the count is made, so new items are in it.'}</Info>}</span><select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{Object.entries(NEW_COUNT_TYPE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
         <label>Store<select value={f.store} onChange={(e) => { setF({ ...f, store: e.target.value, location: '' }); setPicked([]); setCats([]); setWho({}) }}>{stores.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>
         <label>Location<select value={f.location} disabled={locations.loading} onChange={(e) => setF({ ...f, location: e.target.value })}>
           <option value="">{locations.loading ? 'Loading locations…' : 'All locations'}</option>
@@ -162,17 +162,15 @@ export function Wizard({ company, stores, go, say, run, saved }) {
         </select></label>
         {!sv && <label>Due<input type="datetime-local" value={f.due} onChange={(e) => setF({ ...f, due: e.target.value })} /></label>}
         {sv
-          ? <label>Name<input value={f.desc} maxLength={100} placeholder="e.g. Monday front-shop count" onChange={(e) => setF({ ...f, desc: e.target.value })} /></label>
+          ? <label><span>Name<Info label="Name">The name is also the description of each count made from it.</Info></span><input value={f.desc} maxLength={100} placeholder="e.g. Monday front-shop count" onChange={(e) => setF({ ...f, desc: e.target.value })} /></label>
           : <label>Description<input value={f.desc} placeholder="e.g. December front-shop count" onChange={(e) => setF({ ...f, desc: e.target.value })} /></label>}
       </div>
-        {cycle && <p className="note">A cycle count counts only the items you choose next. Handhelds refuse any other item, and a chosen item nobody finds goes to the journal as 0.{sv && ' The categories are worked out each time the count is made, so new items are in it.'}</p>}
-        {sv && <p className="note">The name is also the description of each count made from it.</p>}
         <div className="acts"><button className="btn" onClick={() => go(sv ? 'saved' : 'counts')}>Cancel</button><button className="btn p" disabled={!!sv && !f.desc.trim()} onClick={() => setStep(2)}>{cycle ? 'Next: items' : 'Next: bins'}</button></div></div></>)}
 
     {cycle && step === S('Items') && <ItemsStep company={company} store={f.store} picked={picked} setPicked={setPicked} cats={cats} setCats={setCats} say={say}
       back={() => setStep(1)} next={async () => { setPreview(await run(() => api.cyclePreview(company, f.store, picked.map((i) => i.itemId), cats))); setStep(S('Bins')) }} />}
 
-    {step === S('Bins') && (<><h1>Bins</h1><p className="sub">Step {S('Bins')} of {steps.length} · {f.store} · You can skip this: the count is then by location.</p>
+    {step === S('Bins') && (<><h1>Bins<Info label="Bins">You can skip this: the count is then by location.</Info></h1><p className="sub">Step {S('Bins')} of {steps.length} · {f.store}</p>
       <div className="card pad">
         <div className="seg">{[['gen', 'Generate'], ['type', 'Type'], ['up', 'Upload file']].map(([k, l]) => <button key={k} className={mode === k ? 'on' : ''} onClick={() => setMode(k)}>{l}</button>)}</div>
         {mode === 'gen' && (<><div className="form mt">
@@ -194,9 +192,8 @@ export function Wizard({ company, stores, go, say, run, saved }) {
             const rows = typed.split(/\r?\n/).map((l) => { const c = l.split(/\t|,/); return { binId: c[0], location: (c[1] || '').trim(), description: (c[2] || '').trim() } })
             const r = add(rows); say(addResultText(r), r.errors.length > 0); if (!r.errors.length) setTyped('')
           }}>Add these bins</button></>)}
-        {mode === 'up' && (<><div className="acts mt"><a className="btn" href={templateUrl} download>Download template</a>
+        {mode === 'up' && (<><div className="acts mt"><a className="btn" href={templateUrl} download>Download template</a><Info label="Upload file">Columns: <b>Bin</b>, <b>Location</b>, <b>Description</b>{locs.length > 0 && <>. Every bin needs a location of {f.location.trim() || f.store}.</>}</Info>
           <label className="btn p">Upload file<input type="file" accept=".csv,.xlsx" hidden onChange={(e) => { const file = e.target.files[0]; e.target.value = ''; if (file) upload(file) }} /></label></div>
-          <p className="note">Columns: <b>Bin</b>, <b>Location</b>, <b>Description</b>{locs.length > 0 && <>. Every bin needs a location of {f.location.trim() || f.store}.</>}</p>
           {msg && <div className={msg[0]}>{msg[1]}</div>}</>)}
         <h3>Bins in this count: {bins.length}</h3>
         {locations.loading && !f.location.trim() && <p className="note">Loading the locations of {f.store}…</p>}
@@ -211,15 +208,14 @@ export function Wizard({ company, stores, go, say, run, saved }) {
         <div className="acts mt"><button className="btn" onClick={() => setStep(S('Bins') - 1)}>Back</button>{bins.length > 0 && <button className="btn d" onClick={() => setBins([])}>Remove all</button>}<button className="btn" disabled={notRead || (locations.loading && !f.location.trim())} onClick={() => { setNoBins(true); setWho({}); setStep(S('Assign')) }}>Skip: no bins</button><button className="btn p" disabled={!bins.length || missing.length > 0 || (locations.loading && !f.location.trim())} onClick={() => { if (noBins) setWho({}); setNoBins(false); setStep(S('Assign')) }}>Next: assign</button></div>
       </div></>)}
 
-    {step === S('Assign') && (<><h1>Assign {words.many} to counters</h1><p className="sub">Step {S('Assign')} of {steps.length} · {f.store} · You can skip this: anyone in the store can then count any {words.one}.</p>
+    {step === S('Assign') && (<><h1>Assign {words.many} to counters<Info label="Assign">An assigned {words.one} shows only on that counter's handheld. You can change it later on the count's page.</Info></h1><p className="sub">Step {S('Assign')} of {steps.length} · {f.store}</p>
       <div className="card pad">
-        <p className="note">An assigned {words.one} shows only on that counter's handheld. You can change it later on the count's page.</p>
         <AssignTable company={company} store={f.store} units={units} words={words} showLocation={!noBins && locs.length > 0}
           onAssign={(ids, user) => setWho((x) => ({ ...x, ...Object.fromEntries(ids.map((i) => [i, user])) }))} />
         <div className="acts mt"><button className="btn" onClick={() => setStep(S('Bins'))}>Back</button><button className="btn" onClick={() => { setWho({}); setStep(S(last)) }}>Skip: anyone can count</button><button className="btn p" disabled={!assigned.length} onClick={() => setStep(S(last))}>{sv ? 'Next: schedule' : 'Next: release'}</button></div>
       </div></>)}
 
-    {sv && step === S('Schedule') && (<><h1>Schedule</h1><p className="sub">Step {S('Schedule')} of {steps.length} · {f.desc.trim()} · {f.store}</p>
+    {sv && step === S('Schedule') && (<><h1>Schedule<Info label="Schedule">No new count is made while the last one is still open. A location or counter that is gone makes a draft that says so.</Info></h1><p className="sub">Step {S('Schedule')} of {steps.length} · {f.desc.trim()} · {f.store}</p>
       <div className="card pad"><div className="form">
         <label>Made as<select value={sch.release ? '1' : ''} onChange={(e) => setSch({ ...sch, release: !!e.target.value })}><option value="">Draft, released by hand</option><option value="1">Released at once</option></select></label>
         <label>Due after<select value={sch.dueHours} onChange={(e) => setSch({ ...sch, dueHours: +e.target.value })}>
@@ -229,7 +225,7 @@ export function Wizard({ company, stores, go, say, run, saved }) {
         {sch.repeat && <label>Time<input type="time" value={sch.at} onChange={(e) => setSch({ ...sch, at: e.target.value || '00:00' })} /></label>}
         {sch.repeat && <label>Store's time zone<select value={sch.timeZone} onChange={(e) => setSch({ ...sch, timeZone: e.target.value })}>{[...new Set([sch.timeZone, ...ZONES])].map((z) => <option key={z} value={z}>{z}</option>)}</select></label>}
       </div>
-        <p className="note">{sch.repeat ? `${repeatWords({ ...sch, at: (() => { const [h, m] = sch.at.split(':'); return (+h || 0) * 60 + (+m || 0) })() })}, ${sch.timeZone} time` : 'Made only when someone presses Use now'}: {sch.release ? 'released to the store at once' : 'a draft to release by hand'}. No new count is made while the last one is still open. A location or counter that is gone makes a draft that says so.</p>
+        <p className="note">{sch.repeat ? `${repeatWords({ ...sch, at: (() => { const [h, m] = sch.at.split(':'); return (+h || 0) * 60 + (+m || 0) })() })}, ${sch.timeZone} time` : 'Made only when someone presses Use now'}: {sch.release ? 'released to the store at once' : 'a draft to release by hand'}.</p>
         <div className="acts mt"><button className="btn" onClick={() => setStep(S('Schedule') - 1)} disabled={busy}>Back</button><button className="btn p" disabled={busy || !f.desc.trim()} onClick={save}>Save</button></div>
       </div></>)}
 

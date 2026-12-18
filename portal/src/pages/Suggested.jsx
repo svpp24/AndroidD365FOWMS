@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api.js'
-import { Icon, Loaded, LocTag, PageHead } from '../components.jsx'
+import { Icon, Info, Loaded, LocTag, PageHead } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { money, when } from '../labels.js'
 
@@ -15,12 +15,12 @@ export function SuggestedPage({ company, store, go, run, access }) {
   const q = useLoad(() => api.suggestions(company), [company])
   const [busy, setBusy] = useState(false)
   return (<>
-    <PageHead caption={`${company} · count`} title="Suggested" />
+    <PageHead caption={`${company} · count`} title="Suggested" info={<><p>The list is made each night from the results history and D365FO's stock of the store. A list not used today is replaced tomorrow.</p><p>Reasons and on-hand are for supervisors: the counter sees only the items and where to look.</p></>} />
     <Loaded q={q}>{(s) => {
       const stores = [...new Set([...s.stores, ...s.items.map((i) => i.store)])].filter((x) => !store || x === store).sort()
       if (stores.length === 0) return (<div className="card"><div className="pad">
         <p>{s.stores.length === 0 ? 'Suggested counts are not switched on for any of your stores.' : `Suggested counts are not switched on for ${store}.`}</p>
-        <p className="note">A portal admin switches them on per store in Settings › Counting. The list is made each night from the results history and D365FO's stock of the store.</p></div></div>)
+        <p className="note">A portal admin switches them on per store in Settings › Counting.</p></div></div>)
       return stores.map((st) => {
         const items = s.items.filter((i) => i.store === st).sort((a, b) => REASONS.indexOf(a.reason) - REASONS.indexOf(b.reason) || b.value - a.value)
         const run0 = s.runs.find((r) => r.store === st)
@@ -47,7 +47,6 @@ export function SuggestedPage({ company, store, go, run, access }) {
                 <td>{i.countId ? <span className="note">in {i.countId}</span>
                   : <button className="btn" disabled={busy} onClick={() => remove(i, !i.removed)}>{i.removed ? 'Put back' : 'Remove'}</button>}</td>
               </tr>))}</tbody></table></div>}
-          <p className="note pad">Reasons and on-hand are for supervisors: the counter sees only the items and where to look. A list not used today is replaced tomorrow.</p>
         </div>)
       })
     }}</Loaded>
@@ -64,11 +63,10 @@ export function SuggestionSetupCard({ company, run }) {
     const ok = Number.isInteger(s.itemsPerDay) && s.itemsPerDay >= 1 && s.itemsPerDay <= 200
     const toggle = (id) => setEdit({ ...s, stores: s.stores.includes(id) ? s.stores.filter((x) => x !== id) : [...s.stores, id] })
     const save = async () => { setBusy(true); const r = await run(() => api.saveSuggestionSetup(company, s), 'Suggested counts saved. Lists are made tonight.'); setBusy(false); if (r) { setEdit(null); q.reload() } }
-    return (<div className="card"><header><h2>Suggested counts</h2><span className="note">{saved.stores.length ? `On for ${saved.stores.length} store(s)` : 'Off'}</span></header>
+    return (<div className="card"><header><h2>Suggested counts<Info label="Suggested counts">Each night, for each store switched on: one read of its stock from D365FO, then below zero first, items that keep coming out different, high value not counted lately, not counted for 90 days, and about 1 in 5 by chance. Nothing counted in the last 7 days or in an open count.</Info></h2><span className="note">{saved.stores.length ? `On for ${saved.stores.length} store(s)` : 'Off'}</span></header>
       <div className="pad">
         <label className="field"><span>Items per store per day</span>
           <input type="number" min="1" max="200" value={Number.isNaN(s.itemsPerDay) ? '' : s.itemsPerDay} onChange={(e) => setEdit({ ...s, itemsPerDay: parseInt(e.target.value, 10) })} style={{ width: 96, textAlign: 'right' }} /></label>
-        <p className="note">Each night, for each store switched on: one read of its stock from D365FO, then below zero first, items that keep coming out different, high value not counted lately, not counted for 90 days, and about 1 in 5 by chance. Nothing counted in the last 7 days or in an open count.</p>
         <div className="checks">{stores.map((st) => <label key={st.id}><input type="checkbox" checked={s.stores.includes(st.id)} onChange={() => toggle(st.id)} /> {st.id}{st.name && <span className="note"> · {st.name}</span>}</label>)}</div>
         <div className="acts mt"><button className="btn p" disabled={busy || !edit || !ok} onClick={save}>Save</button></div>
       </div></div>)

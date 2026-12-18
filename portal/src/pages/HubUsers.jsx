@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { Chip, Filters, Icon, Loaded, Loading, LoadError, Modal, PageHead, Pager, Switch } from '../components.jsx'
+import { Chip, Filters, Icon, Loaded, Loading, LoadError, Modal, PageHead, Pager, Switch, Info } from '../components.jsx'
 import { useLoad, useSettled } from '../hooks.js'
 import { PASSWORD_RULE, passwordProblem } from './SignIn.jsx'
 import { moduleLabel, when } from '../labels.js'
@@ -109,11 +109,10 @@ function GlobalAdminMfa({ company, run, onClose }) {
     if (ok) onClose()
   }
   return (
-    <Modal title="Global admin · admin" onClose={onClose} busy={busy} actions={<>
+    <Modal title="Global admin · admin" info="The global admin signs in with user ID admin and has no user record, so it is not in the users list." onClose={onClose} busy={busy} actions={<>
       <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
       <button className="btn p" onClick={reset} disabled={busy}>{busy ? 'Resetting…' : 'Reset authenticator'}</button>
     </>}>
-      <p className="mtext">The global admin signs in with user ID <b>admin</b> and has no user record, so it is not in the users list.</p>
       <p className="mtext">If its phone is lost, reset its authenticator here. At the next sign-in as admin, the portal shows a new QR code to scan. The old authenticator and its recovery codes stop working.</p>
     </Modal>
   )
@@ -192,7 +191,7 @@ function UserPanel({ company, run, user, isNew, menus, stores, allUsers = [], on
           </div>
           <label>Name<input value={u.name} onChange={(e) => set('name', e.target.value)} maxLength={60} disabled={!!worker} title={worker ? 'From the worker in D365FO' : undefined} /></label>
           {isNew && <>
-            <label>Password<input type="password" autoComplete="new-password" value={pin.pin} onChange={(e) => setPin({ ...pin, pin: e.target.value })} /></label>
+            <label><span>Password<Info label="Password">{PASSWORD_RULE}</Info></span><input type="password" autoComplete="new-password" value={pin.pin} onChange={(e) => setPin({ ...pin, pin: e.target.value })} /></label>
             <label>Password again<input type="password" autoComplete="new-password" value={pin.again} onChange={(e) => setPin({ ...pin, again: e.target.value })} /></label>
           </>}
           <label>Menu<select value={u.menuId || ''} onChange={(e) => set('menuId', e.target.value)}>
@@ -200,14 +199,14 @@ function UserPanel({ company, run, user, isNew, menus, stores, allUsers = [], on
             {menus.map((m) => <option key={m.menuId} value={m.menuId}>{m.name || m.menuId}{m.isDefault ? ' (default)' : ''}</option>)}
             {u.menuId && !menus.some((m) => m.menuId === u.menuId) && <option value={u.menuId}>{u.menuId}</option>}
           </select></label>
-          <label>Microsoft account<input type="email" autoComplete="off" spellCheck={false} placeholder="name@company.com" value={u.microsoftAccount || ''} onChange={(e) => set('microsoftAccount', e.target.value)} maxLength={200} />
-            {accountOk ? <span className="note">For counting in Power Apps. Blank: not linked.</span> : <span className="err">Enter the account as name@company.com.</span>}</label>
+          <label><span>Microsoft account<Info label="Microsoft account">For counting in Power Apps. Blank: not linked.</Info></span><input type="email" autoComplete="off" spellCheck={false} placeholder="name@company.com" value={u.microsoftAccount || ''} onChange={(e) => set('microsoftAccount', e.target.value)} maxLength={200} />
+            {!accountOk && <span className="err">Enter the account as name@company.com.</span>}</label>
         </div>
-        {isNew && <p className="note">{pin.pin && passwordProblem(pin.pin) ? <span className="warn">{passwordProblem(pin.pin)}</span> : PASSWORD_RULE}</p>}
+        {isNew && pin.pin && passwordProblem(pin.pin) && <p className="note"><span className="warn">{passwordProblem(pin.pin)}</span></p>}
         {isNew && pin.again && pin.pin !== pin.again && <div className="err">The two passwords are not the same.</div>}
 
         <div className="caption mt">Flags</div>
-        <div className="flags">{FLAGS.map(([k, l, note]) => <Switch key={k} on={u[k]} label={l} note={note} onChange={(v) => set(k, v)} />)}</div>
+        <div className="flags">{FLAGS.map(([k, l, note]) => <Switch key={k} on={u[k]} label={l} info={note} onChange={(v) => set(k, v)} />)}</div>
 
         <div className="caption mt">Stores{u.warehouses.length ? ` · ${u.warehouses.length} selected` : ''}</div>
         {u.warehouses.length > 0 && <div className="whs">
@@ -264,10 +263,10 @@ function PinDialog({ company, run, user, onClose }) {
       <button className="btn p" onClick={save} disabled={busy || !ok}>{busy ? 'Saving…' : 'Set password'}</button>
     </>}>
       <div className="form two">
-        <label>New password<input type="password" autoComplete="new-password" value={p.pin} onChange={(e) => setP({ ...p, pin: e.target.value })} autoFocus /></label>
+        <label><span>New password<Info label="New password">{PASSWORD_RULE}</Info></span><input type="password" autoComplete="new-password" value={p.pin} onChange={(e) => setP({ ...p, pin: e.target.value })} autoFocus /></label>
         <label>New password again<input type="password" autoComplete="new-password" value={p.again} onChange={(e) => setP({ ...p, again: e.target.value })} /></label>
       </div>
-      <p className="note">{p.pin && passwordProblem(p.pin) ? <span className="warn">{passwordProblem(p.pin)}</span> : PASSWORD_RULE}</p>
+      {p.pin && passwordProblem(p.pin) && <p className="note"><span className="warn">{passwordProblem(p.pin)}</span></p>}
       {p.again && p.pin !== p.again && <div className="err">The two passwords are not the same.</div>}
       <div className="mt"><Switch on={p.mustChange} onChange={(v) => setP({ ...p, mustChange: v })} label="Must change the password at the next sign-in" /></div>
     </Modal>

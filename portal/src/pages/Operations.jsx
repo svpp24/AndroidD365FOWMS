@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, feedbackPictureUrl } from '../api.js'
-import { Chip, Confirm, Filters, Icon, Loaded, PageHead, Pager, Pill, Tiles, usePages } from '../components.jsx'
+import { Chip, Confirm, Filters, Icon, Info, Loaded, PageHead, Pager, Pill, Tiles, usePages } from '../components.jsx'
 import { prefetch, useLoad } from '../hooks.js'
 import { FEEDBACK_STATUS, FEEDBACK_TYPE, ago, bytes, compareVersions, duration, when } from '../labels.js'
 
@@ -248,7 +248,7 @@ export function ItemSyncPage({ company, run, go }) {
     run: () => run(() => api.clearItemSync(company), 'Sync data cleared.').then(() => { setLive(null); q.reload() }),
   })
   return (<>
-    <PageHead caption={`${company} · devices`} title="Data sync" />
+    <PageHead caption={`${company} · devices`} title="Data sync" info={<>How often the middleware and the handhelds sync is set in Settings: <button className="link" onClick={() => go('settings', { tab: 'middleware' })}>Middleware sync</button> · <button className="link" onClick={() => go('settings', { tab: 'handheld' })}>Handheld data</button>.</>} />
     <Loaded q={q}>{(s0) => {
       const s = live ? { ...s0, ...live } : s0
       if (!s) return <div className="card pad"><p className="mtext"><b>Not available yet.</b></p></div>
@@ -279,7 +279,6 @@ export function ItemSyncPage({ company, run, go }) {
           {s.queued.map((x) => <p key={x.kind + x.store} className="note">Waiting: {x.kind} read for {x.store || 'all stores'} ({x.by})</p>)}
         </div>
         {s.method && <MethodCard m={s.method} hasCopy={!!c} onSwitch={switchMethod} />}
-        <div className="info mb">How often the middleware and the handhelds sync is set in Settings: <button className="link" onClick={() => go('settings', { tab: 'middleware' })}>Middleware sync</button> · <button className="link" onClick={() => go('settings', { tab: 'handheld' })}>Handheld data</button>.</div>
         <CopiesCard company={company} run={run} items={{ c, total, schedule: s.schedule, nextUtc: s.nextUtc, masters: s.masters, running: busy, syncNow, reload: q.reload }} />
         <div className="card"><header><h2>What the middleware holds</h2></header><div className="scroll"><table><thead><tr><th>Data</th><th className="num">Lines</th><th className="num">Files</th><th className="num">Size</th></tr></thead><tbody>
           {lines.map((l) => <tr key={l.area}>
@@ -340,9 +339,8 @@ function MethodCard({ m, hasCopy, onSwitch }) {
  * the middleware compares them. Handhelds still get what the modified dates found.
  */
 function RowVersionCard({ v }) {
-  return (<div className="card"><header><h2>Row versions compared with modified dates</h2></header>
+  return (<div className="card"><header><h2>Row versions compared with modified dates<Info label="Row versions compared">A test next to the normal reads. Handhelds still get what the modified dates found.</Info></h2></header>
     <div className="pad">
-      <p className="mtext">A test next to the normal reads. Handhelds still get what the modified dates found.</p>
       {v.message && <p className="warn">Not compared: {v.message}</p>}
       {v.runs > 0 && <p className="mtext">{v.sinceUtc ? `Since ${when(v.sinceUtc)}: ` : ''}<b>{v.items.toLocaleString()}</b> changed item(s) in {v.runs} read(s). Missed by date: <b>{v.stale.toLocaleString()}</b>. Missed by row version: <b>{v.missed.toLocaleString()}</b>{v.pending ? `, ${v.pending} waiting for the next reads` : ''}.</p>}
     </div>
@@ -397,7 +395,7 @@ export function HandheldDataCard({ company, run, emptyText }) {
   const t = (s) => (s ? when(s) : '—')
   const next = (s) => (!s ? '—' : new Date(s) <= new Date() ? 'Due now' : when(s))
   return (
-    <div className="card"><header><h2>Handheld data</h2><span className="note nowrap">what the handhelds keep, and how often · times in your time zone</span></header>
+    <div className="card"><header><h2>Handheld data<Info label="Handheld data">Times are in your time zone. Last sync: the oldest of the handhelds seen in the last 7 days. Next sync: the soonest due.</Info></h2></header>
       <div className="scroll"><table className="hhdata"><thead><tr>
         <th>Data</th><th>Sync every</th><th>Full sync every</th><th>Last sync</th><th>Next sync</th><th>Handhelds</th></tr></thead><tbody>
         {list.map((r) => (
@@ -421,7 +419,6 @@ export function HandheldDataCard({ company, run, emptyText }) {
       <div className="pad" style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
         <button className="btn p" disabled={!changes || anyBad} onClick={save}>Save</button>
         {changes > 0 && <span className="note nowrap" style={{ color: '#8e6a00' }}>{changes} change{changes > 1 ? 's' : ''} not saved</span>}
-        <span className="note">Last sync: the oldest of the handhelds seen in the last 7 days. Next sync: the soonest due.</span>
       </div>
     </div>
   )
@@ -543,7 +540,7 @@ function CopiesCard({ company, run, items, mode = 'status' }) {
   const t = (s) => (s ? when(s) : '—')
   const next = (s) => (!s ? 'Off' : new Date(s) <= new Date() ? 'Due now' : when(s))
   return (
-    <div className="card"><header><h2>{sched ? 'Middleware sync schedule' : 'Data kept in the middleware'}</h2><span className="note">times in your time zone</span>
+    <div className="card"><header><h2>{sched ? 'Middleware sync schedule' : 'Data kept in the middleware'}<Info label={sched ? 'Middleware sync schedule' : 'Data kept in the middleware'}>Times are in your time zone. {sched ? 'Sync adds and updates; full sync also removes what D365FO no longer has. The schedule is checked every 15 minutes. Sync now is on Data sync.' : 'Sync adds and updates; full sync also removes what D365FO no longer has.'}</Info></h2>
         {items && <span className="hdrend acts">
           <button type="button" className="btn sm" onClick={() => setOpen({ items: true, masters: true })}>Expand all</button>
           <button type="button" className="btn sm" onClick={() => setOpen({})}>Collapse all</button>
@@ -635,7 +632,6 @@ function CopiesCard({ company, run, items, mode = 'status' }) {
           )
         })}
       </tbody></table></div>
-      <p className="note pad">{sched ? 'Sync adds and updates; full sync also removes what D365FO no longer has. The schedule is checked every 15 minutes. Sync now is on Data sync.' : 'Sync adds and updates; full sync also removes what D365FO no longer has.'}</p>
     </div>
   )
 }
