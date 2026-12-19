@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Overview graphs, modern</title>
+<style>
+@font-face{font-family:"IBM Plex Sans";src:url("../../portal/src/fonts/IBMPlexSans-Regular.woff2") format("woff2");font-weight:400}
+@font-face{font-family:"IBM Plex Sans";src:url("../../portal/src/fonts/IBMPlexSans-Light.woff2") format("woff2");font-weight:300}
+@font-face{font-family:"IBM Plex Sans";src:url("../../portal/src/fonts/IBMPlexSans-SemiBold.woff2") format("woff2");font-weight:600 700}
+:root{--ink:#161616;--muted:#525252;--soft:#6f6f6f;--grid:#e8e8e8;--axis:#c6c6c6;--canvas:#f4f4f4;--page:#fff;--track:#eef1f6;
+ --g1:#2A5BD7;--g2:#E0620D;--g3:#0A9A97;--g4:#8A3FFC;--g0:#A8A8A8;--r:0px;--sh:none;--bd:1px solid transparent}
+body.B{--r:16px;--sh:0 1px 2px rgba(0,32,62,.06),0 6px 20px rgba(0,32,62,.06);--canvas:#f3f5f9}
+*{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--ink);font:400 14px/1.43 "IBM Plex Sans",system-ui,sans-serif}
+.top{background:#00203E;color:#f4f4f4;border-bottom:3px solid #00A5A4;padding:12px 24px;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center}
+.top b{font-weight:600}.seg{display:inline-flex;flex-wrap:wrap}.seg button{font:inherit;border:1px solid #8d8d8d;background:#fff;color:#161616;padding:8px 14px;cursor:pointer;margin-right:-1px}
+.seg button[aria-pressed=true]{background:#161616;color:#fff}
+main{max-width:1360px;margin:0 auto;padding:24px}
+.head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:end;margin-bottom:16px}h1{font-size:32px;font-weight:300;margin:0;line-height:40px}.sub{color:var(--muted)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:16px;margin-bottom:16px}
+.card{background:var(--page);border-radius:var(--r);box-shadow:var(--sh);padding:16px;min-width:0}
+.tile .big{font-size:36px;font-weight:300;line-height:44px}.tile .n{font-size:12px;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,500px),1fr));gap:16px}
+.card h2{font-size:16px;font-weight:600;margin:0}.ch{display:flex;flex-wrap:wrap;gap:6px 12px;justify-content:space-between;align-items:center;margin-bottom:12px}
+.ch button{border:0;background:none;color:#1E3A8A;font:inherit;cursor:pointer;padding:4px 0}
+svg{display:block;width:100%;overflow:visible}svg text{font:12px "IBM Plex Sans",system-ui,sans-serif;fill:var(--soft)}svg text.v{fill:var(--ink);font-weight:600}
+.lg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--muted);margin-top:8px}.lg i,.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}.lg i.ln{height:2px;width:16px;vertical-align:4px}
+.hb{display:grid;grid-template-columns:auto 1fr auto;gap:0 12px;align-items:center}.hb>div{display:contents}.hb .l,.hb .x,.hb .t{padding:8px 0}.hb .l small{color:var(--soft);font-size:12px;white-space:nowrap}
+.hb .tr{height:12px;background:var(--track);border-radius:0 4px 4px 0}.hb .f{height:12px;border-radius:0 4px 4px 0}.hb .x{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+body.B .hb .tr,body.B .hb .f{border-radius:8px}
+.na{color:var(--soft);font-size:12px;font-weight:400}
+[data-tip]{cursor:pointer;outline-offset:2px}[data-tip]:hover{filter:brightness(1.08)}
+.heat{display:grid;gap:2px;overflow-x:auto}.heat>*{padding:12px 10px;min-width:0}.heat .h{font-size:12px;color:var(--muted);padding:4px 10px;align-self:end}.heat .c{text-align:center;font-weight:600;border-radius:4px}.heat .s{font-weight:600;padding-left:0}
+.donut{display:flex;flex-wrap:wrap;gap:16px 28px;align-items:center}.donut svg{width:190px;flex:none}.donut ul{list-style:none;margin:0;padding:0;flex:1;min-width:210px}.donut li{display:flex;gap:8px;padding:7px 0;border-bottom:1px solid var(--grid)}.donut li span:nth-child(2){flex:1}
+.sc{overflow-x:auto}table{width:100%;border-collapse:collapse}th{font-size:12px;color:var(--muted);font-weight:400;text-align:left}th,td{padding:9px 8px;border-bottom:1px solid var(--grid)}th:first-child,td:first-child{padding-left:0}.num{text-align:right;font-variant-numeric:tabular-nums}td.nw{white-space:nowrap}
+.of{display:inline-flex;gap:2px;vertical-align:middle;margin-right:8px}.of i{width:7px;height:14px;border-radius:2px;background:var(--track)}.of i.on{background:var(--g2)}
+#tip{position:fixed;pointer-events:none;background:#161616;color:#fff;padding:8px 10px;border-radius:4px;font-size:12px;max-width:260px;white-space:pre-line;opacity:0;z-index:9}
+</style></head><body class="A">
+<div class="top"><b>Mock: Overview graphs</b><span class="seg" id="seg"><button data-s="A" aria-pressed="true">A · Crisp</button><button data-s="B" aria-pressed="false">B · Soft</button></span><span>Made-up numbers</span></div>
+<main><div class="head"><div><h1>Overview</h1><div class="sub">BSP · All stores</div></div></div>
+<div class="tiles" id="tiles"></div><div class="grid" id="grid"></div></main><div id="tip" role="status"></div>
+<script>
+const W=['Sep 28','Oct 5','Oct 12','Oct 19','Oct 26','Nov 2','Nov 9','Nov 16','Nov 23','Nov 30','Dec 7','Dec 14']
+const ACC=[71.2,73.5,72.8,76.1,null,77.4,79.9,78.2,81.6,80.3,83.1,84.5],LN=[210,188,240,196,12,220,205,231,244,219,238,251]
+const OV=[120,90,140,60,0,110,75,95,50,85,40,62],SH=[310,280,255,290,20,240,215,260,180,205,170,148]
+const CAUSE=[['No cause found',31,557,'--g0'],['Receipt not posted',25,451,'--g1'],['Wrong location',24,430,'--g2'],['Transfer not shipped',12,224,'--g3'],['Wrong unit',10,141.5,'--g4']]
+const STORE=[['CHFT',412,516.9],['S0104',356,134.27],['S0117',298,131.71],['S0120',18,null]]
+const CAT=['Dairy','Grocery > Breakfast','Household > Cleaning','Choppies > Choppies.Laundry'],HEAT=[['CHFT',12.4,18.1,9.6,31.2],['S0104',5.4,10,8.8,14.2],['S0117',25,21.3,26.2,null],['S0120',null,null,7.1,null]]
+const REP=[['CHFT','CHP-1003','Choppies > Choppies.Laundry',12,7,671.76],['CHFT','CHP-1011','Choppies > Choppies.Laundry',12,5,212.4],['S0117','ITEM-0009','Grocery > Breakfast',12,5,165],['S0104','ITEM-0012','Grocery > Breakfast',10,3,45.5],['S0104','ITEM-0050','Household > Cleaning',9,3,22.5]]
+const m=v=>v.toLocaleString('en',{minimumFractionDigits:2,maximumFractionDigits:2}),$=s=>document.querySelector(s),tip=t=>`data-tip="${t}" tabindex="0"`
+let S='A'
+const card=(t,b)=>`<section class="card"><div class="ch"><h2>${t}</h2><button>Show table</button></div>${b}</section>`
+const path=(p)=>{let d='',on=false;p.forEach((q,i)=>{if(!q){on=false;return}if(!on)d+=`M${q}`;else if(S==='B'){const a=p[i-1],x=(a[0]+q[0])/2;d+=`C${x},${a[1]} ${x},${q[1]} ${q}`}else d+=`L${q}`;on=true});return d}
+const runs=p=>{const r=[];let c=[];p.forEach(q=>{if(q)c.push(q);else{if(c.length)r.push(c);c=[]}});if(c.length)r.push(c);return r}
+const every=w=>w<440?3:w<620?2:1
+const show=(i,n,e)=>(n-1-i)%e===0
+const cap=(x,y,w,h,up)=>{const r=Math.min(4,h,w/2);return up?`M${x},${y+h}V${y+r}q0,${-r} ${r},${-r}h${w-2*r}q${r},0 ${r},${r}V${y+h}z`:`M${x},${y}V${y+h-r}q0,${r} ${r},${r}h${w-2*r}q${r},0 ${r},${-r}V${y}z`}
+function acc(w){const h=230,l=36,r=44,b=26,t=14,n=W.length,X=i=>l+(w-l-r)*(i+.5)/n,Y=v=>t+(h-t-b)*(1-v/100),e=every(w),last=n-1
+ let s=`<svg viewBox="0 0 ${w} ${h}" height="${h}" role="img" aria-label="Stock accuracy by week">`
+ ;[0,25,50,75,100].forEach(v=>s+=`<line x1="${l}" x2="${w-r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--${v?'grid':'axis'})"/><text x="${l-6}" y="${Y(v)+4}" text-anchor="end">${v}%</text>`)
+ const p=ACC.map((v,i)=>v===null?null:[X(i),Y(v)])
+ runs(p).forEach(c=>s+=`<path d="${path(c)}L${c.at(-1)[0]},${Y(0)}L${c[0][0]},${Y(0)}z" fill="var(--g1)" opacity=".1"/>`)
+ s+=`<path d="${path(p)}" fill="none" stroke="var(--g1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(last)}" cy="${Y(ACC[last])}" r="5" fill="var(--g1)" stroke="var(--page)" stroke-width="2"/><text class="v" x="${X(last)+8}" y="${Y(ACC[last])-8}">${ACC[last]}%</text>`
+ W.forEach((d,i)=>{if(show(i,n,e))s+=`<text x="${X(i)}" y="${h-6}" text-anchor="middle">${d}</text>`;const bw=(w-l-r)/n;s+=`<rect x="${X(i)-bw/2}" y="${t}" width="${bw}" height="${h-t-b}" fill="transparent" ${tip(`${d}\n${ACC[i]===null?'Not enough counted':ACC[i]+'% accurate'}\n${LN[i]} items`)}/>`})
+ return s+'</svg>'}
+function os(w){const h=230,l=44,r=8,b=26,t=10,n=W.length,mx=350,X=i=>l+(w-l-r)*(i+.5)/n,Y=v=>t+(h-t-b)*(150-v)/(150+mx),bw=Math.min(S==='B'?14:20,(w-l-r)/n*.6),e=every(w)
+ let s=`<svg viewBox="0 0 ${w} ${h}" height="${h}" role="img" aria-label="Over and short by week">`
+ ;[150,0,-150,-300].forEach(v=>s+=`<line x1="${l}" x2="${w-r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--${v?'grid':'axis'})"/><text x="${l-6}" y="${Y(v)+4}" text-anchor="end">${Math.abs(v)}</text>`)
+ W.forEach((d,i)=>{if(OV[i])s+=`<path d="${cap(X(i)-bw/2,Y(OV[i]),bw,Y(0)-Y(OV[i])-1,true)}" fill="var(--g1)"/>`;if(SH[i])s+=`<path d="${cap(X(i)-bw/2,Y(0)+1,bw,Y(-SH[i])-Y(0)-1,false)}" fill="var(--g2)"/>`
+  if(show(i,n,e))s+=`<text x="${X(i)}" y="${h-6}" text-anchor="middle">${d}</text>`
+  const k=(w-l-r)/n;s+=`<rect x="${X(i)-k/2}" y="${t}" width="${k}" height="${h-t-b}" fill="transparent" ${tip(`${d}\nOver ${m(OV[i])}\nShort ${m(SH[i])}\nNet ${m(OV[i]-SH[i])}`)}/>`})
+ return s+'</svg><div class="lg"><span><i style="background:var(--g1)"></i>Over</span><span><i style="background:var(--g2)"></i>Short</span></div>'}
+const hb=(rows,mx)=>`<div class="hb">${rows.map(([a,n,v])=>`<div><span class="l">${a} <small>${n} lines</small></span>${v===null?'<span class="t na">not enough counted</span><span class="x"></span>':`<span class="t"><div class="tr" ${tip(`${a}\n${m(v)} · ${n} lines`)}><div class="f" style="width:${100*v/mx}%;background:var(--g1)"></div></div></span><span class="x">${m(v)}</span>`}</div>`).join('')}</div>`
+function donut(){const T=CAUSE.reduce((a,c)=>a+c[2],0),C=2*Math.PI*78;let o=0
+ const seg=CAUSE.map(c=>{const L=C*c[2]/T,s=`<circle cx="100" cy="100" r="78" fill="none" stroke="var(${c[3]})" stroke-width="20" stroke-dasharray="${L-2} ${C-L+2}" stroke-dashoffset="${-o}" transform="rotate(-90 100 100)" ${tip(`${c[0]}\n${m(c[2])} · ${c[1]} lines\n${(100*c[2]/T).toFixed(0)}% of the value`)}/>`;o+=L;return s}).join('')
+ return `<div class="donut"><svg viewBox="0 0 200 200" role="img" aria-label="Value by likely cause">${seg}<text x="100" y="100" text-anchor="middle" style="font-size:24px;fill:var(--ink)">${m(T)}</text><text x="100" y="120" text-anchor="middle">in all</text></svg><ul>${CAUSE.map(c=>`<li><span><i class="dot" style="background:var(${c[3]})"></i></span><span>${c[0]} <span class="na">${c[1]} lines</span></span><b>${m(c[2])}</b></li>`).join('')}</ul></div>`}
+const RAMP=['#EAF0FC','#C9D8F7','#98B4EE','#5F87E2','#2A5BD7'],st=v=>v<8?0:v<14?1:v<20?2:v<26?3:4
+const heat=()=>`<div class="heat" style="grid-template-columns:auto repeat(${CAT.length},minmax(84px,1fr))"><span></span>${CAT.map(c=>`<span class="h">${c}</span>`).join('')}${HEAT.map(([s,...v])=>`<span class="s">${s}</span>${v.map((x,i)=>x===null?`<span class="c na" style="background:#f7f7f7" ${tip(`${s} · ${CAT[i]}\nNot enough counted`)}>–</span>`:`<span class="c" style="background:${RAMP[st(x)]};color:${st(x)>3?'#fff':'#161616'}" ${tip(`${s} · ${CAT[i]}\n${x}% of lines with a difference`)}>${x}%</span>`).join('')}`).join('')}</div><div class="lg"><span>Fewer</span><span>${RAMP.map(c=>`<i style="background:${c};margin-right:2px"></i>`).join('')}</span><span>More differences</span><span>– not enough counted</span></div>`
+const rep=()=>`<div class="sc"><table><thead><tr><th>Store</th><th>Item</th><th>Different / counts</th><th class="num">Value</th></tr></thead><tbody>${REP.map(r=>`<tr><td class="nw">${r[0]}</td><td><span style="white-space:nowrap">${r[1]}</span><div class="na">${r[2]}</div></td><td class="nw"><span class="of" aria-hidden="true">${Array.from({length:r[3]},(_,i)=>`<i class="${i<r[4]?'on':''}"></i>`).join('')}</span>${r[4]} of ${r[3]}</td><td class="num">${m(r[5])}</td></tr>`).join('')}</tbody></table></div>`
+const spark=(a,c)=>{const v=a.map((x,i)=>x===null?null:[4+i*172/11,36-30*(x-Math.min(...a.filter(y=>y!==null)))/(Math.max(...a)-Math.min(...a.filter(y=>y!==null)))]);return `<svg viewBox="0 0 184 42" height="42" style="width:184px;max-width:100%" aria-hidden="true"><path d="${path(v)}" fill="none" stroke="var(${c})" stroke-width="2" stroke-linecap="round"/><circle cx="${v.at(-1)[0]}" cy="${v.at(-1)[1]}" r="4" fill="var(${c})"/></svg>`}
+function draw(){document.body.className=S
+ $('#tiles').innerHTML=[['Stock accuracy this week','84.5%','4-week average 82.4%',spark(ACC,'--g1')],['Value of differences this week','210.00','4-week average 235.00',spark(OV.map((o,i)=>o+SH[i]),'--g2')],['Counting now','3','',''],['Items that need you','18','Differences nobody has decided yet','']].map(t=>`<div class="card tile"><div>${t[0]}</div><div class="big">${t[1]}</div>${t[3]}<div class="n">${t[2]}</div></div>`).join('')
+ $('#grid').innerHTML=card('Stock accuracy by week','<div id="g1"></div>')+card('Value of differences by likely cause',S==='B'?donut():hb(CAUSE,CAUSE[0][2]))+card('Found more or less than D365FO, by week','<div id="g3"></div>')+card('Value of differences per 100 lines, by store',hb(STORE,516.9))+card('Share of lines with a difference, by store and category',heat())+card('Items with repeated differences',rep())
+ $('#g1').innerHTML=acc($('#g1').clientWidth);$('#g3').innerHTML=os($('#g3').clientWidth)}
+const T=$('#tip'),put=(e,x,y)=>{T.textContent=e.dataset.tip;T.style.opacity=1;const r=T.getBoundingClientRect();T.style.left=Math.max(8,Math.min(innerWidth-r.width-8,x+14))+'px';T.style.top=Math.max(8,Math.min(innerHeight-r.height-8,y-r.height-10))+'px'}
+addEventListener('pointermove',e=>{const t=e.target.closest?.('[data-tip]');t?put(t,e.clientX,e.clientY):T.style.opacity=0})
+addEventListener('focusin',e=>{const t=e.target.closest('[data-tip]');if(t){const r=t.getBoundingClientRect();put(t,r.left+r.width/2,r.top)}});addEventListener('focusout',()=>T.style.opacity=0)
+$('#seg').onclick=e=>{const b=e.target.closest('button');if(!b)return;S=b.dataset.s;document.querySelectorAll('#seg button').forEach(x=>x.setAttribute('aria-pressed',x===b));draw()}
+addEventListener('resize',draw);draw();document.fonts?.ready.then(draw)
+</script></body></html>
