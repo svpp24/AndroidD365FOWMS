@@ -791,6 +791,8 @@ html[data-scheme="W2"]{--hdr:#0F548C;--hdrLine:#479EF5;--accent:#0F6CBD;--accent
 .graphs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:16px;margin-top:16px}
 .graphs .card{margin:0;min-width:0}
 .card.graph header{flex-wrap:wrap;gap:8px}
+/* Half-width cards: tighter cells, so short columns leave room for names. */
+.card.graph th,.card.graph td{padding-left:8px;padding-right:8px}.card.graph th:first-child,.card.graph td:first-child{padding-left:16px}.card.graph th:last-child,.card.graph td:last-child{padding-right:16px}
 .bars.cols{display:flex;align-items:flex-end;gap:8px;min-height:200px;overflow-x:auto;padding-top:8px}
 .bars.cols .col{flex:1 1 0;min-width:48px;display:flex;flex-direction:column;align-items:center;gap:4px}
 .bars.cols .pair{display:flex;align-items:flex-end;gap:3px;height:170px;width:100%;justify-content:center}
@@ -801,12 +803,14 @@ html[data-scheme="W2"]{--hdr:#0F548C;--hdrLine:#479EF5;--accent:#0F6CBD;--accent
 .fill.a{background:var(--sec)}.fill.b{background:var(--accent)}.fill.c{background:var(--sec)}
 .fill.o{background:var(--sec)}.fill.s{background:var(--action)}
 .bars.rows{display:flex;flex-direction:column;gap:6px}
-.bars.rows .row{display:grid;grid-template-columns:minmax(120px,38%) 1fr;align-items:center;gap:12px;text-align:left;background:none;border:0;padding:4px 0;font:inherit;color:inherit}
+.bars.rows .row{display:grid;grid-template-columns:minmax(120px,55%) 1fr;align-items:center;gap:12px;text-align:left;background:none;border:0;padding:4px 0;font:inherit;color:inherit}
 .bars.rows button.row{cursor:pointer}
 .bars.rows button.row:hover{background:var(--hover)}
 .bars.rows .lbl{white-space:normal;overflow-wrap:anywhere}
+.bars.rows .lbl .note{white-space:nowrap}
+@media (max-width:700px){.bars.rows .row{grid-template-columns:minmax(120px,38%) 1fr}}
 .hbar{display:flex;align-items:center;gap:8px;min-width:0}
-.hbar .fill{height:16px;display:block;flex:none;max-width:calc(100% - 90px)}
+.hbar .fill{height:16px;display:block;flex:none;min-width:2px}
 .legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--muted)}
 .legend i{display:inline-block;width:10px;height:10px;margin-right:6px;vertical-align:middle}
 .diverge .col{height:auto}

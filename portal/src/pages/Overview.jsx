@@ -84,7 +84,7 @@ export function Overview({ counts, go, company, access, store, isAdmin }) {
         <div className="card graph"><header><h2>Items with repeated differences<Info label="Items with repeated differences">Different in 2 or more counts in the last 12 weeks.</Info></h2></header>
           {o.repeated.length === 0 ? <p className="note pad">None yet.</p>
             : <div className="scroll"><table><thead><tr><th>Store</th><th>Item</th><th>Category</th><th className="num">Counts</th><th className="num">Different</th><th className="num">Value</th></tr></thead>
-              <tbody>{o.repeated.map((r) => <tr key={`${r.store}|${r.itemId}`}><td>{r.store}</td><td>{r.itemId}</td><td>{r.category}</td><td className="num">{r.counts}</td><td className="num">{r.different}</td><td className="num">{money(r.value)}</td></tr>)}</tbody></table></div>}
+              <tbody>{o.repeated.map((r) => <tr key={`${r.store}|${r.itemId}`}><td className="nowrap">{r.store}</td><td><span className="iid">{r.itemId}</span></td><td>{r.category}</td><td className="num">{r.counts}</td><td className="num">{r.different}</td><td className="num">{money(r.value)}</td></tr>)}</tbody></table></div>}
         </div>
       </div>
       <p className="note pad">Chosen counts: {o.apart[0].lines} items, accuracy {pct(o.apart[0].accuracy) ?? 'not enough counted'}, differences {money(o.apart[0].value)}.
@@ -114,7 +114,7 @@ const Bar = ({ v, max, label, cls, title }) => (
   </div>)
 
 const HBar = ({ v, max, label, cls }) => (
-  <span className="hbar"><span className={`fill ${cls}`} style={{ width: `${Math.max(1, (100 * v) / (max || 1))}%` }} /><span className="v">{label}</span></span>)
+  <span className="hbar"><span className={`fill ${cls}`} style={{ width: `calc((100% - 90px) * ${Math.max(0.01, Math.min(1, v / (max || 1)))})` }} /><span className="v">{label}</span></span>)
 
 const Legend = ({ items }) => <div className="legend">{items.map(([c, l]) => <span key={c}><i className={`fill ${c}`} />{l}</span>)}</div>
 
@@ -135,7 +135,7 @@ function Differences({ company, store, weeks, cause, onClose, go }) {
     <Loaded q={q}>{(rows) => rows.length === 0 ? <p className="note">None.</p> : (
       <div className="scroll"><table><thead><tr><th>Count</th><th>Posted</th><th>Item</th><th>Location</th><th className="num">Counted</th><th className="num">On-hand</th><th className="num">Difference</th><th className="num">Value</th></tr></thead>
         <tbody>{rows.map((r, i) => <tr key={i}>
-          <td><a onClick={() => { onClose(); go('count', { id: r.countId }) }}>{r.countId}</a></td><td>{r.day}</td><td>{r.itemId}<div className="note">{r.category}</div></td><td>{r.location}</td>
+          <td className="nowrap"><a onClick={() => { onClose(); go('count', { id: r.countId }) }}>{r.countId}</a></td><td className="nowrap">{r.day}</td><td><span className="iid">{r.itemId}</span><div className="note">{r.category}</div></td><td>{r.location}</td>
           <td className="num">{r.counted}</td><td className="num">{r.onHand}</td><td className={`num ${r.difference < 0 ? 'diff' : 'pos'}`}>{r.difference}</td><td className="num">{money(r.value)}</td></tr>)}</tbody></table>
         {rows.length === 500 && <p className="note">The 500 largest.</p>}</div>)}</Loaded>
   </Modal>)

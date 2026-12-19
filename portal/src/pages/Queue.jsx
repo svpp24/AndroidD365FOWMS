@@ -23,7 +23,7 @@ export default function Queue({ counts, go, route }) {
             const p = binProgress(c)
             return (
               <tr key={c.countId}>
-                <td><b>{c.countId}</b><div className="note">{c.description}</div></td><td><Chip>{c.store}</Chip></td><td>{typeLabel(c.type)}</td>
+                <td><b className="iid">{c.countId}</b><div className="note">{c.description}</div></td><td><Chip>{c.store}</Chip></td><td>{typeLabel(c.type)}</td>
                 <td>{p.done} of {p.live}{p.deleted ? ` · ${p.deleted} deleted` : ''}</td>
                 <td className="num">{c.varianceLines ? <span className="diff">{c.varianceLines}</span> : '0'}</td>
                 <td>{c.recountBins?.length ? c.recountBins.join(', ') : '—'}</td><td>{when(c.due) || '—'}</td><td><Pill s={c.state} /></td>

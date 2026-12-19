@@ -46,7 +46,7 @@ function DocumentsPage({ kind, company, store, access, run }) {
           </tr></thead><tbody>
             {rows.map((d) => (
               <tr key={d.key} className="click" onClick={() => setOpen(d.key)} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') setOpen(d.key) }}>
-                <td><b className="code">{d.number || '—'}</b></td>
+                <td><b className="code iid">{d.number || '—'}</b></td>
                 <td><Pill s={d.state} map={STATE} /></td>
                 <td><Chip>{d.warehouse}</Chip>{d.toWarehouse && <> → <Chip>{d.toWarehouse}</Chip></>}</td>
                 {kind === 'po' && <td className="code">{d.vendor || '—'}</td>}
@@ -97,7 +97,7 @@ function DocumentDialog({ company, docKey, kind, canPost, run, onClose }) {
             <div className="scroll"><table><thead><tr><th>Item</th><th className="num">In</th><th className="num">Out</th></tr></thead><tbody>
               {j.lines.map((l, i) => (
                 <tr key={i}>
-                  <td><b className="code">{l.itemId}</b> {l.itemName}<div className="note">{l.component ? 'Picking list (input)' : 'Report as finished (output)'}</div></td>
+                  <td><b className="code iid">{l.itemId}</b> {l.itemName}<div className="note">{l.component ? 'Picking list (input)' : 'Report as finished (output)'}</div></td>
                   <td className="num">{l.component ? `${qty(-l.qty)} ${l.unit}` : ''}</td>
                   <td className="num">{l.component ? '' : `${qty(l.qty)} ${l.unit}`}</td>
                 </tr>
@@ -108,7 +108,7 @@ function DocumentDialog({ company, docKey, kind, canPost, run, onClose }) {
             <div className="scroll"><table><thead><tr><th>Item</th><th>Location</th><th className="num">Quantity</th><th className="num">Cost price</th><th className="num">Cost amount</th></tr></thead><tbody>
               {j.lines.map((l, i) => (
                 <tr key={i}>
-                  <td><b className="code">{l.itemId}</b> {l.itemName}{l.component && <div className="note">Component used</div>}{(l.batch || l.serial) && <div className="note">{[l.batch && `Batch ${l.batch}`, l.serial && `Serial ${l.serial}`].filter(Boolean).join(' · ')}</div>}</td>
+                  <td><b className="code iid">{l.itemId}</b> {l.itemName}{l.component && <div className="note">Component used</div>}{(l.batch || l.serial) && <div className="note">{[l.batch && `Batch ${l.batch}`, l.serial && `Serial ${l.serial}`].filter(Boolean).join(' · ')}</div>}</td>
                   <td>{l.location || '—'}</td>
                   <td className="num">{qty(l.qty)} {l.unit}</td>
                   <td className="num">{money(l.costPrice)}</td>
@@ -120,7 +120,7 @@ function DocumentDialog({ company, docKey, kind, canPost, run, onClose }) {
           </>) : (<>
             <h3>Lines asked for</h3>
             <div className="scroll"><table><thead><tr><th>Item</th><th>Location</th><th className="num">Quantity</th></tr></thead><tbody>
-              {x.lines.map((l, i) => <tr key={i}><td><b className="code">{l.itemId}</b> {l.itemName}{kind === 'bom' && l.qty < 0 && <div className="note">Component used</div>}</td><td>{l.location || '—'}</td><td className="num">{qty(l.qty)} {l.unit}</td></tr>)}
+              {x.lines.map((l, i) => <tr key={i}><td><b className="code iid">{l.itemId}</b> {l.itemName}{kind === 'bom' && l.qty < 0 && <div className="note">Component used</div>}</td><td>{l.location || '—'}</td><td className="num">{qty(l.qty)} {l.unit}</td></tr>)}
             </tbody></table></div>
           </>)}
           {postable && (
@@ -151,7 +151,7 @@ function ItemSearch({ company, store, onPick, label = 'Add an item' }) {
       <input value={text} placeholder={store ? 'Item number or name' : 'Choose the warehouse first'} disabled={!store} onChange={(e) => setText(e.target.value)} />
       {text.trim().length >= 2 && (
         <div className="picklist docpick">
-          {(q.data || []).slice(0, 20).map((i) => <button key={i.itemId} type="button" onClick={() => { onPick(i); setText('') }}><b className="code">{i.itemId}</b> {i.name}</button>)}
+          {(q.data || []).slice(0, 20).map((i) => <button key={i.itemId} type="button" onClick={() => { onPick(i); setText('') }}><b className="code iid">{i.itemId}</b> {i.name}</button>)}
           {q.data && !q.data.length && <div className="note">No item matches.</div>}
           {q.error && <div className="err">{q.error.message}</div>}
         </div>
@@ -302,7 +302,7 @@ function CreateDialog({ company, kind, store, onClose }) {
           <div className="scroll"><table><thead><tr><th>Product out</th><th className="num">Planned</th><th className="num">Weighed</th></tr></thead><tbody>
             {formula.outputs.map((o) => (
               <tr key={o.itemId}>
-                <td><b className="code">{o.itemId}</b> {o.name}<div className="note">{o.kind === 'By' ? 'By-product' : 'Co-product'} · {qty(o.perInput * 100)}% of the weight in</div></td>
+                <td><b className="code iid">{o.itemId}</b> {o.name}<div className="note">{o.kind === 'By' ? 'By-product' : 'Co-product'} · {qty(o.perInput * 100)}% of the weight in</div></td>
                 <td className="num">{qty(planned(o))} {o.unit}</td>
                 <td className="num"><input className="qty" type="number" min="0" step="any" value={outQty(o)} onChange={(e) => setOuts((m) => ({ ...m, [o.itemId]: e.target.value }))} aria-label={`Weight of ${o.itemId}`} /> {o.unit}</td>
               </tr>
@@ -331,7 +331,7 @@ function CreateDialog({ company, kind, store, onClose }) {
         {lines.map((l, i) => (
           <Fragment key={i}>
           <tr>
-            <td><b className="code">{l.itemId}</b> {l.name}</td>
+            <td><b className="code iid">{l.itemId}</b> {l.name}</td>
             {kind === 'adjustment' && (
               <td><div className="seg inrow" role="group">
                 <button type="button" className={l.sign > 0 ? 'on' : ''} aria-pressed={l.sign > 0} onClick={() => set(i, { sign: 1 })}>Add stock</button>
@@ -350,14 +350,14 @@ function CreateDialog({ company, kind, store, onClose }) {
           {/* The finished item's ingredients, for the quantity made (one until it is typed). */}
           {l.components?.map((c, n) => (
             <tr key={`c${n}`} className="ingredient">
-              <td><b className="code">{c.itemId}</b> {c.name}<div className="note">Ingredient</div></td>
+              <td><b className="code iid">{c.itemId}</b> {c.name}<div className="note">Ingredient</div></td>
               <td className="num">{qty(c.qty * (Number(l.qty) || 1))} {c.unit}{!(Number(l.qty) > 0) && <div className="note">for one</div>}</td>
               <td colSpan="2" />
             </tr>
           ))}
           {l.parts?.map((p, m) => (
             <tr key={`p${m}`} className="ingredient">
-              <td><b className="code">{p.itemId}</b> {p.name}<div className="note">Ingredient</div></td>
+              <td><b className="code iid">{p.itemId}</b> {p.name}<div className="note">Ingredient</div></td>
               <td className="num"><input className="qty" type="number" min="0" step="any" value={p.qty} onChange={(e) => setPart(i, m, { qty: e.target.value })} aria-label={`Quantity of ingredient ${p.itemId}`} /> {p.unit}</td>
               <td><select value={p.locationId} onChange={(e) => setPart(i, m, { locationId: e.target.value })} aria-label={`Location of ingredient ${p.itemId}`}>
                 <option value="">Default</option>

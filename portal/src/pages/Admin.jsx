@@ -166,11 +166,11 @@ export function StatusPage({ company, go }) {
           ['Posted in the last 7 days', s.postedLast7Days ?? 0, 'green'],
         ]} />
         <div className="card"><header><h2>Failed to write to D365FO</h2></header><div className="scroll"><table><thead><tr><th>Count</th><th>D365FO said</th><th /></tr></thead><tbody>
-          {failed.map((f) => <tr key={f.countId}><td>{f.countId}</td><td>{f.error}</td><td><button className="btn" onClick={() => go('journal', { id: f.countId })}>Open</button></td></tr>)}
+          {failed.map((f) => <tr key={f.countId}><td className="nowrap">{f.countId}</td><td>{f.error}</td><td><button className="btn" onClick={() => go('journal', { id: f.countId })}>Open</button></td></tr>)}
           {!failed.length && <tr><td colSpan="3" className="empty">None.</td></tr>}
         </tbody></table></div></div>
         <div className="card"><header><h2>Journals waiting to write</h2></header><div className="scroll"><table><thead><tr><th>Count</th><th>Store</th><th>Last error</th><th /></tr></thead><tbody>
-          {waiting.map((c) => <tr key={c.countId}><td>{c.countId}<div className="note">{c.description}</div></td><td><Chip>{c.store}</Chip></td><td>{c.journalError || '—'}</td><td><button className="btn" onClick={() => go('journal', { id: c.countId })}>Open</button></td></tr>)}
+          {waiting.map((c) => <tr key={c.countId}><td><span className="iid">{c.countId}</span><div className="note">{c.description}</div></td><td><Chip>{c.store}</Chip></td><td>{c.journalError || '—'}</td><td><button className="btn" onClick={() => go('journal', { id: c.countId })}>Open</button></td></tr>)}
           {!waiting.length && <tr><td colSpan="4" className="empty">None.</td></tr>}
         </tbody></table></div></div>
       </>)

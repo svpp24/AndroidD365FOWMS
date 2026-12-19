@@ -41,7 +41,7 @@ export function SuggestedPage({ company, store, go, run, access }) {
           {items.length === 0 ? <p className="note pad">{run0 ? run0.message : 'The first list is made tonight.'}</p>
             : <div className="scroll"><table><thead><tr><th>Item</th><th>Why</th><th>Where</th><th className="num">D365FO on-hand</th><th className="num">Value</th><th>Last counted</th><th /></tr></thead>
               <tbody>{items.map((i) => (<tr key={i.itemId} className={i.removed ? 'muted' : ''}>
-                <td><b>{i.itemId}</b></td><td>{i.reason}</td>
+                <td><b className="iid">{i.itemId}</b></td><td>{i.reason}</td>
                 <td>{i.locations.length ? <div className="tags">{i.locations.map((l) => <LocTag key={l} loc={l} />)}</div> : <span className="note">no location</span>}</td>
                 <td className="num">{i.onHand}</td><td className="num">{money(i.value)}</td><td>{i.lastCounted || <span className="note">never</span>}</td>
                 <td>{i.countId ? <span className="note">in {i.countId}</span>

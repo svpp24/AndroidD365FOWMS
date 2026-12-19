@@ -128,7 +128,7 @@ function RulesCard({ c, decisions, busy, takeBack }) {
   return (<div className="card"><header><h2>Decided by the count rules</h2><span className="note">{decisions.length} item(s)</span></header>
     <div className="scroll"><table><thead><tr><th>Item</th><th>Location</th><th>Decision</th><th className="num">Difference</th><th className="num">Value</th><th>Limits used</th><th /></tr></thead>
       <tbody>{decisions.map((d) => (<tr key={d.key} className={d.takenBackBy ? 'muted' : ''}>
-        <td><b>{d.itemId}</b></td><td><LocTag loc={d.location} /></td>
+        <td><b className="iid">{d.itemId}</b></td><td><LocTag loc={d.location} /></td>
         <td>{d.kind === 'Accepted' ? 'Accepted' : 'Sent back for a recount'}<div className="note">{when(d.at)}</div>
           {d.takenBackBy && <div className="note">Taken back by {d.takenBackBy} {when(d.takenBackAt)}</div>}</td>
         <td className="num">{d.difference > 0 ? '+' : ''}{d.difference}</td><td className="num">{money(d.value)}</td>
