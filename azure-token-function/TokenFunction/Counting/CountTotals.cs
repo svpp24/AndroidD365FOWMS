@@ -241,8 +241,18 @@ public sealed class CountTotals(IRows<DayTotal> rows, CountResults results, ICou
             }).ToList(),
             perStore = Fair(mine).GroupBy(t => t.Store).OrderBy(g => g.Key, StringComparer.Ordinal)
                 .Select(g => new { store = g.Key, lines = g.Sum(t => t.Lines), per100 = g.Sum(t => t.Lines) < Enough ? (decimal?)null : Math.Round(100 * Abs(g) / g.Sum(t => t.Lines), 2) }).ToList(),
+            // Each store's accuracy by week (in the order of weeks), for the range of stores and the heat map.
+            storeWeeks = Fair(mine).GroupBy(t => t.Store).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g =>
+            {
+                var byWeek = g.ToLookup(t => WeekOf(t.Day));
+                return new
+                {
+                    store = g.Key,
+                    weeks = weekList.Select(w => new { lines = byWeek[w].Sum(t => t.Lines), accuracy = Pct(byWeek[w].Sum(t => t.FirstSame), byWeek[w].Sum(t => t.Lines)) }).ToList(),
+                };
+            }).ToList(),
             byCategory = Fair(shown).GroupBy(t => (t.Store, Category: t.Category.Length == 0 ? "No category" : t.Category)).OrderBy(g => g.Key.Store, StringComparer.Ordinal).ThenBy(g => g.Key.Category)
-                .Select(g => new { store = g.Key.Store, category = g.Key.Category, lines = g.Sum(t => t.Lines), share = Pct(g.Sum(t => t.Different), g.Sum(t => t.Lines)) }).ToList(),
+                .Select(g => new { store = g.Key.Store, category = g.Key.Category, lines = g.Sum(t => t.Lines), share = Pct(g.Sum(t => t.Different), g.Sum(t => t.Lines)), value = Abs(g) }).ToList(),
             // Chosen and hazard counts, shown apart from the fair sample.
             apart = new[] { TotalGroups.Chosen, TotalGroups.Hazard }.Select(gr =>
             {

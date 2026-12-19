@@ -25,6 +25,10 @@
   --teal:#009D9A; --tealbg:#9EF0F0; --tealtext:#005D5D;
   --violet:#8A3FFC; --violetbg:#E8DAFF; --violettext:#6929C4;
   --grey:#C6C6C6; --greybg:#E0E0E0; --greytext:#393939;
+  /* Graphs: the same in every colour scheme, so over and short never look alike (checked for colour-blind readers) */
+  --g1:#2A5BD7; --g2:#E0620D; --gband:#DDE6FA; --gtrack:#E9EDF5;
+  --b1:#EAF0FC; --b2:#C9D8F7; --b3:#98B4EE; --b4:#5F87E2; --b5:#2A5BD7;
+  --o1:#FDF0E6; --o2:#F9D3B5; --o3:#F2AC7A; --o4:#E98444; --o5:#C4500A;
   --backdrop:rgba(22,22,22,.5); --shadow:rgba(0,0,0,.3);
 }
 
@@ -793,15 +797,8 @@ html[data-scheme="W2"]{--hdr:#0F548C;--hdrLine:#479EF5;--accent:#0F6CBD;--accent
 .card.graph header{flex-wrap:wrap;gap:8px}
 /* Half-width cards: tighter cells, so short columns leave room for names. */
 .card.graph th,.card.graph td{padding-left:8px;padding-right:8px}.card.graph th:first-child,.card.graph td:first-child{padding-left:16px}.card.graph th:last-child,.card.graph td:last-child{padding-right:16px}
-.bars.cols{display:flex;align-items:flex-end;gap:8px;min-height:200px;overflow-x:auto;padding-top:8px}
-.bars.cols .col{flex:1 1 0;min-width:48px;display:flex;flex-direction:column;align-items:center;gap:4px}
-.bars.cols .pair{display:flex;align-items:flex-end;gap:3px;height:170px;width:100%;justify-content:center}
-.vbar{flex:1 1 0;max-width:40px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
-.vbar .v,.hbar .v,.diverge .v{font-size:11px;color:var(--ink2);white-space:nowrap}
-.vbar .na{margin-bottom:2px}
-.vbar .fill{width:100%;display:block}
-.fill.a{background:var(--sec)}.fill.b{background:var(--accent)}.fill.c{background:var(--sec)}
-.fill.o{background:var(--sec)}.fill.s{background:var(--action)}
+.hbar .v{font-size:12px;color:var(--ink2);white-space:nowrap}
+.fill.a,.fill.c{background:var(--g1)}.fill.s{background:var(--g2)}
 .bars.rows{display:flex;flex-direction:column;gap:6px}
 .bars.rows .row{display:grid;grid-template-columns:minmax(120px,55%) 1fr;align-items:center;gap:12px;text-align:left;background:none;border:0;padding:4px 0;font:inherit;color:inherit}
 .bars.rows button.row{cursor:pointer}
@@ -813,11 +810,14 @@ html[data-scheme="W2"]{--hdr:#0F548C;--hdrLine:#479EF5;--accent:#0F6CBD;--accent
 .hbar .fill{height:16px;display:block;flex:none;min-width:2px}
 .legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--muted)}
 .legend i{display:inline-block;width:10px;height:10px;margin-right:6px;vertical-align:middle}
-.diverge .col{height:auto}
-.diverge .up,.diverge .down{height:90px;width:60%;max-width:40px;display:flex;flex-direction:column;align-items:center}
-.diverge .up{justify-content:flex-end}
-.diverge .down{justify-content:flex-start;border-top:1px solid var(--line2)}
-.diverge .fill{width:100%;display:block}
+.legend i.box{border:1px solid var(--line3)}.legend i.line{height:3px;width:16px;vertical-align:3px}
+/* Overview charts (charts.jsx) */
+.plot{position:relative}.plot svg{display:block;width:100%;overflow:visible}
+.plot text{font:12px var(--sans);fill:var(--soft);letter-spacing:0}.plot text.v{fill:var(--ink);font-weight:600}.plot text.k{fill:var(--ink)}
+.plot text.big{font-size:40px;font-weight:300;fill:var(--ink)}.plot text.in{pointer-events:none}
+.graph .more{margin-top:12px}
+.plot .hit:hover{filter:brightness(.94)}
+.ptip{position:fixed;z-index:60;pointer-events:none;background:var(--ink);color:var(--onColor);padding:8px 10px;font-size:12px;line-height:17px;max-width:260px;white-space:pre-line;overflow-wrap:anywhere}
 .tiles:has(.kpi){grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
 .row2{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;margin:8px 0 16px}
 .checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:8px;margin:12px 0}

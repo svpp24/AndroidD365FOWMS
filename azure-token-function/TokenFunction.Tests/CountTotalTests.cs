@@ -62,11 +62,18 @@ public class CountTotalTests
         var stores = all["perStore"]!.AsArray();
         Assert.Equal(["S1", "S2"], stores.Select(x => x!["store"]!.GetValue<string>()));
         Assert.Null(stores[1]!["per100"]);                                              // 30 lines: not enough counted
+        var byWeek = all["storeWeeks"]!.AsArray();                                        // the heat map and the range of stores
+        Assert.Equal(["S1", "S2"], byWeek.Select(x => x!["store"]!.GetValue<string>()));
+        Assert.Equal(4, byWeek[0]!["weeks"]!.AsArray().Count);
+        Assert.Equal(90m, byWeek[0]!["weeks"]!.AsArray().Select(x => x!["accuracy"]).Single(x => x is not null)!.GetValue<decimal>());
+        Assert.All(byWeek[1]!["weeks"]!.AsArray(), x => Assert.Null(x!["accuracy"]));
+        Assert.All(all["byCategory"]!.AsArray(), x => Assert.Equal(0m, x!["value"]!.GetValue<decimal>()));  // the cycle count's value is not in it
         Assert.Equal(Causes.WrongUnit, all["byCause"]![0]!["cause"]!.GetValue<string>());
         Assert.Equal(1, all["apart"]![0]!["lines"]!.GetValue<int>());
         var s2 = System.Text.Json.JsonSerializer.SerializeToNode(await totals.OverviewAsync(Co, ["S2"], null, 4, CancellationToken.None))!;
         Assert.Null(s2["tiles"]!["accuracy"]);                                           // a store user sees their own store only
         Assert.Single(s2["perStore"]!.AsArray());
+        Assert.Equal("S2", Assert.Single(s2["storeWeeks"]!.AsArray())!["store"]!.GetValue<string>());
     }
 
     [Fact]
