@@ -304,6 +304,11 @@ The review already sorts by variance and variance value; what is new is a reason
 Done when: a reason chosen in Review shows in the export and on the journal line; Accept is refused without one only when the
 switch is on.
 
+Built 20 Dec 2026: list and switch in Settings > Counting (portal admins; no list, no Reason column), Reason column in Review, the
+likely cause's reason offered with one click (not filled in by itself), "Within tolerance" for items the rules accepted, Excel
+export, count log, results history (`DifferenceReason`). Required holds back Accept all and Create journal. Kept per item in
+HsmoCountReasons. Open: the reason on D365FO's journal line, which needs the dev VM (which field, X++ change).
+
 ## Part D: saved counts
 
 A page "Saved counts": a count set up once, with its store, what to count, bins and counters, then used again.
@@ -454,3 +459,15 @@ automatic posting, AI. Suggested counts are still released by a person; only a s
     Recommended: D365FO's codes where set up; optional at first.
 13. Part F: coverage target of 90 days for every store? Recommended: yes, one company target at first.
 14. Part G: the colour bands (98 / 95 / 90 / 85 %) and the 10-item minimum per cell. Recommended: as written.
+
+## Added 20 Dec 2026 (user: "do these three points")
+
+- **Already counted?** (Counting > Already counted?): scan or type an item; shows where it was counted since the handheld's
+  midnight, by whom, bins being counted now and open cycle counts still wanting it. Never a quantity. Needs a connection.
+  Middleware operation `whereCounted`.
+- **Voice entry of quantities**: a microphone on the bin count's number pad, shown where the handheld has speech recognition.
+  One English number; it fills the pad and the counter still presses Set.
+- **RFID counting**: on the bin count screen each SGTIN-96/198 tag counts once and goes to its item by GTIN barcode. Tags already
+  read in another bin on the same handheld are skipped (kept 14 days; not shared between handhelds). Unknown tags, items not in
+  the count and items that need a batch, serial or variant are reported, not counted. Set up on the device: switch on RFID input
+  in the app's DataWedge profile, with intent output. Not tested on an RFID handheld yet.

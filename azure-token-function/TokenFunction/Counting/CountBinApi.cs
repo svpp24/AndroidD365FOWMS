@@ -51,6 +51,11 @@ public sealed class CountBinApi(CountService counts, Push.PushService? push = nu
                     // Blind: only which items, never a quantity (19 Dec 2026). Older apps ignore it; the middleware keeps only these.
                     b.RecountItems,
                 })).ToList()),
+            // "Already counted?": the day starts where the handheld is, so it says when; at most two days back.
+            "whereCounted" => S("ItemId").Length == 0 || S("WarehouseId").Length == 0 || !DateTimeOffset.TryParse(S("Since"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var since)
+                ? CountResult.No("INVALID_REQUEST", "ItemId, WarehouseId and Since are required.")
+                : CountResult.Ok(await counts.WhereCountedAsync(company, S("WarehouseId"), S("ItemId"), S("UserName"),
+                    since < DateTimeOffset.UtcNow.AddDays(-2) ? DateTimeOffset.UtcNow.AddDays(-2) : since, ct)),
             "claimBin" => await counts.ClaimBinAsync(company, S("CountId"), S("BinId"), who, ct, session.DeviceId),
             "submitBin" => await Submit(company, S("CountId"), S("BinId"), S("SubmissionId"), S("Empty").Equals("true", StringComparison.OrdinalIgnoreCase),
                 S("LinesJson"), session.DeviceId, who, ct, S("ClaimId"), S("Location")),

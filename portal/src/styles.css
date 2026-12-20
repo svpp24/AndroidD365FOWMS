@@ -631,6 +631,10 @@ tr.ingredient td:first-child{padding-left:40px}
 .reviewitems .lead{display:flex;gap:8px;align-items:flex-start}
 .reviewitems .by{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}
 .reviewitems tr.item td{cursor:pointer}
+.reviewitems td.why{cursor:default;min-width:170px}
+.reviewitems td.why select{width:100%}
+.reasons{margin-bottom:12px}
+.reasons input,.reasons select{width:100%;min-width:160px}
 .reviewitems tr.item.open td{background:var(--hover)}
 .reviewitems tr.place td:first-child{padding-left:52px}
 .reviewitems tr.inbin td:first-child{padding-left:84px}

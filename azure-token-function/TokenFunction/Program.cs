@@ -104,6 +104,11 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.
     sp.GetRequiredService<ILoggerFactory>().CreateLogger("Causes"),
     // Phase 4: D365FO's open orders, when its AOS has getOpenOrderLines.
     d365: new HsMobileOps.TokenFunction.Counting.D365Counting(sp.GetRequiredService<Lazy<TokenService>>().Value))));
+// Reasons for count differences (counting plan part C4, 20 Dec 2026): Counting/CountReasons.cs.
+builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.CountReasons>(() => new HsMobileOps.TokenFunction.Counting.CountReasons(
+    new HsMobileOps.TokenFunction.Hub.TableRows<HsMobileOps.TokenFunction.Counting.ItemReason>(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable), HsMobileOps.TokenFunction.Counting.CountReasons.Table),
+    new HsMobileOps.TokenFunction.Counting.TableCountStore(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)),
+    sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountService>>().Value)));
 // The results history of posted counts (counting plan phase 1, 18 Dec 2026): Counting/CountResults.cs.
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.CountResults>(() => new HsMobileOps.TokenFunction.Counting.CountResults(
     new HsMobileOps.TokenFunction.Hub.TableRows<HsMobileOps.TokenFunction.Counting.ItemResult>(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable),
@@ -112,7 +117,8 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.
     new HsMobileOps.TokenFunction.Counting.TableCountStore(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable)),
     sp.GetRequiredService<ILoggerFactory>().CreateLogger("CountResults"),
     sp.GetRequiredService<HsMobileOps.TokenFunction.Counting.SkuItemCatalog>(),
-    causes: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CauseFinder>>().Value)));
+    causes: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CauseFinder>>().Value,
+    reasons: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountReasons>>().Value)));
 // The Overview's daily totals (counting plan phase 3, 18 Dec 2026): Counting/CountTotals.cs.
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.CountTotals>(() => new HsMobileOps.TokenFunction.Counting.CountTotals(
     new HsMobileOps.TokenFunction.Hub.TableRows<HsMobileOps.TokenFunction.Counting.DayTotal>(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable), HsMobileOps.TokenFunction.Counting.CountTotals.Table),
@@ -152,7 +158,8 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Cleanup.C
     hazardRequests: new HsMobileOps.TokenFunction.Hub.TableRows<HsMobileOps.TokenFunction.Counting.HazardRequest>(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable),
         "HsmoHazardRequests", HsMobileOps.TokenFunction.Counting.HazardHooks.Columns),
     results: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountResults>>().Value,
-    totals: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountTotals>>().Value)));
+    totals: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountTotals>>().Value,
+    reasons: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountReasons>>().Value)));
 // Suggested counts (counting plan phase 5, 18 Dec 2026): Counting/Suggestions.cs; nightly, off per store until switched on.
 builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Counting.Suggestions>(() => new HsMobileOps.TokenFunction.Counting.Suggestions(
     new HsMobileOps.TokenFunction.Hub.TableRows<HsMobileOps.TokenFunction.Counting.SuggestedItem>(TableNonces.ServiceFromSettings(Environment.GetEnvironmentVariable), HsMobileOps.TokenFunction.Counting.Suggestions.Table),
@@ -199,6 +206,7 @@ builder.Services.AddSingleton(sp => new Lazy<HsMobileOps.TokenFunction.Portal.Po
         saved: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.SavedCounts>>().Value,
         causes: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CauseFinder>>().Value,
         totals: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountTotals>>().Value,
+        reasons: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.CountReasons>>().Value,
         suggestions: sp.GetRequiredService<Lazy<HsMobileOps.TokenFunction.Counting.Suggestions>>().Value);
 }));
 // The item sync (phase 4a; the middleware builds the snapshots, 1 Dec 2026): files in the hsmo-sku container.

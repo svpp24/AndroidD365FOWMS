@@ -65,6 +65,10 @@ interface CountBinServiceApi {
     @POST("HSMobileOpsServiceGroup/HSMobileOpsCountBinSvc/myLines")
     suspend fun myLines(@Body body: BinCountServiceRequest, @Tag tag: IdempotentRead = IdempotentRead): Response<BinCountServiceResponse>
 
+    /** "Already counted?": where an item was counted today, by whom; never a quantity. */
+    @POST("HSMobileOpsServiceGroup/HSMobileOpsCountBinSvc/whereCounted")
+    suspend fun whereCounted(@Body body: BinCountServiceRequest, @Tag tag: IdempotentRead = IdempotentRead): Response<BinCountServiceResponse>
+
     @POST("HSMobileOpsServiceGroup/HSMobileOpsCountBinSvc/listRecounts")
     suspend fun listRecounts(@Body body: BinCountServiceRequest, @Tag tag: IdempotentRead = IdempotentRead): Response<BinCountServiceResponse>
 
@@ -109,7 +113,33 @@ data class BinCountRequestBody(
     @SerialName("Package") val packageName: String = "",
     /** Where the bin was counted (the location chosen on an "All locations" count); empty bins have no lines to say it. */
     @SerialName("Location") val location: String = "",
+    /** whereCounted: the item, and when today began on this handheld. */
+    @SerialName("ItemId") val itemId: String = "",
+    @SerialName("Since") val since: String = "",
 )
+
+/** whereCounted's answer. */
+@Serializable
+data class ItemSightings(
+    @SerialName("Counted") val counted: List<ItemSighting> = emptyList(),
+    /** Open cycle counts that still want the item. */
+    @SerialName("ToCount") val toCount: List<ItemSighting> = emptyList(),
+)
+
+@Serializable
+data class ItemSighting(
+    @SerialName("CountId") val countId: String = "",
+    @SerialName("BinId") val binId: String = "",
+    @SerialName("Location") val location: String = "",
+    @SerialName("NoBins") val noBins: Boolean = false,
+    @SerialName("By") val by: String = "",
+    @SerialName("At") val at: String? = null,
+    @SerialName("InProgress") val inProgress: Boolean = false,
+    /** On this handheld, not with the middleware yet. */
+    val waiting: Boolean = false,
+) {
+    val place: String get() = if (noBins) location.trim().ifBlank { "Whole store" } else listOf(location.trim(), binId).filter { it.isNotBlank() }.joinToString(" › ")
+}
 
 /** pushConfig's answer. */
 @Serializable
@@ -292,7 +322,13 @@ data class BinDraftLine(
     val quantity: Double,
     val unitId: String = "",
     val countedAt: Long = 0,
+    /** The RFID tags in [quantity]: a tag read again is not counted again. */
+    val tags: List<String> = emptyList(),
 )
+
+/** The tags counted in a bin this handheld finished, so they are not counted again from the bin beside it. */
+@Serializable
+data class TagsOfBin(val countId: String, val binId: String, val at: Long, val tags: List<String>)
 
 /** The lines of one bin counted so far on this device. */
 @Serializable
@@ -505,6 +541,43 @@ class BinCountRepository @Inject constructor(
         return byBin.values.flatten() to (read is NetworkResult.Success)
     }
 
+    /** Where [itemId] was counted since this handheld's midnight, with the bins still waiting to be sent from here on top. */
+    suspend fun whereCounted(warehouseId: String, itemId: String): NetworkResult<ItemSightings> {
+        val midnight = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant()
+        val request = body(warehouseId = warehouseId).let { it.copy(request = it.request.copy(itemId = itemId, since = midnight.toString())) }
+        val read = errorMapper.safeCall { api.whereCounted(request) }.payload(ItemSightings.serializer())
+        if (read !is NetworkResult.Success) return read
+        val here = _outbox.value.filter { s ->
+            s.refused.isEmpty() && s.warehouseId.equals(warehouseId, true) && s.queuedAt >= midnight.toEpochMilli() && s.lines.any { it.itemId.equals(itemId, true) }
+        }.map {
+            ItemSighting(
+                it.countId, it.binId, it.name.ifBlank { it.location }, it.name.isNotBlank(), it.userName,
+                java.time.Instant.ofEpochMilli(it.queuedAt).toString(), waiting = true,
+            )
+        }
+        return NetworkResult.Success(read.data.copy(counted = here + read.data.counted))
+    }
+
+    /** Tags counted in the other bins of [countId] on this handheld: the open ones' lines and the finished ones'. */
+    fun tagsElsewhere(countId: String, binId: String, bins: List<String>): Set<String> = buildSet {
+        for (b in finishedTags()) if (b.countId.equals(countId, true) && !b.binId.equals(binId, true)) addAll(b.tags)
+        for (b in bins) if (!b.equals(binId, true)) draft(countId, b)?.lines?.forEach { addAll(it.tags) }
+    }
+
+    private fun finishedTags(): List<TagsOfBin> =
+        getWork(TAGS_KEY)?.let { runCatching { json.decodeFromString(ListSerializer(TagsOfBin.serializer()), it) }.getOrNull() }.orEmpty()
+
+    /** Kept for two weeks; a bin counted again replaces its own. */
+    private fun keepTags(countId: String, binId: String, lines: List<BinDraftLine>) {
+        val old = finishedTags()
+        val tags = lines.flatMap { it.tags }
+        if (old.isEmpty() && tags.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val kept = old.filter { now - it.at < TAGS_KEPT_MS && !(it.countId.equals(countId, true) && it.binId.equals(binId, true)) } +
+            listOfNotNull(TagsOfBin(countId, binId, now, tags).takeIf { tags.isNotEmpty() })
+        if (kept.isEmpty()) removeWork(TAGS_KEY) else putWork(TAGS_KEY, json.encodeToString(ListSerializer(TagsOfBin.serializer()), kept))
+    }
+
     /** The supervisor released the bin: this device's lines for it go (the portal decided what to keep). */
     fun dropDraft(countId: String, binId: String) = removeWork(draftKey(countId, binId))
 
@@ -540,6 +613,7 @@ class BinCountRepository @Inject constructor(
             name = name,
         )
         updateOutbox { it + sub }
+        keepTags(countId, bin.binId, sub.lines)
         removeWork(draftKey(countId, bin.binId))
         sendSoon()
     }
@@ -677,6 +751,8 @@ class BinCountRepository @Inject constructor(
 
     companion object {
         private const val OUTBOX_KEY = "bincount::outbox"
+        private const val TAGS_KEY = "bincount::tags"
+        private const val TAGS_KEPT_MS = 14L * 24 * 60 * 60 * 1000
         private const val WORK_FILE = "bincount_work"
         const val WORK_NAME = "bin-count-submit"
         const val DOWNLOAD_WORK = "bin-count-download"

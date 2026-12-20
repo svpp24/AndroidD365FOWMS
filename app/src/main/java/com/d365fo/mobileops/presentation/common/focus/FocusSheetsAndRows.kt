@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.HorizontalDivider
@@ -84,6 +85,8 @@ fun BoxScope.QuantityPadSheet(
     pack: java.math.BigDecimal? = null,
     /** "BOX of 12 PCS". */
     packLabel: String = "",
+    /** A microphone to say the number (user, 20 Dec 2026): it only fills the pad, the worker still presses Set. */
+    voice: Boolean = false,
 ) {
     var boxes by remember(initial) { mutableStateOf(initial) }
     var loose by remember(initial) { mutableStateOf("") }
@@ -126,10 +129,27 @@ fun BoxScope.QuantityPadSheet(
         if (title == null) {
             FocusCaption("Quantity")
         } else {
-            Text(title, style = FocusType.rowTitle, color = FocusColors.navy)
-            subtitle.filter { it.isNotBlank() }.forEachIndexed { i, line ->
-                Text(line, style = FocusType.rowDetail, color = if (i == 0) FocusColors.ink else FocusColors.muted)
+            var notHeard by remember(initial) { mutableStateOf<String?>(null) }
+            Row(verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = FocusType.rowTitle, color = FocusColors.navy)
+                    subtitle.filter { it.isNotBlank() }.forEachIndexed { i, line ->
+                        Text(line, style = FocusType.rowDetail, color = if (i == 0) FocusColors.ink else FocusColors.muted)
+                    }
+                }
+                if (voice) SayQuantityButton { heard ->
+                    val said = SpokenQuantity.parse(heard)
+                    if (said == null || said.length > 12) {
+                        notHeard = heard.firstOrNull().orEmpty()
+                    } else {
+                        notHeard = null
+                        setEntry(said)
+                        // The next key types a new number, as over any number shown.
+                        replaceNext = true
+                    }
+                }
             }
+            notHeard?.let { Text("Heard “$it”. Say one number, or type it.", style = FocusType.rowDetail, color = FocusColors.actionTint) }
         }
         if (units.size > 1) UnitCards(units, unit, onUnit, inventoryUnit, unitFactor)
         if (pack != null) {
@@ -262,6 +282,31 @@ private fun UnitCards(
             }
         }
     }
+}
+
+/** Android's own speech dialog, so the app needs no microphone permission; not shown on a device without one. */
+@Composable
+private fun SayQuantityButton(onHeard: (List<String>) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val ask = remember {
+        // The numbers are read in English, as the app is.
+        val language = java.util.Locale.getDefault().takeIf { it.language == "en" } ?: java.util.Locale.US
+        android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, language.toLanguageTag())
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Say the quantity")
+    }
+    val listen = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+        r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.takeIf { it.isNotEmpty() }?.let(onHeard)
+    }
+    var available by remember { mutableStateOf(ask.resolveActivity(context.packageManager) != null) }
+    if (!available) return
+    androidx.compose.material3.IconButton(
+        onClick = { runCatching { listen.launch(ask) }.onFailure { available = false } },
+        modifier = Modifier.size(WarehouseDimens.MinTouchTarget),
+    ) { Icon(Icons.Filled.Mic, contentDescription = "Say the quantity", tint = FocusColors.actionTint) }
 }
 
 @Composable

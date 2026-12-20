@@ -78,6 +78,7 @@ import com.d365fo.mobileops.presentation.common.focus.QuantityPadSheet
 import com.d365fo.mobileops.presentation.common.focus.RowState
 import com.d365fo.mobileops.presentation.common.focus.ScanPillField
 import com.d365fo.mobileops.presentation.common.focus.TaskIcons
+import com.d365fo.mobileops.presentation.common.scan.EpcTag
 import com.d365fo.mobileops.presentation.common.scan.HidScannerBridge
 import com.d365fo.mobileops.presentation.common.scan.ScanFeedback
 import com.d365fo.mobileops.presentation.common.theme.FocusColors
@@ -797,6 +798,8 @@ data class BinCountBinState(
     val placeName: String = "",
     /** Scan each (part E1): every scan adds one and shows the running total; the pad is for corrections. */
     val scanEach: Boolean = false,
+    /** What became of the RFID tags read in this visit; null until one is. */
+    val tags: TagTally? = null,
 ) {
     val name: String get() = placeName.ifBlank { binId }
     val unit: String get() = if (placeName.isBlank()) "bin" else "location"
@@ -835,11 +838,22 @@ class BinCountBinViewModel @Inject constructor(
 
     /** The claim on this bin: blank until the middleware gave one (offline counting has none). */
     private var claimId: String = saved?.claimId.orEmpty()
+    /** Tags read, in order; taken together while a lookup runs, so a reader at hundreds a second never waits. */
+    private val tagsRead = kotlinx.coroutines.channels.Channel<List<String>>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+    /** GTIN to its line for one tag, or why its tags are not counted. Asked once per GTIN in this bin. */
+    private val tagItems = mutableMapOf<String, TagItem>()
+    private val tagsSkipped = mutableSetOf<String>()
     private var progressJob: kotlinx.coroutines.Job? = null
 
     init {
         viewModelScope.launch { syncStatus.status.collect { online = it.fullyOnline } }
-        viewModelScope.launch { scannerBridge.scans.collect { onScan(it.value) } }
+        viewModelScope.launch {
+            scannerBridge.scans.collect { scan ->
+                val tags = EpcTag.split(scan.value)
+                if (tags != null) tagsRead.trySend(tags) else onScan(scan.value)
+            }
+        }
+        viewModelScope.launch { for (tags in tagsRead) countTags(tags) }
         viewModelScope.launch {
             // Read fresh when online: a recount asked since the copy was saved must show as one.
             online = runCatching { syncStatus.status.first().fullyOnline }.getOrDefault(true)
@@ -986,6 +1000,90 @@ class BinCountBinViewModel @Inject constructor(
         }
     }
 
+    /** RFID (user, 20 Dec 2026): each tag is one item, or one case; a tag read again, or counted in another bin here, adds nothing. */
+    private suspend fun countTags(first: List<String>) {
+        val start = _state.value
+        val bin = start.bin
+        if (bin == null || start.finished || start.blocked != null) return
+        val read = first.toMutableSet()
+        while (true) read += tagsRead.tryReceive().getOrNull() ?: break
+        val fresh = read - start.lines.flatMap { it.tags }.toSet() - tagsSkipped
+        if (fresh.isEmpty()) return
+        val elsewhere = repository.tagsElsewhere(countId, binId, repository.cachedCount(countId)?.bins.orEmpty().map { it.binId })
+        var tally = (start.tags ?: TagTally()).copy(notLookedUp = false)
+        val add = mutableListOf<BinDraftLine>()
+        for ((gtin, tags) in fresh.groupBy { EpcTag.gtin(it) }) {
+            val (other, here) = tags.partition { it in elsewhere }
+            tagsSkipped += other
+            tally = tally.copy(otherBin = tally.otherBin + other.size)
+            if (here.isEmpty()) continue
+            val item = if (gtin == null) TagItem.Unknown else tagItems[gtin] ?: tagItem(gtin).also { if (it !is TagItem.Later) tagItems[gtin] = it }
+            // Not reached: not skipped, so the tags are looked up again the next time they are read.
+            if (item !is TagItem.One && item !is TagItem.Later) tagsSkipped += here
+            tally = when (item) {
+                is TagItem.One -> {
+                    add += item.line.copy(lineId = UUID.randomUUID().toString(), quantity = item.line.quantity * here.size, countedAt = System.currentTimeMillis(), tags = here)
+                    tally.copy(counted = tally.counted + here.size)
+                }
+                TagItem.Unknown -> tally.copy(unknown = tally.unknown + here.size)
+                TagItem.NotHere -> tally.copy(notInCount = tally.notInCount + here.size)
+                is TagItem.ByHand -> tally.copy(byHand = tally.byHand + item.itemId)
+                TagItem.Later -> tally.copy(notLookedUp = true)
+            }
+        }
+        val now = _state.value
+        if (now.finished || now.blocked != null) return
+        _state.update { it.copy(tags = tally, error = null) }
+        if (add.isEmpty()) return scanFeedback.error()
+        var lines = now.lines
+        for (one in add) lines = addScan(lines, one) ?: lines
+        scanFeedback.success()
+        save(lines)
+    }
+
+    private suspend fun tagItem(gtin: String): TagItem {
+        val codes = EpcTag.barcodes(gtin)
+        // The device's barcode copy first; D365FO is asked once, for the number as it is on the barcode (EAN-13 when it fits).
+        var item: OrderItem? = null
+        for (code in codes) {
+            item = (items.findItem(code, warehouse, offline = true) as? NetworkResult.Success)?.data
+            if (item != null) break
+        }
+        if (item == null) {
+            if (!online) return TagItem.Later
+            when (val live = items.findItem(codes.firstOrNull { it.length == 13 } ?: gtin, warehouse)) {
+                is NetworkResult.Success -> item = live.data
+                is NetworkResult.Error -> return if (live.failure.retryable) TagItem.Later else TagItem.Unknown
+                NetworkResult.Loading -> return TagItem.Later
+            }
+        }
+        val id = item.itemId.trim()
+        val again = _state.value.bin?.takeIf { it.isRecount }?.recountItems.orEmpty()
+        if (cycleItems?.contains(id.uppercase()) == false || (again.isNotEmpty() && again.none { it.equals(id, ignoreCase = true) })) return TagItem.NotHere
+        val variant = item.scannedVariant ?: if (!item.hasProductDimensions) OrderVariant() else item.variants.singleOrNull()
+        val pending = PendingCount(item = item, variant = variant)
+        // A tag has no batch, and its serial is the label's, not D365FO's.
+        if (pending.needsVariant || pending.needsBatch || pending.needsSerial) return TagItem.ByHand(id)
+        val each = packOf(item, variant) ?: return TagItem.ByHand(id)
+        val v = variant ?: OrderVariant()
+        return TagItem.One(
+            BinDraftLine(
+                lineId = "", itemId = item.itemId, itemName = item.itemName, configId = v.configId, sizeId = v.sizeId, colorId = v.colorId, styleId = v.styleId,
+                quantity = each.toDouble(), unitId = item.inventUnit,
+            ),
+        )
+    }
+
+    /** What one scan of the barcode is in the item's inventory unit (part E2); null when its unit has no conversion. */
+    private suspend fun packOf(item: OrderItem, variant: OrderVariant?): java.math.BigDecimal? {
+        val units = if (item.scannedUnit.isBlank() || item.scannedUnit.equals(item.inventUnit, true)) emptyList() else runCatching {
+            val v = variant ?: OrderVariant()
+            itemUnits.unitsFor(item.itemId, com.d365fo.mobileops.domain.model.ProductVariant(
+                v.configId.ifBlank { null }, v.sizeId.ifBlank { null }, v.colorId.ifBlank { null }, v.styleId.ifBlank { null }), emptyList())
+        }.getOrDefault(emptyList())
+        return packInInventory(item.scannedQty, item.scannedUnit, item.inventUnit, units)
+    }
+
     private fun scanItem(value: String) {
         _state.update { it.copy(busy = true, error = null, message = null) }
         viewModelScope.launch {
@@ -1010,12 +1108,7 @@ class BinCountBinViewModel @Inject constructor(
                     // A case barcode (part E2): its quantity in the item's inventory unit, never guessed.
                     var pack: java.math.BigDecimal? = null
                     if (item.scannedQty.compareTo(java.math.BigDecimal.ONE) != 0 || (item.scannedUnit.isNotBlank() && !item.scannedUnit.equals(item.inventUnit, true))) {
-                        val units = if (item.scannedUnit.isBlank() || item.scannedUnit.equals(item.inventUnit, true)) emptyList() else runCatching {
-                            val v = variant ?: OrderVariant()
-                            itemUnits.unitsFor(item.itemId, com.d365fo.mobileops.domain.model.ProductVariant(
-                                v.configId.ifBlank { null }, v.sizeId.ifBlank { null }, v.colorId.ifBlank { null }, v.styleId.ifBlank { null }), emptyList())
-                        }.getOrDefault(emptyList())
-                        pack = packInInventory(item.scannedQty, item.scannedUnit, item.inventUnit, units)
+                        pack = packOf(item, variant)
                         if (pack == null) {
                             scanFeedback.error()
                             _state.update { it.copy(busy = false, error = "This barcode is ${qtyText(item.scannedQty.toDouble())} ${item.scannedUnit} of ${item.itemId}, and D365FO has no conversion from ${item.scannedUnit} to ${item.inventUnit} for it. Scan the item's own barcode, or ask for the conversion in D365FO.") }
@@ -1223,6 +1316,7 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
         counter = state.lines.size.takeIf { it > 0 }?.let { if (it == 1) "1 line" else "$it lines" },
         band = when {
             state.error != null -> BandState(BandKind.Bad, "Check", state.error)
+            state.tags?.let { it.left || pending == null } == true -> state.tags!!.let { BandState(if (it.left) BandKind.Warn else BandKind.Ok, "RFID", it.text(state.unit)) }
             state.carried != null -> BandState(BandKind.Info, "Carried on", state.carried)
             state.scanned && state.lines.isEmpty() && pending == null -> BandState(
                 BandKind.Warn,
@@ -1314,6 +1408,7 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
                 onSet = viewModel::confirmQuantity,
                 onDismiss = viewModel::cancelPending,
                 allowDecimal = true,
+                voice = true,
                 title = "Enter the count",
                 subtitle = listOf(
                     pending.item.itemId,
@@ -1404,6 +1499,7 @@ private fun androidx.compose.foundation.layout.BoxScope.LineQuantityPad(line: Bi
         onSet = { t -> onClose(); t.toDoubleOrNull()?.let { onSet(line, it) } },
         onDismiss = onClose,
         allowDecimal = true,
+        voice = true,
         title = "Enter the count",
         subtitle = listOf(line.itemId, listOfNotNull(line.itemName.takeIf { it.isNotBlank() }, line.unitId.takeIf { it.isNotBlank() }).joinToString(" · ")),
     )
@@ -1503,7 +1599,40 @@ internal fun addScan(lines: List<BinDraftLine>, one: BinDraftLine): List<BinDraf
         a.colorId == one.colorId && a.styleId == one.styleId && a.batchId.equals(one.batchId, true)
     if (one.serialId.isNotBlank()) return if (lines.any { same(it) && it.serialId.equals(one.serialId, true) }) null else listOf(one) + lines
     val had = lines.firstOrNull { same(it) && it.serialId.isBlank() } ?: return listOf(one) + lines
-    return listOf(had.copy(quantity = had.quantity + one.quantity, countedAt = one.countedAt)) + lines.filterNot { it.lineId == had.lineId }
+    return listOf(had.copy(quantity = had.quantity + one.quantity, countedAt = one.countedAt, tags = had.tags + one.tags)) + lines.filterNot { it.lineId == had.lineId }
+}
+
+/** An RFID tag's item, as the count can take it. */
+internal sealed interface TagItem {
+    /** One tag's line: an item, or a case in inventory units. */
+    data class One(val line: BinDraftLine) : TagItem
+    /** It needs a batch, serial, variant or unit conversion a tag cannot say. */
+    data class ByHand(val itemId: String) : TagItem
+    data object Unknown : TagItem
+    data object NotHere : TagItem
+    data object Later : TagItem
+}
+
+/** The tags read in a bin, and those not counted, with why. */
+data class TagTally(
+    val counted: Int = 0,
+    val otherBin: Int = 0,
+    val unknown: Int = 0,
+    val notInCount: Int = 0,
+    val byHand: Set<String> = emptySet(),
+    val notLookedUp: Boolean = false,
+) {
+    /** Something is left for the worker to do. */
+    val left: Boolean get() = unknown > 0 || byHand.isNotEmpty() || notLookedUp
+
+    fun text(unit: String): String = listOfNotNull(
+        if (counted == 1) "1 tag counted" else "$counted tags counted",
+        "$otherBin already counted in another $unit".takeIf { otherBin > 0 },
+        "$notInCount not in this count".takeIf { notInCount > 0 },
+        "$unknown not known, count those by hand".takeIf { unknown > 0 },
+        "scan ${byHand.joinToString(", ")} by hand".takeIf { byHand.isNotEmpty() },
+        "some items could not be looked up, read them again".takeIf { notLookedUp },
+    ).joinToString(" · ")
 }
 
 /**

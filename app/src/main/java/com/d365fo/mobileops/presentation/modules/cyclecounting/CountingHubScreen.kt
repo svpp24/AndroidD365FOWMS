@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -56,6 +57,7 @@ fun CountingHubScreen(
     onBack: () -> Unit,
     /** Bin counts made in the portal: false = Counts, true = Recount (plan phase 4, 1 Dec 2026). */
     onBinCounts: (recount: Boolean) -> Unit = {},
+    onAlreadyCounted: () -> Unit = {},
 ) {
 
     // The Count menu in the Focus design (brief section 9): one row per kind of count, its name only
@@ -76,6 +78,11 @@ fun CountingHubScreen(
                 title = "Recount",
                 icon = Icons.Default.Replay, chevron = true,
                 onClick = { onBinCounts(true) },
+            )
+            com.d365fo.mobileops.presentation.common.focus.FocusListRow(
+                title = "Already counted?",
+                icon = Icons.Default.Search, chevron = true,
+                onClick = onAlreadyCounted,
             )
         }
     }

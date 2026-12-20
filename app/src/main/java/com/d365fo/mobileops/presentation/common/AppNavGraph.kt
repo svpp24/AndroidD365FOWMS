@@ -149,6 +149,7 @@ object Routes {
 
     /** Inventory count: Hazard, Wall to wall and Blind count as sub-menus. See CountingHubScreen. */
     const val COUNTING_HUB = "counting"
+    const val ALREADY_COUNTED = "counting/already"
 
     /** Bin counts made in the portal: Counts (recount=0) and Recount (recount=1). */
     const val BIN_COUNTS = "counting/bincounts?recount={recount}"
@@ -483,6 +484,14 @@ fun AppNavGraph(
                     com.d365fo.mobileops.presentation.modules.cyclecounting.CountingHubScreen(
                         onBack = { navController.popBackStackSafely() },
                         onBinCounts = { recount -> navController.navigate(Routes.binCounts(recount)) },
+                        onAlreadyCounted = { navController.navigate(Routes.ALREADY_COUNTED) },
+                    )
+                }
+
+                composable(Routes.ALREADY_COUNTED) {
+                    com.d365fo.mobileops.presentation.modules.cyclecounting.bins.AlreadyCountedScreen(
+                        onBack = { navController.popBackStackSafely() },
+                        onCount = { countId -> navController.navigate(Routes.binCount(countId)) },
                     )
                 }
 

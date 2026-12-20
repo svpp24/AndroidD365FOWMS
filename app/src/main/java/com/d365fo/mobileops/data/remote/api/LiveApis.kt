@@ -504,6 +504,9 @@ class LiveCountBinServiceApi @Inject constructor(
     override suspend fun myLines(body: com.d365fo.mobileops.data.bincount.BinCountServiceRequest, tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead) =
         delegate.get().myLines(body, tag)
 
+    override suspend fun whereCounted(body: com.d365fo.mobileops.data.bincount.BinCountServiceRequest, tag: com.d365fo.mobileops.data.remote.interceptor.IdempotentRead) =
+        delegate.get().whereCounted(body, tag)
+
     override suspend fun claimBin(body: com.d365fo.mobileops.data.bincount.BinCountServiceRequest) = delegate.get().claimBin(body)
 
     override suspend fun submitBin(body: com.d365fo.mobileops.data.bincount.BinCountServiceRequest) = delegate.get().submitBin(body)

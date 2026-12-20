@@ -98,11 +98,51 @@ public sealed partial class CountService(ICountStore store, ID365Counting d365, 
         return mine;
     }
 
+    /// <summary>
+    /// "Already counted?" (idea G, 20 Dec 2026): where an item was counted in a store since a moment (the handheld's midnight),
+    /// who is counting it now, and the open cycle counts that still want it. Blind: places, names and times, never a quantity.
+    /// </summary>
+    public async Task<ItemSightings> WhereCountedAsync(string company, string storeId, string itemId, string user, DateTimeOffset since, CancellationToken ct)
+    {
+        bool Same(string a) => a.Trim().Equals(itemId.Trim(), StringComparison.OrdinalIgnoreCase);
+        var counted = new System.Collections.Concurrent.ConcurrentBag<ItemSighting>();
+        var toCount = new List<ItemSighting>();
+        // Closed before today: none of its bins was counted today, so its lines are not read.
+        var views = (await ListAsync(company, storeId, ct)).Where(v => v.Header is { Cancelled: false, Released: true } && (v.Header.Posted is null || v.Header.Posted >= since)).ToList();
+        var work = new List<(CountView View, CountBin Bin, int Version, string Location, string By, DateTimeOffset At)>();
+        foreach (var v in views)
+        {
+            foreach (var b in v.Bins.Where(b => !b.IsDeleted))
+            {
+                if (b.ClaimedBy.Length > 0 && b.ProgressLines > 0 && b.ProgressAt >= since)
+                    work.Add((v, b, 0, b.Location, b.ClaimedBy, b.ProgressAt!.Value));
+                // A recount of other items copied this one's line: the round that really counted it is an earlier one.
+                var last = b.Versions.LastOrDefault(x => x.ItemsRecounted.Count == 0 || x.ItemsRecounted.Any(Same));
+                if (last is { Empty: false } && last.Submitted >= since)
+                    work.Add((v, b, last.Number, b.Location.Length > 0 ? b.Location : last.Location, last.CountedBy, last.Submitted));
+            }
+            if (v.Header.Type != CountTypes.Cycle || v.State is not (CountStates.Counting or CountStates.Recounts)) continue;
+            var open = v.Bins.Where(b => b.State is BinStates.NotStarted && CountRules.MayCount(b, user)).ToList();
+            if (open.Count > 0 && (await store.GetItemsAsync(company, v.Header.CountId, ct)).Any(Same))
+                toCount.AddRange(open.Select(b => new ItemSighting(v.Header.CountId, b.BinId, b.Location, v.Header.NoBins, "", null, false)));
+        }
+        await Parallel.ForEachAsync(work, new ParallelOptions { MaxDegreeOfParallelism = 16, CancellationToken = ct }, async (w, c) =>
+        {
+            var line = (await store.GetLinesAsync(company, w.View.Header.CountId, w.Bin.BinId, w.Version, c)).FirstOrDefault(l => Same(l.ItemId));
+            if (line is not null)
+                counted.Add(new ItemSighting(w.View.Header.CountId, w.Bin.BinId, w.Location.Length > 0 ? w.Location : line.WMSLocationId, w.View.Header.NoBins, w.By, w.At, w.Version == 0));
+        });
+        return new ItemSightings(counted.OrderByDescending(c => c.At).ToList(), toCount);
+    }
+
     public Task<IReadOnlyList<string>> ItemsAsync(string company, string countId, CancellationToken ct) => store.GetItemsAsync(company, countId, ct);
 
     /// <summary>Every legal entity that has counts (for the timers).</summary>
     public async Task<IReadOnlyList<string>> CompaniesAsync(CancellationToken ct) =>
         (await store.ListCountsAsync("*", null, ct)).Select(c => c.Company).Distinct().ToList();
+
+    /// <summary>A line in the count log for something kept beside the count (its reasons).</summary>
+    public Task NoteAsync(string company, string countId, Actor who, string what, CancellationToken ct) => Log(company, countId, who, what, ct);
 
     private Task Log(string company, string countId, Actor who, string what, CancellationToken ct) =>
         store.AddLogAsync(company, countId, new LogEntry { At = Now, Who = who.User, Where = who.Where, What = what }, ct);

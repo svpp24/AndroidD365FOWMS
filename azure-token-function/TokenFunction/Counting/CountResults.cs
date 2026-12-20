@@ -41,6 +41,8 @@ public sealed class ItemResult
     /// <summary>The likely cause of a difference and how strong the match is (phase 2); blank until then.</summary>
     public string Cause { get; set; } = "";
     public string CauseStrength { get; set; } = "";
+    /// <summary>What the supervisor gave as the reason for the difference (part C4), or "Within tolerance" from the count rules.</summary>
+    public string DifferenceReason { get; set; } = "";
     /// <summary><see cref="ResultMethods"/>.</summary>
     public string Method { get; set; } = "";
 
@@ -53,7 +55,7 @@ public sealed class ItemResult
 /// Table HsmoCountResults: partition = company, row = day|store|count|item|location, so old rows come first.
 /// </summary>
 public sealed class CountResults(IRows<ItemResult> rows, CountService counts, ICountStore store, ILogger logger,
-    IItemCatalog? catalog = null, Func<DateTimeOffset>? clock = null, CauseFinder? causes = null)
+    IItemCatalog? catalog = null, Func<DateTimeOffset>? clock = null, CauseFinder? causes = null, CountReasons? reasons = null)
 {
     public const string Table = "HsmoCountResults";
     private const string BackfillSetting = "results-backfill";
@@ -125,6 +127,18 @@ public sealed class CountResults(IRows<ItemResult> rows, CountService counts, IC
                     if (found.TryGetValue(Place(r.ItemId, r.Location), out var c)) (r.Cause, r.CauseStrength) = (c.Name, c.Strength);
             }
             catch (Exception e) when (e is not OperationCanceledException) { logger.LogWarning(e, "Causes of {CountId} not kept with its results", h.CountId); }
+        }
+        if (reasons is not null)
+        {
+            try
+            {
+                var given = (await reasons.OfAsync(h.Company, h.CountId, ct)).Values.GroupBy(r => r.ItemId, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First().Reason, StringComparer.OrdinalIgnoreCase);
+                var within = h.RuleDecisions.Where(d => d.Kind == CountService.Accepted && d.TakenBackBy.Length == 0).Select(d => Place(d.ItemId, d.Location)).ToHashSet();
+                foreach (var r in made.Where(r => r.Difference is not (null or 0)))
+                    r.DifferenceReason = given.GetValueOrDefault(r.ItemId) ?? (within.Contains(Place(r.ItemId, r.Location)) ? CountReasons.WithinTolerance : "");
+            }
+            catch (Exception e) when (e is not OperationCanceledException) { logger.LogWarning(e, "Reasons of {CountId} not kept with its results", h.CountId); }
         }
         var pk = Pk(h.Company);
         await Parallel.ForEachAsync(made, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct },

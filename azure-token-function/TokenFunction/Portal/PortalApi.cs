@@ -22,7 +22,8 @@ public sealed record PortalAnswer(int Status, IReadOnlyDictionary<string, string
 public sealed class PortalApi(UserDirectory users, CountService counts, ICountStore store, SessionTokens sessions, Func<string> defaultResource,
     Func<DateTimeOffset>? clock = null, HubAdmin? hub = null, Sku.SkuBuilder? sku = null, Cleanup.CleanupService? cleanup = null,
     Push.PushService? push = null, IItemCatalog? catalog = null, Sku.SkuInquiry? inquiry = null, HazardApi? hazard = null, Hub.IBlobs? rowFiles = null,
-    Documents? documents = null, SavedCounts? saved = null, CauseFinder? causes = null, CountTotals? totals = null, Suggestions? suggestions = null)
+    Documents? documents = null, SavedCounts? saved = null, CauseFinder? causes = null, CountTotals? totals = null, Suggestions? suggestions = null,
+    CountReasons? reasons = null)
 {
     public const string CookieName = "hsmo_portal";
     /// <summary>A portal session ends after this long without use, and this long after signing in (user, 6 Dec 2026).</summary>
@@ -417,6 +418,18 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                         req.Query.GetValueOrDefault("dir") == "-1" ? -1 : 1, int.TryParse(req.Query.GetValueOrDefault("page"), out var pg) ? pg : 1,
                         req.Query.GetValueOrDefault("all") == "1" ? int.MaxValue : JournalLines.ClampSize(int.TryParse(req.Query.GetValueOrDefault("size"), out var sz) ? sz : null, defaultSize)));
                 }
+                case "reasons" when reasons is not null:
+                {
+                    // Reasons for the differences (part C4): the list to choose from, those given, and the items the count rules accepted.
+                    var setup = await reasons.SetupAsync(c.Company, ct);
+                    if (setup.Reasons.Count == 0) return Ok(new { reasons = setup.Reasons, required = false });
+                    return Ok(new
+                    {
+                        reasons = setup.Reasons, required = setup.Required, items = await reasons.OfAsync(c.Company, countId, ct),
+                        within = CountReasons.Within(view.Header, await LocationRowsAsync(c.Company, countId, view, false, ct)),
+                        open = view.Header is { Cancelled: false, Posted: null, JournalRequested: false, JournalId.Length: 0 },
+                    });
+                }
                 case "causes" when causes is not null:
                 {
                     // Likely causes of the review's differences (counting plan phase 2): asked after the items, so they never
@@ -549,6 +562,14 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 var bins = b["bins"] is JsonArray a ? a.Select(x => x!.ToString()).ToList() : [];
                 return Result(await counts.RecountItemAsync(c.Company, countId, b["itemId"]?.ToString() ?? "", bins, c.Actor, ct));
             }
+            case "reason" when reasons is not null:
+            {
+                var b = Body();
+                return Result(await reasons.SetAsync(view.Header, b["key"]?.ToString() ?? "", b["reason"]?.ToString() ?? "", c.Actor, ct));
+            }
+            case "accept-all" or "journal" when reasons is not null
+                && await reasons.MissingAsync(view.Header, () => LocationRowsAsync(c.Company, countId, view, false, ct), ct) is { } missing:
+                return Result(missing, conflict: true);
             case "accept-all":
                 return Result(await counts.AcceptAllAsync(c.Company, countId, c.Actor, ct));
             // A person takes back what the count rules decided about an item (until the journal is created).
@@ -815,6 +836,15 @@ public sealed class PortalApi(UserDirectory users, CountService counts, ICountSt
                 var rules = JsonSerializer.Deserialize<RuleSetup>(req.Body.Length == 0 ? "{}" : req.Body, new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? new();
                 if (await counts.SaveRulesAsync(c.Company, rules, c.User.UserId, ct) is { } problem) return Fail(400, "BAD_SETTING", problem);
                 return Ok(await counts.RulesAsync(c.Company, ct));
+            }
+            // The reasons a difference can have (part C4); portal admins only, as the count rules.
+            case "count-reasons" when reasons is not null && m == "GET":
+                return Ok(new { setup = await reasons.SetupAsync(c.Company, ct), causes = ReasonSetup.CauseNames });
+            case "count-reasons" when reasons is not null && m == "POST":
+            {
+                var setup = JsonSerializer.Deserialize<ReasonSetup>(req.Body.Length == 0 ? "{}" : req.Body, new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? new();
+                return await reasons.SaveSetupAsync(c.Company, setup, c.User.UserId, ct) is { } problem ? Fail(400, "BAD_SETTING", problem)
+                    : Ok(new { setup = await reasons.SetupAsync(c.Company, ct), causes = ReasonSetup.CauseNames });
             }
             case "count-rules" when m == "POST" && At(2) == "preview":
             {

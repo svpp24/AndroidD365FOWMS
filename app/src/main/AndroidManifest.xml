@@ -23,6 +23,10 @@
         <intent>
             <action android:name="com.honeywell.aidc.action.ACTION_CLAIM_SCANNER" />
         </intent>
+        <!-- The count pad's microphone: Android's own speech dialog. -->
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
     </queries>
 
     <application

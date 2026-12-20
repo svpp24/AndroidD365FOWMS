@@ -234,6 +234,10 @@ public sealed class LogEntry
 }
 
 /// <summary>A count with everything the screens need: header, bins and the state worked out from them.</summary>
+/// <summary>One place an item was counted, is being counted, or is still to be counted; no quantity.</summary>
+public sealed record ItemSighting(string CountId, string BinId, string Location, bool NoBins, string By, DateTimeOffset? At, bool InProgress);
+public sealed record ItemSightings(IReadOnlyList<ItemSighting> Counted, IReadOnlyList<ItemSighting> ToCount);
+
 public sealed record CountView(CountHeader Header, IReadOnlyList<CountBin> Bins, string State);
 
 /// <summary>A company's count settings (the portal's Setup page).</summary>

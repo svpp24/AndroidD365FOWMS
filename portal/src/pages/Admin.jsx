@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api.js'
-import { Chip, Info, Loaded, Switch, Tiles } from '../components.jsx'
+import { Chip, Icon, Info, Loaded, Switch, Tiles } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { SuggestionSetupCard } from './Suggested.jsx'
 import { NEW_COUNT_TYPE, when } from '../labels.js'
@@ -26,6 +26,7 @@ export function CountingSettings({ company, run, isAdmin }) {
     </div>)}</Loaded>
     <RecountLimit company={company} run={run} />
     {isAdmin && <CountRulesCard company={company} run={run} />}
+    {isAdmin && <ReasonsCard company={company} run={run} />}
     {isAdmin && <SuggestionSetupCard company={company} run={run} />}
     <JournalSize company={company} run={run} /></>)
 }
@@ -95,6 +96,40 @@ function CountRulesCard({ company, run }) {
         {preview && <p className="info">{preview.items} items judged: {preview.accepted} accepted, {preview.recount} sent back for a recount, {preview.person} left for a person. Nothing was changed.</p>}
         <div className="acts mt"><button className="btn p" disabled={busy || !edit || !!problem} onClick={save}>Save</button>
           {edit && <button className="btn" disabled={busy} onClick={() => { setEdit(null); setPreview(null) }}>Undo changes</button>}</div>
+      </div></div>)
+  }}</Loaded>)
+}
+
+/** Reasons for differences (counting plan part C4, 20 Dec 2026): the list the review offers; with none, the review shows no Reason. */
+const SOME_REASONS = ['Damaged', 'Theft or unknown loss', 'Receiving error', 'Sold not scanned', 'Wrong item counted']
+function ReasonsCard({ company, run }) {
+  const q = useLoad(() => api.countReasons(company), [company])
+  const [edit, setEdit] = useState(null)
+  const [busy, setBusy] = useState(false)
+  return (<Loaded q={q}>{({ setup, causes }) => {
+    const s = edit ?? setup
+    const rows = s.reasons
+    const set = (reasons) => setEdit({ ...s, reasons })
+    const names = rows.map((r) => r.name.trim().toLowerCase())
+    const problem = names.some((n) => !n) ? 'Give every reason a name.' : new Set(names).size < names.length ? 'A reason is in the list twice.' : ''
+    const save = async () => { setBusy(true); const ok = await run(() => api.saveCountReasons(company, { ...s, required: s.required && rows.length > 0 }), 'Reasons saved.'); setBusy(false); if (ok) { setEdit(null); q.reload() } }
+    return (<div className="card"><header><h2>Reasons for differences<Info label="Reasons for differences">The review asks for one of these on each item with a difference. Items the count rules accept get “Within tolerance”. The reason is in the count log, the Excel export and the results history.</Info></h2></header>
+      <div className="pad">
+        {rows.length > 0 && <table className="reasons"><thead><tr><th>Reason</th><th>Suggest for<Info label="Suggest for">When the review finds this likely cause, it offers the reason with one click.</Info></th><th /></tr></thead><tbody>
+          {rows.map((r, i) => (<tr key={i}>
+            <td><input value={r.name} maxLength={60} aria-label={`Reason ${i + 1}`} onChange={(e) => set(rows.map((x, n) => (n === i ? { ...x, name: e.target.value } : x)))} /></td>
+            <td><select value={r.cause} aria-label={`Likely cause for ${r.name || `reason ${i + 1}`}`} onChange={(e) => set(rows.map((x, n) => (n === i ? { ...x, cause: e.target.value } : x)))}>
+              <option value="">None</option>{causes.map((c) => <option key={c} value={c} disabled={c !== r.cause && rows.some((x) => x.cause === c)}>{c}</option>)}</select></td>
+            <td><button className="btn icononly" title="Remove" aria-label={`Remove ${r.name || `reason ${i + 1}`}`} onClick={() => set(rows.filter((_, n) => n !== i))}><Icon name="trash" /></button></td>
+          </tr>))}
+        </tbody></table>}
+        <div className="acts"><button className="btn" disabled={rows.length >= 50} onClick={() => set([...rows, { name: '', cause: '' }])}>Add a reason</button>
+          {!rows.length && <button className="btn" onClick={() => set(SOME_REASONS.map((name) => ({ name, cause: '' })))}>Start with common reasons</button>}</div>
+        {rows.length > 0 && <Switch on={!!s.required} onChange={(v) => setEdit({ ...s, required: v })} label="A reason is required"
+          info="Accept all and Create journal wait until every item with a difference has one." />}
+        {edit && problem && <p className="warn">{problem}</p>}
+        <div className="acts mt"><button className="btn p" disabled={busy || !edit || !!problem} onClick={save}>Save</button>
+          {edit && <button className="btn" disabled={busy} onClick={() => setEdit(null)}>Undo changes</button>}</div>
       </div></div>)
   }}</Loaded>)
 }

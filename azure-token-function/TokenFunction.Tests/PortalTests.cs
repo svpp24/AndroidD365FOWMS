@@ -33,7 +33,8 @@ public class PortalTests
         {
             Users = mfaKey is null ? new UserDirectory(new MemoryUserStore()) : new UserDirectory(new MemoryUserStore(), () => Now ?? DateTimeOffset.UtcNow, mfaKey: mfaKey);
             Counts = new CountService(Store, D365, NullLogger.Instance);
-            Api = new PortalApi(Users, Counts, Store, new SessionTokens(Key), () => "https://contoso.operations.dynamics.com", clock: () => Now ?? DateTimeOffset.UtcNow, rowFiles: Blobs, hazard: hazard);
+            Api = new PortalApi(Users, Counts, Store, new SessionTokens(Key), () => "https://contoso.operations.dynamics.com", clock: () => Now ?? DateTimeOffset.UtcNow, rowFiles: Blobs, hazard: hazard,
+                reasons: new CountReasons(new MemoryRows<ItemReason>(), Store, Counts));
         }
 
         public async Task<(int Status, JsonNode? Body)> Call(string method, string path, object? body = null, string company = "BSP", string? raw = null,

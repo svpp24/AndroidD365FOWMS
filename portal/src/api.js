@@ -243,6 +243,10 @@ export const api = {
   setup: (company, fresh) => call('GET', '/admin/setup', { company, query: { fresh: fresh ? '1' : '' } }),
   countSettings: (company) => call('GET', '/admin/count-settings', { company }),
   // Count rules (counting plan parts B and C): portal admins only.
+  countReasons: (company) => call('GET', '/admin/count-reasons', { company }),
+  saveCountReasons: (company, setup) => call('POST', '/admin/count-reasons', { company, body: setup }),
+  reviewReasons: (company, id) => call('GET', `${cp(id)}/reasons`, { company }),
+  setReason: (company, id, key, reason) => call('POST', `${cp(id)}/reason`, { company, body: { key, reason } }),
   countRules: (company) => call('GET', '/admin/count-rules', { company }),
   saveCountRules: (company, body) => call('POST', '/admin/count-rules', { company, body }),
   previewCountRules: (company, countId, rules) => call('POST', '/admin/count-rules/preview', { company, body: { countId, rules } }),
