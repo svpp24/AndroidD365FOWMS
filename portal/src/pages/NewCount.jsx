@@ -323,9 +323,9 @@ function ItemsStep({ company, store, picked, setPicked, cats, setCats, say, back
       <h3>In this count</h3>
       {empty ? <span className="note">No items or categories chosen yet.</span> : (<div className="scroll"><table><thead><tr><th>Chosen</th><th>What</th><th /></tr></thead><tbody>
         {cats.map((c) => <tr key={c}><td>Category</td><td><b>{c}</b><div className="note">every item of {store} in it, sub-categories too</div></td>
-          <td><button className="btn" aria-label={`Remove ${c}`} onClick={() => setCats(cats.filter((x) => x !== c))}>Remove</button></td></tr>)}
+          <td><button className="btn icononly" title="Remove" aria-label={`Remove ${c}`} onClick={() => setCats(cats.filter((x) => x !== c))}><Icon name="trash" size={16} /></button></td></tr>)}
         {picked.map((i) => <tr key={i.itemId}><td>Item</td><td><b><span className="iid">{i.itemId}</span></b> {i.name}</td>
-          <td><button className="btn" aria-label={`Remove ${i.itemId}`} onClick={() => setPicked(picked.filter((x) => x.itemId !== i.itemId))}>Remove</button></td></tr>)}
+          <td><button className="btn icononly" title="Remove" aria-label={`Remove ${i.itemId}`} onClick={() => setPicked(picked.filter((x) => x.itemId !== i.itemId))}><Icon name="trash" size={16} /></button></td></tr>)}
       </tbody></table></div>)}
       <div className="acts mt"><button className="btn" onClick={back}>Back</button>{!empty && <button className="btn d" onClick={() => { setPicked([]); setCats([]) }}>Remove all</button>}
         <button className="btn p" disabled={empty} onClick={next}>Next: bins</button></div>

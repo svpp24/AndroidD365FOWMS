@@ -45,7 +45,8 @@ export function SuggestedPage({ company, store, go, run, access }) {
                 <td>{i.locations.length ? <div className="tags">{i.locations.map((l) => <LocTag key={l} loc={l} />)}</div> : <span className="note">no location</span>}</td>
                 <td className="num">{i.onHand}</td><td className="num">{money(i.value)}</td><td>{i.lastCounted || <span className="note">never</span>}</td>
                 <td>{i.countId ? <span className="note">in {i.countId}</span>
-                  : <button className="btn" disabled={busy} onClick={() => remove(i, !i.removed)}>{i.removed ? 'Put back' : 'Remove'}</button>}</td>
+                  : i.removed ? <button className="btn" disabled={busy} onClick={() => remove(i, false)}>Put back</button>
+                    : <button className="btn icononly" disabled={busy} title="Remove" aria-label={`Remove ${i.itemId}`} onClick={() => remove(i, true)}><Icon name="trash" size={16} /></button>}</td>
               </tr>))}</tbody></table></div>}
         </div>)
       })
