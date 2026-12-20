@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, templateUrl } from '../api.js'
-import { Chip, Loaded, Pager, Info } from '../components.jsx'
+import { Chip, Icon, Info, Loaded, Pager } from '../components.jsx'
 import { useLoad } from '../hooks.js'
 import { AssignTable } from './Assign.jsx'
 import { BIN_RE, NEW_COUNT_TYPE, binId, csvToBins, dueToIso, fileToCsv, typeLabel, unitWords } from '../labels.js'
