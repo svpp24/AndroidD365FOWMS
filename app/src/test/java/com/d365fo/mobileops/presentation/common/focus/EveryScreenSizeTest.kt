@@ -90,7 +90,7 @@ class EveryScreenSizeTest {
         check("bin") { BinCountBinScreen(onBack = {}, viewModel = vm) }
     }
 
-    /** The fixed layout (user, 20 Dec 2026): a message, a result or a lookup moves neither the scan field nor the buttons. */
+    /** A message, a result or a lookup moves neither the scan field nor the buttons (user, 20 Dec 2026). */
     @Test
     fun countingABinNeverMovesTheScanFieldOrTheButtons() {
         val bin = CountBin("A-01-02", location = "SALES")
@@ -99,6 +99,8 @@ class EveryScreenSizeTest {
         val states = mapOf(
             "open" to open,
             "busy" to open.copy(busy = true),
+            "nolines" to open.copy(scanned = true),
+            "lines" to open.copy(lines = one, scanned = true),
             "counted" to open.copy(lines = one, scanned = true, message = "CHP-BEV-COLA-330 · 12 counted"),
             "wrong" to open.copy(lines = one, scanned = true, errorTitle = "Not in this count", error = "CHP-1001 Corn Flakes is not one of the items of this cycle count. Don't count it."),
             "recount" to open.copy(bin = bin.copy(state = CountBin.RECOUNT, recountAskedBy = "TEST")),
@@ -113,7 +115,7 @@ class EveryScreenSizeTest {
                 val problems = draw("bin-$name", w, h, { BinCountBinScreen(onBack = {}, viewModel = vm) }) { nodes ->
                     for (n in nodes) {
                         val text = n.config.getOrNull(SemanticsProperties.Text)?.joinToString() ?: n.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
-                        if (text == "Scan or type" || text == "More actions") found[text] = n.positionInRoot.y.toInt()
+                        if (text == "Scan an item to count" || text == "Bin is empty" || text == "Close bin" || text == "Close recount") found[if (text.startsWith("Scan")) "scan" else "button"] = n.positionInRoot.y.toInt()
                     }
                 }
                 assertTrue(problems.joinToString("\n"), problems.isEmpty())
