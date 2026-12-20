@@ -66,7 +66,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--sec)}
 .app{min-height:100vh;display:grid;grid-template-rows:auto 1fr;background:var(--canvas)}
 .hdr{position:sticky;top:0;z-index:20;height:48px;display:flex;align-items:center;background:var(--hdr);color:var(--hdrT);border-bottom:3px solid var(--hdrLine);padding-left:16px;min-width:0}
 .hdr .prod{font-weight:600;padding-right:24px;white-space:nowrap}
-.hdr .prod span{font-weight:400}
+.hdr .prod span{font-weight:400;font-size:12px}
 .hdr .user{margin-left:auto;height:45px;display:flex;align-items:center;gap:12px;padding-left:16px;border-left:1px solid var(--hdrSep);min-width:0}
 .hdr .who{min-width:0;font-size:12px;line-height:16px;letter-spacing:.32px;color:var(--hdrT)}
 .hdr .who b{font-weight:600}
