@@ -63,7 +63,15 @@ import com.d365fo.mobileops.data.repository.OrderVariant
 import com.d365fo.mobileops.data.repository.WorkerSessionRepository
 import com.d365fo.mobileops.data.sync.SyncStatusProvider
 import com.d365fo.mobileops.domain.repository.OnDemandLookupRepository
+import com.d365fo.mobileops.data.sync.CameraField
+import com.d365fo.mobileops.presentation.common.focus.ActionSheetRow
+import com.d365fo.mobileops.presentation.common.focus.ActionsSheet
 import com.d365fo.mobileops.presentation.common.focus.BandKind
+import com.d365fo.mobileops.presentation.common.focus.DetailRows
+import com.d365fo.mobileops.presentation.common.focus.FixedFrame
+import com.d365fo.mobileops.presentation.common.focus.MessageSheet
+import com.d365fo.mobileops.presentation.common.focus.MoreButton
+import com.d365fo.mobileops.presentation.common.focus.PlaceLine
 import com.d365fo.mobileops.presentation.common.focus.BandState
 import com.d365fo.mobileops.presentation.common.focus.FocusButton
 import com.d365fo.mobileops.presentation.common.focus.FocusCaption
@@ -779,6 +787,8 @@ data class BinCountBinState(
     val busy: Boolean = false,
     val message: String? = null,
     val error: String? = null,
+    /** What went wrong, in a few words: the heading over [error]. */
+    val errorTitle: String = "Check",
     /** The lines saved so far came back from the middleware (8 Dec 2026): said until the next change. */
     val carried: String? = null,
     /** Submitted or marked empty: the screen closes. */
@@ -986,6 +996,9 @@ class BinCountBinViewModel @Inject constructor(
 
     fun dismissMessage() = _state.update { it.copy(message = null, error = null) }
 
+    /** "Counted" was shown long enough. */
+    fun doneShown() = _state.update { it.copy(message = null) }
+
     private fun onScan(raw: String) {
         val value = raw.trim()
         val s = _state.value
@@ -1094,14 +1107,14 @@ class BinCountBinViewModel @Inject constructor(
                     val only = cycleItems
                     if (only != null && item.itemId.trim().uppercase() !in only) {
                         scanFeedback.error()
-                        _state.update { it.copy(busy = false, error = "Not in this count: ${item.itemId} ${item.itemName} is not one of the items of this cycle count. Don't count it.") }
+                        _state.update { it.copy(busy = false, errorTitle = "Not in this count", error = "${item.itemId} ${item.itemName} is not one of the items of this cycle count. Don't count it.") }
                         return@launch
                     }
                     // One item sent back (19 Dec 2026): only it is counted again.
                     val again = _state.value.bin?.takeIf { it.isRecount }?.recountItems.orEmpty()
                     if (again.isNotEmpty() && again.none { it.equals(item.itemId.trim(), ignoreCase = true) }) {
                         scanFeedback.error()
-                        _state.update { it.copy(busy = false, error = "${item.itemId} is not part of this recount. Count only ${again.joinToString(", ")}.") }
+                        _state.update { it.copy(busy = false, errorTitle = "Not in this recount", error = "${item.itemId} is not part of this recount. Count only ${again.joinToString(", ")}.") }
                         return@launch
                     }
                     val variant = item.scannedVariant ?: if (!item.hasProductDimensions) OrderVariant() else item.variants.singleOrNull()
@@ -1111,7 +1124,7 @@ class BinCountBinViewModel @Inject constructor(
                         pack = packOf(item, variant)
                         if (pack == null) {
                             scanFeedback.error()
-                            _state.update { it.copy(busy = false, error = "This barcode is ${qtyText(item.scannedQty.toDouble())} ${item.scannedUnit} of ${item.itemId}, and D365FO has no conversion from ${item.scannedUnit} to ${item.inventUnit} for it. Scan the item's own barcode, or ask for the conversion in D365FO.") }
+                            _state.update { it.copy(busy = false, errorTitle = "Unit not known", error = "This barcode is ${qtyText(item.scannedQty.toDouble())} ${item.scannedUnit} of ${item.itemId}, and D365FO has no conversion from ${item.scannedUnit} to ${item.inventUnit} for it. Scan the item's own barcode, or ask for the conversion in D365FO.") }
                             return@launch
                         }
                         if (pack.compareTo(java.math.BigDecimal.ONE) == 0) pack = null
@@ -1121,7 +1134,7 @@ class BinCountBinViewModel @Inject constructor(
                     _state.update { it.copy(busy = false, pending = PendingCount(item = item, variant = variant, pack = pack, packLabel = label)) }
                     addIfScanEach()
                 }
-                is NetworkResult.Error -> { scanFeedback.error(); _state.update { it.copy(busy = false, error = found.failure.message) } }
+                is NetworkResult.Error -> { scanFeedback.error(); _state.update { it.copy(busy = false, errorTitle = "Check", error = found.failure.message) } }
                 NetworkResult.Loading -> _state.update { it.copy(busy = false) }
             }
         }
@@ -1136,10 +1149,10 @@ class BinCountBinViewModel @Inject constructor(
         viewModelScope.launch {
             when (val r = lookup.isBatchRegistered(pending.item.itemId, value)) {
                 is NetworkResult.Success -> if (r.data) accept() else {
-                    scanFeedback.error(); _state.update { it.copy(busy = false, error = "No batch $value of ${pending.item.itemId} in D365FO - not counted.") }
+                    scanFeedback.error(); _state.update { it.copy(busy = false, errorTitle = "Batch not found", error = "No batch $value of ${pending.item.itemId} in D365FO - not counted.") }
                 }
                 is NetworkResult.Error -> if (r.failure.retryable) accept() else {
-                    scanFeedback.error(); _state.update { it.copy(busy = false, error = r.failure.message) }
+                    scanFeedback.error(); _state.update { it.copy(busy = false, errorTitle = "Check", error = r.failure.message) }
                 }
                 NetworkResult.Loading -> _state.update { it.copy(busy = false) }
             }
@@ -1165,7 +1178,7 @@ class BinCountBinViewModel @Inject constructor(
         val added = addScan(s.lines, one)
         if (added == null) {
             scanFeedback.error()
-            _state.update { it.copy(pending = null, error = "Serial ${p.serialId} of ${p.item.itemId} is already counted here.") }
+            _state.update { it.copy(pending = null, errorTitle = "Already counted", error = "Serial ${p.serialId} of ${p.item.itemId} is already counted here.") }
             return
         }
         save(added)
@@ -1230,8 +1243,8 @@ class BinCountBinViewModel @Inject constructor(
         _state.update {
             it.copy(
                 pending = null,
-                message = if (inUnit) "${line.itemId} · ${qtyText(entered!!)} ${pending.unit} = ${qtyText(qty)} ${pending.item.inventUnit}"
-                else "${line.itemId} · ${qtyText(qty)}",
+                message = if (inUnit) "${line.itemId} · ${qtyText(entered!!)} ${pending.unit} = ${qtyText(qty)} ${pending.item.inventUnit} counted"
+                else "${line.itemId} · ${qtyText(qty)} counted",
             )
         }
     }
@@ -1255,7 +1268,7 @@ class BinCountBinViewModel @Inject constructor(
         val bin = s.bin ?: return
         if (s.blocked != null) return
         if (!empty && s.lines.isEmpty()) return
-        if (empty && (s.lines.isNotEmpty() || s.scanned)) return _state.update { it.copy(error = "Items were scanned in this ${it.unit}, so it can't be marked empty.") }
+        if (empty && (s.lines.isNotEmpty() || s.scanned)) return _state.update { it.copy(errorTitle = "${it.unitTitle} can't be marked empty", error = "Items were scanned here. Scan the items in this ${it.unit} and close it, or ask your supervisor to release it.") }
         progressJob?.cancel()
         repository.finish(countId, bin, warehouse, empty, s.lines, s.location, claimId, name = s.placeName)
         _state.update { it.copy(finished = true) }
@@ -1302,6 +1315,16 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
     val place = state.place
     val onePane = tabletMode() == TabletMode.Phone
     var typing by remember { mutableStateOf<BinDraftLine?>(null) }
+    /** A message opened from the line under the scan field. */
+    var reading by remember { mutableStateOf<Triple<BandKind, String, String>?>(null) }
+    // A scan goes on with the counting: what was opened meanwhile closes.
+    LaunchedEffect(pending?.item?.itemId, state.error, state.message) {
+        if (pending != null || state.error != null || state.message != null) { menuOpen = false; reading = null }
+    }
+    val lines = state.lines
+    val linesText = if (lines.size == 1) "1 line" else "${lines.size} lines"
+    val error = state.error
+    val padShown = padOpen
     FocusScreen(
         // With the room for it, the bin's lines show beside (or under) the scan.
         sidePane = {
@@ -1313,162 +1336,153 @@ fun BinCountBinScreen(onBack: () -> Unit, onItems: (countId: String) -> Unit = {
         },
         title = state.name,
         onBack = onBack,
-        counter = state.lines.size.takeIf { it > 0 }?.let { if (it == 1) "1 line" else "$it lines" },
-        band = when {
-            state.error != null -> BandState(BandKind.Bad, "Check", state.error)
-            state.tags?.let { it.left || pending == null } == true -> state.tags!!.let { BandState(if (it.left) BandKind.Warn else BandKind.Ok, "RFID", it.text(state.unit)) }
-            state.carried != null -> BandState(BandKind.Info, "Carried on", state.carried)
-            state.scanned && state.lines.isEmpty() && pending == null -> BandState(
-                BandKind.Warn,
-                "No lines",
-                "Items were scanned here, so the ${state.unit} can't be marked empty. Scan its items and close it, or ask your supervisor to release it.",
-            )
-            recount && state.lines.isEmpty() && pending == null -> BandState(
-                BandKind.Warn,
-                "Recount",
-                listOfNotNull(
-                    bin?.recountAskedBy?.takeIf { it.isNotBlank() }?.let { "Asked by $it" },
-                    if (only.isNotEmpty()) "count only $onlyText in this ${state.unit}" else "count the ${state.unit} again from the start",
-                ).joinToString(" - "),
-            )
-            else -> null
-        },
-        scanPill = if (bin != null) {
-            {
-                ScanPillField(
-                    label = when {
-                        pending?.needsBatch == true -> "Scan the batch number"
-                        pending?.needsSerial == true -> "Scan the serial number"
-                        state.scanEach -> "Scan each item: one per scan"
-                        else -> "Scan an item to count"
-                    },
-                    enabled = !state.busy,
-                )
-            }
-        } else {
-            null
-        },
-        topBarTrailing = {
-            Box {
-                IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "More", tint = FocusColors.onBar)
-                }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    if (state.cycle) DropdownMenuItem(
-                        text = { Text("Items in count") },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.ListAlt, contentDescription = null) },
-                        onClick = { menuOpen = false; onItems(state.countId) },
-                        modifier = Modifier.heightIn(min = 56.dp),
-                    )
-                }
-            }
-        },
+        counter = linesText.takeIf { lines.isNotEmpty() },
         actions = {
+            MoreButton(onClick = { menuOpen = true }, enabled = bin != null && !state.busy)
             when {
                 bin == null -> FocusButton("Back", onClick = onBack, modifier = Modifier.weight(1f))
                 pending != null && (pending.needsBatch || pending.needsSerial) ->
                     FocusButton("Undo", onClick = viewModel::cancelPending, icon = Icons.AutoMirrored.Filled.Undo, modifier = Modifier.weight(1f))
-                state.lines.isEmpty() -> HoldToConfirmButton(
+                // Once anything was scanned here it can't be marked empty (user, 1 Dec 2026): holding it says so.
+                lines.isEmpty() -> HoldToConfirmButton(
                     if (only.isNotEmpty()) (if (only.size == 1) "Item not here" else "Items not here") else "${state.unitTitle} is empty",
                     onConfirm = { viewModel.finish(empty = true) },
-                    // Not once anything was scanned here (user, 1 Dec 2026).
-                    enabled = !state.busy && !state.scanned,
+                    enabled = !state.busy,
                     modifier = Modifier.weight(1f),
                 )
-                else -> {
-                    if (onePane) FocusButton("Lines", onClick = { showLines = true }, icon = Icons.AutoMirrored.Filled.ListAlt, enabled = !state.busy, modifier = Modifier.weight(1f))
-                    HoldToConfirmButton(
-                        if (recount) "Close recount" else "Close ${state.unit}",
-                        onConfirm = { viewModel.finish(empty = false) },
-                        enabled = !state.busy,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                else -> HoldToConfirmButton(
+                    if (recount) "Close recount" else "Close ${state.unit}",
+                    onConfirm = { viewModel.finish(empty = false) },
+                    enabled = !state.busy,
+                    modifier = Modifier.weight(1f),
+                )
             }
         },
-        overlay = if (padOpen) { {
-            LaunchedEffect(pending!!.item.itemId, pending.variant) { viewModel.loadUnits() }
-            val inv = pending.item.inventUnit
-            fun factor(u: String) = pending.units.firstOrNull { it.unitId.equals(u, ignoreCase = true) }?.factor?.stripTrailingZeros()
-            QuantityPadSheet(
-                pack = pending.pack,
-                packLabel = pending.packLabel,
-                units = if (pending.pack != null) emptyList() else (listOf(inv) + pending.units.map { it.unitId }).filter { it.isNotBlank() }.distinctBy { it.uppercase() },
-                unit = pending.unit.ifBlank { inv },
-                onUnit = viewModel::setUnit,
-                inventoryUnit = inv,
-                unitFactor = { u -> if (u.equals(inv, ignoreCase = true)) java.math.BigDecimal.ONE else factor(u) },
-                math = { typed ->
-                    val u = pending.unit.ifBlank { inv }
-                    val f = factor(u)
-                    if (typed.isEmpty() || u.equals(inv, ignoreCase = true) || f == null) null
-                    else viewModel.inInventoryUnit(pending, typed)?.let { "$typed $u × ${f.toPlainString()} $inv = ${it.stripTrailingZeros().toPlainString()} $inv" }
-                },
-                initial = if (pending!!.item.serialActive || pending.pack != null) "1" else "",
-                onSet = viewModel::confirmQuantity,
-                onDismiss = viewModel::cancelPending,
-                allowDecimal = true,
-                voice = true,
-                title = "Enter the count",
-                subtitle = listOf(
-                    pending.item.itemId,
-                    listOfNotNull(
-                        pending.item.itemName.takeIf { it.isNotBlank() && !it.equals(pending.item.itemId, true) },
-                        pending.variant?.takeIf { pending.item.hasProductDimensions }?.label,
-                        pending.batchId.takeIf { it.isNotBlank() }?.let { "Batch $it" },
-                        pending.serialId.takeIf { it.isNotBlank() }?.let { "Serial $it" },
-                        pending.item.inventUnit.takeIf { it.isNotBlank() },
-                    ).joinToString(" · "),
-                ),
-            )
-        } } else {
-            typing?.let { line -> { LineQuantityPad(line, onSet = viewModel::setLineQuantity, onClose = { typing = null }) } }
-        },
+        // Sheets from the bottom (user, 20 Dec 2026). A message lies over the pad, so a number half typed stays.
+        overlay = if (!padShown && typing == null && error == null && reading == null && !menuOpen) null else { {
+            if (padShown) {
+                LaunchedEffect(pending!!.item.itemId, pending.variant) { viewModel.loadUnits() }
+                val inv = pending.item.inventUnit
+                fun factor(u: String) = pending.units.firstOrNull { it.unitId.equals(u, ignoreCase = true) }?.factor?.stripTrailingZeros()
+                QuantityPadSheet(
+                    pack = pending.pack,
+                    packLabel = pending.packLabel,
+                    units = if (pending.pack != null) emptyList() else (listOf(inv) + pending.units.map { it.unitId }).filter { it.isNotBlank() }.distinctBy { it.uppercase() },
+                    unit = pending.unit.ifBlank { inv },
+                    onUnit = viewModel::setUnit,
+                    inventoryUnit = inv,
+                    unitFactor = { u -> if (u.equals(inv, ignoreCase = true)) java.math.BigDecimal.ONE else factor(u) },
+                    math = { typed ->
+                        val u = pending.unit.ifBlank { inv }
+                        val f = factor(u)
+                        if (typed.isEmpty() || u.equals(inv, ignoreCase = true) || f == null) null
+                        else viewModel.inInventoryUnit(pending, typed)?.let { "$typed $u × ${f.toPlainString()} $inv = ${it.stripTrailingZeros().toPlainString()} $inv" }
+                    },
+                    initial = if (pending!!.item.serialActive || pending.pack != null) "1" else "",
+                    onSet = viewModel::confirmQuantity,
+                    onDismiss = viewModel::cancelPending,
+                    allowDecimal = true,
+                    voice = true,
+                    title = "Enter the count",
+                    subtitle = listOf(
+                        pending.item.itemId,
+                        listOfNotNull(
+                            pending.item.itemName.takeIf { it.isNotBlank() && !it.equals(pending.item.itemId, true) },
+                            pending.variant?.takeIf { pending.item.hasProductDimensions }?.label,
+                            pending.batchId.takeIf { it.isNotBlank() }?.let { "Batch $it" },
+                            pending.serialId.takeIf { it.isNotBlank() }?.let { "Serial $it" },
+                            pending.item.inventUnit.takeIf { it.isNotBlank() },
+                        ).joinToString(" · "),
+                    ),
+                )
+            } else {
+                typing?.let { line -> LineQuantityPad(line, onSet = viewModel::setLineQuantity, onClose = { typing = null }) }
+            }
+            if (menuOpen) ActionsSheet(onDismiss = { menuOpen = false }) {
+                if (onePane) ActionSheetRow(Icons.AutoMirrored.Filled.ListAlt, "Lines", linesText.takeIf { lines.isNotEmpty() } ?: "No lines yet", onClick = { menuOpen = false; showLines = true })
+                if (state.cycle) ActionSheetRow(Icons.Filled.Inventory2, "Items in count", onClick = { menuOpen = false; onItems(state.countId) })
+                // Pad or Scan each (part E1), remembered on this device.
+                ActionSheetRow(Icons.Outlined.Dialpad, "Count by") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        com.d365fo.mobileops.presentation.common.focus.FocusChip("Pad", selected = !state.scanEach, onClick = { viewModel.setScanEach(false) })
+                        com.d365fo.mobileops.presentation.common.focus.FocusChip("Scan each", selected = state.scanEach, onClick = { viewModel.setScanEach(true) })
+                    }
+                }
+            }
+            reading?.let { (kind, title, text) -> MessageSheet(kind, title, text, onOk = { reading = null }) }
+            if (error != null) MessageSheet(BandKind.Bad, state.errorTitle, error, onOk = { if (bin == null) onBack() else viewModel.dismissMessage() })
+        } },
     ) {
-        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 4.dp))
-        // Pad or Scan each (part E1), remembered on this device.
-        if (bin != null && pending == null) Row(Modifier.fillMaxWidth().padding(horizontal = FocusDimens.side, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            com.d365fo.mobileops.presentation.common.focus.FocusChip("Pad", selected = !state.scanEach, onClick = { viewModel.setScanEach(false) }, modifier = Modifier.weight(1f))
-            com.d365fo.mobileops.presentation.common.focus.FocusChip("Scan each", selected = state.scanEach, onClick = { viewModel.setScanEach(true) }, modifier = Modifier.weight(1f))
-        }
-        val last = state.lines.firstOrNull()
-        when {
-            bin == null -> FocusCenter(caption = state.unitTitle, code = state.name, description = state.countId)
-            pending != null && !pending.needsVariant -> FocusCenter(
-                task = when {
-                    pending.needsBatch -> FocusTask("Scan the batch", "on the box of ${pending.item.itemId}", Icons.Outlined.QrCodeScanner)
-                    pending.needsSerial -> FocusTask("Scan the serial", "on ${pending.item.itemId}", Icons.Outlined.QrCodeScanner)
-                    else -> FocusTask("Enter the count", "how many you see", Icons.Outlined.Dialpad)
-                },
-                caption = "Item",
-                code = pending.item.itemId,
-                description = listOfNotNull(
-                    pending.item.itemName.takeIf { it.isNotBlank() && !it.equals(pending.item.itemId, ignoreCase = true) },
-                    pending.variant?.takeIf { pending.item.hasProductDimensions }?.label,
-                    pending.batchId.takeIf { it.isNotBlank() }?.let { "Batch $it" },
-                ).joinToString(" · ").ifEmpty { null },
-                unitLine = place,
-            )
-            last == null -> FocusCenter(
-                task = if (only.isNotEmpty()) FocusTask("Count only $onlyText in this ${state.unit}", "or hold the button if it is not here", Icons.Outlined.QrCodeScanner)
-                else FocusTask(if (recount) "Recount the ${state.unit}" else "Scan an item", "or hold the button if the ${state.unit} is empty", Icons.Outlined.QrCodeScanner),
-                caption = state.unitTitle,
-                code = place,
-                description = listOfNotNull(state.countId, bin.description.takeIf { it.isNotBlank() }).joinToString(" · "),
-            )
-            else -> FocusCenter(
-                task = FocusTask(if (only.isNotEmpty()) "Count only $onlyText in this ${state.unit}" else "Scan an item", null, Icons.Outlined.QrCodeScanner, done = true),
-                caption = "Last counted",
-                code = last.itemId,
-                description = listOfNotNull(
-                    last.itemName.takeIf { it.isNotBlank() && !it.equals(last.itemId, ignoreCase = true) },
-                    OrderVariant(last.configId, last.sizeId, last.colorId, last.styleId).takeIf { v -> v != OrderVariant() }?.label,
-                    last.batchId.takeIf { it.isNotBlank() }?.let { "Batch $it" },
-                    last.serialId.takeIf { it.isNotBlank() }?.let { "Serial $it" },
-                ).joinToString(" · ").ifEmpty { null },
-                quantity = qtyText(last.quantity),
-                unitLine = listOfNotNull(last.unitId.takeIf { it.isNotBlank() }, place.takeIf { it.isNotBlank() }).joinToString(" · "),
-            )
+        val last = lines.firstOrNull()
+        val tags = state.tags
+        val carried = state.carried
+        FixedFrame(
+            question = when {
+                pending?.needsBatch == true -> "Scan the batch"
+                pending?.needsSerial == true -> "Scan the serial"
+                padShown -> "Enter the count"
+                only.size == 1 -> "Count only $onlyText"
+                recount && last == null -> "Recount the ${state.unit}"
+                state.scanEach -> "Scan each item"
+                else -> "Scan an item"
+            },
+            field = {
+                ScanPillField(
+                    enabled = bin != null && !state.busy,
+                    cameraField = if (pending?.needsBatch == true || pending?.needsSerial == true) CameraField.OTHER else CameraField.ITEM,
+                )
+            },
+            busy = state.busy,
+            done = state.message,
+            doneKey = last?.countedAt,
+            onDoneShown = viewModel::doneShown,
+            place = when {
+                // Reading goes on while tags arrive, so this stays in its line rather than covering the buttons.
+                tags != null -> (if (tags.left) BandKind.Warn else BandKind.Ok).let { kind ->
+                    PlaceLine("RFID: ${tags.countedText}", if (tags.left) "Not all tags are counted" else "", kind) { reading = Triple(kind, "RFID", tags.text(state.unit)) }
+                }
+                carried != null -> PlaceLine("Carried on", "$linesText counted earlier", BandKind.Info) { reading = Triple(BandKind.Info, "Carried on", carried) }
+                recount -> {
+                    val asked = bin?.recountAskedBy?.takeIf { it.isNotBlank() }?.let { "Asked by $it" }
+                    PlaceLine("Recount", asked.orEmpty(), BandKind.Warn) {
+                        reading = Triple(BandKind.Warn, "Recount", listOfNotNull(asked, if (only.isNotEmpty()) "Count only $onlyText in this ${state.unit}." else "Count the ${state.unit} again from the start.").joinToString(". "))
+                    }
+                }
+                else -> PlaceLine(place, state.countId)
+            },
+        ) {
+            val asked = pending?.takeIf { !it.needsVariant }
+            val onlyRow = "Count only" to onlyText
+            when {
+                asked != null -> DetailRows(
+                    listOf(
+                        "Item" to asked.item.itemId,
+                        "Name" to asked.item.itemName.takeIf { !it.equals(asked.item.itemId, ignoreCase = true) }.orEmpty(),
+                        "Variant" to asked.variant?.takeIf { asked.item.hasProductDimensions }?.label.orEmpty(),
+                        "Batch" to asked.batchId,
+                    ),
+                )
+                last != null -> DetailRows(
+                    listOf(
+                        onlyRow,
+                        "Last counted" to last.itemId,
+                        "Name" to last.itemName.takeIf { !it.equals(last.itemId, ignoreCase = true) }.orEmpty(),
+                        "Variant" to OrderVariant(last.configId, last.sizeId, last.colorId, last.styleId).takeIf { v -> v != OrderVariant() }?.label.orEmpty(),
+                        "Batch" to last.batchId,
+                        "Serial" to last.serialId,
+                    ),
+                    big = "Counted" to "${qtyText(last.quantity)} ${last.unitId}".trim(),
+                )
+                else -> DetailRows(
+                    listOf(
+                        onlyRow,
+                        "Location" to state.location.takeIf { state.placeName.isBlank() }.orEmpty(),
+                        state.unitTitle to state.name,
+                        "Description" to bin?.description.orEmpty(),
+                        "Count" to state.countId,
+                    ),
+                )
+            }
         }
     }
 }
@@ -1625,8 +1639,10 @@ data class TagTally(
     /** Something is left for the worker to do. */
     val left: Boolean get() = unknown > 0 || byHand.isNotEmpty() || notLookedUp
 
+    val countedText: String get() = if (counted == 1) "1 tag counted" else "$counted tags counted"
+
     fun text(unit: String): String = listOfNotNull(
-        if (counted == 1) "1 tag counted" else "$counted tags counted",
+        countedText,
         "$otherBin already counted in another $unit".takeIf { otherBin > 0 },
         "$notInCount not in this count".takeIf { notInCount > 0 },
         "$unknown not known, count those by hand".takeIf { unknown > 0 },

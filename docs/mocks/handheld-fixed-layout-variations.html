@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fixed layout: six variations (mock)</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.4 "IBM Plex Sans","Segoe UI",Arial,sans-serif;background:#ECEEF1;color:#161616;padding:20px}
+:root{--hdr:#00203E;--line:#00A5A4;--act:#EA6A12;--mono:"IBM Plex Mono",Consolas,monospace;--muted:#525252;--rule:#E0E0E0}
+h1{font-weight:400;font-size:24px;margin:0 0 4px}p.s{margin:0;color:var(--muted)}
+button{font:inherit;color:inherit;cursor:pointer}svg{display:block;flex:none}
+.steps{position:sticky;top:0;background:#ECEEF1;z-index:9;display:flex;flex-wrap:wrap;gap:8px;padding:12px 0}
+.steps button{border:1px solid #8D8D8D;background:#fff;padding:8px 14px}.steps button.on{background:#161616;color:#fff;border-color:#161616}
+.all{display:flex;flex-wrap:wrap;gap:30px 28px}.col{width:320px}.col h2{font-size:16px;margin:0 0 2px;font-weight:600}.col p{margin:0 0 8px;color:var(--muted);min-height:40px}
+.phone{zoom:.85;width:376px;height:656px;border:8px solid #161616;border-radius:24px;overflow:hidden}
+.scr{width:360px;height:640px;position:relative;overflow:hidden;display:flex;flex-direction:column;background:#F4F4F4}.scr>*{flex:none}
+.bar{height:56px;background:var(--hdr);color:#fff;border-bottom:3px solid var(--line);padding:0 12px;display:flex;gap:12px;align-items:center;font-weight:600;font-size:17px}.bar .r{margin-left:auto;font-weight:400;font-size:14px}
+.prompt{height:108px;background:#fff;border-bottom:1px solid var(--rule);padding:12px 16px;display:flex;gap:12px;align-items:center}.prompt .t{flex:1;min-width:0}.q{font-size:17px;font-weight:600}
+.f{margin-top:6px;height:48px;background:#FFF4EC;border-bottom:2px solid var(--act);display:flex;align-items:center;padding:0 12px;color:var(--muted);font-size:17px}.f.num{font:700 28px var(--mono);color:#161616;justify-content:flex-end}
+.ic{width:56px;display:grid;place-items:center}
+.slot{height:56px;border-bottom:1px solid var(--rule);border-left:4px solid transparent;padding:0 14px 0 12px;display:flex;gap:12px;align-items:center;font-size:14px;line-height:19px;color:var(--muted)}.slot b{display:block;font:600 15px/19px var(--mono);color:#161616}
+.slot.Warn{background:#FFF6DD;border-left-color:#F1C21B;color:#684E00}.slot.Warn b{font-family:inherit;color:#684E00}
+.d{overflow:hidden;padding:12px 16px;position:relative}
+.pic{height:124px;background:#fff;border:1px solid var(--rule);display:grid;place-items:center;margin-bottom:10px}
+.dl{background:#fff;border:1px solid var(--rule);padding:2px 12px}.dl div{display:flex;gap:10px;align-items:baseline;padding:7px 0;border-top:1px solid #F0F0F0}.dl div:first-child{border:0}.dl span{color:var(--muted)}.dl b{margin-left:auto;text-align:right;font-weight:600}.dl .m{font-family:var(--mono)}.dl .big{font:700 22px var(--mono)}
+.acts{height:88px;display:flex;gap:12px;padding:12px 16px;border-top:1px solid var(--rule);background:#F4F4F4}.more{width:96px;height:64px;border:1px solid #0F3A8A;background:#fff;color:#0F3A8A;display:grid;place-items:center}
+.b{flex:1;height:64px;border:0;background:var(--act);color:#fff;font-size:17px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:10px}.b.off{background:#F7C9A8;color:#8D6A52}
+.units{display:flex;gap:8px;margin-bottom:8px}.units i{flex:1;font-style:normal;text-align:center;background:#fff;border:2px solid var(--rule);padding:4px 2px;font-weight:600}.units i.on{border-color:var(--act);background:#FFF4EC}.units small{display:block;font-weight:400;color:var(--muted)}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.pad button{height:57px;border:1px solid var(--rule);background:#fff;font-size:22px;font-weight:600;display:grid;place-items:center;padding:0}
+.toast{position:absolute;left:0;right:0;top:0;height:56px;background:#198038;color:#fff;display:flex;align-items:center;gap:12px;padding:0 16px;font-size:17px;font-weight:600;z-index:4;pointer-events:none}
+.snack{position:absolute;left:16px;right:16px;bottom:100px;height:52px;background:#198038;color:#fff;display:flex;align-items:center;gap:12px;padding:0 14px;font-size:16px;font-weight:600;z-index:4;pointer-events:none}
+.msg{background:#fff;border-top:6px solid;display:flex;flex-direction:column;padding:16px;z-index:5}.msg.Bad{border-color:#DA1E28}.msg.Warn{border-color:#F1C21B}.msg .h{display:flex;gap:12px;align-items:center;font-size:20px;line-height:26px;font-weight:600}.Bad .h{color:#A2191F}.Warn .h{color:#684E00}.msg .x{font-size:16px;line-height:23px;margin-top:10px}.msg .x b{display:block;font:600 18px/26px var(--mono);overflow-wrap:anywhere}
+.msg button{margin-top:auto;height:56px;flex:none;border:1px solid #0F3A8A;background:#fff;color:#0F3A8A;font-size:17px;font-weight:600}.msg button.p{background:#0F3A8A;color:#fff}
+.over{position:absolute;left:0;right:0}.scrim{position:absolute;inset:0;background:rgba(0,0,0,.5);z-index:4}.dlg{position:absolute;left:20px;right:20px;top:170px;min-height:260px}.sheet{position:absolute;left:0;right:0;bottom:0;height:300px}
+/* B */ .wband{height:150px;background:#0F3A8A;color:#fff;display:flex;gap:12px;padding:16px}.wband .t{flex:1;min-width:0}.wband .q{font-size:21px;line-height:27px;min-height:54px;display:flex;align-items:center}.wband .f{background:#fff}.wband .art{width:92px;display:grid;place-items:center;background:#fff;height:118px}
+/* D */ .cband{height:148px;padding:12px 16px;color:#fff;background:#0F3A8A}.cband.Ok{background:#198038}.cband.Bad{background:#B81922}.cband.Warn{background:#F1C21B;color:#161616}.cband .l{height:68px;display:flex;gap:12px;align-items:center;font-size:21px;line-height:25px;font-weight:600}.cband .l small{display:block;font-size:15px;line-height:20px;font-weight:400}.cband .f{background:#fff;margin:4px 0 0}
+.note{background:#fff;border-left:4px solid #DA1E28;padding:12px;font-size:16px;margin-bottom:10px}.note.Warn{border-color:#F1C21B}
+/* F */ .rows{background:#fff;border:1px solid var(--rule)}.rw{min-height:60px;display:flex;gap:12px;align-items:center;padding:8px 12px;border-top:1px solid var(--rule);border-left:4px solid transparent;font-size:14px}.rw:first-child{border-top:0}.rw .w{flex:1;min-width:0}.rw b{display:block;font:600 15px/20px var(--mono)}.rw .n{font:700 22px var(--mono)}.rw.Ok{background:#DEFBE6;border-left-color:#24A148}.rw.Bad{background:#FFF1F1;border-left-color:#DA1E28;color:#A2191F}.rw.Warn{background:#FFF6DD;border-left-color:#F1C21B;color:#684E00}.rw.Bad b,.rw.Warn b{font-family:inherit}
+</style></head><body>
+<h1>Fixed layout: six variations</h1>
+<p class="s">The buttons switch all six phones together. Sample data.</p>
+<div class="steps" id="st"></div><div class="all" id="all"></div>
+<script>
+const I=(d,s=24,c='currentColor')=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`
+const back=I('<path d="M19 12H5M11 6l-6 6 6 6"/>'),dots=I('<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',30),x=I('<path d="M6 6l12 12M18 6L6 18"/>',28),tick=I('<path d="M5 12l5 5 9-11"/>',28),
+bars='<path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M8 8v8M12 8v8M16 8v8"/>',scan=I(bars,40,'#EA6A12'),mic=s=>I('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/>',s,'#EA6A12'),
+warn=I('<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v0"/>',28),ok=I('<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>',28),del=I('<path d="M9 6h11v12H9l-6-6zM12 10l4 4M16 10l-4 4"/>')
+const box=(w,h)=>`<svg width="${w}" height="${h}" viewBox="20 4 64 100" aria-hidden="true"><rect x="24" y="8" width="56" height="92" fill="#FFD27A" stroke="#C98500" stroke-width="2"/><rect x="24" y="30" width="56" height="30" fill="#DA1E28"/><circle cx="52" cy="78" r="13" fill="#fff"/><path d="M34 45h36" stroke="#fff" stroke-width="5"/></svg>`
+const N=['Bin opened','Enter the count','Item counted','Wrong scan','Bin not empty','Recount']
+let cur=3,typed='',qty='3',okd=0
+const $=i=>document.getElementById(i)
+function ctx(){const s={pad:cur==1,ok:cur==2,info:cur==5,off:cur==4,lines:cur==2||cur==3?1:0}
+ if(cur==3)s.e={k:'Bad',t:'Not a known item',c:'6001234567890',x:'Scan another barcode on the item, or type its item number.'}
+ if(cur==4)s.e={k:'Warn',t:"Bin can't be marked empty",c:'',x:'Items were scanned here. Scan the items in this bin and close it, or ask your supervisor to release it.'}
+ if(okd)s.e=null
+ s.q=s.pad?'Enter the count':s.info?'Recount the bin':'Scan an item';s.main=s.pad?'Set':s.lines?'Close bin':'Bin is empty';s.off=s.off||(s.pad&&!typed);s.done=`${qty} ${qty=='1'?'piece':'pieces'} counted`
+ return s}
+const bar=s=>`<div class="bar">${back}<span>DAM-CLM-03</span><span class="r">${s.lines?'1 line':''}</span></div>`
+const field=s=>`<div class="f ${s.pad?'num':''}" data-a="scan">${s.pad?typed||0:'Scan or enter here'}</div>`
+const prompt=s=>`<div class="prompt"><div class="t"><div class="q">${s.q}</div>${field(s)}</div><span class="ic">${s.pad?mic(32):scan}</span></div>`
+const slot=s=>s.info?`<div class="slot Warn">${warn}<span><b>Recount</b>Asked by TEST</span></div>`:s.pad?`<div class="slot"><span><b>CHP-1001</b>Kellogg's Corn Flakes 1kg</span></div>`:`<div class="slot"><span><b>DAM-CLM › DAM-CLM-03</b>CHFT-C-0011</span></div>`
+const pad=`<div class="units"><i class="on">Pieces<small>1</small></i><i>Pack<small>6 Pieces</small></i><i>Box<small>24 Pieces</small></i></div><div class="pad">${[1,2,3,4,5,6,7,8,9,'.',0].map(k=>`<button data-k="${k}">${k}</button>`).join('')}<button data-k="del" aria-label="Delete digit">${del}</button></div>`
+const last=p=>`${p?`<div class="pic">${box(72,104)}</div>`:''}<div class="dl"><div><span>Last counted</span><b class="m">CHP-1001</b></div><div><span>Name</span><b>Kellogg's Corn Flakes 1kg</b></div><div><span>Counted</span><b class="big">${qty}</b></div></div>`
+const where=`<div class="dl"><div><span>Location</span><b class="m">DAM-CLM</b></div><div><span>Bin</span><b class="m">DAM-CLM-03</b></div><div><span>Count</span><b class="m">CHFT-C-0011</b></div></div>`
+const body=s=>s.pad?pad:s.lines?last(1):where
+const acts=(s,i)=>`<div class="acts" data-a="btn"><button class="more" ${s.pad?'data-do="cancel" aria-label="Cancel"':'aria-label="More actions"'}>${s.pad?x:dots}</button><button class="b ${s.off||s.e?'off':''}" ${s.pad?'data-do="set"':''}>${i||''}${s.main}</button></div>`
+const det=(h,c)=>`<div class="d" style="height:${h}px">${c}</div>`
+const msg=(s,c,st,p)=>s.e?`<div class="msg ${s.e.k} ${c}" style="${st||''}" role="alert"><div class="h">${warn}<span>${s.e.t}</span></div><div class="x">${s.e.c?`<b>${s.e.c}</b>`:''}${s.e.x}</div><button class="${p?'p':''}" data-do="ok">OK</button></div>`:''
+const toast=s=>s.ok?`<div class="toast">${ok}${s.done}</div>`:''
+const itemRow=s=>s.pad?`<div class="slot"><span><b>CHP-1001</b>Kellogg's Corn Flakes 1kg</span></div>`:''
+const V=[
+['A. Panel over the details','The version you have now.',s=>bar(s)+prompt(s)+slot(s)+det(332,body(s))+acts(s)+toast(s)+msg(s,'over','top:220px;height:332px')],
+['B. Closest to WMS','Large question with a picture. Errors open a window in the middle.',s=>`<div class="bar">${back}<span>DAM-CLM-03</span><span class="r">${s.pad?'CHP-1001':s.lines?'1 line':''}</span></div><div class="wband"><div class="t"><div class="q">${s.q}</div>${field(s)}</div><div class="art">${s.pad?mic(52):I(bars,64,'#0F3A8A')}</div></div>`+det(346,s.pad?pad:(s.info?`<div style="margin:-12px -16px 12px">${slot(s)}</div>`:'')+(s.lines?last(1):where))+acts(s,s.pad||s.lines?tick:'')+toast(s)+(s.e?'<div class="scrim"></div>'+msg(s,'dlg','',1):'')],
+['C. Scan field at the bottom','Field and buttons sit by the thumb. Messages use the space above.',s=>bar(s)+slot(s)+det(332,body(s))+prompt(s)+acts(s)+toast(s)+msg(s,'over','top:56px;height:388px')],
+['D. Coloured band','The band itself turns green, red or yellow. No OK to press; the next scan clears it.',s=>{const k=s.e?s.e.k:s.ok?'Ok':s.info?'Warn':'';const l=s.e?`${warn}<span>${s.e.t}<small>${s.e.c}</small></span>`:s.ok?`${ok}<span>${s.done}<small>Scan the next item</small></span>`:s.info?`${warn}<span>Recount the bin<small>Asked by TEST</small></span>`:s.pad?`<span>Enter the count<small>CHP-1001</small></span><span style="margin-left:auto;background:#fff;padding:8px">${mic(32)}</span>`:`${I(bars,40)}<span>Scan an item</span>`
+ return bar(s)+`<div class="cband ${k}" role="status"><div class="l">${l}</div>${field(s)}</div>`+det(348,s.pad?pad:(s.e?`<div class="note ${s.e.k}">${s.e.x}</div>`:'')+(s.lines?last(!s.e):where))+acts({...s,e:null})}],
+['E. Sheet from the bottom','An error covers the buttons, so it must be answered first. Success shows just above them.',s=>bar(s)+prompt(s)+slot(s)+det(332,body(s))+acts(s)+(s.ok?`<div class="snack">${ok}${s.done}</div>`:'')+(s.e?'<div class="scrim"></div>'+msg(s,'sheet','',1):'')],
+['F. Scan list','Every scan is a row, newest on top. Errors are rows too, so nothing pops up.',s=>{const r=(c,i,n,d,q)=>`<div class="rw ${c}">${i}<span class="w"><b>${n}</b>${d}</span>${q?`<span class="n">${q}</span>`:''}</div>`
+ let h='';if(s.info)h+=r('Warn',warn,'Recount','Asked by TEST');if(s.e)h+=r(s.e.k,warn,s.e.t,(s.e.c?s.e.c+'<br>':'')+s.e.x);if(s.lines)h+=r(s.ok?'Ok':'',box(28,44),'CHP-1001',"Kellogg's Corn Flakes 1kg",qty)
+ return bar(s)+prompt(s)+slot({...s,info:0})+det(332,s.pad?pad:h?`<div class="rows">${h}</div>`:where)+acts({...s,e:null})}]]
+$('all').innerHTML=V.map((v,i)=>`<div class="col"><h2>${v[0]}</h2><p>${v[1]}</p><div class="phone"><div class="scr" id="v${i}"></div></div></div>`).join('')
+function draw(){$('st').innerHTML=N.map((n,i)=>`<button data-s="${i}" class="${i==cur?'on':''}">${n}</button>`).join('');const s=ctx();V.forEach((v,i)=>$('v'+i).innerHTML=v[2]({...s}))}
+document.addEventListener('click',e=>{const b=e.target.closest('button,[data-a=scan]');if(!b)return
+ if(b.dataset.s){cur=+b.dataset.s;typed='';okd=0;qty='3'}
+ else if(b.dataset.k)typed=b.dataset.k=='del'?typed.slice(0,-1):(typed+b.dataset.k).slice(0,7)
+ else if(b.dataset.do=='ok'||(b.dataset.a=='scan'&&cur>2&&cur<5))okd=1
+ else if(b.dataset.do=='set'&&typed){qty=typed;typed='';cur=2}
+ else if(b.dataset.do=='cancel')cur=0
+ else return
+ draw()})
+draw()
+</script></body></html>

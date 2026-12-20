@@ -90,6 +90,39 @@ class EveryScreenSizeTest {
         check("bin") { BinCountBinScreen(onBack = {}, viewModel = vm) }
     }
 
+    /** The fixed layout (user, 20 Dec 2026): a message, a result or a lookup moves neither the scan field nor the buttons. */
+    @Test
+    fun countingABinNeverMovesTheScanFieldOrTheButtons() {
+        val bin = CountBin("A-01-02", location = "SALES")
+        val one = listOf(BinDraftLine("1", "CHP-BEV-COLA-330", "Cola 330 ml can, tray of 24", quantity = 12.0, unitId = "Pieces"))
+        val open = BinCountBinState(countId = "CHFT-BL-0009", binId = "A-01-02", bin = bin, location = "SALES")
+        val states = mapOf(
+            "open" to open,
+            "busy" to open.copy(busy = true),
+            "counted" to open.copy(lines = one, scanned = true, message = "CHP-BEV-COLA-330 · 12 counted"),
+            "wrong" to open.copy(lines = one, scanned = true, errorTitle = "Not in this count", error = "CHP-1001 Corn Flakes is not one of the items of this cycle count. Don't count it."),
+            "recount" to open.copy(bin = bin.copy(state = CountBin.RECOUNT, recountAskedBy = "TEST")),
+            "carried" to open.copy(lines = one, scanned = true, carried = "1 line(s) counted earlier in this bin are back."),
+            "rfid" to open.copy(lines = one, scanned = true, tags = com.d365fo.mobileops.presentation.modules.cyclecounting.bins.TagTally(counted = 4, unknown = 1)),
+        )
+        for ((w, h) in listOf(360 to 568, 360 to 740)) {
+            val places = states.mapValues { (name, state) ->
+                val vm = mockk<BinCountBinViewModel>(relaxed = true)
+                every { vm.state } returns MutableStateFlow(state)
+                val found = mutableMapOf<String, Int>()
+                val problems = draw("bin-$name", w, h, { BinCountBinScreen(onBack = {}, viewModel = vm) }) { nodes ->
+                    for (n in nodes) {
+                        val text = n.config.getOrNull(SemanticsProperties.Text)?.joinToString() ?: n.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
+                        if (text == "Scan or type" || text == "More actions") found[text] = n.positionInRoot.y.toInt()
+                    }
+                }
+                assertTrue(problems.joinToString("\n"), problems.isEmpty())
+                found.toMap()
+            }
+            assertTrue("$w x $h: $places", places.values.toSet().size == 1 && places.values.first().size == 2)
+        }
+    }
+
     @Test
     fun aCountsLocations() {
         val bins = listOf("SALES", "BACKROOM", "COLDROOM").flatMap { loc -> (1..4).map { CountBin("${loc.take(1)}-01-0$it", location = loc, state = if (loc == "COLDROOM") "Counted" else "NotStarted") } }
@@ -175,7 +208,7 @@ class EveryScreenSizeTest {
         assertTrue(problems.joinToString("\n", prefix = "\n"), problems.isEmpty())
     }
 
-    private fun draw(name: String, w: Int, h: Int, content: @Composable () -> Unit): List<String> {
+    private fun draw(name: String, w: Int, h: Int, content: @Composable () -> Unit, look: (List<SemanticsNode>) -> Unit = {}): List<String> {
         RuntimeEnvironment.setQualifiers("w${w}dp-h${h}dp-${if (w > h) "land" else "port"}-mdpi")
         val app = RuntimeEnvironment.getApplication()
         shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
@@ -192,6 +225,7 @@ class EveryScreenSizeTest {
         File("build/screen-sizes").apply { mkdirs() }.resolve("${name}_${w}x$h.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
         val nodes = composeRoot(root)!!.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false)
         assertTrue("$name drew nothing", nodes.any { it.config.getOrNull(SemanticsProperties.Text) != null })
+        look(nodes)
         val problems = nodes.mapNotNull { problem(it, w) }
         controller.pause().stop().destroy()
         return problems

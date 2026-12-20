@@ -70,9 +70,9 @@ data class BandState(val kind: BandKind, val title: String, val detail: String? 
 /** The four band kinds. Each is an icon plus words - never colour alone. */
 enum class BandKind { Ok, Bad, Warn, Info }
 
-private data class BandLook(val bg: Color, val icon: ImageVector, val iconTint: Color, val text: Color, val label: String)
+internal data class BandLook(val bg: Color, val icon: ImageVector, val iconTint: Color, val text: Color, val label: String)
 
-private fun BandKind.look() = when (this) {
+internal fun BandKind.look() = when (this) {
     BandKind.Ok -> BandLook(FocusColors.okBg, Icons.Filled.CheckCircle, FocusColors.okIcon, FocusColors.okText, "Done")
     BandKind.Bad -> BandLook(FocusColors.badBg, Icons.Filled.Warning, FocusColors.badIcon, FocusColors.badText, "Problem")
     BandKind.Warn -> BandLook(FocusColors.warnBg, Icons.Filled.Error, FocusColors.warnIcon, FocusColors.warnText, "Check")
