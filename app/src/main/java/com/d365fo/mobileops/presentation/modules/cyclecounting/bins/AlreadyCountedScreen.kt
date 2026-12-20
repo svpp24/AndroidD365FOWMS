@@ -17,6 +17,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.d365fo.mobileops.util.AppFailure
 import com.d365fo.mobileops.data.bincount.BinCountRepository
 import com.d365fo.mobileops.data.bincount.ItemSighting
 import com.d365fo.mobileops.data.bincount.ItemSightings
@@ -99,7 +100,10 @@ class AlreadyCountedViewModel @Inject constructor(
                     scanFeedback.success()
                     _state.update { it.copy(busy = false, found = r.data) }
                 }
-                is NetworkResult.Error -> fail(r.failure.message)
+                // A middleware older than this app does not have the call yet.
+                is NetworkResult.Error -> fail(
+                    if ((r.failure as? AppFailure.BusinessRule)?.httpCode == 404) "Not available yet. The middleware needs an update." else r.failure.message,
+                )
                 NetworkResult.Loading -> fail("Scan it again.")
             }
         }
