@@ -52,6 +52,15 @@ const NAV = [
     ['data', 'Data inquiry', 'data', null, true], ['users', 'Users', 'users', 'users', true], ['menus', 'Menus and switches', 'sliders', null, true], ['stores', 'Stores', 'store', null, true], ['hazardsetup', 'Hazard API setup', 'link', null, true],
     ['licence', 'Licence', 'key', null, true], ['status', 'System status', 'server', null, true]], 'wrench'],
 ]
+// Every menu icon has its own colour (user, 21 Dec 2026; option 4 of docs/mocks/portal-icon-colours.html), the same in every
+// colour scheme: at least 3.6 to 1 on the menu and on the selected row, neighbours never alike, red only for Failed postings.
+const INK = { navy: '#1E3A8A', purple: '#7C3AED', blue: '#0274BE', orange: '#C1501E', green: '#15803D', teal: '#0B7285', slate: '#5B6675', pink: '#BE185D', gold: '#946200', red: '#DA1E28' }
+const ICON_INK = {
+  overview: INK.navy, suggested: INK.gold, saved: INK.purple, hazardlog: INK.orange, counters: INK.teal, counts: INK.blue, queue: INK.green, log: INK.slate,
+  'Other stock work': INK.teal, purchase: INK.blue, transfer: INK.orange, adjustments: INK.purple, bomjournals: INK.teal, breakdowns: INK.gold, failed: INK.red, feedback: INK.pink,
+  Setup: INK.slate, settings: INK.slate, devices: INK.blue, codes: INK.purple, health: INK.pink, itemsync: INK.green, data: INK.gold, users: INK.navy, menus: INK.orange,
+  stores: INK.teal, hazardsetup: INK.purple, licence: INK.gold, status: INK.green,
+}
 // A page without its own menu entry belongs to the one it opens from.
 const MENU_OF = { savededit: 'saved', count: 'counts', new: 'counts', journal: 'counts', review: 'queue', bin: 'queue', locitems: 'queue', device: 'devices' }
 const COMPANY_KEY = 'countControl.company'
@@ -218,7 +227,7 @@ export default function App() {
   const navItem = (p, label, icon, n, hot) => (
     <button className={on(p) ? 'on' : ''} onClick={() => go(p)} aria-current={on(p) ? 'page' : undefined}
       title={navSmall ? (n ? `${label} (${n})` : label) : undefined} aria-label={navSmall ? label : undefined}>
-      <Icon name={icon} size={16} /><span className="lbl">{label}</span>
+      <Icon name={icon} size={16} color={ICON_INK[p]} /><span className="lbl">{label}</span>
       {n ? <em className={hot ? 'hot' : ''}>{n}</em> : null}
     </button>
   )
@@ -240,7 +249,7 @@ export default function App() {
     return (
       <button className={`grpbtn${open ? ' open' : items.some(([p]) => on(p)) ? ' on' : ''}`} onClick={() => setNavOpen((v) => ({ ...v, [cap]: { open: !open, at: here } }))} aria-expanded={open}
         title={navSmall ? [cap, says].filter(Boolean).join(': ') : says || undefined} aria-label={[cap, says].filter(Boolean).join(': ')}>
-        <Icon name={icon} size={16} /><span className="lbl">{cap}</span>
+        <Icon name={icon} size={16} color={ICON_INK[cap]} /><span className="lbl">{cap}</span>
         {news ? <em className={HOT.includes(news[3]) ? 'hot' : ''}>{nums[news[3]]}</em> : null}
         <span className="turn"><Icon name="chev" size={12} /></span>
       </button>
@@ -250,7 +259,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="hdr">
-        <span className="prod">Inventory hub <span>Control center</span></span>
+        <button className="prod" onClick={() => go('overview')} aria-label="Inventory hub Control center, go to Overview">Inventory hub <span>Control center</span></button>
         <CompanyPicker user={user} company={company} onPick={setCompany} />
         {storeIds.length > 1 && (
           <select className="storepick" value={storeOn} onChange={(e) => pickStore(e.target.value)} aria-label="Store">

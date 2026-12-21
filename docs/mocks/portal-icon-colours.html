@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Portal icon colours (mock)</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:20px;background:#E4E7EB;color:#161616;font:14px/1.4 "IBM Plex Sans","Segoe UI",Arial,sans-serif}
+h1{font-weight:400;font-size:24px;margin:0 0 2px}.lead{margin:0 0 12px;color:#525252}
+.bar{position:sticky;top:0;z-index:5;background:#E4E7EB;display:flex;flex-wrap:wrap;gap:6px;padding:8px 0 12px;align-items:center}.bar button{font:inherit;border:1px solid #8D8D8D;background:#fff;padding:6px 10px;cursor:pointer;display:flex;gap:7px;align-items:center}.bar button.on{outline:2px solid #161616}.bar i{width:14px;height:14px;display:block}
+.all{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:26px 22px}.all h2{font-size:16px;margin:0 0 2px}.all p{margin:0 0 8px;color:#525252;min-height:40px}
+.p{
+  --sans:"IBM Plex Sans",system-ui,sans-serif; --mono:"IBM Plex Mono",Consolas,monospace;
+  /* Brand (Inventory hub) */
+  --hdr:#00203E; --hdrLine:#00A5A4; --accent:#00A5A4; --accentH:#008B8A;
+  --action:#EA6A12; --actionH:#C85A0E; --sec:#1E3A8A; --secH:#172F70; --le:#FF6800;
+  --infoT:#1E3A8A; --infoB:#DBEAFE; --infoBg:#EFF6FF;
+  /* Carbon greys */
+  --canvas:#F4F4F4; --page:#FFFFFF; --field:#F4F4F4; --ink:#161616; --ink2:#393939; --muted:#525252; --soft:#6F6F6F;
+  --line:#E0E0E0; --line2:#8D8D8D; --line3:#C6C6C6; --hover:#E8E8E8; --sel:#E0E0E0; --hdrT:#F4F4F4; --hdrT2:#C6C6C6; --hdrSep:#393939; --hdrHover:#0B3358;
+  --onColor:#FFFFFF; --disabledBg:#C6C6C6; --disabledT:#8D8D8D;
+  /* Status (Carbon tags and notifications) */
+  --red:#DA1E28; --redH:#B81921; --redbg:#FFD7D9; --redtext:#A2191F; --redsoft:#FFF1F1;
+  --warn:#F1C21B; --warnbg:#FCF4D6; --warntext:#8E6A00; --warnsoft:#FFF8E1;
+  --green:#24A148; --greenbg:#A7F0BA; --greentext:#0E6027; --greensoft:#DEFBE6;
+  --teal:#009D9A; --tealbg:#9EF0F0; --tealtext:#005D5D;
+  --violet:#8A3FFC; --violetbg:#E8DAFF; --violettext:#6929C4;
+  --grey:#C6C6C6; --greybg:#E0E0E0; --greytext:#393939;
+  /* Graphs: the same in every colour scheme, so over and short never look alike (checked for colour-blind readers) */
+  --g1:#2A5BD7; --g2:#E0620D; --gband:#DDE6FA; --gtrack:#E9EDF5;
+  --b1:#EAF0FC; --b2:#C9D8F7; --b3:#98B4EE; --b4:#5F87E2; --b5:#2A5BD7;
+  --o1:#FDF0E6; --o2:#F9D3B5; --o3:#F2AC7A; --o4:#E98444; --o5:#C4500A;
+  --backdrop:rgba(22,22,22,.5); --shadow:rgba(0,0,0,.3);
+}
+[data-s="L"] .p{--hdr:#1F2A37;--hdrLine:#F1B434;--accent:#C98A00;--accentH:#A87300;--action:#F1B434;--actionH:#D99A16;--onAction:#161616;
+  --sec:#1F4E79;--secH:#163A5C;--le:#F1B434;--onLe:#161616;--hdrHover:#2C3A4A}
+[data-s="LN"] .p{--hdrLine:#FFC233;--accent:#C98A00;--accentH:#A87300;--action:#FFC233;--actionH:#E6AC1F;--onAction:#161616;
+  --le:#FFC233;--onLe:#161616}
+[data-s="M1"] .p{--hdr:#0B1B33;--hdrLine:#FF7A1A;--accent:#FF7A1A;--accentH:#E8640A;--action:#FF7A1A;--actionH:#E8640A;--onAction:#161616;
+  --sec:#1D4ED8;--secH:#1E40AF;--le:#FF7A1A;--onLe:#161616;--hdrHover:#16294A;
+  --canvas:#F8FAFC;--page:#FFFFFF;--line:#E2E8F0;--ink:#0F172A;--muted:#475569}
+[data-s="M1T"] .p{--hdr:#0B1B33;--hdrLine:#14B8A6;--accent:#14B8A6;--accentH:#0F9A8B;--action:#FF7A1A;--actionH:#E8640A;--onAction:#161616;
+  --sec:#0F5E73;--secH:#0B4A5B;--le:#FF7A1A;--onLe:#161616;--hdrHover:#16294A;
+  --canvas:#F8FAFC;--page:#FFFFFF;--line:#E2E8F0;--ink:#0F172A;--muted:#475569}
+[data-s="M5"] .p{--hdr:#14181B;--hdrLine:#B7F34D;--accent:#7CB518;--accentH:#679A12;--action:#B7F34D;--actionH:#9FDD33;--onAction:#161616;
+  --sec:#14181B;--secH:#2A3136;--le:#B7F34D;--onLe:#161616;--hdrHover:#22282C;
+  --canvas:#F9FAF7;--page:#FFFFFF;--line:#E4E7DF;--ink:#14181B;--muted:#4B5458}
+[data-s="M5N"] .p{--hdrLine:#B7F34D;--accent:#7CB518;--accentH:#679A12;--action:#B7F34D;--actionH:#9FDD33;--onAction:#161616;
+  --le:#B7F34D;--onLe:#161616}
+[data-s="W1"] .p{--hdr:#00203E;--hdrLine:#0B5CAD;--accent:#0B5CAD;--accentH:#08488A;--action:#0B5CAD;--actionH:#08488A;--onAction:#FFFFFF;
+  --sec:#0B5CAD;--secH:#08488A;--le:#0B5CAD;--onLe:#FFFFFF;--hdrHover:#0B3358;
+  --canvas:#F4F5F7;--page:#FFFFFF;--line:#D9DEE4;--ink:#16202B;--muted:#4F5B67}
+[data-s="W2"] .p{--hdr:#0F548C;--hdrLine:#479EF5;--accent:#0F6CBD;--accentH:#115EA3;--action:#0F6CBD;--actionH:#115EA3;--onAction:#FFFFFF;
+  --sec:#115EA3;--secH:#0F548C;--le:#0F548C;--onLe:#FFFFFF;--hdrHover:#115EA3;
+  --canvas:#FAFAFA;--page:#FFFFFF;--line:#E0E0E0;--ink:#242424;--muted:#616161}
+.p{border:1px solid #B8BEC6;background:var(--canvas);color:var(--ink)}.hd{height:44px;background:var(--hdr);border-bottom:3px solid var(--hdrLine);color:#F4F4F4;padding:0 16px;display:flex;align-items:center;font-weight:600}.hd span{font-weight:400;margin-left:6px}
+.row{display:grid;grid-template-columns:49px 1fr}.nav{background:var(--page);border-right:1px solid var(--line);padding:8px 0 14px}
+.nav h6{margin:10px 16px 2px;font-size:12px;font-weight:400;color:var(--soft)}.it{display:flex;align-items:center;gap:12px;min-height:32px;padding:4px 16px;color:var(--muted);font-weight:600;font-size:14px}.it:hover{background:var(--hover)}
+.it.on{background:var(--sel);color:var(--ink);box-shadow:inset 3px 0 0 var(--accent)}.it.g{margin-top:8px;border-top:1px solid var(--line);color:var(--ink)}.it em{margin-left:auto;font:400 12px "IBM Plex Mono",Consolas,monospace;color:var(--soft)}.it em.hot{background:var(--red);color:#fff;border-radius:8px;padding:0 6px}
+.rail h6{display:none}.rail .it{justify-content:center;padding:4px 0;position:relative}.rail .it span.l,.rail .it em{display:none}
+.ic{display:grid;place-items:center;flex:none;width:18px;height:18px}.ic svg{display:block}.tile .ic,.solid .ic{width:26px;height:26px;border-radius:4px}.tile .it,.solid .it{min-height:34px}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;font-size:13px}.key span{display:flex;gap:6px;align-items:center}.key i{width:12px;height:12px}
+</style></head><body data-s="A">
+<h1>Colours for the portal menu icons</h1><p class="lead">Every group is shown open, beside the folded menu. Pick a colour scheme to see the icons with it. Sample numbers.</p>
+<div class="bar" id="bar"></div><div class="all" id="all"></div>
+<script>
+const I={"menu":"M3 6h18M3 12h18M3 18h18","chev":"M9 18l6-6-6-6","home":"M3 11l9-7 9 7v9H3zM9 20v-6h6v6","spark":"M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 17l.8 2.2L22 20l-2.2.8L19 23l-.8-2.2L16 20l2.2-.8z","repeat":"M17 2l4 4-4 4M3 11V9a3 3 0 013-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 01-3 3H3","download":"M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3","badge":"M3 5h18v14H3zM7 16a3 3 0 016 0M10 12a2 2 0 100-4 2 2 0 000 4M15 9h3M15 13h3","count":"M9 4h6v3H9zM6 6h12v15H6zM9 11h6M9 15h6","review":"M9 11l3 3 8-8M20 12v7a2 2 0 01-2 2H6a2 2 0 01-2-2V5a2 2 0 012-2h9","log":"M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8zM14 2v6h6M16 13H8M16 17H8","box":"M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8","cart":"M3 3h2l2.4 12.4a2 2 0 002 1.6h8.2a2 2 0 002-1.6L21 7H6M10 21a1 1 0 100-2 1 1 0 000 2M18 21a1 1 0 100-2 1 1 0 000 2","truck":"M1 4h14v12H1zM15 9h4l3 3v4h-7M6 19a2 2 0 100-4 2 2 0 000 4M18 19a2 2 0 100-4 2 2 0 000 4","plusminus":"M12 3v8M8 7h8M8 17h8M4 21h16","layers":"M12 2l10 5-10 5L2 7zM2 17l10 5 10-5M2 12l10 5 10-5","split":"M12 3v7M12 10l-7 7M12 10l7 7M5 17v4M19 17v4M12 10v11","alert":"M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z","msg":"M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z","wrench":"M14.7 6.3a4 4 0 005 5L21 10a6 6 0 01-8 7l-6 5-3-3 5-6a6 6 0 017-8z","gear":"M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z","phone":"M7 2h10a2 2 0 012 2v16a2 2 0 01-2 2H7a2 2 0 01-2-2V4a2 2 0 012-2zM11 18h2","qr":"M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM20 14v.01M14 20h.01M17 17h4v4","pulse":"M22 12h-4l-3 9L9 3l-3 9H2","sync":"M21 12a9 9 0 01-15 6.7L3 16M3 12a9 9 0 0115-6.7L21 8M21 3v5h-5M3 21v-5h5","data":"M12 3c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3","users":"M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8","sliders":"M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6","store":"M3 9l1.5-5h15L21 9M3 9v11h18V9M3 9h18M9 20v-6h6v6","link":"M10 13a5 5 0 007 0l3-3a5 5 0 00-7-7l-1 1M14 11a5 5 0 00-7 0l-3 3a5 5 0 007 7l1-1","key":"M21 2l-2 2m-7.61 7.61a5.5 5.5 0 11-7.78 7.78 5.5 5.5 0 017.78-7.78zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4","server":"M3 4h18v6H3zM3 14h18v6H3zM7 7h.01M7 17h.01"},NAV=[["",[["overview","Overview","home"]]],["Plan",[["suggested","Suggested","spark"],["saved","Saved counts","repeat"],["hazardlog","Hazard requests","download",null,true],["counters","Counters","badge"]]],["Count",[["counts","Counts","count","open"]]],["Review",[["queue","To review","review","toReview"]]],["Results",[["log","Count log","log"]]],["Other stock work",[["purchase","Purchase orders","cart"],["transfer","Transfer orders","truck"],["adjustments","Adjustments","plusminus"],["bomjournals","BOM journals","layers"],["breakdowns","Breakdowns","split"],["failed","Failed postings","alert","failed",true],["feedback","Feedback","msg","feedback"]],"box"],["Setup",[["settings","Settings","gear",null,true],["devices","Devices","phone","devices",true],["codes","Setup codes","qr","codes",true],["health","Device health","pulse",null,true],["itemsync","Data sync","sync",null,true],["data","Data inquiry","data",null,true],["users","Users","users","users",true],["menus","Menus and switches","sliders",null,true],["stores","Stores","store",null,true],["hazardsetup","Hazard API setup","link",null,true],["licence","Licence","key",null,true],["status","System status","server",null,true]],"wrench"]],SCH=[["A","Harbour","#00203E","#EA6A12"],["L","Amber","#1F2A37","#F1B434"],["LN","Amber navy","#00203E","#FFC233"],["M1","Ember","#0B1B33","#FF7A1A"],["M1T","Ember teal","#0B1B33","#FF7A1A"],["M5","Citrus","#14181B","#B7F34D"],["M5N","Citrus navy","#00203E","#B7F34D"],["W1","Ocean","#00203E","#0B5CAD"],["W2","Sky","#0F548C","#0F6CBD"]]
+// one colour per part of the menu; the first four are the handheld app's own
+const SEC={'':['#1E3A8A','#E3E9F8'],Plan:['#7C3AED','#EEE5FC'],Count:['#0274BE','#E3F3FC'],Review:['#C1501E','#F9EBE3'],Results:['#15803D','#E1F3E8'],'Other stock work':['#BE185D','#FBE4EE'],Setup:['#5B6675','#ECEFF2']}
+const NAMES={'':'Overview'}
+// one colour per icon: neighbours never alike; red only for Failed postings
+const C={navy:['#1E3A8A','#E3E9F8'],purple:SEC.Plan,blue:SEC.Count,sienna:SEC.Review,green:SEC.Results,teal:['#0B7285','#DDF1F4'],slate:SEC.Setup,pink:['#BE185D','#FBE4EE'],gold:['#946200','#FBF0D3'],red:['#DA1E28','#FFE3E5']}
+const ONE={overview:'navy',suggested:'gold',saved:'purple',hazardlog:'sienna',counters:'teal',counts:'blue',queue:'green',log:'slate',purchase:'blue',transfer:'sienna',adjustments:'purple',bomjournals:'teal',breakdowns:'gold',failed:'red',feedback:'pink',settings:'slate',devices:'blue',codes:'purple',health:'pink',itemsync:'green',data:'gold',users:'navy',menus:'sienna',stores:'teal',hazardsetup:'purple',licence:'gold',status:'green','Other stock work':'teal',Setup:'slate'}
+const svg=(n,c,fill,s)=>'<svg width="'+s+'" height="'+s+'" viewBox="0 0 24 24" fill="'+fill+'" stroke="'+c+'" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+I[n]+'"/></svg>'
+const V=[
+['Today','All icons are grey.','',()=>({c:'currentColor'})],
+['1. One colour per section','Plan is purple, Count blue, Review orange, and so on. The colour says where you are.','',(p,s)=>({c:SEC[s][0]})],
+['2. Section colour on a soft tile','The same colours on a light square.','tile',(p,s)=>({c:SEC[s][0],bg:SEC[s][1]})],
+['3. White icon on a solid tile','The strongest look; easiest to spot in the folded menu.','solid',(p,s)=>({c:'#fff',bg:SEC[s][0]})],
+['4. Every icon its own colour','Each page is recognised by its own colour. Red is only for Failed postings.','',p=>({c:C[ONE[p]][0]})],
+['5. Two colours from the scheme','Outline in the scheme\'s link colour with a light fill in its accent. Changes with the scheme.','',()=>({c:'var(--sec)',fill:'color-mix(in srgb,var(--accent) 28%,transparent)'})]]
+const NUM={open:1,toReview:3,failed:2,devices:14,users:9}
+const ic=(v,n,p,s)=>{const o=v[3](p,s);return '<span class="ic" style="'+(o.bg?'background:'+o.bg:'')+'">'+svg(n,o.c,o.fill||'none',v[2]?17:18)+'</span>'}
+const nav=(v,rail)=>'<div class="nav '+(rail?'rail ':'')+v[2]+'">'+NAV.map(g=>{const s=g[0]
+ return (g[2]?'<div class="it g" title="'+s+'">'+ic(v,g[2],s,s)+'<span class="l">'+s+'</span></div>':s?'<h6>'+s+'</h6>':'')+(rail&&g[2]?'':g[1].map(i=>'<div class="it'+(i[0]=='counts'?' on':'')+'" title="'+i[1]+'">'+ic(v,i[2],i[0],s)+'<span class="l">'+i[1]+'</span>'+(NUM[i[3]]?'<em class="'+(i[3]=='toReview'||i[3]=='failed'?'hot':'')+'">'+NUM[i[3]]+'</em>':'')+'</div>').join(''))}).join('')+'</div>'
+document.getElementById('all').innerHTML=V.map(v=>'<section><h2>'+v[0]+'</h2><p>'+v[1]+'</p><div class="p"><div class="hd">Inventory hub<span>Control center</span></div><div class="row">'+nav(v,1)+nav(v,0)+'</div></div></section>').join('')
+const bar=()=>{document.getElementById('bar').innerHTML=SCH.map(s=>'<button data-k="'+s[0]+'" class="'+(document.body.dataset.s==s[0]?'on':'')+'"><i style="background:linear-gradient(90deg,'+s[2]+' 50%,'+s[3]+' 50%)"></i>'+s[1]+'</button>').join('')}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(b){document.body.dataset.s=b.dataset.k;bar()}});bar()
+</script></body></html>
