@@ -29,6 +29,16 @@ export function VarianceTag({ v }) {
 /** The Inventory hub logo square: navy with a teal bottom stripe. */
 export const Logo = () => <span className="logo" aria-hidden="true"><b>IH</b></span>
 
+/**
+ * A password box. React copies a controlled input's value into the page's HTML (the value attribute), where Inspect shows
+ * it in plain text (user, 23 Dec 2026); this one keeps it out: the text is set on the box itself, never as an attribute.
+ */
+export function PasswordInput({ value, onChange, ...rest }) {
+  const box = useRef(null)
+  useEffect(() => { if (box.current && box.current.value !== value) box.current.value = value }, [value])
+  return <input {...rest} ref={box} type="password" onChange={onChange} />
+}
+
 /** Line icons in the app's style (stroke, round caps). */
 export const ICONS = {
   // Documents (14 Dec 2026): purchase order, transfer order, adjustment, BOM journal, new.

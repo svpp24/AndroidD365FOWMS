@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
 import { api } from '../api.js'
-import { Icon } from '../components.jsx'
+import { Icon, PasswordInput } from '../components.jsx'
 import logo from '../assets/app-logo.png'
 import { RecoveryCodes } from './MyMfa.jsx'
 
@@ -115,10 +115,10 @@ export default function SignIn({ onSignIn, notice }) {
         <form onSubmit={submit}>
           <h1>{mustChange ? 'Set your password' : 'Sign in'}</h1>
           <label>User ID<input value={id} onChange={(e) => { setId(e.target.value); setMustChange(false) }} autoComplete="username" autoCapitalize="characters" autoFocus /></label>
-          <label>{mustChange ? 'Current password or PIN' : 'Password'}<input type="password" value={pin} onChange={(e) => setPin(e.target.value)} autoComplete="current-password" /></label>
+          <label>{mustChange ? 'Current password or PIN' : 'Password'}<PasswordInput value={pin} onChange={(e) => setPin(e.target.value)} autoComplete="current-password" /></label>
           {mustChange && <>
-            <label>New password<input type="password" value={newPin} onChange={(e) => setNewPin(e.target.value)} autoComplete="new-password" autoFocus /></label>
-            <label>New password again<input type="password" value={newPin2} onChange={(e) => setNewPin2(e.target.value)} autoComplete="new-password" /></label>
+            <label>New password<PasswordInput value={newPin} onChange={(e) => setNewPin(e.target.value)} autoComplete="new-password" autoFocus /></label>
+            <label>New password again<PasswordInput value={newPin2} onChange={(e) => setNewPin2(e.target.value)} autoComplete="new-password" /></label>
             <p className="note">{PASSWORD_RULE}</p>
           </>}
           {notice && !err && <div className="warn" role="status">{notice} Sign in again.</div>}

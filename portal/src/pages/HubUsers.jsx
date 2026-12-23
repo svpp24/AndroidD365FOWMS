@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { Chip, Filters, Icon, Loaded, Loading, LoadError, Modal, PageHead, Pager, Switch, Info } from '../components.jsx'
+import { Chip, Filters, Icon, Loaded, Loading, LoadError, Modal, PageHead, Pager, PasswordInput, Switch, Info } from '../components.jsx'
 import { useLoad, useSettled } from '../hooks.js'
 import { PASSWORD_RULE, passwordProblem } from './SignIn.jsx'
 import { moduleLabel, when } from '../labels.js'
@@ -191,8 +191,8 @@ function UserPanel({ company, run, user, isNew, menus, stores, allUsers = [], on
           </div>
           <label>Name<input value={u.name} onChange={(e) => set('name', e.target.value)} maxLength={60} disabled={!!worker} title={worker ? 'From the worker in D365FO' : undefined} /></label>
           {isNew && <>
-            <label><span>Password<Info label="Password">{PASSWORD_RULE}</Info></span><input type="password" autoComplete="new-password" value={pin.pin} onChange={(e) => setPin({ ...pin, pin: e.target.value })} /></label>
-            <label>Password again<input type="password" autoComplete="new-password" value={pin.again} onChange={(e) => setPin({ ...pin, again: e.target.value })} /></label>
+            <label><span>Password<Info label="Password">{PASSWORD_RULE}</Info></span><PasswordInput autoComplete="new-password" value={pin.pin} onChange={(e) => setPin({ ...pin, pin: e.target.value })} /></label>
+            <label>Password again<PasswordInput autoComplete="new-password" value={pin.again} onChange={(e) => setPin({ ...pin, again: e.target.value })} /></label>
           </>}
           <label>Menu<select value={u.menuId || ''} onChange={(e) => set('menuId', e.target.value)}>
             <option value="">The default menu</option>
@@ -263,8 +263,8 @@ function PinDialog({ company, run, user, onClose }) {
       <button className="btn p" onClick={save} disabled={busy || !ok}>{busy ? 'Saving…' : 'Set password'}</button>
     </>}>
       <div className="form two">
-        <label><span>New password<Info label="New password">{PASSWORD_RULE}</Info></span><input type="password" autoComplete="new-password" value={p.pin} onChange={(e) => setP({ ...p, pin: e.target.value })} autoFocus /></label>
-        <label>New password again<input type="password" autoComplete="new-password" value={p.again} onChange={(e) => setP({ ...p, again: e.target.value })} /></label>
+        <label><span>New password<Info label="New password">{PASSWORD_RULE}</Info></span><PasswordInput autoComplete="new-password" value={p.pin} onChange={(e) => setP({ ...p, pin: e.target.value })} autoFocus /></label>
+        <label>New password again<PasswordInput autoComplete="new-password" value={p.again} onChange={(e) => setP({ ...p, again: e.target.value })} /></label>
       </div>
       {p.pin && passwordProblem(p.pin) && <p className="note"><span className="warn">{passwordProblem(p.pin)}</span></p>}
       {p.again && p.pin !== p.again && <div className="err">The two passwords are not the same.</div>}
